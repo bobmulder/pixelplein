@@ -21,7 +21,9 @@ sudo apt-get install pkg-config libudev-dev libasound2-dev libwayland-dev libxkb
 | Client native starten | `cargo run -p pixelplein-client` |
 | Client in de browser (bouwt naar `dist/`) | `trunk build --release` (met wasm-opt) of `trunk serve` (op `http://127.0.0.1:8081`) |
 | Alles testen | `cargo test --workspace` |
-| Controles zoals in CI | `cargo fmt --all --check` en `cargo clippy --workspace --all-targets -- -D warnings` |
+| Alle controles (fmt, clippy, tests, wasm, trunk) | `scripts/check.sh` |
+
+GitHub Actions draait niet automatisch; de workflow is met de hand te starten via het tabblad Actions.
 
 ## Opbouw
 

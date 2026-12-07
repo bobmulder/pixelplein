@@ -1,9 +1,9 @@
 name: CI
 
+# Runs only when started by hand (Actions tab -> CI -> Run workflow), to save
+# Actions minutes. Day-to-day validation is local: scripts/check.sh.
 on:
-  push:
-    branches: [main]
-  pull_request:
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.ref }}
