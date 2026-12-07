@@ -1,0 +1,427 @@
+//! Online mode: the client talks to the server over a WebSocket (design
+//! 3.7, `NetPlugin`).
+//!
+//! The work is split in two plugins:
+//!
+//! - [`NetLogicPlugin`] turns [`ServerMsg`]s ([`Incoming`]) into the plek on
+//!   screen and turns clicks and chat into [`ClientMsg`]s ([`Outgoing`]). It
+//!   has no socket, so tests can feed it messages directly.
+//! - [`NetPlugin`] adds the socket ([`ewebsock`], natively and in the
+//!   browser): it connects, says hello, sends and receives, and reconnects
+//!   after a growing pause when the connection drops.
+
+use bevy::prelude::*;
+use ewebsock::{Options, WsEvent, WsMessage, WsReceiver, WsSender};
+use pixelplein_protocol::{
+    ChatMode, ClientMsg, ErrorCode, PLEIN_ID, PROTOCOL_VERSION, ServerMsg, UserInfo, decode, encode,
+};
+use pixelplein_world::RoomLayout;
+
+use crate::input::TileClicked;
+use crate::room::{
+    self, AvatarAppeared, AvatarGone, AvatarStepped, ChatSaid, ChatTyped, CurrentRoom, StatusLine,
+};
+
+/// Names tried after the first one was refused, before giving up.
+const MAX_NAME_TRIES: u32 = 5;
+
+/// Seconds to wait before the first reconnect; it doubles up to
+/// [`MAX_RETRY_SECONDS`].
+pub const FIRST_RETRY_SECONDS: f32 = 1.0;
+/// Longest wait between two reconnects.
+pub const MAX_RETRY_SECONDS: f32 = 10.0;
+
+/// Where to connect and under which name.
+#[derive(Resource, Debug, Clone, PartialEq, Eq)]
+pub struct NetConfig {
+    /// WebSocket address, such as `ws://127.0.0.1:8080/ws`.
+    pub url: String,
+    /// The guest name to ask for. Changes when the name is taken.
+    pub guest_name: String,
+}
+
+/// A message from the server.
+#[derive(Message, Clone, Debug, PartialEq, Eq)]
+pub struct Incoming(pub ServerMsg);
+
+/// A message for the server. Dropped while there is no connection.
+#[derive(Message, Clone, Debug, PartialEq, Eq)]
+pub struct Outgoing(pub ClientMsg);
+
+/// Who we are on the server, once it said welcome.
+#[derive(Resource, Default, Debug, Clone, PartialEq, Eq)]
+pub struct Session {
+    pub user: Option<UserInfo>,
+    /// Names tried after the first one was taken.
+    name_tries: u32,
+}
+
+/// Turns server messages into the plek on screen and player actions into
+/// client messages.
+pub struct NetLogicPlugin;
+
+impl Plugin for NetLogicPlugin {
+    fn build(&self, app: &mut App) {
+        room::register(app);
+        app.add_message::<Incoming>()
+            .add_message::<Outgoing>()
+            .add_message::<TileClicked>()
+            .init_resource::<Session>()
+            .add_systems(
+                Update,
+                (handle_incoming, send_actions)
+                    .chain()
+                    .in_set(room::RoomSystems::Sources),
+            );
+    }
+}
+
+/// [`NetLogicPlugin`] plus the WebSocket connection.
+pub struct NetPlugin;
+
+impl Plugin for NetPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_plugins(NetLogicPlugin)
+            .insert_non_send(Link::default())
+            .add_systems(PreUpdate, pump_socket)
+            .add_systems(PostUpdate, flush_outgoing);
+    }
+}
+
+/// What a server message changes. Public so tests can follow along.
+#[allow(clippy::too_many_arguments)]
+fn handle_incoming(
+    mut incoming: MessageReader<Incoming>,
+    mut config: Option<ResMut<NetConfig>>,
+    mut session: ResMut<Session>,
+    mut current: ResMut<CurrentRoom>,
+    mut status: ResMut<StatusLine>,
+    mut outgoing: MessageWriter<Outgoing>,
+    mut appeared: MessageWriter<AvatarAppeared>,
+    mut stepped: MessageWriter<AvatarStepped>,
+    mut gone: MessageWriter<AvatarGone>,
+    mut said: MessageWriter<ChatSaid>,
+) {
+    for Incoming(msg) in incoming.read() {
+        match msg {
+            ServerMsg::Welcome { user, .. } => {
+                status.0 = format!("Je bent binnen als {}", user.name);
+                session.user = Some(user.clone());
+                outgoing.write(Outgoing(ClientMsg::JoinRoom {
+                    room_id: PLEIN_ID,
+                    password: None,
+                }));
+            }
+            ServerMsg::RoomSnapshot {
+                room,
+                layout,
+                avatars,
+                ..
+            } => {
+                let layout = match RoomLayout::parse(layout) {
+                    Ok(layout) => layout,
+                    Err(err) => {
+                        status.0 = format!("Deze plek kan niet getekend worden ({err}).");
+                        continue;
+                    }
+                };
+                let me = session.user.as_ref().map(|u| u.id);
+                *current = CurrentRoom::new(room.name.clone(), layout);
+                current.own = avatars.iter().find(|a| Some(a.user) == me).map(|a| a.id.0);
+                appeared.write_batch(avatars.iter().map(appeared_from));
+            }
+            ServerMsg::AvatarJoined { avatar } => {
+                appeared.write(appeared_from(avatar));
+            }
+            ServerMsg::AvatarLeft { id } => {
+                gone.write(AvatarGone(id.0));
+            }
+            ServerMsg::AvatarMoves { moves } => {
+                stepped.write_batch(moves.iter().map(|step| AvatarStepped {
+                    id: step.id.0,
+                    to: step.pos,
+                    z: step.z,
+                }));
+            }
+            ServerMsg::ChatMessage { from, text, mode } => {
+                said.write(ChatSaid {
+                    from: from.0,
+                    text: text.clone(),
+                    loud: *mode == ChatMode::Shout,
+                    quiet: matches!(mode, ChatMode::Whisper { .. }),
+                });
+            }
+            // Gestures are drawn from M6 on.
+            ServerMsg::AvatarGesture { .. } | ServerMsg::Pong { .. } => {}
+            ServerMsg::Error { code, message } => {
+                if *code == ErrorCode::BadName
+                    && session.user.is_none()
+                    && session.name_tries < MAX_NAME_TRIES
+                    && let Some(config) = config.as_mut()
+                {
+                    // Most likely the name is taken: try it with a number.
+                    session.name_tries += 1;
+                    config.guest_name = numbered_name(&config.guest_name, session.name_tries);
+                    outgoing.write(Outgoing(hello(&config.guest_name)));
+                }
+                status.0 = message.clone();
+            }
+        }
+    }
+}
+
+fn appeared_from(avatar: &pixelplein_protocol::AvatarState) -> AvatarAppeared {
+    AvatarAppeared {
+        id: avatar.id.0,
+        name: avatar.name.clone(),
+        pos: avatar.pos,
+        z: avatar.z,
+    }
+}
+
+/// Clicks become walks and typed lines become chat, once we are in a plek.
+fn send_actions(
+    mut clicks: MessageReader<TileClicked>,
+    mut typed: MessageReader<ChatTyped>,
+    current: Res<CurrentRoom>,
+    mut outgoing: MessageWriter<Outgoing>,
+) {
+    let in_room = current.own.is_some();
+    if let Some(TileClicked(pos)) = clicks.read().last().copied()
+        && in_room
+    {
+        outgoing.write(Outgoing(ClientMsg::WalkTo { pos }));
+    }
+    for ChatTyped(text) in typed.read() {
+        if in_room {
+            outgoing.write(Outgoing(chat_message(text)));
+        }
+    }
+}
+
+/// A typed line as a chat message. A line that starts with `!` is shouted.
+pub fn chat_message(line: &str) -> ClientMsg {
+    match line.strip_prefix('!') {
+        Some(rest) if !rest.trim().is_empty() => ClientMsg::Chat {
+            text: rest.trim().to_owned(),
+            mode: ChatMode::Shout,
+        },
+        _ => ClientMsg::Chat {
+            text: line.to_owned(),
+            mode: ChatMode::Say,
+        },
+    }
+}
+
+/// The hello message for a guest called `name`.
+pub fn hello(name: &str) -> ClientMsg {
+    ClientMsg::Hello {
+        version: PROTOCOL_VERSION,
+        token: None,
+        guest_name: Some(name.to_owned()),
+    }
+}
+
+/// `wanted` as a name the server accepts: only letters, digits, `_` and
+/// `-`, 3 to 16 of them. Falls back to `fallback`.
+pub fn clean_name(wanted: &str, fallback: &str) -> String {
+    let name: String = wanted
+        .chars()
+        .map(|c| if c == ' ' { '_' } else { c })
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
+        .take(16)
+        .collect();
+    if name.len() >= 3 {
+        name
+    } else {
+        fallback.to_owned()
+    }
+}
+
+/// `name` with `try_no` after it, cut so the result stays within the
+/// server's 16 characters.
+pub fn numbered_name(name: &str, try_no: u32) -> String {
+    let base = name.trim_end_matches(|c: char| c.is_ascii_digit() || c == '_');
+    let base = if base.len() < 3 { "Gast" } else { base };
+    let suffix = format!("_{try_no}");
+    let keep = 16usize.saturating_sub(suffix.len()).min(base.len());
+    format!("{}{suffix}", &base[..keep])
+}
+
+/// Seconds to wait before reconnect attempt `attempt` (counting from 1).
+pub fn retry_delay(attempt: u32) -> f32 {
+    let doublings = attempt.saturating_sub(1).min(8);
+    (FIRST_RETRY_SECONDS * 2f32.powi(doublings as i32)).min(MAX_RETRY_SECONDS)
+}
+
+/// The open (or opening) WebSocket. Not `Send` in the browser, so it lives
+/// in a non-send resource on the main thread.
+#[derive(Default)]
+struct Link {
+    socket: Option<Socket>,
+    /// Failed connections since the last good one.
+    attempts: u32,
+    /// When to try again, in seconds since start-up.
+    retry_at: f64,
+}
+
+struct Socket {
+    sender: WsSender,
+    receiver: WsReceiver,
+    open: bool,
+}
+
+impl Link {
+    fn lost(&mut self, now: f64) {
+        self.socket = None;
+        self.attempts += 1;
+        self.retry_at = now + f64::from(retry_delay(self.attempts));
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn pump_socket(
+    mut link: NonSendMut<Link>,
+    time: Res<Time<Real>>,
+    config: Res<NetConfig>,
+    mut session: ResMut<Session>,
+    mut status: ResMut<StatusLine>,
+    mut current: ResMut<CurrentRoom>,
+    mut incoming: MessageWriter<Incoming>,
+) {
+    let now = time.elapsed_secs_f64();
+    if link.socket.is_none() {
+        if now < link.retry_at {
+            let wait = (link.retry_at - now).ceil();
+            status.0 = format!("Geen verbinding. Opnieuw proberen over {wait} s...");
+            return;
+        }
+        match ewebsock::connect(config.url.clone(), Options::default()) {
+            Ok((sender, receiver)) => {
+                status.0 = "Verbinden met de server...".to_owned();
+                link.socket = Some(Socket {
+                    sender,
+                    receiver,
+                    open: false,
+                });
+            }
+            Err(err) => {
+                warn!("kan niet verbinden met {}: {err}", config.url);
+                link.lost(now);
+                return;
+            }
+        }
+    }
+
+    let mut dropped = false;
+    if let Some(socket) = link.socket.as_mut() {
+        while let Some(event) = socket.receiver.try_recv() {
+            match event {
+                WsEvent::Opened => {
+                    socket.open = true;
+                    socket
+                        .sender
+                        .send(WsMessage::Text(encode(&hello(&config.guest_name))));
+                }
+                WsEvent::Message(WsMessage::Text(text)) => match decode::<ServerMsg>(&text) {
+                    Ok(msg) => {
+                        incoming.write(Incoming(msg));
+                    }
+                    Err(err) => warn!("onbekend bericht van de server: {err}"),
+                },
+                WsEvent::Message(_) => {}
+                WsEvent::Error(err) => {
+                    warn!("verbinding met de server: {err}");
+                    dropped = true;
+                    break;
+                }
+                WsEvent::Closed => {
+                    dropped = true;
+                    break;
+                }
+            }
+        }
+        if !dropped && socket.open {
+            // The connection works: start counting failures afresh.
+            link.attempts = 0;
+        }
+    }
+    if dropped {
+        link.lost(now);
+        session.user = None;
+        session.name_tries = 0;
+        // Keep the plek on screen, but stop sending walks until we are back.
+        current.own = None;
+    }
+}
+
+fn flush_outgoing(mut link: NonSendMut<Link>, mut outgoing: MessageReader<Outgoing>) {
+    let Some(socket) = link.socket.as_mut().filter(|s| s.open) else {
+        outgoing.clear();
+        return;
+    };
+    for Outgoing(msg) in outgoing.read() {
+        socket.sender.send(WsMessage::Text(encode(msg)));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn retries_slow_down_to_a_limit() {
+        assert_eq!(retry_delay(1), 1.0);
+        assert_eq!(retry_delay(2), 2.0);
+        assert_eq!(retry_delay(3), 4.0);
+        assert_eq!(retry_delay(5), MAX_RETRY_SECONDS);
+        assert_eq!(retry_delay(1000), MAX_RETRY_SECONDS);
+    }
+
+    #[test]
+    fn taken_names_get_a_number_and_stay_short() {
+        assert_eq!(numbered_name("Gast1234", 1), "Gast_1");
+        assert_eq!(numbered_name("Mira", 2), "Mira_2");
+        assert_eq!(numbered_name("Mira_2", 3), "Mira_3");
+        let long = numbered_name("Abcdefghijklmnop", 12);
+        assert_eq!(long, "Abcdefghijklm_12");
+        assert!(long.len() <= 16);
+        assert_eq!(numbered_name("ab", 1), "Gast_1");
+    }
+
+    #[test]
+    fn names_are_cleaned() {
+        assert_eq!(clean_name("Mira", "Gast1"), "Mira");
+        assert_eq!(clean_name("Jan Piet!", "Gast1"), "Jan_Piet");
+        assert_eq!(clean_name("é", "Gast1"), "Gast1");
+        assert_eq!(
+            clean_name("abcdefghijklmnopqrst", "Gast1"),
+            "abcdefghijklmnop"
+        );
+    }
+
+    #[test]
+    fn a_bang_shouts() {
+        assert_eq!(
+            chat_message("!hallo daar"),
+            ClientMsg::Chat {
+                text: "hallo daar".to_owned(),
+                mode: ChatMode::Shout
+            }
+        );
+        assert_eq!(
+            chat_message("!"),
+            ClientMsg::Chat {
+                text: "!".to_owned(),
+                mode: ChatMode::Say
+            }
+        );
+        assert_eq!(
+            chat_message("hoi"),
+            ClientMsg::Chat {
+                text: "hoi".to_owned(),
+                mode: ChatMode::Say
+            }
+        );
+    }
+}

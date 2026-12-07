@@ -1,0 +1,343 @@
+//! Online mode, headless: server messages become avatars that glide from
+//! tile to tile, and a client and a bot on a real server see each other
+//! walk and talk.
+
+use std::net::SocketAddr;
+use std::time::{Duration, Instant};
+
+use bevy::prelude::*;
+use bevy::time::TimeUpdateStrategy;
+use pixelplein_bot::Bot;
+use pixelplein_client::avatar::{AvatarMotion, AvatarPlugin, AvatarView, standing_translation};
+use pixelplein_client::chat::{Balloon, ChatPlugin};
+use pixelplein_client::input::TileClicked;
+use pixelplein_client::net::{Incoming, NetConfig, NetLogicPlugin, NetPlugin, Outgoing};
+use pixelplein_client::room::{ChatTyped, CurrentRoom, TICK_SECONDS};
+use pixelplein_protocol::{
+    AvatarId, AvatarState, AvatarStep, ChatMode, ClientMsg, Direction, PLEIN_ID, PROTOCOL_VERSION,
+    RoomInfo, ServerMsg, TilePos, UserId, UserInfo,
+};
+use pixelplein_server::{AppState, RoomTiming, ServerConfig, app_with_state};
+
+const LAYOUT: &str = "\
+xxxxxx
+x00000
+d00000
+x00011
+";
+
+fn avatar(id: u32, user: u64, name: &str, pos: TilePos, z: i16) -> AvatarState {
+    AvatarState {
+        id: AvatarId(id),
+        user: UserId(user),
+        name: name.to_owned(),
+        pos,
+        z,
+        dir: Direction::South,
+        gesture: None,
+    }
+}
+
+/// The net logic and the avatars, without a socket, window or GPU. Each
+/// update advances time by a quarter of a tick.
+fn logic_app() -> App {
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(
+            TICK_SECONDS / 4.0,
+        )))
+        .add_plugins((NetLogicPlugin, AvatarPlugin, ChatPlugin));
+    app.update();
+    app
+}
+
+fn receive(app: &mut App, msg: ServerMsg) {
+    app.world_mut().write_message(Incoming(msg));
+}
+
+fn sent(app: &mut App) -> Vec<ClientMsg> {
+    let messages = app.world().resource::<Messages<Outgoing>>();
+    let mut cursor = messages.get_cursor();
+    cursor.read(messages).map(|m| m.0.clone()).collect()
+}
+
+fn motion_of(app: &mut App, id: u32) -> Option<AvatarMotion> {
+    let mut query = app.world_mut().query::<(&AvatarView, &AvatarMotion)>();
+    query
+        .iter(app.world())
+        .find(|(view, _)| view.id == id)
+        .map(|(_, motion)| *motion)
+}
+
+fn avatar_ids(app: &mut App) -> Vec<u32> {
+    let mut query = app.world_mut().query::<&AvatarView>();
+    let mut ids: Vec<u32> = query.iter(app.world()).map(|v| v.id).collect();
+    ids.sort_unstable();
+    ids
+}
+
+fn balloon_texts(app: &mut App) -> Vec<String> {
+    let mut query = app.world_mut().query_filtered::<&Text2d, With<Balloon>>();
+    query.iter(app.world()).map(|t| t.0.clone()).collect()
+}
+
+/// Welcome and a snapshot with us (avatar 1) and Noor (avatar 2).
+fn enter_room(app: &mut App) {
+    receive(
+        app,
+        ServerMsg::Welcome {
+            user: UserInfo {
+                id: UserId(10),
+                name: "Mira".to_owned(),
+                guest: true,
+            },
+            protocol: PROTOCOL_VERSION,
+        },
+    );
+    app.update();
+    assert!(sent(app).contains(&ClientMsg::JoinRoom {
+        room_id: PLEIN_ID,
+        password: None
+    }));
+    receive(
+        app,
+        ServerMsg::RoomSnapshot {
+            room: RoomInfo {
+                id: PLEIN_ID,
+                name: "Het Plein".to_owned(),
+                description: String::new(),
+                max_users: 10,
+            },
+            layout: LAYOUT.to_owned(),
+            avatars: vec![
+                avatar(1, 10, "Mira", TilePos::new(0, 2), 0),
+                avatar(2, 11, "Noor", TilePos::new(2, 2), 0),
+            ],
+            items: Vec::new(),
+        },
+    );
+    app.update();
+}
+
+#[test]
+fn snapshot_draws_the_plek_and_its_avatars() {
+    let mut app = logic_app();
+    enter_room(&mut app);
+    let current = app.world().resource::<CurrentRoom>();
+    assert_eq!(current.name, "Het Plein");
+    assert_eq!(current.own, Some(1));
+    assert!(current.layout.is_some());
+    assert_eq!(avatar_ids(&mut app), vec![1, 2]);
+
+    // Someone arrives and someone leaves.
+    receive(
+        &mut app,
+        ServerMsg::AvatarJoined {
+            avatar: avatar(3, 12, "Sem", TilePos::new(0, 2), 0),
+        },
+    );
+    receive(&mut app, ServerMsg::AvatarLeft { id: AvatarId(2) });
+    app.update();
+    assert_eq!(avatar_ids(&mut app), vec![1, 3]);
+}
+
+#[test]
+fn avatar_moves_glide_from_tile_to_tile() {
+    let mut app = logic_app();
+    enter_room(&mut app);
+    let start = standing_translation(TilePos::new(2, 2), 0);
+    assert_eq!(motion_of(&mut app, 2).map(|m| m.translation()), Some(start));
+
+    // Noor steps up onto the raised corner: one tile right-down, height 2.
+    let to = TilePos::new(3, 3);
+    receive(
+        &mut app,
+        ServerMsg::AvatarMoves {
+            moves: vec![AvatarStep {
+                id: AvatarId(2),
+                pos: to,
+                z: 2,
+                dir: Direction::SouthEast,
+            }],
+        },
+    );
+    let end = standing_translation(to, 2);
+    // Each update is a quarter of the 500 ms step.
+    for quarter in 1..=4 {
+        app.update();
+        let motion = motion_of(&mut app, 2).expect("Noor is there");
+        let t = quarter as f32 / 4.0;
+        let expected = start.truncate().lerp(end.truncate(), t);
+        assert!(
+            motion.translation().truncate().distance(expected) < 1e-3,
+            "after {quarter}/4: {:?}, expected {expected:?}",
+            motion.translation()
+        );
+        // In front of both tiles while walking, on the new tile after.
+        assert_eq!(motion.translation().z, start.z.max(end.z));
+    }
+    // We did not move.
+    assert_eq!(
+        motion_of(&mut app, 1).map(|m| m.translation()),
+        Some(standing_translation(TilePos::new(0, 2), 0))
+    );
+}
+
+#[test]
+fn chat_becomes_balloons_and_actions_become_messages() {
+    let mut app = logic_app();
+    enter_room(&mut app);
+    receive(
+        &mut app,
+        ServerMsg::ChatMessage {
+            from: AvatarId(2),
+            text: "Hallo!".to_owned(),
+            mode: ChatMode::Say,
+        },
+    );
+    app.update();
+    assert_eq!(balloon_texts(&mut app), vec![" Noor: Hallo! ".to_owned()]);
+
+    app.world_mut()
+        .write_message(ChatTyped("!Hoi Noor".to_owned()));
+    app.world_mut()
+        .write_message(TileClicked(TilePos::new(4, 1)));
+    app.update();
+    let out = sent(&mut app);
+    assert!(out.contains(&ClientMsg::Chat {
+        text: "Hoi Noor".to_owned(),
+        mode: ChatMode::Shout
+    }));
+    assert!(out.contains(&ClientMsg::WalkTo {
+        pos: TilePos::new(4, 1)
+    }));
+
+    // Balloons fade and go after ten seconds (80 updates of 125 ms).
+    for _ in 0..85 {
+        app.update();
+    }
+    assert!(balloon_texts(&mut app).is_empty());
+}
+
+// --- Against a real server ------------------------------------------------
+
+fn start_server(rt: &tokio::runtime::Runtime) -> String {
+    rt.block_on(async {
+        let state = AppState::new(ServerConfig {
+            timing: RoomTiming {
+                tick: Duration::from_millis(50),
+                idle_timeout: Duration::from_secs(60),
+            },
+        });
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind");
+        let addr: SocketAddr = listener.local_addr().expect("local addr");
+        tokio::spawn(axum_serve(listener, state));
+        format!("ws://{addr}/ws")
+    })
+}
+
+async fn axum_serve(listener: tokio::net::TcpListener, state: AppState) {
+    let _ = pixelplein_server::serve_router(listener, app_with_state(state)).await;
+}
+
+/// Runs the client until `done` holds, for at most five seconds.
+fn run_until(app: &mut App, what: &str, mut done: impl FnMut(&mut App) -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !done(app) {
+        assert!(Instant::now() < deadline, "timed out waiting for {what}");
+        app.update();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[test]
+fn client_and_bot_see_each_other_walk_and_talk() {
+    let rt = tokio::runtime::Runtime::new().expect("runtime");
+    let url = start_server(&rt);
+    let mut bot = rt.block_on(async {
+        let mut bot = Bot::login(&url, "Robot").await.expect("bot logs in");
+        bot.join(PLEIN_ID).await.expect("bot joins");
+        bot
+    });
+    let robot = bot.avatar().expect("bot has an avatar").0;
+
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .insert_resource(NetConfig {
+            url: url.clone(),
+            // Taken by the bot: the client must pick another name itself.
+            guest_name: "robot".to_owned(),
+        })
+        .add_plugins((NetPlugin, AvatarPlugin, ChatPlugin));
+
+    run_until(&mut app, "the client in the plek", |app| {
+        app.world().resource::<CurrentRoom>().own.is_some() && avatar_ids(app).len() == 2
+    });
+    let me = app
+        .world()
+        .resource::<CurrentRoom>()
+        .own
+        .expect("own avatar");
+    assert!(avatar_ids(&mut app).contains(&robot));
+    assert_eq!(
+        app.world().resource::<NetConfig>().guest_name,
+        "robot_1",
+        "a taken name gets a number"
+    );
+
+    // The bot talks and walks; the client sees both.
+    let goal = TilePos::new(5, 12);
+    rt.block_on(async {
+        bot.send(&ClientMsg::Chat {
+            text: "hallo mens".to_owned(),
+            mode: ChatMode::Say,
+        })
+        .await
+        .expect("chat");
+        bot.send(&ClientMsg::WalkTo { pos: goal })
+            .await
+            .expect("walk");
+    });
+    run_until(&mut app, "the bot's balloon", |app| {
+        balloon_texts(app)
+            .iter()
+            .any(|t| t.contains("Robot: hallo mens"))
+    });
+    let z = 0;
+    run_until(&mut app, "the bot to arrive", |app| {
+        motion_of(app, robot).is_some_and(|m| m.to == standing_translation(goal, z))
+    });
+
+    // The client talks and walks; the bot sees both.
+    app.world_mut()
+        .write_message(ChatTyped("hallo robot".to_owned()));
+    app.world_mut()
+        .write_message(TileClicked(TilePos::new(3, 13)));
+    for _ in 0..5 {
+        app.update();
+    }
+    rt.block_on(async {
+        bot.expect(Duration::from_secs(5), |m| match m {
+            ServerMsg::ChatMessage { from, text, .. } if from.0 == me && text == "hallo robot" => {
+                Some(())
+            }
+            _ => None,
+        })
+        .await
+        .expect("bot hears the client");
+        bot.expect(Duration::from_secs(5), |m| match m {
+            ServerMsg::AvatarMoves { moves } if moves.iter().any(|s| s.id.0 == me) => Some(()),
+            _ => None,
+        })
+        .await
+        .expect("bot sees the client walk");
+    });
+
+    // The bot leaves; the client sees it go.
+    rt.block_on(bot.close());
+    run_until(&mut app, "the bot to leave", |app| {
+        avatar_ids(app) == vec![me]
+    });
+}

@@ -4,11 +4,11 @@
 use bevy::input::mouse::{AccumulatedMouseScroll, MouseScrollUnit};
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
-use pixelplein_world::tile_to_screen;
+use pixelplein_world::{RoomLayout, tile_to_screen};
 
 use crate::input::{CLICK_SLOP, PressStart};
 use crate::iso::screen_to_world;
-use crate::offline::LocalRoom;
+use crate::room::{self, CurrentRoom};
 
 /// Closest zoom (smaller scale is larger on screen).
 pub const MIN_SCALE: f32 = 0.5;
@@ -24,9 +24,13 @@ pub struct CameraPlugin;
 
 impl Plugin for CameraPlugin {
     fn build(&self, app: &mut App) {
+        room::register(app);
         app.init_resource::<Dragging>()
             .add_systems(Startup, spawn_camera)
-            .add_systems(Update, (pan, zoom));
+            .add_systems(
+                Update,
+                (centre_on_room.in_set(room::RoomSystems::Views), pan, zoom),
+            );
     }
 }
 
@@ -38,9 +42,9 @@ struct Dragging {
 }
 
 /// Centre of the room's floor in world space.
-pub fn room_centre(local: &LocalRoom) -> Vec2 {
+pub fn room_centre(layout: &RoomLayout) -> Vec2 {
     let mut bounds: Option<Rect> = None;
-    for (pos, z) in local.room.layout().tiles() {
+    for (pos, z) in layout.tiles() {
         let p = screen_to_world(tile_to_screen(pos, z));
         bounds = Some(match bounds {
             Some(rect) => rect.union_point(p),
@@ -50,10 +54,23 @@ pub fn room_centre(local: &LocalRoom) -> Vec2 {
     bounds.map_or(Vec2::ZERO, |rect| rect.center())
 }
 
-fn spawn_camera(mut commands: Commands, local: Res<LocalRoom>) {
+fn spawn_camera(mut commands: Commands) {
+    commands.spawn(Camera2d);
+}
+
+/// Centres the camera on a plek when it appears.
+fn centre_on_room(current: Res<CurrentRoom>, mut cameras: Query<&mut Transform, With<Camera2d>>) {
+    if !current.is_changed() {
+        return;
+    }
+    let Some(layout) = &current.layout else {
+        return;
+    };
     // A little above the floor's centre, so the walls fit as well.
-    let centre = room_centre(&local) + Vec2::new(0.0, 24.0);
-    commands.spawn((Camera2d, Transform::from_translation(centre.extend(0.0))));
+    let centre = room_centre(layout) + Vec2::new(0.0, 24.0);
+    for mut transform in &mut cameras {
+        transform.translation = centre.extend(transform.translation.z);
+    }
 }
 
 fn pan(

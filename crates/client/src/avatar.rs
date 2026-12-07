@@ -1,25 +1,34 @@
-//! The avatar: a round "marble" figure (design 2.2) with an egg-shaped
-//! body, a round head, two dot eyes and short arms. It glides from tile to
-//! tile in [`TICK_SECONDS`] and bobs once per step; there is no frame
-//! animation.
+//! The avatars: round "marble" figures (design 2.2) with an egg-shaped
+//! body, a round head, two dot eyes, short arms and a name label. They
+//! appear on [`AvatarAppeared`], glide from tile to tile in
+//! [`TICK_SECONDS`] on [`AvatarStepped`] and bob once per step; there is no
+//! frame animation.
 
 use bevy::prelude::*;
 use pixelplein_world::TilePos;
 
 use crate::iso::{layer, tile_translation};
-use crate::offline::{AvatarStepped, LocalRoom, TICK_SECONDS};
 use crate::palette;
+use crate::room::{self, AvatarAppeared, AvatarGone, AvatarStepped, CurrentRoom, TICK_SECONDS};
 
 /// How high the avatar bobs during a step, in pixels.
 const BOB_HEIGHT: f32 = 4.0;
 /// How far the eyes move sideways to look where the avatar walks.
 const LOOK_OFFSET: f32 = 3.0;
+/// Height of the name label's baseline above the avatar's feet.
+pub const LABEL_HEIGHT: f32 = 52.0;
+/// Height of the top of the head above the avatar's feet.
+pub const HEAD_TOP: f32 = 47.0;
 
 /// An avatar on screen, for the avatar with this id in the room.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AvatarView {
     pub id: u32,
 }
+
+/// The avatar's name, for chat balloons.
+#[derive(Component, Debug, Clone, PartialEq, Eq)]
+pub struct AvatarName(pub String);
 
 /// The step the avatar is drawing: from one translation to the next.
 #[derive(Component, Debug, Clone, Copy, PartialEq)]
@@ -70,14 +79,42 @@ struct Eye {
     rest_x: f32,
 }
 
-/// Spawns the avatars of the room and moves them on [`AvatarStepped`].
+/// The name label above an avatar.
+#[derive(Component)]
+pub struct NameLabel;
+
+/// Meshes and materials shared by all avatars.
+#[derive(Resource)]
+struct AvatarLook {
+    bodies: Vec<Handle<ColorMaterial>>,
+    skin: Handle<ColorMaterial>,
+    ink: Handle<ColorMaterial>,
+    shadow: Handle<ColorMaterial>,
+    body_mesh: Handle<Mesh>,
+    head_mesh: Handle<Mesh>,
+    eye_mesh: Handle<Mesh>,
+    arm_mesh: Handle<Mesh>,
+    shadow_mesh: Handle<Mesh>,
+}
+
+/// Spawns and removes avatars and moves them on [`AvatarStepped`].
 pub struct AvatarPlugin;
 
 impl Plugin for AvatarPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<AvatarStepped>()
-            .add_systems(Startup, spawn_avatars)
-            .add_systems(Update, (start_steps, animate).chain());
+        room::register(app);
+        app.add_systems(Startup, load_look).add_systems(
+            Update,
+            (
+                clear_on_new_room,
+                spawn_avatars,
+                remove_avatars,
+                start_steps,
+                animate,
+            )
+                .chain()
+                .in_set(room::RoomSystems::Views),
+        );
     }
 }
 
@@ -86,72 +123,143 @@ pub fn standing_translation(pos: TilePos, z: pixelplein_world::Height) -> Vec3 {
     tile_translation(pos, z, layer::AVATAR)
 }
 
+fn load_look(
+    mut commands: Commands,
+    meshes: Option<ResMut<Assets<Mesh>>>,
+    materials: Option<ResMut<Assets<ColorMaterial>>>,
+) {
+    // Headless tests run without assets: avatars are then positions only.
+    let (Some(mut meshes), Some(mut materials)) = (meshes, materials) else {
+        return;
+    };
+    commands.insert_resource(AvatarLook {
+        bodies: palette::AVATAR_BODIES
+            .iter()
+            .map(|&color| materials.add(color))
+            .collect(),
+        skin: materials.add(palette::AVATAR_SKIN),
+        ink: materials.add(palette::INK),
+        shadow: materials.add(ColorMaterial {
+            color: palette::SHADOW,
+            alpha_mode: bevy::sprite_render::AlphaMode2d::Blend,
+            ..default()
+        }),
+        body_mesh: meshes.add(Ellipse::new(12.0, 15.0)),
+        head_mesh: meshes.add(Circle::new(10.0)),
+        eye_mesh: meshes.add(Ellipse::new(1.6, 2.4)),
+        arm_mesh: meshes.add(Ellipse::new(3.5, 6.0)),
+        shadow_mesh: meshes.add(Ellipse::new(14.0, 5.0)),
+    });
+}
+
+/// A new plek starts without avatars; the new plek's own arrive as
+/// [`AvatarAppeared`].
+fn clear_on_new_room(
+    mut commands: Commands,
+    current: Res<CurrentRoom>,
+    avatars: Query<Entity, With<AvatarView>>,
+) {
+    if current.is_changed() {
+        for avatar in &avatars {
+            commands.entity(avatar).despawn();
+        }
+    }
+}
+
 fn spawn_avatars(
     mut commands: Commands,
-    local: Res<LocalRoom>,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<ColorMaterial>>,
+    mut appeared: MessageReader<AvatarAppeared>,
+    current: Res<CurrentRoom>,
+    look: Option<Res<AvatarLook>>,
+    existing: Query<(Entity, &AvatarView)>,
 ) {
-    let body = materials.add(palette::AVATAR_BODY);
-    let skin = materials.add(palette::AVATAR_SKIN);
-    let ink = materials.add(palette::INK);
-    let shadow = materials.add(ColorMaterial {
-        color: palette::SHADOW,
-        alpha_mode: bevy::sprite_render::AlphaMode2d::Blend,
-        ..default()
-    });
-    let body_mesh = meshes.add(Ellipse::new(12.0, 15.0));
-    let head_mesh = meshes.add(Circle::new(10.0));
-    let eye_mesh = meshes.add(Ellipse::new(1.6, 2.4));
-    let arm_mesh = meshes.add(Ellipse::new(3.5, 6.0));
-    let shadow_mesh = meshes.add(Ellipse::new(14.0, 5.0));
+    for avatar in appeared.read() {
+        // Seen twice (a reconnect, say): draw it once.
+        for (entity, view) in &existing {
+            if view.id == avatar.id {
+                commands.entity(entity).despawn();
+            }
+        }
+        let at = standing_translation(avatar.pos, avatar.z);
+        let mut root = commands.spawn((
+            AvatarView { id: avatar.id },
+            AvatarName(avatar.name.clone()),
+            AvatarMotion::idle(at),
+            Transform::from_translation(at),
+            Visibility::default(),
+        ));
+        let own = current.own == Some(avatar.id);
+        root.with_children(|root| {
+            root.spawn((
+                NameLabel,
+                Text2d::new(avatar.name.clone()),
+                TextFont::from_font_size(12.0),
+                TextColor(if own {
+                    palette::ACCENT_DARK
+                } else {
+                    palette::INK
+                }),
+                bevy::sprite::Anchor::BOTTOM_CENTER,
+                Transform::from_xyz(0.0, LABEL_HEIGHT, 0.06),
+            ));
+        });
+        // Without the shared look (in headless tests) the avatar is only a
+        // position and a label.
+        let Some(look) = &look else {
+            continue;
+        };
+        let body = look.bodies[avatar.id as usize % look.bodies.len()].clone();
+        root.with_children(|root| {
+            root.spawn((
+                Mesh2d(look.shadow_mesh.clone()),
+                MeshMaterial2d(look.shadow.clone()),
+                Transform::from_xyz(0.0, 0.0, 0.01),
+            ));
+            root.spawn((Figure, Transform::default(), Visibility::default()))
+                .with_children(|figure| {
+                    for side in [-1.0, 1.0] {
+                        figure.spawn((
+                            Mesh2d(look.arm_mesh.clone()),
+                            MeshMaterial2d(look.skin.clone()),
+                            Transform::from_xyz(side * 11.5, 14.0, 0.02)
+                                .with_rotation(Quat::from_rotation_z(side * 0.45)),
+                        ));
+                    }
+                    figure.spawn((
+                        Mesh2d(look.body_mesh.clone()),
+                        MeshMaterial2d(body),
+                        Transform::from_xyz(0.0, 17.0, 0.03),
+                    ));
+                    figure.spawn((
+                        Mesh2d(look.head_mesh.clone()),
+                        MeshMaterial2d(look.skin.clone()),
+                        Transform::from_xyz(0.0, 37.0, 0.04),
+                    ));
+                    for side in [-1.0, 1.0] {
+                        let rest_x = side * 3.5;
+                        figure.spawn((
+                            Eye { rest_x },
+                            Mesh2d(look.eye_mesh.clone()),
+                            MeshMaterial2d(look.ink.clone()),
+                            Transform::from_xyz(rest_x, 38.0, 0.05),
+                        ));
+                    }
+                });
+        });
+    }
+}
 
-    for (id, avatar) in local.room.avatars() {
-        let at = standing_translation(avatar.pos(), avatar.z());
-        commands
-            .spawn((
-                AvatarView { id },
-                AvatarMotion::idle(at),
-                Transform::from_translation(at),
-                Visibility::default(),
-            ))
-            .with_children(|root| {
-                root.spawn((
-                    Mesh2d(shadow_mesh.clone()),
-                    MeshMaterial2d(shadow.clone()),
-                    Transform::from_xyz(0.0, 0.0, 0.01),
-                ));
-                root.spawn((Figure, Transform::default(), Visibility::default()))
-                    .with_children(|figure| {
-                        for side in [-1.0, 1.0] {
-                            figure.spawn((
-                                Mesh2d(arm_mesh.clone()),
-                                MeshMaterial2d(skin.clone()),
-                                Transform::from_xyz(side * 11.5, 14.0, 0.02)
-                                    .with_rotation(Quat::from_rotation_z(side * 0.45)),
-                            ));
-                        }
-                        figure.spawn((
-                            Mesh2d(body_mesh.clone()),
-                            MeshMaterial2d(body.clone()),
-                            Transform::from_xyz(0.0, 17.0, 0.03),
-                        ));
-                        figure.spawn((
-                            Mesh2d(head_mesh.clone()),
-                            MeshMaterial2d(skin.clone()),
-                            Transform::from_xyz(0.0, 37.0, 0.04),
-                        ));
-                        for side in [-1.0, 1.0] {
-                            let rest_x = side * 3.5;
-                            figure.spawn((
-                                Eye { rest_x },
-                                Mesh2d(eye_mesh.clone()),
-                                MeshMaterial2d(ink.clone()),
-                                Transform::from_xyz(rest_x, 38.0, 0.05),
-                            ));
-                        }
-                    });
-            });
+fn remove_avatars(
+    mut commands: Commands,
+    mut gone: MessageReader<AvatarGone>,
+    avatars: Query<(Entity, &AvatarView)>,
+) {
+    for AvatarGone(id) in gone.read() {
+        for (entity, view) in &avatars {
+            if view.id == *id {
+                commands.entity(entity).despawn();
+            }
+        }
     }
 }
 
@@ -159,7 +267,7 @@ fn start_steps(
     mut stepped: MessageReader<AvatarStepped>,
     mut avatars: Query<(&AvatarView, &mut AvatarMotion)>,
 ) {
-    for AvatarStepped(step) in stepped.read() {
+    for step in stepped.read() {
         for (view, mut motion) in &mut avatars {
             if view.id == step.id {
                 let from = motion.translation();

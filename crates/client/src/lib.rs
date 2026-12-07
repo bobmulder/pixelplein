@@ -1,52 +1,160 @@
 //! Pixelplein game client.
 //!
-//! Since milestone M4 the client draws a plek in 2:1 isometry and lets the
-//! player walk around it by clicking tiles. It runs in offline mode: a
-//! local [`pixelplein_world::Room`] stands in for the server (design 3.7).
-//! Networking follows in M5.
+//! The client draws a plek in 2:1 isometry. Online (the default) it joins
+//! the Plein on a Pixelplein server: you see the others walk and talk, and
+//! click to walk and type to talk yourself. Offline (`--offline`, or
+//! `?offline` in the browser) a local [`pixelplein_world::Room`] stands in
+//! for the server (design 3.7).
 //!
 //! | Plugin | Task |
 //! |---|---|
 //! | [`render::IsoRenderPlugin`] | Floor, walls, door and hover marker as meshes. |
-//! | [`avatar::AvatarPlugin`] | The avatar, gliding from tile to tile. |
+//! | [`avatar::AvatarPlugin`] | Avatars with name labels, gliding from tile to tile. |
 //! | [`camera::CameraPlugin`] | Drag to pan, scroll to zoom. |
 //! | [`input::InputPlugin`] | Cursor to tile, clicks on tiles. |
+//! | [`chat::ChatPlugin`] | Chat bar and balloons. |
+//! | [`hud::HudPlugin`] | Status line: connection, plek, who is there. |
+//! | [`net::NetPlugin`] | The connection to the server, with reconnecting. |
 //! | [`offline::OfflinePlugin`] | The local room: route on click, tick every 500 ms. |
 
 use bevy::prelude::*;
 
 pub mod avatar;
 pub mod camera;
+pub mod chat;
+pub mod hud;
 pub mod input;
 pub mod iso;
+pub mod net;
 pub mod offline;
 pub mod palette;
 pub mod render;
+pub mod room;
 pub mod shape;
+
+use net::{NetConfig, clean_name};
 
 pub use palette::BACKGROUND;
 
 /// Title of the native window.
 pub const WINDOW_TITLE: &str = "Pixelplein";
 
+/// Server the native client connects to when no `--server` is given.
+pub const DEFAULT_SERVER: &str = "ws://127.0.0.1:8080/ws";
+
+/// Online with a server, or offline with a local room.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Mode {
+    Offline,
+    Online(NetConfig),
+}
+
+impl Mode {
+    /// From command-line arguments: `--offline`, `--server <ws-url>`,
+    /// `--naam <naam>`.
+    pub fn from_args(args: impl IntoIterator<Item = String>) -> Self {
+        let mut args = args.into_iter();
+        let mut url = DEFAULT_SERVER.to_owned();
+        let mut name = None;
+        while let Some(arg) = args.next() {
+            match arg.as_str() {
+                "--offline" => return Self::Offline,
+                "--server" => url = args.next().unwrap_or(url),
+                "--naam" | "--name" => name = args.next(),
+                other => warn!("onbekende optie {other}"),
+            }
+        }
+        Self::online(url, name.as_deref())
+    }
+
+    /// From the query string of a page address, such as
+    /// `?naam=Mira&server=ws://example.org/ws` or `?offline`.
+    /// `default_url` is used when there is no `server`.
+    pub fn from_query(query: &str, default_url: &str) -> Self {
+        let mut url = default_url.to_owned();
+        let mut name = None;
+        for pair in query.trim_start_matches('?').split('&') {
+            let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
+            match key {
+                "offline" => return Self::Offline,
+                "server" => url = value.to_owned(),
+                "naam" | "name" => name = Some(value.to_owned()),
+                _ => {}
+            }
+        }
+        Self::online(url, name.as_deref())
+    }
+
+    fn online(url: String, name: Option<&str>) -> Self {
+        let fallback = random_guest_name();
+        let guest_name = name.map_or_else(|| fallback.clone(), |n| clean_name(n, &fallback));
+        Self::Online(NetConfig { url, guest_name })
+    }
+
+    /// In the browser: from the page's address. The server is the one
+    /// that served the page, at `/ws`.
+    #[cfg(target_arch = "wasm32")]
+    pub fn from_page() -> Self {
+        let Some(location) = web_sys::window().map(|w| w.location()) else {
+            return Self::Offline;
+        };
+        let secure = location.protocol().is_ok_and(|p| p == "https:");
+        let host = location.host().unwrap_or_default();
+        let scheme = if secure { "wss" } else { "ws" };
+        let default_url = format!("{scheme}://{host}/ws");
+        Self::from_query(&location.search().unwrap_or_default(), &default_url)
+    }
+}
+
+/// A guest name such as `Gast4821`.
+pub fn random_guest_name() -> String {
+    format!("Gast{:04}", random_below(10_000))
+}
+
+#[cfg(target_arch = "wasm32")]
+fn random_below(n: u32) -> u32 {
+    (js_sys::Math::random() * f64::from(n)) as u32 % n
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn random_below(n: u32) -> u32 {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.subsec_nanos());
+    nanos % n
+}
+
 /// Everything that makes up the game, without window or renderer set-up,
 /// so tests can run it headless next to their own plugins.
-pub struct PixelpleinPlugin;
+pub struct PixelpleinPlugin {
+    pub mode: Mode,
+}
 
 impl Plugin for PixelpleinPlugin {
     fn build(&self, app: &mut App) {
         app.insert_resource(ClearColor(BACKGROUND)).add_plugins((
-            offline::OfflinePlugin,
             input::InputPlugin,
             camera::CameraPlugin,
             render::IsoRenderPlugin,
             avatar::AvatarPlugin,
+            chat::ChatPlugin,
+            chat::ChatBarPlugin,
+            hud::HudPlugin,
         ));
+        match &self.mode {
+            Mode::Offline => {
+                app.add_plugins(offline::OfflinePlugin);
+            }
+            Mode::Online(config) => {
+                app.insert_resource(config.clone())
+                    .add_plugins(net::NetPlugin);
+            }
+        }
     }
 }
 
 /// Builds the full client app with window and renderer.
-pub fn app() -> App {
+pub fn app(mode: Mode) -> App {
     let mut app = App::new();
     app.add_plugins(DefaultPlugins.set(WindowPlugin {
         primary_window: Some(Window {
@@ -59,6 +167,46 @@ pub fn app() -> App {
         }),
         ..default()
     }))
-    .add_plugins(PixelpleinPlugin);
+    .add_plugins(PixelpleinPlugin { mode });
     app
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn online(url: &str, name: &str) -> Mode {
+        Mode::Online(NetConfig {
+            url: url.to_owned(),
+            guest_name: name.to_owned(),
+        })
+    }
+
+    #[test]
+    fn mode_from_args() {
+        let args = |a: &[&str]| a.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+        assert_eq!(Mode::from_args(args(&["--offline"])), Mode::Offline);
+        assert_eq!(
+            Mode::from_args(args(&["--server", "ws://example.org/ws", "--naam", "Mira"])),
+            online("ws://example.org/ws", "Mira")
+        );
+        match Mode::from_args(args(&[])) {
+            Mode::Online(config) => {
+                assert_eq!(config.url, DEFAULT_SERVER);
+                assert!(config.guest_name.starts_with("Gast"));
+            }
+            Mode::Offline => panic!("online is the default"),
+        }
+    }
+
+    #[test]
+    fn mode_from_query() {
+        let page = "ws://localhost:8080/ws";
+        assert_eq!(Mode::from_query("?offline", page), Mode::Offline);
+        assert_eq!(Mode::from_query("?naam=Mira", page), online(page, "Mira"));
+        assert_eq!(
+            Mode::from_query("?server=ws://x/ws&naam=Jan%20", page),
+            online("ws://x/ws", "Jan20")
+        );
+    }
 }

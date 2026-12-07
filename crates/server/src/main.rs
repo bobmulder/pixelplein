@@ -17,7 +17,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         listener.local_addr()?
     );
 
-    pixelplein_server::serve(listener).await?;
+    let web_dir = pixelplein_server::web_dir();
+    if web_dir.join("index.html").is_file() {
+        tracing::info!("browserclient uit {}", web_dir.display());
+    } else {
+        tracing::warn!(
+            "geen browserclient in {}; bouw hem met `trunk build --release`",
+            web_dir.display()
+        );
+    }
+    pixelplein_server::serve(listener, &web_dir).await?;
     tracing::info!("Pixelplein-server gestopt");
     Ok(())
 }

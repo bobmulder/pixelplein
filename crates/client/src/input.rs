@@ -9,7 +9,7 @@ use bevy::window::PrimaryWindow;
 use pixelplein_world::TilePos;
 
 use crate::iso::world_to_screen;
-use crate::offline::LocalRoom;
+use crate::room::{self, CurrentRoom};
 
 /// How far, in logical pixels, the pointer may move between press and
 /// release for it to still count as a click.
@@ -32,6 +32,7 @@ pub struct InputPlugin;
 
 impl Plugin for InputPlugin {
     fn build(&self, app: &mut App) {
+        room::register(app);
         app.init_resource::<HoveredTile>()
             .init_resource::<PressStart>()
             .add_message::<TileClicked>()
@@ -69,7 +70,7 @@ fn cursor_world(window: &Window, camera: (&GlobalTransform, &Projection)) -> Opt
 fn hover_tile(
     windows: Query<&Window, With<PrimaryWindow>>,
     cameras: Query<(&GlobalTransform, &Projection), With<Camera2d>>,
-    local: Res<LocalRoom>,
+    current: Res<CurrentRoom>,
     mut hovered: ResMut<HoveredTile>,
 ) {
     let tile = windows
@@ -77,7 +78,7 @@ fn hover_tile(
         .ok()
         .zip(cameras.single().ok())
         .and_then(|(window, camera)| cursor_world(window, camera))
-        .and_then(|world| local.room.layout().pick(world_to_screen(world)));
+        .and_then(|world| current.layout.as_ref()?.pick(world_to_screen(world)));
     hovered.set_if_neq(HoveredTile(tile));
 }
 

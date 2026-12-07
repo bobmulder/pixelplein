@@ -1,7 +1,7 @@
 //! Offline mode: the client runs its own [`Room`] without a server (design
 //! 3.7). A click on a tile plans a route with the world crate's A*, and the
 //! room moves the avatar one tile every [`TICK_SECONDS`], just like the
-//! server will.
+//! server does. Start it with `--offline` (native) or `?offline` (browser).
 
 use std::time::Duration;
 
@@ -9,9 +9,9 @@ use bevy::prelude::*;
 use pixelplein_world::{Room, RoomLayout, Step, TilePos};
 
 use crate::input::TileClicked;
+use crate::room::{self, AvatarAppeared, AvatarStepped, ChatSaid, ChatTyped, CurrentRoom};
 
-/// Seconds between two room ticks, the same as on the server.
-pub const TICK_SECONDS: f32 = 0.5;
+pub use crate::room::TICK_SECONDS;
 
 /// Id of the player's own avatar in the local room.
 pub const PLAYER: u32 = 1;
@@ -56,10 +56,8 @@ impl LocalRoom {
     }
 }
 
-/// One avatar moved one tile. Sent by the offline room now, by the network
-/// layer in M5.
-#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
-pub struct AvatarStepped(pub Step<u32>);
+/// Name of the player in the offline room.
+pub const PLAYER_NAME: &str = "Jij";
 
 #[derive(Resource)]
 struct RoomTick(Timer);
@@ -72,13 +70,47 @@ impl Plugin for OfflinePlugin {
         if !app.world().contains_resource::<LocalRoom>() {
             app.insert_resource(LocalRoom::demo());
         }
+        room::register(app);
         app.add_message::<TileClicked>()
-            .add_message::<AvatarStepped>()
             .insert_resource(RoomTick(Timer::from_seconds(
                 TICK_SECONDS,
                 TimerMode::Repeating,
             )))
-            .add_systems(Update, (walk_on_click, tick_room).chain());
+            .add_systems(PreStartup, show_room)
+            .add_systems(
+                Update,
+                ((walk_on_click, tick_room).chain(), echo_chat).in_set(room::RoomSystems::Sources),
+            );
+    }
+}
+
+/// Puts the local room on screen with the player in it.
+fn show_room(
+    local: Res<LocalRoom>,
+    mut current: ResMut<CurrentRoom>,
+    mut appeared: MessageWriter<AvatarAppeared>,
+) {
+    *current = CurrentRoom::new("Proefplek", local.room.layout().clone());
+    current.own = Some(PLAYER);
+    for (id, avatar) in local.room.avatars() {
+        appeared.write(AvatarAppeared {
+            id,
+            name: PLAYER_NAME.to_owned(),
+            pos: avatar.pos(),
+            z: avatar.z(),
+        });
+    }
+}
+
+/// Without a server, the player's chat appears straight away.
+fn echo_chat(mut typed: MessageReader<ChatTyped>, mut said: MessageWriter<ChatSaid>) {
+    for ChatTyped(text) in typed.read() {
+        said.write(ChatSaid {
+            from: PLAYER,
+            text: text.clone(),
+            loud: false,
+            quiet: false,
+        });
     }
 }
 
@@ -114,7 +146,17 @@ fn tick_room(
 ) {
     tick.0.tick(time.delta());
     for _ in 0..tick.0.times_finished_this_tick() {
-        stepped.write_batch(local.room.tick().into_iter().map(AvatarStepped));
+        stepped.write_batch(
+            local
+                .room
+                .tick()
+                .into_iter()
+                .map(|step: Step<u32>| AvatarStepped {
+                    id: step.id,
+                    to: step.to,
+                    z: step.z,
+                }),
+        );
     }
 }
 

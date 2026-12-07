@@ -6,3 +6,9 @@ dist = "dist"
 [serve]
 addresses = ["127.0.0.1"]
 port = 8081
+
+# `trunk serve` passes the game connection on to a server on port 8080, so
+# the page at :8081 plays online just like the one the server serves itself.
+[[proxy]]
+backend = "ws://127.0.0.1:8080/ws"
+ws = true

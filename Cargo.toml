@@ -13,10 +13,15 @@ publish = false
 [workspace.dependencies]
 pixelplein-bot = { path = "crates/bot" }
 pixelplein-protocol = { path = "crates/protocol" }
+pixelplein-server = { path = "crates/server" }
 pixelplein-world = { path = "crates/world" }
 
 axum = "0.8"
 dashmap = "6"
+ewebsock = "0.8"
+js-sys = "0.3"
+tower-http = { version = "0.7", features = ["fs"] }
+web-sys = "0.3"
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 insta = "1"
 bevy = { version = "0.20", default-features = false }
