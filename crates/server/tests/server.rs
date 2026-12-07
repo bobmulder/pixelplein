@@ -8,9 +8,10 @@ use pixelplein_bot::load::{self, LoadConfig};
 use pixelplein_bot::{Bot, BotError, DEFAULT_TIMEOUT};
 use pixelplein_protocol::{
     Appearance, AvatarId, BODY_COLOURS, ChatMode, ClientMsg, ErrorCode, Eyes, GestureKind, Hat,
-    MAX_CHAT_CHARS, PROTOCOL_VERSION, Pattern, RoomId, SKIN_TONES, ServerMsg, TilePos,
+    ItemId, ItemState, MAX_CHAT_CHARS, PROTOCOL_VERSION, Pattern, RoomId, SKIN_TONES, ServerMsg,
+    TilePos,
 };
-use pixelplein_server::plein::PLEIN_ID;
+use pixelplein_server::plein::{PLEIN_ID, PROEFPLEK_ID, PROEFPLEK_SPUL};
 use pixelplein_server::{AppState, RoomTiming, ServerConfig, app_with_state};
 use tokio::net::TcpListener;
 
@@ -522,4 +523,213 @@ async fn fifty_bots_walk_and_talk_without_errors() {
     .await;
     assert!(report.passed(), "{:#?}", report.errors);
     assert_eq!(report.joined, 50);
+}
+
+async fn in_proefplek(url: &str, name: &str) -> Result<(Bot, AvatarId), BotError> {
+    let mut bot = Bot::login(url, name).await?;
+    bot.join(PROEFPLEK_ID).await?;
+    let id = bot.avatar().ok_or(BotError::Timeout)?;
+    Ok((bot, id))
+}
+
+async fn expect_placed(bot: &mut Bot, def: &str, pos: TilePos) -> Result<ItemState, BotError> {
+    bot.expect(DEFAULT_TIMEOUT, |m| match m {
+        ServerMsg::ItemPlaced { item } if item.def == def && item.pos == pos => Some(item.clone()),
+        _ => None,
+    })
+    .await
+}
+
+async fn expect_moved(bot: &mut Bot, id: ItemId) -> Result<ItemState, BotError> {
+    bot.expect(DEFAULT_TIMEOUT, |m| match m {
+        ServerMsg::ItemMoved { item } if item.id == id => Some(item.clone()),
+        _ => None,
+    })
+    .await
+}
+
+#[tokio::test]
+async fn placing_moving_and_picking_up_reach_every_bot() -> TestResult {
+    let (url, _) = start_server(fast()).await;
+    let (mut a, _) = in_proefplek(&url, "Anna").await?;
+    let mut b = Bot::login(&url, "Bram").await?;
+    let first = b.join(PROEFPLEK_ID).await?;
+    assert!(first.may_build);
+    assert_eq!(first.items.len(), PROEFPLEK_SPUL.len());
+    let (mut c, _) = in_proefplek(&url, "Cato").await?;
+
+    a.send(&ClientMsg::PlaceItem {
+        def: "bord".into(),
+        pos: TilePos::new(2, 7),
+        rot: 0,
+    })
+    .await?;
+    let mut id = None;
+    for bot in [&mut a, &mut b, &mut c] {
+        let item = expect_placed(bot, "bord", TilePos::new(2, 7)).await?;
+        assert_eq!((item.z, item.rot), (0, 0));
+        id = Some(item.id);
+    }
+    let id = id.ok_or(BotError::Timeout)?;
+
+    b.send(&ClientMsg::MoveItem {
+        id,
+        pos: TilePos::new(8, 8),
+        rot: 4,
+    })
+    .await?;
+    for bot in [&mut a, &mut b, &mut c] {
+        let item = expect_moved(bot, id).await?;
+        assert_eq!((item.pos, item.rot), (TilePos::new(8, 8), 4));
+    }
+
+    c.send(&ClientMsg::RotateItem { id }).await?;
+    for bot in [&mut a, &mut b, &mut c] {
+        let item = expect_moved(bot, id).await?;
+        assert_eq!((item.pos, item.rot), (TilePos::new(8, 8), 6));
+    }
+
+    // Stacking: a lamp on the table stands on top of it.
+    a.send(&ClientMsg::PlaceItem {
+        def: "lamp".into(),
+        pos: TilePos::new(6, 6),
+        rot: 0,
+    })
+    .await?;
+    let lamp = expect_placed(&mut c, "lamp", TilePos::new(6, 6)).await?;
+    assert_eq!(lamp.z, 3, "on top of the table");
+
+    // A latecomer sees everything as it is now.
+    let mut d = Bot::login(&url, "Dirk").await?;
+    let snapshot = d.join(PROEFPLEK_ID).await?;
+    assert_eq!(snapshot.items.len(), PROEFPLEK_SPUL.len() + 2);
+    assert!(snapshot.items.iter().any(|i| i.id == id && i.rot == 6));
+
+    a.send(&ClientMsg::PickupItem { id }).await?;
+    for bot in [&mut a, &mut b, &mut c, &mut d] {
+        bot.expect(DEFAULT_TIMEOUT, |m| match m {
+            ServerMsg::ItemRemoved { id: gone } if *gone == id => Some(()),
+            _ => None,
+        })
+        .await?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn bad_placements_and_the_plein_are_refused() -> TestResult {
+    let (url, _) = start_server(fast()).await;
+    let (mut plein, _) = joined(&url, "Anna").await?;
+    plein
+        .send(&ClientMsg::PlaceItem {
+            def: "stoel".into(),
+            pos: TilePos::new(3, 5),
+            rot: 0,
+        })
+        .await?;
+    plein.expect_error(ErrorCode::NoRights).await?;
+
+    let (mut a, _) = in_proefplek(&url, "Bram").await?;
+    for (def, pos, rot) in [
+        ("stoel", TilePos::new(0, 5), 0), // the door
+        ("raket", TilePos::new(3, 3), 0), // not in the catalogue
+        ("stoel", TilePos::new(3, 3), 1), // odd rotation
+        ("kast", TilePos::new(9, 8), 0),  // sticks out of the room
+        ("stoel", TilePos::new(5, 5), 0), // on the table: allowed
+        ("kruk", TilePos::new(5, 5), 0),  // on that chair: chairs take nothing
+    ] {
+        a.send(&ClientMsg::PlaceItem {
+            def: def.into(),
+            pos,
+            rot,
+        })
+        .await?;
+        if def == "stoel" && pos == TilePos::new(5, 5) {
+            expect_placed(&mut a, def, pos).await?;
+        } else {
+            a.expect_error(ErrorCode::BadPlacement).await?;
+        }
+    }
+    // Something stands on the table now, so it cannot be picked up.
+    let snapshot = Bot::login(&url, "Cato").await?.join(PROEFPLEK_ID).await?;
+    let table = snapshot
+        .items
+        .iter()
+        .find(|i| i.def == "tafel")
+        .ok_or(BotError::Timeout)?;
+    a.send(&ClientMsg::PickupItem { id: table.id }).await?;
+    a.expect_error(ErrorCode::BadPlacement).await?;
+    a.send(&ClientMsg::PickupItem { id: ItemId(9999) }).await?;
+    a.expect_error(ErrorCode::BadPlacement).await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn bots_walk_around_spul_and_sit_on_chairs() -> TestResult {
+    let (url, _) = start_server(fast()).await;
+    let (mut a, me) = in_proefplek(&url, "Anna").await?;
+    let (mut b, _) = in_proefplek(&url, "Bram").await?;
+
+    // A wall across the way from the door.
+    a.send(&ClientMsg::PlaceItem {
+        def: "wand".into(),
+        pos: TilePos::new(2, 4),
+        rot: 2,
+    })
+    .await?;
+    let wall = expect_placed(&mut a, "wand", TilePos::new(2, 4)).await?;
+    let blocked = [TilePos::new(2, 4), TilePos::new(2, 5)];
+    assert_eq!(wall.rot, 2);
+
+    let goal = TilePos::new(3, 5);
+    a.send(&ClientMsg::WalkTo { pos: goal }).await?;
+    a.expect(DEFAULT_TIMEOUT, |m| match m {
+        ServerMsg::AvatarMoves { moves } => {
+            for step in moves.iter().filter(|s| s.id == me) {
+                assert!(!blocked.contains(&step.pos), "walked through the wall at {:?}", step.pos);
+            }
+            moves.iter().any(|s| s.id == me && s.pos == goal).then_some(())
+        }
+        _ => None,
+    })
+    .await?;
+
+    // Walking onto a chair sits down, and everyone sees it.
+    let chair = PROEFPLEK_SPUL
+        .iter()
+        .find(|(def, pos, _)| *def == "stoel" && pos.x == 7)
+        .map(|&(_, pos, _)| pos)
+        .ok_or(BotError::Timeout)?;
+    a.send(&ClientMsg::WalkTo { pos: chair }).await?;
+    for bot in [&mut a, &mut b] {
+        bot.expect(DEFAULT_TIMEOUT, |m| match m {
+            ServerMsg::AvatarGesture {
+                id,
+                kind: Some(GestureKind::Sit),
+            } if *id == me => Some(()),
+            _ => None,
+        })
+        .await?;
+    }
+    let snapshot = Bot::login(&url, "Cato").await?.join(PROEFPLEK_ID).await?;
+    let anna = snapshot
+        .avatars
+        .iter()
+        .find(|s| s.id == me)
+        .ok_or(BotError::Timeout)?;
+    assert_eq!(anna.gesture, Some(GestureKind::Sit));
+    assert_eq!(anna.pos, chair);
+    assert_eq!(anna.z, 1, "on the seat");
+
+    // Walking away stands up again.
+    a.send(&ClientMsg::WalkTo {
+        pos: TilePos::new(8, 3),
+    })
+    .await?;
+    b.expect(DEFAULT_TIMEOUT, |m| match m {
+        ServerMsg::AvatarGesture { id, kind: None } if *id == me => Some(()),
+        _ => None,
+    })
+    .await?;
+    Ok(())
 }

@@ -24,6 +24,20 @@ pub enum Direction {
     NorthWest,
 }
 
+impl Direction {
+    /// The way an item with rotation `rot` faces, and so the way someone
+    /// sitting on it looks: 0 faces `+y`, and each step of 2 turns a
+    /// quarter clockwise on screen.
+    pub fn from_rotation(rot: u8) -> Self {
+        match rot {
+            2 => Self::NorthWest,
+            4 => Self::NorthEast,
+            6 => Self::SouthEast,
+            _ => Self::SouthWest,
+        }
+    }
+}
+
 /// How a chat message is spoken.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -74,7 +88,12 @@ pub enum ErrorCode {
     BadChat,
     /// The whisper target is not in the Plek.
     BadTarget,
+    /// The appearance has a colour out of range.
     BadAppearance,
+    /// The player may not change the spul in this Plek.
+    NoRights,
+    /// The item cannot go there, or is not known.
+    BadPlacement,
     /// Too many messages in a short time.
     RateLimited,
     /// Something went wrong on the server.
@@ -98,6 +117,13 @@ pub struct RoomInfo {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub description: String,
     pub max_users: u16,
+    /// Whether this player may place, move and pick up spul here.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub may_build: bool,
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
 }
 
 /// Full state of one avatar, sent when it enters or in a snapshot.
@@ -224,8 +250,6 @@ pub struct AvatarStep {
 
 /// A piece of Spul placed in a Plek.
 ///
-/// Preliminary: rooms have no Spul until milestone M7, which may extend
-/// this type. Snapshots in the MVP carry an empty list.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ItemState {
     pub id: ItemId,

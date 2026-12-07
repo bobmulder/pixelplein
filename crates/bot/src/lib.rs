@@ -11,8 +11,8 @@ use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
 use pixelplein_protocol::{
-    AvatarId, AvatarState, ClientMsg, DecodeError, ErrorCode, PROTOCOL_VERSION, RoomId, ServerMsg,
-    UserInfo, decode, encode,
+    AvatarId, AvatarState, ClientMsg, DecodeError, ErrorCode, ItemState, PROTOCOL_VERSION, RoomId,
+    ServerMsg, UserInfo, decode, encode,
 };
 use pixelplein_world::{LayoutError, RoomLayout};
 use tokio::net::TcpStream;
@@ -75,6 +75,10 @@ pub struct JoinedRoom {
     pub layout: RoomLayout,
     /// Everyone in the Plek on arrival, the bot included.
     pub avatars: Vec<AvatarState>,
+    /// The spul in the Plek on arrival.
+    pub items: Vec<ItemState>,
+    /// Whether the bot may place spul here.
+    pub may_build: bool,
 }
 
 /// One player on one WebSocket connection.
@@ -136,14 +140,14 @@ impl Bot {
             password: None,
         })
         .await?;
-        let (room, layout, avatars) = self
+        let (room, layout, avatars, items) = self
             .expect(DEFAULT_TIMEOUT, |msg| match msg {
                 ServerMsg::RoomSnapshot {
                     room,
                     layout,
                     avatars,
-                    ..
-                } => Some((room.id, layout.clone(), avatars.clone())),
+                    items,
+                } => Some((room.clone(), layout.clone(), avatars.clone(), items.clone())),
                 _ => None,
             })
             .await?;
@@ -151,9 +155,11 @@ impl Bot {
         self.avatar = avatars.iter().find(|a| Some(a.user) == me).map(|a| a.id);
         let layout = RoomLayout::parse(&layout).map_err(BotError::Layout)?;
         Ok(JoinedRoom {
-            id: room,
+            id: room.id,
             layout,
             avatars,
+            items,
+            may_build: room.may_build,
         })
     }
 

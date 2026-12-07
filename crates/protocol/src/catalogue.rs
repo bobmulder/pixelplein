@@ -1,0 +1,116 @@
+//! The catalogue of spul: every kind of item and its physical properties,
+//! read from `assets/data/spul.ron` (built into the program, so server and
+//! client always agree).
+
+use pixelplein_world::{Height, ItemShape};
+use serde::Deserialize;
+
+/// The catalogue file, as built in.
+pub const SPUL_RON: &str = include_str!("../../../assets/data/spul.ron");
+
+/// One kind of item.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct ItemDef {
+    /// Stable name in messages and the database, such as `stoel`.
+    pub key: String,
+    /// Name shown to players.
+    pub name: String,
+    pub width: u8,
+    pub length: u8,
+    pub height: Height,
+    #[serde(default)]
+    pub sittable: bool,
+    #[serde(default)]
+    pub walkable: bool,
+    #[serde(default)]
+    pub stackable: bool,
+}
+
+impl ItemDef {
+    /// The properties that matter for placing and walking.
+    pub fn shape(&self) -> ItemShape {
+        ItemShape {
+            width: self.width,
+            length: self.length,
+            height: self.height,
+            sittable: self.sittable,
+            walkable: self.walkable,
+            stackable: self.stackable,
+        }
+    }
+}
+
+/// All kinds of item, in catalogue order.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Catalogue {
+    defs: Vec<ItemDef>,
+}
+
+impl Catalogue {
+    /// Reads a catalogue in the format of `spul.ron`.
+    pub fn parse(text: &str) -> Result<Self, String> {
+        let defs: Vec<ItemDef> = ron::from_str(text).map_err(|e| e.to_string())?;
+        for (i, def) in defs.iter().enumerate() {
+            if defs[..i].iter().any(|d| d.key == def.key) {
+                return Err(format!("item {} appears twice", def.key));
+            }
+            if def.width == 0 || def.length == 0 || def.width > 4 || def.length > 4 {
+                return Err(format!("item {} has an odd size", def.key));
+            }
+            if !(0..=12).contains(&def.height) {
+                return Err(format!("item {} has an odd height", def.key));
+            }
+        }
+        Ok(Self { defs })
+    }
+
+    /// The built-in catalogue.
+    pub fn builtin() -> Self {
+        match Self::parse(SPUL_RON) {
+            Ok(catalogue) => catalogue,
+            // Checked by a test; never happens in a build that passed it.
+            Err(err) => panic!("assets/data/spul.ron is invalid: {err}"),
+        }
+    }
+
+    pub fn get(&self, key: &str) -> Option<&ItemDef> {
+        self.defs.iter().find(|d| d.key == key)
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = &ItemDef> + '_ {
+        self.defs.iter()
+    }
+
+    pub fn len(&self) -> usize {
+        self.defs.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.defs.is_empty()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn builtin_catalogue_is_valid() {
+        let catalogue = Catalogue::parse(SPUL_RON).expect("spul.ron parses");
+        assert!(catalogue.len() >= 12, "{} items", catalogue.len());
+        let chair = catalogue.get("stoel").expect("there is a chair");
+        assert!(chair.sittable && !chair.stackable);
+        assert!(catalogue.get("kleed").is_some_and(|r| r.walkable));
+        assert!(catalogue.iter().all(|d| d.name.is_ascii()), "the font lacks accents");
+    }
+
+    #[test]
+    fn bad_catalogues_are_refused() {
+        let twice = r#"[(key: "a", name: "A", width: 1, length: 1, height: 1),
+                        (key: "a", name: "B", width: 1, length: 1, height: 1)]"#;
+        assert!(Catalogue::parse(twice).is_err());
+        let wide = r#"[(key: "a", name: "A", width: 9, length: 1, height: 1)]"#;
+        assert!(Catalogue::parse(wide).is_err());
+        assert!(Catalogue::parse("niet ron").is_err());
+    }
+}

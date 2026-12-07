@@ -120,6 +120,7 @@ struct Session {
     chat_limit: RateLimit,
     walk_limit: RateLimit,
     look_limit: RateLimit,
+    build_limit: RateLimit,
 }
 
 struct LoggedIn {
@@ -143,6 +144,7 @@ impl Session {
             chat_limit: RateLimit::chat(),
             walk_limit: RateLimit::walk(),
             look_limit: RateLimit::appearance(),
+            build_limit: RateLimit::build(),
         }
     }
 
@@ -167,7 +169,45 @@ impl Session {
             ClientMsg::Chat { text, mode } => self.chat(&text, mode).await,
             ClientMsg::Gesture { kind } => self.gesture(kind).await,
             ClientMsg::SetAppearance { appearance } => self.set_appearance(appearance).await,
+            ClientMsg::PlaceItem { def, pos, rot } => {
+                self.build(|avatar| RoomCmd::PlaceItem {
+                    avatar,
+                    def,
+                    pos,
+                    rot,
+                })
+                .await
+            }
+            ClientMsg::MoveItem { id, pos, rot } => {
+                self.build(|avatar| RoomCmd::MoveItem {
+                    avatar,
+                    id,
+                    pos,
+                    rot,
+                })
+                .await
+            }
+            ClientMsg::RotateItem { id } => {
+                self.build(|avatar| RoomCmd::RotateItem { avatar, id })
+                    .await
+            }
+            ClientMsg::PickupItem { id } => {
+                self.build(|avatar| RoomCmd::PickupItem { avatar, id })
+                    .await
+            }
         }
+    }
+
+    /// Passes a spul change on to the Plek, which checks the rights and
+    /// the placement rules.
+    async fn build(&mut self, cmd: impl FnOnce(AvatarId) -> RoomCmd) -> Reply {
+        if self.room.is_none() {
+            return not_in_room();
+        }
+        if !self.build_limit.allow(Instant::now()) {
+            return too_fast();
+        }
+        self.send_to_room(cmd).await
     }
 
     fn hello(&mut self, version: u32, token: Option<String>, guest_name: Option<String>) -> Reply {

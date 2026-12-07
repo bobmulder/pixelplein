@@ -1,0 +1,5 @@
+---
+source: crates/protocol/tests/messages.rs
+expression: encode(&msg)
+---
+{"t":"move_item","id":12,"pos":{"x":5,"y":1},"rot":2}

@@ -6,13 +6,14 @@
 //! [`ServerMsg::AvatarMoves`].
 
 use std::collections::BTreeMap;
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use pixelplein_protocol::{
-    Appearance, AvatarId, AvatarState, AvatarStep, ChatMode, Direction, ErrorCode, GestureKind,
-    RoomInfo, ServerMsg, TilePos, UserInfo,
+    Appearance, AvatarId, AvatarState, AvatarStep, Catalogue, ChatMode, Direction, ErrorCode,
+    GestureKind, ItemId, ItemState, RoomInfo, ServerMsg, TilePos, UserInfo,
 };
-use pixelplein_world::{Room, RoomLayout, Step};
+use pixelplein_world::{PlaceError, Room, RoomLayout, Step};
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::{Instant, MissedTickBehavior};
 
@@ -25,6 +26,15 @@ pub const OUTBOX_CAPACITY: usize = 256;
 
 /// Commands a Plek's inbox can hold.
 const INBOX_CAPACITY: usize = 1024;
+
+/// Most items in one Plek.
+pub const MAX_ITEMS: usize = 200;
+
+/// The built-in catalogue of spul, read once.
+pub fn catalogue() -> &'static Catalogue {
+    static CATALOGUE: OnceLock<Catalogue> = OnceLock::new();
+    CATALOGUE.get_or_init(Catalogue::builtin)
+}
 
 /// Where the actor sends messages for one member.
 pub type Outbox = mpsc::Sender<ServerMsg>;
@@ -80,6 +90,26 @@ pub enum RoomCmd {
         avatar: AvatarId,
         appearance: Appearance,
     },
+    PlaceItem {
+        avatar: AvatarId,
+        def: String,
+        pos: TilePos,
+        rot: u8,
+    },
+    MoveItem {
+        avatar: AvatarId,
+        id: ItemId,
+        pos: TilePos,
+        rot: u8,
+    },
+    RotateItem {
+        avatar: AvatarId,
+        id: ItemId,
+    },
+    PickupItem {
+        avatar: AvatarId,
+        id: ItemId,
+    },
 }
 
 /// The Plek actor stopped; look it up in the registry again.
@@ -133,18 +163,26 @@ pub fn spawn(
     info: RoomInfo,
     layout_text: &str,
     layout: RoomLayout,
+    spul: &[(&str, TilePos, u8)],
     timing: RoomTiming,
     generation: u64,
     registry: RoomRegistry,
 ) -> RoomHandle {
     let (tx, rx) = mpsc::channel(INBOX_CAPACITY);
-    let actor = RoomActor {
+    let mut actor = RoomActor {
         info,
         layout_text: layout_text.to_owned(),
         room: Room::new(layout),
         members: BTreeMap::new(),
         next_avatar: 1,
+        items: BTreeMap::new(),
+        next_item: 1,
     };
+    for &(def, pos, rot) in spul {
+        if let Err(err) = actor.put_item(def, pos, rot) {
+            tracing::error!(room_id = %actor.info.id, def, ?pos, %err, "beginspul past niet");
+        }
+    }
     tokio::spawn(actor.run(rx, timing, generation, registry));
     RoomHandle { generation, tx }
 }
@@ -154,6 +192,8 @@ struct Member {
     appearance: Appearance,
     dir: Direction,
     gesture: Option<GestureKind>,
+    /// Sitting because it stands on a seat, not because it chose to.
+    on_seat: bool,
     out: Outbox,
 }
 
@@ -163,6 +203,9 @@ struct RoomActor {
     room: Room<AvatarId>,
     members: BTreeMap<AvatarId, Member>,
     next_avatar: u32,
+    /// Catalogue key of every placed item, by item id.
+    items: BTreeMap<u64, String>,
+    next_item: u64,
 }
 
 impl RoomActor {
@@ -228,6 +271,163 @@ impl RoomActor {
             RoomCmd::SetAppearance { avatar, appearance } => {
                 self.set_appearance(avatar, appearance);
             }
+            RoomCmd::PlaceItem {
+                avatar,
+                def,
+                pos,
+                rot,
+            } => self.place_item(avatar, &def, pos, rot),
+            RoomCmd::MoveItem {
+                avatar,
+                id,
+                pos,
+                rot,
+            } => self.move_item(avatar, id, Some((pos, rot))),
+            RoomCmd::RotateItem { avatar, id } => self.move_item(avatar, id, None),
+            RoomCmd::PickupItem { avatar, id } => self.pickup_item(avatar, id),
+        }
+    }
+
+    /// Puts a new item down; returns its id.
+    fn put_item(&mut self, def: &str, pos: TilePos, rot: u8) -> Result<u64, PlaceError> {
+        let def = catalogue().get(def).ok_or(PlaceError::Unknown)?;
+        let id = self.next_item;
+        self.room.place_item(id, def.shape(), pos, rot)?;
+        self.next_item += 1;
+        self.items.insert(id, def.key.clone());
+        Ok(id)
+    }
+
+    fn item_state(&self, id: u64) -> Option<ItemState> {
+        let item = self.room.furniture().get(id)?;
+        Some(ItemState {
+            id: ItemId(id),
+            def: self.items.get(&id)?.clone(),
+            pos: item.pos,
+            z: item.z,
+            rot: item.rot,
+        })
+    }
+
+    /// Whether `avatar` may change the spul here; tells them if not.
+    fn may_build(&mut self, avatar: AvatarId) -> bool {
+        if !self.members.contains_key(&avatar) {
+            return false;
+        }
+        if !self.info.may_build {
+            self.send_error(
+                avatar,
+                ErrorCode::NoRights,
+                "Je mag in deze plek geen spul neerzetten.".to_owned(),
+            );
+            return false;
+        }
+        true
+    }
+
+    fn place_item(&mut self, avatar: AvatarId, def: &str, pos: TilePos, rot: u8) {
+        if !self.may_build(avatar) {
+            return;
+        }
+        if self.items.len() >= MAX_ITEMS {
+            self.send_error(
+                avatar,
+                ErrorCode::BadPlacement,
+                format!("Er kan niet meer dan {MAX_ITEMS} spullen in een plek."),
+            );
+            return;
+        }
+        match self.put_item(def, pos, rot) {
+            Ok(id) => {
+                if let Some(item) = self.item_state(id) {
+                    self.broadcast(&ServerMsg::ItemPlaced { item });
+                }
+            }
+            Err(err) => self.placement_error(avatar, err),
+        }
+    }
+
+    /// Moves an item, or turns it a quarter in place when `to` is `None`.
+    fn move_item(&mut self, avatar: AvatarId, id: ItemId, to: Option<(TilePos, u8)>) {
+        if !self.may_build(avatar) {
+            return;
+        }
+        let Some(item) = self.room.furniture().get(id.0).copied() else {
+            self.placement_error(avatar, PlaceError::Unknown);
+            return;
+        };
+        let (pos, rot) = to.unwrap_or((item.pos, (item.rot + 2) % 8));
+        match self.room.move_item(id.0, pos, rot) {
+            Ok(_) => {
+                if let Some(item) = self.item_state(id.0) {
+                    self.broadcast(&ServerMsg::ItemMoved { item });
+                }
+                self.update_seated();
+            }
+            Err(err) => self.placement_error(avatar, err),
+        }
+    }
+
+    fn pickup_item(&mut self, avatar: AvatarId, id: ItemId) {
+        if !self.may_build(avatar) {
+            return;
+        }
+        match self.room.remove_item(id.0) {
+            Ok(_) => {
+                self.items.remove(&id.0);
+                self.broadcast(&ServerMsg::ItemRemoved { id });
+                self.update_seated();
+            }
+            Err(err) => self.placement_error(avatar, err),
+        }
+    }
+
+    fn placement_error(&mut self, avatar: AvatarId, err: PlaceError) {
+        let text = match err {
+            PlaceError::NotFloor => "Dat past daar niet op de vloer.",
+            PlaceError::Door => "De deur moet vrij blijven.",
+            PlaceError::NotStackable => "Daar kan niets bovenop.",
+            PlaceError::Uneven => "De vloer is daar niet overal even hoog.",
+            PlaceError::Occupied => "Daar staat iemand.",
+            PlaceError::TooHigh => "Zo hoog kun je niet stapelen.",
+            PlaceError::Covered => "Er staat nog iets bovenop.",
+            PlaceError::Unknown => "Dat spul bestaat niet.",
+        };
+        self.send_error(avatar, ErrorCode::BadPlacement, text.to_owned());
+    }
+
+    /// Starts sitting for avatars that stand still on a seat, and ends it
+    /// for those whose seat went away.
+    fn update_seated(&mut self) {
+        let mut changes = Vec::new();
+        for (&id, member) in &mut self.members {
+            let seat = self
+                .room
+                .avatar(id)
+                .filter(|a| !a.is_walking())
+                .and_then(|a| self.room.floor().seat(a.pos()).copied());
+            match seat {
+                Some(seat) => {
+                    let dir = Direction::from_rotation(seat.rot);
+                    if member.gesture != Some(GestureKind::Sit) || member.dir != dir {
+                        member.gesture = Some(GestureKind::Sit);
+                        member.dir = dir;
+                        changes.push((id, Some(GestureKind::Sit)));
+                    }
+                    member.on_seat = true;
+                }
+                None if member.on_seat => {
+                    member.on_seat = false;
+                    if member.gesture == Some(GestureKind::Sit) {
+                        member.gesture = None;
+                        changes.push((id, None));
+                    }
+                }
+                None => {}
+            }
+        }
+        for (id, kind) in changes {
+            self.broadcast(&ServerMsg::AvatarGesture { id, kind });
         }
     }
 
@@ -252,6 +452,7 @@ impl RoomActor {
                 appearance,
                 dir: Direction::default(),
                 gesture: None,
+                on_seat: false,
                 out,
             },
         );
@@ -265,7 +466,11 @@ impl RoomActor {
             room: self.info.clone(),
             layout: self.layout_text.clone(),
             avatars,
-            items: Vec::new(),
+            items: self
+                .items
+                .keys()
+                .filter_map(|&i| self.item_state(i))
+                .collect(),
         };
         self.send_to(id, snapshot);
         if let Some(avatar) = self.avatar_state(id) {
@@ -297,10 +502,10 @@ impl RoomActor {
             return;
         }
         // Walking ends sitting or dancing.
-        let ended = self
-            .members
-            .get_mut(&id)
-            .is_some_and(|m| m.gesture.take().is_some());
+        let ended = self.members.get_mut(&id).is_some_and(|m| {
+            m.on_seat = false;
+            m.gesture.take().is_some()
+        });
         if ended {
             self.broadcast(&ServerMsg::AvatarGesture { id, kind: None });
         }
@@ -364,6 +569,11 @@ impl RoomActor {
         if steps.is_empty() {
             return;
         }
+        let arrived = steps.iter().any(|s| {
+            self.room
+                .avatar(s.id)
+                .is_some_and(|a| !a.is_walking())
+        });
         let moves = steps
             .iter()
             .map(|step| {
@@ -380,6 +590,9 @@ impl RoomActor {
             })
             .collect();
         self.broadcast(&ServerMsg::AvatarMoves { moves });
+        if arrived {
+            self.update_seated();
+        }
     }
 
     fn avatar_state(&self, id: AvatarId) -> Option<AvatarState> {

@@ -121,6 +121,7 @@ fn enter_room(app: &mut App) {
                 name: "Het Plein".to_owned(),
                 description: String::new(),
                 max_users: 10,
+                may_build: false,
             },
             layout: LAYOUT.to_owned(),
             avatars: vec![

@@ -1,0 +1,5 @@
+---
+source: crates/protocol/tests/messages.rs
+expression: encode(&msg)
+---
+{"t":"item_placed","item":{"id":12,"def":"tafel","pos":{"x":2,"y":3},"z":0,"rot":0}}

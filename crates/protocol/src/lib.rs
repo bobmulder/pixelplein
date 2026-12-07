@@ -23,11 +23,13 @@
 //! This protocol is Pixelplein's own design; it is not compatible with any
 //! other game's server protocol.
 
+mod catalogue;
 mod codec;
 mod ids;
 mod messages;
 mod types;
 
+pub use catalogue::{Catalogue, ItemDef, SPUL_RON};
 pub use codec::{DecodeError, MAX_FRAME_BYTES, decode, encode};
 pub use ids::{AvatarId, ItemId, RoomId, UserId};
 pub use messages::{ClientMsg, ServerMsg};
@@ -38,7 +40,7 @@ pub use types::{
 
 /// Version of the wire protocol. The server refuses clients that speak
 /// another version.
-pub const PROTOCOL_VERSION: u32 = 2;
+pub const PROTOCOL_VERSION: u32 = 3;
 
 /// Longest chat message, counted in characters (Unicode scalar values).
 /// Shared so the client can stop typing at the same limit the server
@@ -48,6 +50,10 @@ pub const MAX_CHAT_CHARS: usize = 120;
 /// The Plein, the big public plek every player can enter. Clients join it
 /// after the welcome.
 pub const PLEIN_ID: RoomId = RoomId(1);
+
+/// The Proefplek, a small plek where everyone may place spul from the
+/// test rugzak, until players have pleks of their own (milestone M9).
+pub const PROEFPLEK_ID: RoomId = RoomId(2);
 
 /// Checks the version a client announced in [`ClientMsg::Hello`].
 ///
