@@ -1,0 +1,414 @@
+//! Integration tests: a real server on a random port, played by
+//! `pixelplein-bot`s.
+
+use std::net::SocketAddr;
+use std::time::Duration;
+
+use pixelplein_bot::load::{self, LoadConfig};
+use pixelplein_bot::{Bot, BotError, DEFAULT_TIMEOUT};
+use pixelplein_protocol::{
+    AvatarId, ChatMode, ClientMsg, ErrorCode, GestureKind, MAX_CHAT_CHARS, PROTOCOL_VERSION,
+    RoomId, ServerMsg, TilePos,
+};
+use pixelplein_server::plein::PLEIN_ID;
+use pixelplein_server::{AppState, RoomTiming, ServerConfig, app_with_state};
+use tokio::net::TcpListener;
+
+type TestResult = Result<(), BotError>;
+
+/// Starts a server with fast ticks and returns its WebSocket url.
+async fn start_server(timing: RoomTiming) -> (String, AppState) {
+    let state = AppState::new(ServerConfig { timing });
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let addr: SocketAddr = listener.local_addr().expect("local addr");
+    tokio::spawn(axum::serve(listener, app_with_state(state.clone())).into_future());
+    (format!("ws://{addr}/ws"), state)
+}
+
+fn fast() -> RoomTiming {
+    RoomTiming {
+        tick: Duration::from_millis(50),
+        idle_timeout: Duration::from_secs(60),
+    }
+}
+
+async fn joined(url: &str, name: &str) -> Result<(Bot, AvatarId), BotError> {
+    let mut bot = Bot::login(url, name).await?;
+    bot.join(PLEIN_ID).await?;
+    let id = bot.avatar().ok_or(BotError::Timeout)?;
+    Ok((bot, id))
+}
+
+async fn expect_joined(bot: &mut Bot, who: AvatarId) -> TestResult {
+    bot.expect(DEFAULT_TIMEOUT, |m| match m {
+        ServerMsg::AvatarJoined { avatar } if avatar.id == who => Some(()),
+        _ => None,
+    })
+    .await
+}
+
+/// Waits until `bot` has seen every avatar arrive at its goal, in any order.
+async fn expect_arrivals(bot: &mut Bot, goals: &[(AvatarId, TilePos)]) -> TestResult {
+    let mut missing = goals.to_vec();
+    bot.expect(DEFAULT_TIMEOUT, |m| {
+        if let ServerMsg::AvatarMoves { moves } = m {
+            missing.retain(|&(who, pos)| !moves.iter().any(|s| s.id == who && s.pos == pos));
+        }
+        missing.is_empty().then_some(())
+    })
+    .await
+}
+
+/// Waits until `bot` has heard every line, in any order.
+async fn expect_chats(bot: &mut Bot, lines: &[(AvatarId, &str)]) -> TestResult {
+    let mut missing = lines.to_vec();
+    bot.expect(DEFAULT_TIMEOUT, |m| {
+        if let ServerMsg::ChatMessage { from, text, .. } = m {
+            missing.retain(|&(who, t)| !(who == *from && t == text));
+        }
+        missing.is_empty().then_some(())
+    })
+    .await
+}
+
+#[tokio::test]
+async fn three_bots_see_each_other_arrive_walk_and_talk() -> TestResult {
+    let (url, _) = start_server(fast()).await;
+    let (mut a, ida) = joined(&url, "Anna").await?;
+    let (mut b, idb) = joined(&url, "Bram").await?;
+    expect_joined(&mut a, idb).await?;
+
+    let mut c = Bot::login(&url, "Cato").await?;
+    let snapshot = c.join(PLEIN_ID).await?;
+    let idc = c.avatar().ok_or(BotError::Timeout)?;
+    let mut present: Vec<_> = snapshot.avatars.iter().map(|s| s.name.as_str()).collect();
+    present.sort_unstable();
+    assert_eq!(present, ["Anna", "Bram", "Cato"]);
+    expect_joined(&mut a, idc).await?;
+    expect_joined(&mut b, idc).await?;
+
+    // Everyone walks somewhere else; everyone sees everyone arrive.
+    let goals = [
+        (ida, TilePos::new(3, 11)),
+        (idb, TilePos::new(12, 4)),
+        (idc, TilePos::new(7, 1)), // up the steps, on the terrace
+    ];
+    for (bot, (_, pos)) in [&mut a, &mut b, &mut c].into_iter().zip(goals) {
+        bot.send(&ClientMsg::WalkTo { pos }).await?;
+    }
+    for bot in [&mut a, &mut b, &mut c] {
+        expect_arrivals(bot, &goals).await?;
+    }
+
+    // Everyone says something; everyone hears it all.
+    let lines = [(ida, "Hoi!"), (idb, "Hallo Anna"), (idc, "Mooi plein")];
+    for (bot, (_, text)) in [&mut a, &mut b, &mut c].into_iter().zip(lines) {
+        bot.send(&ClientMsg::Chat {
+            text: text.to_owned(),
+            mode: ChatMode::Say,
+        })
+        .await?;
+    }
+    for bot in [&mut a, &mut b, &mut c] {
+        expect_chats(bot, &lines).await?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn heights_and_directions_arrive_with_the_steps() -> TestResult {
+    let (url, _) = start_server(fast()).await;
+    let (mut a, ida) = joined(&url, "Klimmer").await?;
+    // The terrace (row 1) is at floor level 2, i.e. 4 half steps.
+    a.send(&ClientMsg::WalkTo {
+        pos: TilePos::new(1, 1),
+    })
+    .await?;
+    let step = a
+        .expect(DEFAULT_TIMEOUT, |m| match m {
+            ServerMsg::AvatarMoves { moves } => moves
+                .iter()
+                .find(|s| s.id == ida && s.pos == TilePos::new(1, 1))
+                .copied(),
+            _ => None,
+        })
+        .await?;
+    assert_eq!(step.z, 4);
+    Ok(())
+}
+
+#[tokio::test]
+async fn whispers_reach_only_the_target() -> TestResult {
+    let (url, _) = start_server(fast()).await;
+    let (mut a, ida) = joined(&url, "Fluisteraar").await?;
+    let (mut b, idb) = joined(&url, "Luisteraar").await?;
+    let (mut c, _) = joined(&url, "Buitenstaander").await?;
+
+    a.send(&ClientMsg::Chat {
+        text: "geheimpje".into(),
+        mode: ChatMode::Whisper { target: idb },
+    })
+    .await?;
+    expect_chats(&mut a, &[(ida, "geheimpje")]).await?;
+    expect_chats(&mut b, &[(ida, "geheimpje")]).await?;
+    // Then something public, which c must see first-and-only.
+    a.send(&ClientMsg::Chat {
+        text: "voor iedereen".into(),
+        mode: ChatMode::Say,
+    })
+    .await?;
+    let first = c
+        .expect(DEFAULT_TIMEOUT, |m| match m {
+            ServerMsg::ChatMessage { text, .. } => Some(text.clone()),
+            _ => None,
+        })
+        .await?;
+    assert_eq!(first, "voor iedereen");
+
+    a.send(&ClientMsg::Chat {
+        text: "hallo?".into(),
+        mode: ChatMode::Whisper {
+            target: AvatarId(9999),
+        },
+    })
+    .await?;
+    a.expect_error(ErrorCode::BadTarget).await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn leaving_and_disconnecting_are_announced() -> TestResult {
+    let (url, state) = start_server(fast()).await;
+    let (mut a, _) = joined(&url, "Blijver").await?;
+    let (mut b, idb) = joined(&url, "Vertrekker").await?;
+    let (c, idc) = joined(&url, "Wegloper").await?;
+
+    b.send(&ClientMsg::LeaveRoom).await?;
+    a.expect(DEFAULT_TIMEOUT, |m| {
+        matches!(m, ServerMsg::AvatarLeft { id } if *id == idb).then_some(())
+    })
+    .await?;
+    // Out of the Plek, walking is refused.
+    b.send(&ClientMsg::WalkTo {
+        pos: TilePos::new(2, 2),
+    })
+    .await?;
+    b.expect_error(ErrorCode::NotInRoom).await?;
+
+    c.close().await;
+    a.expect(DEFAULT_TIMEOUT, |m| {
+        matches!(m, ServerMsg::AvatarLeft { id } if *id == idc).then_some(())
+    })
+    .await?;
+
+    // The name is free again once its session has ended.
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(state.online(), 2);
+    let _again = Bot::login(&url, "Wegloper").await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn invalid_messages_get_errors() -> TestResult {
+    let (url, _) = start_server(fast()).await;
+    let mut bot = Bot::connect(&url).await?;
+
+    bot.send_raw("dit is geen json").await?;
+    bot.expect_error(ErrorCode::BadMessage).await?;
+    bot.send_raw(r#"{"t":"vliegen"}"#).await?;
+    bot.expect_error(ErrorCode::BadMessage).await?;
+
+    // Ping works before logging in; everything else does not.
+    bot.send(&ClientMsg::Ping { nonce: 7 }).await?;
+    let nonce = bot
+        .expect(DEFAULT_TIMEOUT, |m| match m {
+            ServerMsg::Pong { nonce } => Some(*nonce),
+            _ => None,
+        })
+        .await?;
+    assert_eq!(nonce, 7);
+    bot.send(&ClientMsg::JoinRoom {
+        room_id: PLEIN_ID,
+        password: None,
+    })
+    .await?;
+    bot.expect_error(ErrorCode::NotLoggedIn).await?;
+
+    for name in ["x", "veel-te-lange-naam-hier", "met spatie", ""] {
+        bot.send(&ClientMsg::Hello {
+            version: PROTOCOL_VERSION,
+            token: None,
+            guest_name: Some(name.into()),
+        })
+        .await?;
+        bot.expect_error(ErrorCode::BadName).await?;
+    }
+    bot.send(&ClientMsg::Hello {
+        version: PROTOCOL_VERSION,
+        token: Some("abc".into()),
+        guest_name: None,
+    })
+    .await?;
+    bot.expect_error(ErrorCode::BadToken).await?;
+
+    bot.hello("Proever").await?;
+    bot.hello("Nogmaals")
+        .await
+        .err()
+        .filter(|e| {
+            matches!(
+                e,
+                BotError::Server {
+                    code: ErrorCode::NotLoggedIn,
+                    ..
+                }
+            )
+        })
+        .ok_or(BotError::Timeout)?;
+
+    // A taken name, in any case.
+    let mut other = Bot::connect(&url).await?;
+    other
+        .hello("PROEVER")
+        .await
+        .err()
+        .filter(|e| {
+            matches!(
+                e,
+                BotError::Server {
+                    code: ErrorCode::BadName,
+                    ..
+                }
+            )
+        })
+        .ok_or(BotError::Timeout)?;
+
+    bot.send(&ClientMsg::Chat {
+        text: "hoi".into(),
+        mode: ChatMode::Say,
+    })
+    .await?;
+    bot.expect_error(ErrorCode::NotInRoom).await?;
+
+    bot.send(&ClientMsg::JoinRoom {
+        room_id: RoomId(404),
+        password: None,
+    })
+    .await?;
+    bot.expect_error(ErrorCode::RoomNotFound).await?;
+
+    bot.join(PLEIN_ID).await?;
+    for pos in [
+        TilePos::new(0, 0),
+        TilePos::new(7, 7),
+        TilePos::new(-3, 500),
+    ] {
+        bot.send(&ClientMsg::WalkTo { pos }).await?;
+        bot.expect_error(ErrorCode::BadTile).await?;
+    }
+    for text in [String::new(), "   ".into(), "a".repeat(MAX_CHAT_CHARS + 1)] {
+        bot.send(&ClientMsg::Chat {
+            text,
+            mode: ChatMode::Say,
+        })
+        .await?;
+        bot.expect_error(ErrorCode::BadChat).await?;
+    }
+    bot.send(&ClientMsg::Gesture {
+        kind: GestureKind::Wave,
+    })
+    .await?;
+    bot.expect(DEFAULT_TIMEOUT, |m| {
+        matches!(
+            m,
+            ServerMsg::AvatarGesture {
+                kind: Some(GestureKind::Wave),
+                ..
+            }
+        )
+        .then_some(())
+    })
+    .await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn rate_limits_refuse_floods() -> TestResult {
+    let (url, _) = start_server(fast()).await;
+    let (mut bot, _) = joined(&url, "Spammer").await?;
+
+    for i in 0..6 {
+        bot.send(&ClientMsg::Chat {
+            text: format!("bericht {i}"),
+            mode: ChatMode::Say,
+        })
+        .await?;
+    }
+    bot.expect_error(ErrorCode::RateLimited).await?;
+
+    for i in 0..11 {
+        bot.send(&ClientMsg::WalkTo {
+            pos: TilePos::new(1 + i % 5, 5),
+        })
+        .await?;
+    }
+    bot.expect_error(ErrorCode::RateLimited).await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn wrong_version_is_refused_and_closed() -> TestResult {
+    let (url, _) = start_server(fast()).await;
+    let mut bot = Bot::connect(&url).await?;
+    bot.send(&ClientMsg::Hello {
+        version: PROTOCOL_VERSION + 1,
+        token: None,
+        guest_name: Some("Oudje".into()),
+    })
+    .await?;
+    bot.expect_error(ErrorCode::VersionMismatch).await?;
+    assert!(matches!(bot.recv().await, Err(BotError::Closed)));
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_empty_plek_stops_and_starts_again() -> TestResult {
+    let (url, state) = start_server(RoomTiming {
+        tick: Duration::from_millis(20),
+        idle_timeout: Duration::from_millis(100),
+    })
+    .await;
+    let (mut bot, _) = joined(&url, "Sluiter").await?;
+    assert_eq!(state.registry.running(), 1);
+
+    bot.send(&ClientMsg::LeaveRoom).await?;
+    let deadline = tokio::time::Instant::now() + DEFAULT_TIMEOUT;
+    while state.registry.running() > 0 {
+        assert!(tokio::time::Instant::now() < deadline, "plek did not stop");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+
+    let room = bot.join(PLEIN_ID).await?;
+    assert_eq!(room.avatars.len(), 1);
+    assert_eq!(state.registry.running(), 1);
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn fifty_bots_walk_and_talk_without_errors() {
+    let (url, _) = start_server(RoomTiming {
+        tick: Duration::from_millis(100),
+        idle_timeout: Duration::from_secs(60),
+    })
+    .await;
+    let report = load::run(LoadConfig {
+        url,
+        users: 50,
+        duration: Duration::from_secs(4),
+        room: PLEIN_ID,
+        seed: 42,
+    })
+    .await;
+    assert!(report.passed(), "{:#?}", report.errors);
+    assert_eq!(report.joined, 50);
+}

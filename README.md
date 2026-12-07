@@ -18,6 +18,7 @@ sudo apt-get install pkg-config libudev-dev libasound2-dev libwayland-dev libxkb
 | Wat | Commando |
 |---|---|
 | Server starten (standaard op `127.0.0.1:8080`, aan te passen met `PIXELPLEIN_ADDR`) | `cargo run -p pixelplein-server` |
+| Loadtest tegen een draaiende server (50 bots, 60 s) | `cargo run --release -p pixelplein-bot -- --users 50 --seconds 60` |
 | Client native starten | `cargo run -p pixelplein-client` |
 | Client in de browser (bouwt naar `dist/`) | `trunk build --release` (met wasm-opt) of `trunk serve` (op `http://127.0.0.1:8081`) |
 | Alles testen | `cargo test --workspace` |
@@ -33,13 +34,13 @@ GitHub Actions draait niet automatisch; de workflow is met de hand te starten vi
 |---|---|
 | `crates/world` | Pure spellogica: rooster, isometrie, routeplanning. Geen IO. |
 | `crates/protocol` | Berichten tussen client en server. |
-| `crates/server` | Gezaghebbende server (axum + tokio). |
+| `crates/server` | Gezaghebbende server (axum + tokio): `/ws` voor het spel, `/health` voor monitoring. |
 | `crates/client` | Bevy-client, native en WebAssembly. |
 | `crates/bot` | Headless testclient voor integratie- en loadtests. |
 
 ## Status
 
-M0 (skelet en CI) staat. De bouw volgt de mijlpalen M0 t/m M16 in het ontwerpdocument.
+M0 (skelet en CI) staat. M3 (server: gasten, het Plein, lopen en chat, plus de testbot) wacht op M1 en M2. De bouw volgt de mijlpalen M0 t/m M16 in het ontwerpdocument.
 
 ## Licentie
 
