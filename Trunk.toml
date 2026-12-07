@@ -1,0 +1,8 @@
+# Build the browser client: `trunk build` (or `trunk serve` for live reload).
+[build]
+target = "web/index.html"
+dist = "dist"
+
+[serve]
+addresses = ["127.0.0.1"]
+port = 8081

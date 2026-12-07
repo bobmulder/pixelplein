@@ -7,6 +7,36 @@ Een origineel isometrisch sociaal spel in de browser, gebouwd in Rust: loop met 
 
 Pixelplein is geen kopie van een bestaand spel. Alle beelden worden procedureel getekend of zijn zelfgemaakt; zie de originaliteitsregels in het ontwerp.
 
+## Aan de slag
+
+Benodigd: [rustup](https://rustup.rs) (de juiste toolchain en de wasm-target komen uit `rust-toolchain.toml`) en voor de browserclient [trunk](https://trunkrs.dev). Op Linux heeft Bevy een paar systeembibliotheken nodig:
+
+```sh
+sudo apt-get install pkg-config libudev-dev libasound2-dev libwayland-dev libxkbcommon-dev
+```
+
+| Wat | Commando |
+|---|---|
+| Server starten (standaard op `127.0.0.1:8080`, aan te passen met `PIXELPLEIN_ADDR`) | `cargo run -p pixelplein-server` |
+| Client native starten | `cargo run -p pixelplein-client` |
+| Client in de browser (bouwt naar `dist/`) | `trunk build --release` (met wasm-opt) of `trunk serve` (op `http://127.0.0.1:8081`) |
+| Alles testen | `cargo test --workspace` |
+| Controles zoals in CI | `cargo fmt --all --check` en `cargo clippy --workspace --all-targets -- -D warnings` |
+
+## Opbouw
+
+| Crate | Taak |
+|---|---|
+| `crates/world` | Pure spellogica: rooster, isometrie, routeplanning. Geen IO. |
+| `crates/protocol` | Berichten tussen client en server. |
+| `crates/server` | Gezaghebbende server (axum + tokio). |
+| `crates/client` | Bevy-client, native en WebAssembly. |
+| `crates/bot` | Headless testclient voor integratie- en loadtests. |
+
 ## Status
 
-Ontwerpfase. De bouw volgt de mijlpalen M0 t/m M16 in het ontwerpdocument.
+M0 (skelet en CI) staat. De bouw volgt de mijlpalen M0 t/m M16 in het ontwerpdocument.
+
+## Licentie
+
+Naar keuze [MIT](LICENSE-MIT) of [Apache-2.0](LICENSE-APACHE).
