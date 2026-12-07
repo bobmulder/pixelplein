@@ -4539,6 +4539,7 @@ name = "pixelplein-client"
 version = "0.1.0"
 dependencies = [
  "bevy",
+ "pixelplein-world",
 ]
 
 [[package]]

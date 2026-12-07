@@ -1,30 +1,48 @@
 //! Pixelplein game client.
 //!
-//! In milestone M0 the client opens an empty window (or canvas in the
-//! browser) in the Pixelplein background colour. Rendering, input and
-//! networking follow in M4 and M5.
+//! Since milestone M4 the client draws a plek in 2:1 isometry and lets the
+//! player walk around it by clicking tiles. It runs in offline mode: a
+//! local [`pixelplein_world::Room`] stands in for the server (design 3.7).
+//! Networking follows in M5.
+//!
+//! | Plugin | Task |
+//! |---|---|
+//! | [`render::IsoRenderPlugin`] | Floor, walls, door and hover marker as meshes. |
+//! | [`avatar::AvatarPlugin`] | The avatar, gliding from tile to tile. |
+//! | [`camera::CameraPlugin`] | Drag to pan, scroll to zoom. |
+//! | [`input::InputPlugin`] | Cursor to tile, clicks on tiles. |
+//! | [`offline::OfflinePlugin`] | The local room: route on click, tick every 500 ms. |
 
 use bevy::prelude::*;
 
-/// Warm cream background from the Pixelplein palette.
-pub const BACKGROUND: Color = Color::srgb(0.98, 0.95, 0.89);
+pub mod avatar;
+pub mod camera;
+pub mod input;
+pub mod iso;
+pub mod offline;
+pub mod palette;
+pub mod render;
+pub mod shape;
+
+pub use palette::BACKGROUND;
 
 /// Title of the native window.
 pub const WINDOW_TITLE: &str = "Pixelplein";
 
-/// Sets up the background and a 2D camera. Kept separate from the window
-/// plugins so it can run headless in tests.
+/// Everything that makes up the game, without window or renderer set-up,
+/// so tests can run it headless next to their own plugins.
 pub struct PixelpleinPlugin;
 
 impl Plugin for PixelpleinPlugin {
     fn build(&self, app: &mut App) {
-        app.insert_resource(ClearColor(BACKGROUND))
-            .add_systems(Startup, spawn_camera);
+        app.insert_resource(ClearColor(BACKGROUND)).add_plugins((
+            offline::OfflinePlugin,
+            input::InputPlugin,
+            camera::CameraPlugin,
+            render::IsoRenderPlugin,
+            avatar::AvatarPlugin,
+        ));
     }
-}
-
-fn spawn_camera(mut commands: Commands) {
-    commands.spawn(Camera2d);
 }
 
 /// Builds the full client app with window and renderer.
@@ -43,25 +61,4 @@ pub fn app() -> App {
     }))
     .add_plugins(PixelpleinPlugin);
     app
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn plugin_spawns_one_camera_headless() {
-        let mut app = App::new();
-        app.add_plugins(MinimalPlugins)
-            .add_plugins(PixelpleinPlugin);
-        app.update();
-
-        let cameras = app
-            .world_mut()
-            .query::<&Camera2d>()
-            .iter(app.world())
-            .count();
-        assert_eq!(cameras, 1);
-        assert_eq!(app.world().resource::<ClearColor>().0, BACKGROUND);
-    }
 }
