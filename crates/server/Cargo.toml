@@ -9,12 +9,16 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
-axum.workspace = true
+axum = { workspace = true, features = ["ws"] }
+dashmap.workspace = true
+pixelplein-protocol.workspace = true
+pixelplein-world.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 
 [dev-dependencies]
+pixelplein-bot.workspace = true
 tokio = { workspace = true, features = ["io-util"] }
 
 [lints]

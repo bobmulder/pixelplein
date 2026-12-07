@@ -4,22 +4,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::ids::{AvatarId, ItemId, RoomId, UserId};
 
-/// A floor tile in a Plek's grid.
-///
-/// Same shape and JSON form (`{"x":..,"y":..}`) as `TilePos` in
-/// `pixelplein-world`; once both are on `main` this becomes a re-export of
-/// that type.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-pub struct TilePos {
-    pub x: i16,
-    pub y: i16,
-}
-
-impl TilePos {
-    pub const fn new(x: i16, y: i16) -> Self {
-        Self { x, y }
-    }
-}
+/// A floor tile in a Plek's grid: the same type as in `pixelplein-world`,
+/// on the wire `{"x":..,"y":..}`.
+pub use pixelplein_world::TilePos;
 
 /// One of eight directions an avatar can face, in screen terms of the
 /// isometric view.

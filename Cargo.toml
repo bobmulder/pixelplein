@@ -11,14 +11,19 @@ repository = "https://github.com/bobmulder/pixelplein"
 publish = false
 
 [workspace.dependencies]
+pixelplein-bot = { path = "crates/bot" }
 pixelplein-protocol = { path = "crates/protocol" }
+pixelplein-world = { path = "crates/world" }
 
 axum = "0.8"
+dashmap = "6"
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 insta = "1"
 bevy = { version = "0.20", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "signal"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "signal", "sync", "time"] }
+tokio-tungstenite = "0.30"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
