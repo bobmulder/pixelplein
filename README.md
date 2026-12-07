@@ -26,7 +26,7 @@ trunk build --release          # bouwt de browserclient naar dist/ (eerste keer 
 cargo run -p pixelplein-server # serveert dist/ en het spel op http://127.0.0.1:8080
 ```
 
-Open daarna <http://127.0.0.1:8080> in twee tabbladen (of twee browsers) en je ziet elkaar op Het Plein. Klik op een tegel om te lopen, typ en druk op Enter om te praten (begin met `!` om te roepen), sleep om te schuiven en scroll om te zoomen.
+Open daarna <http://127.0.0.1:8080> in twee tabbladen (of twee browsers) en je ziet elkaar op Het Plein. Klik op een tegel om te lopen, typ en druk op Enter om te praten (begin met `!` om te roepen), sleep om te schuiven en scroll om te zoomen. Met de knop **Uiterlijk** linksonder kies je huid, kleur, patroon, hoofddeksel en ogen, en kun je zwaaien, dansen en zitten; de anderen zien het meteen, en de browser onthoudt je uiterlijk voor de volgende keer.
 
 Met opties in het adres:
 
@@ -67,7 +67,7 @@ De loadtest eindigt met `geen fouten` als alles goed ging. GitHub Actions draait
 
 ## Status
 
-De MVP staat (M0 t/m M5): de server met het Plein, lopen en chat, en een browserclient waarin spelers elkaar zien lopen en praten. Daarna volgen M6 t/m M16 uit het ontwerpdocument.
+De MVP staat (M0 t/m M5): de server met het Plein, lopen en chat, en een browserclient waarin spelers elkaar zien lopen en praten. M6 (avatar aanpassen en gebaren) staat ook. Daarna volgen M7 t/m M16 uit het ontwerpdocument.
 
 ## Licentie
 

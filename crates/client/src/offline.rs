@@ -6,10 +6,14 @@
 use std::time::Duration;
 
 use bevy::prelude::*;
+use pixelplein_protocol::GestureKind;
 use pixelplein_world::{Room, RoomLayout, Step, TilePos};
 
 use crate::input::TileClicked;
-use crate::room::{self, AvatarAppeared, AvatarStepped, ChatSaid, ChatTyped, CurrentRoom};
+use crate::room::{
+    self, AvatarAppeared, AvatarGestured, AvatarRestyled, AvatarStepped, ChatSaid, ChatTyped,
+    CurrentRoom, GestureChosen, LookChosen, MyLook,
+};
 
 pub use crate::room::TICK_SECONDS;
 
@@ -79,7 +83,8 @@ impl Plugin for OfflinePlugin {
             .add_systems(PreStartup, show_room)
             .add_systems(
                 Update,
-                ((walk_on_click, tick_room).chain(), echo_chat).in_set(room::RoomSystems::Sources),
+                ((walk_on_click, tick_room).chain(), echo_chat, echo_looks)
+                    .in_set(room::RoomSystems::Sources),
             );
     }
 }
@@ -87,6 +92,7 @@ impl Plugin for OfflinePlugin {
 /// Puts the local room on screen with the player in it.
 fn show_room(
     local: Res<LocalRoom>,
+    look: Res<MyLook>,
     mut current: ResMut<CurrentRoom>,
     mut appeared: MessageWriter<AvatarAppeared>,
 ) {
@@ -98,6 +104,8 @@ fn show_room(
             name: PLAYER_NAME.to_owned(),
             pos: avatar.pos(),
             z: avatar.z(),
+            appearance: look.0,
+            gesture: None,
         });
     }
 }
@@ -114,10 +122,36 @@ fn echo_chat(mut typed: MessageReader<ChatTyped>, mut said: MessageWriter<ChatSa
     }
 }
 
+/// Without a server, looks and gestures apply straight away.
+fn echo_looks(
+    mut looks: MessageReader<LookChosen>,
+    mut gestures: MessageReader<GestureChosen>,
+    mut restyled: MessageWriter<AvatarRestyled>,
+    mut gestured: MessageWriter<AvatarGestured>,
+    mut local: ResMut<LocalRoom>,
+) {
+    for LookChosen(appearance) in looks.read() {
+        restyled.write(AvatarRestyled {
+            id: PLAYER,
+            appearance: *appearance,
+        });
+    }
+    for GestureChosen(kind) in gestures.read() {
+        if matches!(kind, GestureKind::Dance | GestureKind::Sit) {
+            let _ = local.room.stop(PLAYER);
+        }
+        gestured.write(AvatarGestured {
+            id: PLAYER,
+            kind: Some(*kind),
+        });
+    }
+}
+
 fn walk_on_click(
     mut clicks: MessageReader<TileClicked>,
     mut local: ResMut<LocalRoom>,
     mut tick: ResMut<RoomTick>,
+    mut gestured: MessageWriter<AvatarGestured>,
 ) {
     let Some(TileClicked(goal)) = clicks.read().last().copied() else {
         return;
@@ -126,7 +160,15 @@ fn walk_on_click(
         .room
         .avatar(PLAYER)
         .is_some_and(|avatar| avatar.is_walking());
-    match local.room.walk_to(PLAYER, goal) {
+    let walk = local.room.walk_to(PLAYER, goal);
+    if walk.is_ok() {
+        // Walking ends sitting or dancing, as on the server.
+        gestured.write(AvatarGestured {
+            id: PLAYER,
+            kind: None,
+        });
+    }
+    match walk {
         Ok(steps) if steps > 0 && !was_walking => {
             // Take the first step right away instead of waiting up to a tick.
             let duration = tick.0.duration();

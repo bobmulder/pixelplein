@@ -9,8 +9,8 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use pixelplein_protocol::{
-    AvatarId, AvatarState, AvatarStep, ChatMode, Direction, ErrorCode, GestureKind, RoomInfo,
-    ServerMsg, TilePos, UserInfo,
+    Appearance, AvatarId, AvatarState, AvatarStep, ChatMode, Direction, ErrorCode, GestureKind,
+    RoomInfo, ServerMsg, TilePos, UserInfo,
 };
 use pixelplein_world::{Room, RoomLayout, Step};
 use tokio::sync::{mpsc, oneshot};
@@ -54,6 +54,7 @@ pub enum RoomCmd {
     /// with the new avatar's id, or with why the player cannot enter.
     Join {
         user: UserInfo,
+        appearance: Appearance,
         out: Outbox,
         reply: oneshot::Sender<Result<AvatarId, ErrorCode>>,
     },
@@ -73,6 +74,11 @@ pub enum RoomCmd {
     Gesture {
         avatar: AvatarId,
         kind: GestureKind,
+    },
+    /// `appearance` has been checked by the session already.
+    SetAppearance {
+        avatar: AvatarId,
+        appearance: Appearance,
     },
 }
 
@@ -107,10 +113,17 @@ impl RoomHandle {
     pub async fn join(
         &self,
         user: UserInfo,
+        appearance: Appearance,
         out: Outbox,
     ) -> Result<Result<AvatarId, ErrorCode>, RoomGone> {
         let (reply, answer) = oneshot::channel();
-        self.send(RoomCmd::Join { user, out, reply }).await?;
+        self.send(RoomCmd::Join {
+            user,
+            appearance,
+            out,
+            reply,
+        })
+        .await?;
         answer.await.map_err(|_| RoomGone)
     }
 }
@@ -138,6 +151,7 @@ pub fn spawn(
 
 struct Member {
     user: UserInfo,
+    appearance: Appearance,
     dir: Direction,
     gesture: Option<GestureKind>,
     out: Outbox,
@@ -196,8 +210,13 @@ impl RoomActor {
 
     fn handle(&mut self, cmd: RoomCmd) {
         match cmd {
-            RoomCmd::Join { user, out, reply } => {
-                let result = self.join(user, out);
+            RoomCmd::Join {
+                user,
+                appearance,
+                out,
+                reply,
+            } => {
+                let result = self.join(user, appearance, out);
                 // The session may have gone away meanwhile; then the
                 // avatar leaves again when its outbox turns out closed.
                 let _ = reply.send(result);
@@ -206,10 +225,18 @@ impl RoomActor {
             RoomCmd::WalkTo { avatar, pos } => self.walk_to(avatar, pos),
             RoomCmd::Chat { avatar, text, mode } => self.chat(avatar, text, mode),
             RoomCmd::Gesture { avatar, kind } => self.gesture(avatar, kind),
+            RoomCmd::SetAppearance { avatar, appearance } => {
+                self.set_appearance(avatar, appearance);
+            }
         }
     }
 
-    fn join(&mut self, user: UserInfo, out: Outbox) -> Result<AvatarId, ErrorCode> {
+    fn join(
+        &mut self,
+        user: UserInfo,
+        appearance: Appearance,
+        out: Outbox,
+    ) -> Result<AvatarId, ErrorCode> {
         if self.members.len() >= usize::from(self.info.max_users) {
             return Err(ErrorCode::RoomFull);
         }
@@ -222,6 +249,7 @@ impl RoomActor {
             id,
             Member {
                 user,
+                appearance,
                 dir: Direction::default(),
                 gesture: None,
                 out,
@@ -302,6 +330,17 @@ impl RoomActor {
         }
     }
 
+    fn set_appearance(&mut self, id: AvatarId, appearance: Appearance) {
+        let Some(member) = self.members.get_mut(&id) else {
+            return;
+        };
+        if member.appearance == appearance {
+            return;
+        }
+        member.appearance = appearance;
+        self.broadcast(&ServerMsg::AvatarAppearance { id, appearance });
+    }
+
     fn gesture(&mut self, id: AvatarId, kind: GestureKind) {
         let Some(member) = self.members.get_mut(&id) else {
             return;
@@ -354,6 +393,7 @@ impl RoomActor {
             z: avatar.z(),
             dir: member.dir,
             gesture: member.gesture,
+            appearance: member.appearance,
         })
     }
 

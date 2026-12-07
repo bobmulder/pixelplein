@@ -2,7 +2,7 @@
 //! orange accent (design 2.2). Every shape in the client takes its colour
 //! from here.
 
-use bevy::color::Color;
+use bevy::color::{Color, Mix};
 
 /// Warm cream background.
 pub const BACKGROUND: Color = Color::srgb(0.98, 0.95, 0.89);
@@ -38,30 +38,47 @@ pub const WALL_TOP: Color = Color::srgb(1.0, 0.90, 0.82);
 pub const DOOR: Color = Color::srgb(0.36, 0.30, 0.40);
 
 /// The avatar's body.
-pub const AVATAR_BODY: Color = Color::srgb(0.33, 0.56, 0.86);
-/// Body colours handed out to avatars by id, until players pick their own
-/// (M6).
-pub const AVATAR_BODIES: [Color; 6] = [
-    AVATAR_BODY,
+/// Body colours players pick from, by `Appearance::body`.
+pub const BODY_COLOURS: [Color; pixelplein_protocol::BODY_COLOURS as usize] = [
+    Color::srgb(0.33, 0.56, 0.86),
     Color::srgb(0.90, 0.45, 0.50),
     Color::srgb(0.45, 0.72, 0.48),
     Color::srgb(0.66, 0.50, 0.84),
     Color::srgb(0.95, 0.70, 0.30),
     Color::srgb(0.30, 0.70, 0.75),
+    Color::srgb(0.85, 0.30, 0.28),
+    Color::srgb(0.96, 0.86, 0.38),
+    Color::srgb(0.55, 0.58, 0.64),
+    Color::srgb(0.58, 0.42, 0.32),
 ];
+/// Dutch names of the body colours, for the editor.
+pub const BODY_NAMES: [&str; pixelplein_protocol::BODY_COLOURS as usize] = [
+    "Blauw", "Roze", "Groen", "Paars", "Oranje", "Zeegroen", "Rood", "Geel", "Grijs", "Bruin",
+];
+/// Skin tones players pick from, by `Appearance::skin`.
+pub const SKIN_TONES: [Color; pixelplein_protocol::SKIN_TONES as usize] = [
+    Color::srgb(0.98, 0.86, 0.74),
+    Color::srgb(0.95, 0.78, 0.62),
+    Color::srgb(0.85, 0.66, 0.48),
+    Color::srgb(0.70, 0.50, 0.34),
+    Color::srgb(0.52, 0.36, 0.24),
+    Color::srgb(0.36, 0.25, 0.18),
+];
+/// The crown.
+pub const GOLD: Color = Color::srgb(0.98, 0.78, 0.25);
+/// Darker and lighter shades for patterns, hats and balloons.
+pub fn darker(color: Color, amount: f32) -> Color {
+    color.mix(&INK, amount)
+}
+pub fn lighter(color: Color, amount: f32) -> Color {
+    color.mix(&Color::WHITE, amount)
+}
 /// The player's own name label, and other things that are "yours".
 pub const ACCENT_DARK: Color = Color::srgb(0.78, 0.38, 0.10);
-/// Chat balloons.
-pub const BALLOON: Color = Color::srgb(1.0, 1.0, 1.0);
-pub const BALLOON_LOUD: Color = Color::srgb(1.0, 0.93, 0.80);
-pub const BALLOON_QUIET: Color = Color::srgb(0.90, 0.92, 0.97);
 /// Panels on screen: the chat bar and the status line.
 pub const PANEL: Color = Color::srgba(0.14, 0.19, 0.29, 0.85);
 pub const PANEL_TEXT: Color = Color::srgb(0.98, 0.95, 0.89);
 pub const PANEL_HINT: Color = Color::srgb(0.70, 0.72, 0.78);
-
-/// The avatar's head and arms.
-pub const AVATAR_SKIN: Color = Color::srgb(0.95, 0.78, 0.62);
 
 /// The soft shadow under an avatar.
 pub const SHADOW: Color = Color::srgba(0.14, 0.19, 0.29, 0.22);

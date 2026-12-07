@@ -8,14 +8,19 @@ use std::time::{Duration, Instant};
 use bevy::prelude::*;
 use bevy::time::TimeUpdateStrategy;
 use pixelplein_bot::Bot;
-use pixelplein_client::avatar::{AvatarMotion, AvatarPlugin, AvatarView, standing_translation};
+use pixelplein_client::avatar::{
+    AvatarMotion, AvatarPlugin, AvatarView, Gesture, Look, standing_translation,
+};
 use pixelplein_client::chat::{Balloon, ChatPlugin};
 use pixelplein_client::input::TileClicked;
 use pixelplein_client::net::{Incoming, NetConfig, NetLogicPlugin, NetPlugin, Outgoing};
-use pixelplein_client::room::{ChatTyped, CurrentRoom, TICK_SECONDS};
+use pixelplein_client::room::{
+    ChatTyped, CurrentRoom, GestureChosen, LookChosen, MyLook, TICK_SECONDS,
+};
 use pixelplein_protocol::{
-    AvatarId, AvatarState, AvatarStep, ChatMode, ClientMsg, Direction, PLEIN_ID, PROTOCOL_VERSION,
-    RoomInfo, ServerMsg, TilePos, UserId, UserInfo,
+    Appearance, AvatarId, AvatarState, AvatarStep, ChatMode, ClientMsg, Direction, Eyes,
+    GestureKind, Hat, PLEIN_ID, PROTOCOL_VERSION, Pattern, RoomInfo, ServerMsg, TilePos, UserId,
+    UserInfo,
 };
 use pixelplein_server::{AppState, RoomTiming, ServerConfig, app_with_state};
 
@@ -35,6 +40,7 @@ fn avatar(id: u32, user: u64, name: &str, pos: TilePos, z: i16) -> AvatarState {
         z,
         dir: Direction::South,
         gesture: None,
+        appearance: Appearance::from_seed(u64::from(id)),
     }
 }
 
@@ -95,10 +101,18 @@ fn enter_room(app: &mut App) {
         },
     );
     app.update();
-    assert!(sent(app).contains(&ClientMsg::JoinRoom {
-        room_id: PLEIN_ID,
-        password: None
-    }));
+    // Our look goes first, then we enter the Plein.
+    let look = app.world().resource::<MyLook>().0;
+    assert_eq!(
+        sent(app),
+        vec![
+            ClientMsg::SetAppearance { appearance: look },
+            ClientMsg::JoinRoom {
+                room_id: PLEIN_ID,
+                password: None
+            }
+        ]
+    );
     receive(
         app,
         ServerMsg::RoomSnapshot {
@@ -219,6 +233,98 @@ fn chat_becomes_balloons_and_actions_become_messages() {
     assert!(balloon_texts(&mut app).is_empty());
 }
 
+fn look_of(app: &mut App, id: u32) -> Option<Appearance> {
+    let mut query = app.world_mut().query::<(&AvatarView, &Look)>();
+    query
+        .iter(app.world())
+        .find(|(view, _)| view.id == id)
+        .map(|(_, look)| look.0)
+}
+
+fn gesture_of(app: &mut App, id: u32) -> Option<GestureKind> {
+    let mut query = app.world_mut().query::<(&AvatarView, &Gesture)>();
+    query
+        .iter(app.world())
+        .find(|(view, _)| view.id == id)
+        .and_then(|(_, gesture)| gesture.kind)
+}
+
+fn crowned() -> Appearance {
+    Appearance {
+        skin: 3,
+        body: 6,
+        pattern: Pattern::Stripes,
+        hat: Hat::Crown,
+        eyes: Eyes::Happy,
+    }
+}
+
+#[test]
+fn looks_and_gestures_follow_the_server() {
+    let mut app = logic_app();
+    enter_room(&mut app);
+    assert_eq!(look_of(&mut app, 2), Some(Appearance::from_seed(2)));
+
+    receive(
+        &mut app,
+        ServerMsg::AvatarAppearance {
+            id: AvatarId(2),
+            appearance: crowned(),
+        },
+    );
+    receive(
+        &mut app,
+        ServerMsg::AvatarGesture {
+            id: AvatarId(2),
+            kind: Some(GestureKind::Dance),
+        },
+    );
+    app.update();
+    assert_eq!(look_of(&mut app, 2), Some(crowned()));
+    assert_eq!(gesture_of(&mut app, 2), Some(GestureKind::Dance));
+
+    // Walking ends the dance (the server says so).
+    receive(
+        &mut app,
+        ServerMsg::AvatarGesture {
+            id: AvatarId(2),
+            kind: None,
+        },
+    );
+    // A wave ends by itself after two seconds (16 updates of 125 ms).
+    receive(
+        &mut app,
+        ServerMsg::AvatarGesture {
+            id: AvatarId(1),
+            kind: Some(GestureKind::Wave),
+        },
+    );
+    app.update();
+    assert_eq!(gesture_of(&mut app, 2), None);
+    assert_eq!(gesture_of(&mut app, 1), Some(GestureKind::Wave));
+    for _ in 0..17 {
+        app.update();
+    }
+    assert_eq!(gesture_of(&mut app, 1), None);
+}
+
+#[test]
+fn editor_choices_become_messages() {
+    let mut app = logic_app();
+    enter_room(&mut app);
+    app.world_mut().write_message(LookChosen(crowned()));
+    app.world_mut()
+        .write_message(GestureChosen(GestureKind::Sit));
+    app.update();
+    let out = sent(&mut app);
+    assert!(out.contains(&ClientMsg::SetAppearance {
+        appearance: crowned()
+    }));
+    assert!(out.contains(&ClientMsg::Gesture {
+        kind: GestureKind::Sit
+    }));
+}
+
 // --- Against a real server ------------------------------------------------
 
 fn start_server(rt: &tokio::runtime::Runtime) -> String {
@@ -333,6 +439,35 @@ fn client_and_bot_see_each_other_walk_and_talk() {
         })
         .await
         .expect("bot sees the client walk");
+    });
+
+    // The client changes its look and sits; the bot sees both.
+    app.world_mut().write_message(LookChosen(crowned()));
+    app.world_mut()
+        .write_message(GestureChosen(GestureKind::Sit));
+    for _ in 0..5 {
+        app.update();
+    }
+    rt.block_on(async {
+        bot.expect(Duration::from_secs(5), |m| match m {
+            ServerMsg::AvatarAppearance { id, appearance } if id.0 == me => Some(*appearance),
+            _ => None,
+        })
+        .await
+        .map(|look| assert_eq!(look, crowned()))
+        .expect("bot sees the new look");
+        bot.expect(Duration::from_secs(5), |m| match m {
+            ServerMsg::AvatarGesture {
+                id,
+                kind: Some(GestureKind::Sit),
+            } if id.0 == me => Some(()),
+            _ => None,
+        })
+        .await
+        .expect("bot sees the client sit");
+    });
+    run_until(&mut app, "our own new look", |app| {
+        look_of(app, me) == Some(crowned())
     });
 
     // The bot leaves; the client sees it go.

@@ -1,0 +1,5 @@
+---
+source: crates/protocol/tests/messages.rs
+expression: encode(&msg)
+---
+{"t":"avatar_appearance","id":7,"appearance":{"skin":0,"body":3,"pattern":"dots","hat":"crown","eyes":"round"}}

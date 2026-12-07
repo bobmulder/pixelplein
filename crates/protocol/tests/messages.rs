@@ -16,6 +16,13 @@ fn avatar(id: u32, name: &str) -> AvatarState {
         z: 2,
         dir: Direction::SouthEast,
         gesture: None,
+        appearance: Appearance {
+            skin: 2,
+            body: 7,
+            pattern: Pattern::Stripes,
+            hat: Hat::Beanie,
+            eyes: Eyes::Happy,
+        },
     }
 }
 
@@ -89,6 +96,18 @@ fn client_samples() -> Vec<(&'static str, ClientMsg)> {
             },
         ),
         ("ping", ClientMsg::Ping { nonce: 99 }),
+        (
+            "set_appearance",
+            ClientMsg::SetAppearance {
+                appearance: Appearance {
+                    skin: 5,
+                    body: 9,
+                    pattern: Pattern::Plain,
+                    hat: Hat::Headphones,
+                    eyes: Eyes::Sleepy,
+                },
+            },
+        ),
     ]
 }
 
@@ -193,6 +212,19 @@ fn server_samples() -> Vec<(&'static str, ServerMsg)> {
                 message: "Rustig aan, je praat te snel.".into(),
             },
         ),
+        (
+            "avatar_appearance",
+            ServerMsg::AvatarAppearance {
+                id: AvatarId(7),
+                appearance: Appearance {
+                    skin: 0,
+                    body: 3,
+                    pattern: Pattern::Dots,
+                    hat: Hat::Crown,
+                    eyes: Eyes::Round,
+                },
+            },
+        ),
         ("pong", ServerMsg::Pong { nonce: 99 }),
     ]
 }
@@ -207,6 +239,7 @@ fn client_kind(msg: &ClientMsg) -> &'static str {
         ClientMsg::WalkTo { .. } => "walk_to",
         ClientMsg::Chat { .. } => "chat",
         ClientMsg::Gesture { .. } => "gesture",
+        ClientMsg::SetAppearance { .. } => "set_appearance",
         ClientMsg::Ping { .. } => "ping",
     }
 }
@@ -217,6 +250,7 @@ const CLIENT_KINDS: &[&str] = &[
     "walk_to",
     "chat",
     "gesture",
+    "set_appearance",
     "ping",
 ];
 
@@ -228,6 +262,7 @@ fn server_kind(msg: &ServerMsg) -> &'static str {
         ServerMsg::AvatarLeft { .. } => "avatar_left",
         ServerMsg::AvatarMoves { .. } => "avatar_moves",
         ServerMsg::AvatarGesture { .. } => "avatar_gesture",
+        ServerMsg::AvatarAppearance { .. } => "avatar_appearance",
         ServerMsg::ChatMessage { .. } => "chat_message",
         ServerMsg::Error { .. } => "error",
         ServerMsg::Pong { .. } => "pong",
@@ -240,6 +275,7 @@ const SERVER_KINDS: &[&str] = &[
     "avatar_left",
     "avatar_moves",
     "avatar_gesture",
+    "avatar_appearance",
     "chat_message",
     "error",
     "pong",
@@ -407,4 +443,51 @@ fn full_room_snapshot_fits_in_a_frame() {
         items: Vec::new(),
     });
     assert!(frame.len() < MAX_FRAME_BYTES / 2, "{} bytes", frame.len());
+}
+
+#[test]
+fn appearance_ranges_are_checked() {
+    assert!(Appearance::default().is_valid());
+    let last = Appearance {
+        skin: SKIN_TONES - 1,
+        body: BODY_COLOURS - 1,
+        ..Appearance::default()
+    };
+    assert!(last.is_valid());
+    assert!(
+        !Appearance {
+            skin: SKIN_TONES,
+            ..last
+        }
+        .is_valid()
+    );
+    assert!(
+        !Appearance {
+            body: BODY_COLOURS,
+            ..last
+        }
+        .is_valid()
+    );
+    // Unknown hats or eyes do not even decode.
+    let bad = r#"{"t":"set_appearance","appearance":{"skin":0,"body":0,"pattern":"plain","hat":"top_hat","eyes":"dots"}}"#;
+    assert!(decode::<ClientMsg>(bad).is_err());
+}
+
+#[test]
+fn seeded_appearances_are_valid_and_varied() {
+    let looks: Vec<Appearance> = (0..200).map(Appearance::from_seed).collect();
+    assert!(looks.iter().all(Appearance::is_valid));
+    assert_eq!(Appearance::from_seed(42), Appearance::from_seed(42));
+    for hat in Hat::ALL {
+        assert!(looks.iter().any(|a| a.hat == hat), "{hat:?} never picked");
+    }
+    let bodies: std::collections::HashSet<u8> = looks.iter().map(|a| a.body).collect();
+    assert_eq!(bodies.len(), usize::from(BODY_COLOURS));
+}
+
+#[test]
+fn avatars_without_appearance_get_the_default() {
+    let old = r#"{"id":1,"user":2,"name":"Oud","pos":{"x":1,"y":2},"z":0,"dir":"south"}"#;
+    let avatar: AvatarState = serde_json::from_str(old).expect("decodes");
+    assert_eq!(avatar.appearance, Appearance::default());
 }
