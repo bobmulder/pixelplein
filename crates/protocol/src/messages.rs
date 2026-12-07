@@ -1,0 +1,84 @@
+//! The two message enums: what a client may say, and what the server says.
+
+use serde::{Deserialize, Serialize};
+
+use crate::ids::{AvatarId, RoomId};
+use crate::types::{
+    AvatarState, AvatarStep, ChatMode, ErrorCode, GestureKind, ItemState, RoomInfo, TilePos,
+    UserInfo,
+};
+
+/// A message from a client to the server.
+///
+/// The server is authoritative: these are requests, and the server decides
+/// what happens and tells everyone involved through [`ServerMsg`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "t", rename_all = "snake_case")]
+pub enum ClientMsg {
+    /// First message on every connection.
+    Hello {
+        /// The [`PROTOCOL_VERSION`](crate::PROTOCOL_VERSION) the client speaks.
+        version: u32,
+        /// Session token of a logged-in player (from milestone M8).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        token: Option<String>,
+        /// Name to play under as a guest, when there is no token.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        guest_name: Option<String>,
+    },
+    /// Enter a Plek, leaving the current one if any.
+    JoinRoom {
+        room_id: RoomId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        password: Option<String>,
+    },
+    /// Leave the current Plek.
+    LeaveRoom,
+    /// Walk to a tile; the server plans the route.
+    WalkTo { pos: TilePos },
+    /// Say something.
+    Chat { text: String, mode: ChatMode },
+    /// Make a gesture.
+    Gesture { kind: GestureKind },
+    /// Keep-alive and latency check; the server answers [`ServerMsg::Pong`].
+    Ping { nonce: u32 },
+}
+
+/// A message from the server to a client.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "t", rename_all = "snake_case")]
+pub enum ServerMsg {
+    /// Answer to an accepted [`ClientMsg::Hello`].
+    Welcome { user: UserInfo, protocol: u32 },
+    /// Everything about a Plek the client just entered.
+    RoomSnapshot {
+        room: RoomInfo,
+        /// Floor plan in the text format of `pixelplein-world`.
+        layout: String,
+        avatars: Vec<AvatarState>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        items: Vec<ItemState>,
+    },
+    /// Someone entered the Plek.
+    AvatarJoined { avatar: AvatarState },
+    /// Someone left the Plek.
+    AvatarLeft { id: AvatarId },
+    /// All steps taken in one tick, in a single message.
+    AvatarMoves { moves: Vec<AvatarStep> },
+    /// An avatar made a gesture; `None` ends a lasting gesture.
+    AvatarGesture {
+        id: AvatarId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        kind: Option<GestureKind>,
+    },
+    /// Someone spoke.
+    ChatMessage {
+        from: AvatarId,
+        text: String,
+        mode: ChatMode,
+    },
+    /// A request was refused or failed. `message` is shown to the player.
+    Error { code: ErrorCode, message: String },
+    /// Answer to [`ClientMsg::Ping`] with the same nonce.
+    Pong { nonce: u32 },
+}

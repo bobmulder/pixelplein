@@ -1,0 +1,5 @@
+---
+source: crates/protocol/tests/messages.rs
+expression: encode(&msg)
+---
+{"t":"room_snapshot","room":{"id":1,"name":"Het Plein","description":"Iedereen is welkom.","max_users":50},"layout":"x000\nd000\nx011","avatars":[{"id":1,"user":1001,"name":"Tegelfan","pos":{"x":3,"y":4},"z":2,"dir":"south_east"},{"id":2,"user":1002,"name":"Zitkussen","pos":{"x":3,"y":4},"z":2,"dir":"south_east","gesture":"sit"}],"items":[{"id":9,"def":"kruk","pos":{"x":2,"y":1},"z":0,"rot":2}]}

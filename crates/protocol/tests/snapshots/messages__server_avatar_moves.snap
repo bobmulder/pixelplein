@@ -1,0 +1,5 @@
+---
+source: crates/protocol/tests/messages.rs
+expression: encode(&msg)
+---
+{"t":"avatar_moves","moves":[{"id":1,"pos":{"x":4,"y":4},"z":2,"dir":"east"},{"id":2,"pos":{"x":-1,"y":0},"z":0,"dir":"north_west"}]}
