@@ -1,0 +1,5 @@
+---
+source: crates/protocol/tests/messages.rs
+expression: encode(&msg)
+---
+{"t":"error","code":"rate_limited","message":"Rustig aan, je praat te snel."}
