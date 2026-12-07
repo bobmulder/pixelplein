@@ -7,8 +7,8 @@ use pixelplein_world::{HALF_STEP_PIXELS, Height, RoomLayout, TILE_HEIGHT, TILE_W
 
 use crate::input::HoveredTile;
 use crate::iso::{WALL_DEPTH, layer, tile_translation};
-use crate::offline::LocalRoom;
 use crate::palette;
+use crate::room::{self, CurrentRoom};
 use crate::shape::ShapeBuilder;
 
 const HALF_W: f32 = (TILE_WIDTH / 2) as f32;
@@ -152,20 +152,33 @@ pub struct IsoRenderPlugin;
 
 impl Plugin for IsoRenderPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, spawn_room)
-            .add_systems(Update, move_marker);
+        room::register(app);
+        app.add_systems(Startup, spawn_marker).add_systems(
+            Update,
+            (rebuild_room, move_marker).in_set(room::RoomSystems::Views),
+        );
     }
 }
 
-fn spawn_room(
+/// Draws the floor and walls of the current plek again whenever it changes.
+fn rebuild_room(
     mut commands: Commands,
-    local: Res<LocalRoom>,
+    current: Res<CurrentRoom>,
+    pieces: Query<Entity, With<RoomPiece>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<ColorMaterial>>,
 ) {
+    if !current.is_changed() {
+        return;
+    }
+    for piece in &pieces {
+        commands.entity(piece).despawn();
+    }
+    let Some(layout) = &current.layout else {
+        return;
+    };
     // Colours live in the vertices, so one white material draws everything.
     let white = materials.add(ColorMaterial::from(Color::WHITE));
-    let layout = local.room.layout();
     let max_z = layout.tiles().map(|(_, z)| z).max().unwrap_or(0);
 
     for (pos, z) in layout.tiles() {
@@ -198,11 +211,17 @@ fn spawn_room(
             }
         }
     }
+}
 
+fn spawn_marker(
+    mut commands: Commands,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<ColorMaterial>>,
+) {
     commands.spawn((
         HoverMarker,
         Mesh2d(meshes.add(marker_mesh().build())),
-        MeshMaterial2d(white),
+        MeshMaterial2d(materials.add(ColorMaterial::from(Color::WHITE))),
         Transform::default(),
         Visibility::Hidden,
     ));
@@ -210,17 +229,17 @@ fn spawn_room(
 
 fn move_marker(
     hovered: Res<HoveredTile>,
-    local: Res<LocalRoom>,
+    current: Res<CurrentRoom>,
     mut markers: Query<(&mut Transform, &mut Visibility), With<HoverMarker>>,
 ) {
-    if !hovered.is_changed() {
+    if !hovered.is_changed() && !current.is_changed() {
         return;
     }
-    let layout = local.room.layout();
+    let layout = current.layout.as_ref();
     for (mut transform, mut visibility) in &mut markers {
         match hovered
             .0
-            .and_then(|pos| layout.height(pos).map(|z| (pos, z)))
+            .and_then(|pos| layout?.height(pos).map(|z| (pos, z)))
         {
             Some((pos, z)) => {
                 transform.translation = tile_translation(pos, z, layer::MARKER);

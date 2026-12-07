@@ -7,26 +7,53 @@ Een origineel isometrisch sociaal spel in de browser, gebouwd in Rust: loop met 
 
 Pixelplein is geen kopie van een bestaand spel. Alle beelden worden procedureel getekend of zijn zelfgemaakt; zie de originaliteitsregels in het ontwerp.
 
-## Aan de slag
+## Lokaal draaien en testen
 
-Benodigd: [rustup](https://rustup.rs) (de juiste toolchain en de wasm-target komen uit `rust-toolchain.toml`) en voor de browserclient [trunk](https://trunkrs.dev). Op Linux heeft Bevy een paar systeembibliotheken nodig:
+### Eenmalig installeren
+
+1. [rustup](https://rustup.rs). De juiste Rust-versie en de wasm-target komen vanzelf uit `rust-toolchain.toml` bij het eerste `cargo`-commando in deze map.
+2. [trunk](https://trunkrs.dev) voor de browserclient: `cargo install --locked trunk` (of een kant-en-klare binary van de releasepagina, of `brew install trunk` op macOS).
+3. Alleen op Linux: de systeembibliotheken voor Bevy:
+
+   ```sh
+   sudo apt-get install pkg-config libudev-dev libasound2-dev libwayland-dev libxkbcommon-dev
+   ```
+
+### Spelen in de browser
 
 ```sh
-sudo apt-get install pkg-config libudev-dev libasound2-dev libwayland-dev libxkbcommon-dev
+trunk build --release          # bouwt de browserclient naar dist/ (eerste keer duurt een paar minuten)
+cargo run -p pixelplein-server # serveert dist/ en het spel op http://127.0.0.1:8080
 ```
+
+Open daarna <http://127.0.0.1:8080> in twee tabbladen (of twee browsers) en je ziet elkaar op Het Plein. Klik op een tegel om te lopen, typ en druk op Enter om te praten (begin met `!` om te roepen), sleep om te schuiven en scroll om te zoomen.
+
+Met opties in het adres:
+
+| Adres | Wat |
+|---|---|
+| `http://127.0.0.1:8080/?naam=Mira` | Speel als Mira (anders krijg je een gastnaam zoals `Gast4821`) |
+| `http://127.0.0.1:8080/?offline` | Zonder server, in een eigen proefplek |
+| `http://127.0.0.1:8080/?server=ws://andere-host:8080/ws` | Met een andere server |
+
+Valt de server weg, dan probeert de client het zelf opnieuw (na 1, 2, 4 … tot 10 seconden) en staat de status linksboven.
+
+Tijdens het werken aan de client: laat de server draaien en start `trunk serve`. Die bouwt opnieuw bij elke wijziging en serveert op <http://127.0.0.1:8081>; het spelverkeer gaat door naar de server op poort 8080.
+
+### Andere commando's
 
 | Wat | Commando |
 |---|---|
-| Server starten (standaard op `127.0.0.1:8080`, aan te passen met `PIXELPLEIN_ADDR`) | `cargo run -p pixelplein-server` |
+| Server op een ander adres | `PIXELPLEIN_ADDR=0.0.0.0:9000 cargo run -p pixelplein-server` |
+| Browserclient uit een andere map | `PIXELPLEIN_WEB_DIR=pad/naar/dist cargo run -p pixelplein-server` |
+| Client native (venster), online | `cargo run -p pixelplein-client -- --naam Mira` (optie `--server ws://…/ws`) |
+| Client native, offline | `cargo run -p pixelplein-client -- --offline` |
 | Loadtest tegen een draaiende server (50 bots, 60 s) | `cargo run --release -p pixelplein-bot -- --users 50 --seconds 60` |
-| Client native starten | `cargo run -p pixelplein-client` |
-| Client in de browser (bouwt naar `dist/`) | `trunk build --release` (met wasm-opt) of `trunk serve` (op `http://127.0.0.1:8081`) |
-| Alles testen | `cargo test --workspace` |
+| Alle tests | `cargo test --workspace` |
 | Alle controles (fmt, clippy, tests, wasm, trunk) | `scripts/check.sh` |
+| Controles zonder de trage trunk-build | `SKIP_TRUNK=1 scripts/check.sh` |
 
-De client draait voorlopig offline met een eigen proefplek: klik op een tegel om erheen te lopen, sleep om te schuiven en scroll om te zoomen.
-
-GitHub Actions draait niet automatisch; de workflow is met de hand te starten via het tabblad Actions.
+De loadtest eindigt met `geen fouten` als alles goed ging. GitHub Actions draait niet automatisch; de workflow is met de hand te starten via het tabblad Actions.
 
 ## Opbouw
 
@@ -40,7 +67,7 @@ GitHub Actions draait niet automatisch; de workflow is met de hand te starten vi
 
 ## Status
 
-M0 (skelet en CI) staat. M3 (server: gasten, het Plein, lopen en chat, plus de testbot) wacht op M1 en M2. De bouw volgt de mijlpalen M0 t/m M16 in het ontwerpdocument.
+De MVP staat (M0 t/m M5): de server met het Plein, lopen en chat, en een browserclient waarin spelers elkaar zien lopen en praten. Daarna volgen M6 t/m M16 uit het ontwerpdocument.
 
 ## Licentie
 

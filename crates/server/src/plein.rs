@@ -3,7 +3,7 @@
 use pixelplein_protocol::{RoomId, RoomInfo};
 
 /// Id of the Plein, the big public Plek.
-pub const PLEIN_ID: RoomId = RoomId(1);
+pub use pixelplein_protocol::PLEIN_ID;
 
 /// Most players in the Plein at once.
 pub const PLEIN_MAX_USERS: u16 = 100;

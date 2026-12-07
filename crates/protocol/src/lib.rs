@@ -45,6 +45,10 @@ pub const PROTOCOL_VERSION: u32 = 1;
 /// enforces.
 pub const MAX_CHAT_CHARS: usize = 120;
 
+/// The Plein, the big public plek every player can enter. Clients join it
+/// after the welcome.
+pub const PLEIN_ID: RoomId = RoomId(1);
+
 /// Checks the version a client announced in [`ClientMsg::Hello`].
 ///
 /// On a mismatch, turn the error into the [`ServerMsg::Error`] the server
