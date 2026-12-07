@@ -236,22 +236,24 @@ Alle Knopen- en ruilmutaties gaan in één SQL-transactie.
 | `world` | Unit-tests + property-tests (`proptest`) voor routeplanning en plaatsing. |
 | `protocol` | Roundtrip-tests per bericht; snapshot van JSON-vorm (`insta`). |
 | `server` | Integratietests die een echte server op een willekeurige poort starten en met `pixelplein-bot` verbinden: inloggen, plek in, lopen, chatten, broadcast controleren. |
-| `client` | Logica in pure functies/systems met Bevy's `App::update()` in tests (headless, `MinimalPlugins`); CI bouwt de `wasm32-unknown-unknown`-target. |
+| `client` | Logica in pure functies/systems met Bevy's `App::update()` in tests (headless, `MinimalPlugins`); de controles bouwen ook de `wasm32-unknown-unknown`-target. |
 | End-to-end | `pixelplein-bot --users 50 --seconds 60` als loadtest; validatiethreads draaien dit. |
 
-CI (GitHub Actions): `cargo fmt --check`, `cargo clippy -- -D warnings`, `cargo test --workspace`, `cargo build -p pixelplein-client --target wasm32-unknown-unknown`.
+Controles (lokaal, via `scripts/check.sh`): `cargo fmt --check`, `cargo clippy -- -D warnings`, `cargo test --workspace`, `cargo build -p pixelplein-client --target wasm32-unknown-unknown` en `trunk build --release`.
+
+GitHub Actions draait **niet automatisch** (om Actions-minuten te sparen): de workflow `.github/workflows/ci.yml` start alleen handmatig (`workflow_dispatch`). Bouw- en validatiethreads draaien de controles zelf en zetten de uitkomst in de PR.
 
 ---
 
 ## 4. Mijlpalen
 
-Elke mijlpaal is één PR naar `main`, bouwbaar en testbaar op zichzelf, met CI groen. Afhankelijkheden staan erbij; mijlpalen zonder onderlinge afhankelijkheid kunnen tegelijk gebouwd worden.
+Elke mijlpaal is één PR naar `main`, bouwbaar en testbaar op zichzelf, met alle controles uit 3.9 lokaal groen. Afhankelijkheden staan erbij; mijlpalen zonder onderlinge afhankelijkheid kunnen tegelijk gebouwd worden.
 
 ### Fase A — MVP (lopen, samen zijn, praten)
 
 **M0 · Skelet en CI** — *geen afhankelijkheden*
-- Workspace met de vijf crates (lege maar compilerende stubs), `rust-toolchain.toml`, `.gitignore`, licentie (MIT OR Apache-2.0), CI-workflow zoals in 3.9, `web/index.html` + `Trunk.toml`.
-- Klaar als: CI groen; `cargo run -p pixelplein-server` logt "luistert op …"; `trunk build` levert een leeg Bevy-venster in de browser.
+- Workspace met de vijf crates (lege maar compilerende stubs), `rust-toolchain.toml`, `.gitignore`, licentie (MIT OR Apache-2.0), controles zoals in 3.9 (`scripts/check.sh` en een handmatig te starten workflow), `web/index.html` + `Trunk.toml`.
+- Klaar als: `scripts/check.sh` groen; `cargo run -p pixelplein-server` logt "luistert op …"; `trunk build` levert een leeg Bevy-venster in de browser.
 
 **M1 · Wereldlogica** — *na M0*
 - `world`: `TilePos`, isometrische omrekening (beide richtingen), `RoomLayout::parse` met validatie, A* met de regels uit 3.4, `Room` met avatars en `tick()`.
@@ -267,7 +269,7 @@ Elke mijlpaal is één PR naar `main`, bouwbaar en testbaar op zichzelf, met CI 
 
 **M4 · Client: plek tekenen en lokaal lopen** — *na M1, parallel met M2/M3*
 - Bevy-client (native + wasm) met `IsoRenderPlugin`, `CameraPlugin`, `InputPlugin`, procedurele vloer/muren en één procedurele avatar; offline-modus waarin klikken een route laat lopen.
-- Klaar als: wasm-build in CI; headless test dat een klik op schermcoördinaat de juiste tegel kiest; handmatige check met schermafbeelding in de PR.
+- Klaar als: wasm-build slaagt; headless test dat een klik op schermcoördinaat de juiste tegel kiest; handmatige check met schermafbeelding in de PR.
 
 **M5 · Client online: samen in een plek** — *na M3 en M4* → **MVP**
 - `NetPlugin`, `AvatarPlugin` (interpolatie), `ChatPlugin` (invoer + ballonnen), naamlabels, verbindingsstatus en herverbinden.
@@ -345,6 +347,6 @@ Parallel te bouwen: M1+M2 (na M0), M4 naast M2/M3, en na de MVP M6, M7, M8, M13 
 ## 5. Werkafspraken voor bouw- en validatiethreads
 
 - **Bouwthread**: één mijlpaal, één branch `mN-korte-naam`, één draft-PR. De PR noemt de mijlpaal, wat er gebouwd is en hoe het getest is. Geen werk buiten de scope van de mijlpaal; ontdekte extra's worden een notitie in de PR.
-- **Validatiethread**: checkt de PR uit, draait CI-stappen lokaal, leest de "klaar als"-criteria na, draait waar relevant de bot-loadtest, controleert de originaliteitsregels (1.1), en geeft een oordeel met bevindingen. Gaat terug naar de bouwthread bij fouten.
+- **Validatiethread**: checkt de PR uit, draait `scripts/check.sh` lokaal, leest de "klaar als"-criteria na, draait waar relevant de bot-loadtest, controleert de originaliteitsregels (1.1), en geeft een oordeel met bevindingen. Gaat terug naar de bouwthread bij fouten.
 - **Code**: Engels in identifiers, Nederlands in UI-teksten; `clippy -D warnings`; geen `unwrap()` in servercode buiten tests.
 - **Ontwerpwijzigingen** gaan via een PR op dit document.
