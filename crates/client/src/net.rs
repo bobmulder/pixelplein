@@ -19,7 +19,8 @@ use pixelplein_world::RoomLayout;
 
 use crate::input::TileClicked;
 use crate::room::{
-    self, AvatarAppeared, AvatarGone, AvatarStepped, ChatSaid, ChatTyped, CurrentRoom, StatusLine,
+    self, AvatarAppeared, AvatarGestured, AvatarGone, AvatarRestyled, AvatarStepped, ChatSaid,
+    ChatTyped, CurrentRoom, GestureChosen, LookChosen, MyLook, StatusLine,
 };
 
 /// Names tried after the first one was refused, before giving up.
@@ -96,17 +97,23 @@ fn handle_incoming(
     mut session: ResMut<Session>,
     mut current: ResMut<CurrentRoom>,
     mut status: ResMut<StatusLine>,
+    my_look: Res<MyLook>,
     mut outgoing: MessageWriter<Outgoing>,
     mut appeared: MessageWriter<AvatarAppeared>,
     mut stepped: MessageWriter<AvatarStepped>,
     mut gone: MessageWriter<AvatarGone>,
     mut said: MessageWriter<ChatSaid>,
+    mut changed: (MessageWriter<AvatarRestyled>, MessageWriter<AvatarGestured>),
 ) {
     for Incoming(msg) in incoming.read() {
         match msg {
             ServerMsg::Welcome { user, .. } => {
                 status.0 = format!("Je bent binnen als {}", user.name);
                 session.user = Some(user.clone());
+                // Our look first, so we enter the plek in it.
+                outgoing.write(Outgoing(ClientMsg::SetAppearance {
+                    appearance: my_look.0,
+                }));
                 outgoing.write(Outgoing(ClientMsg::JoinRoom {
                     room_id: PLEIN_ID,
                     password: None,
@@ -151,8 +158,19 @@ fn handle_incoming(
                     quiet: matches!(mode, ChatMode::Whisper { .. }),
                 });
             }
-            // Gestures are drawn from M6 on.
-            ServerMsg::AvatarGesture { .. } | ServerMsg::Pong { .. } => {}
+            ServerMsg::AvatarAppearance { id, appearance } => {
+                changed.0.write(AvatarRestyled {
+                    id: id.0,
+                    appearance: *appearance,
+                });
+            }
+            ServerMsg::AvatarGesture { id, kind } => {
+                changed.1.write(AvatarGestured {
+                    id: id.0,
+                    kind: *kind,
+                });
+            }
+            ServerMsg::Pong { .. } => {}
             ServerMsg::Error { code, message } => {
                 if *code == ErrorCode::BadName
                     && session.user.is_none()
@@ -176,16 +194,33 @@ fn appeared_from(avatar: &pixelplein_protocol::AvatarState) -> AvatarAppeared {
         name: avatar.name.clone(),
         pos: avatar.pos,
         z: avatar.z,
+        appearance: avatar.appearance,
+        gesture: avatar.gesture,
     }
 }
 
-/// Clicks become walks and typed lines become chat, once we are in a plek.
+/// Clicks become walks, typed lines chat, and the editor's choices looks
+/// and gestures, once we are in a plek.
 fn send_actions(
     mut clicks: MessageReader<TileClicked>,
     mut typed: MessageReader<ChatTyped>,
+    mut looks: MessageReader<LookChosen>,
+    mut gestures: MessageReader<GestureChosen>,
     current: Res<CurrentRoom>,
+    session: Res<Session>,
     mut outgoing: MessageWriter<Outgoing>,
 ) {
+    // A look counts even outside a plek: it comes along to the next one.
+    if let Some(LookChosen(appearance)) = looks.read().last().copied()
+        && session.user.is_some()
+    {
+        outgoing.write(Outgoing(ClientMsg::SetAppearance { appearance }));
+    }
+    for GestureChosen(kind) in gestures.read() {
+        if current.own.is_some() {
+            outgoing.write(Outgoing(ClientMsg::Gesture { kind: *kind }));
+        }
+    }
     let in_room = current.own.is_some();
     if let Some(TileClicked(pos)) = clicks.read().last().copied()
         && in_room

@@ -74,6 +74,7 @@ pub enum ErrorCode {
     BadChat,
     /// The whisper target is not in the Plek.
     BadTarget,
+    BadAppearance,
     /// Too many messages in a short time.
     RateLimited,
     /// Something went wrong on the server.
@@ -100,6 +101,101 @@ pub struct RoomInfo {
 }
 
 /// Full state of one avatar, sent when it enters or in a snapshot.
+/// Number of skin tones a player can pick from (`Appearance::skin`).
+pub const SKIN_TONES: u8 = 6;
+
+/// Number of body colours a player can pick from (`Appearance::body`).
+pub const BODY_COLOURS: u8 = 10;
+
+/// What an avatar looks like (design 2.2). Colours are indices into the
+/// client's palette, so the server only has to check ranges.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+pub struct Appearance {
+    /// Skin tone, below [`SKIN_TONES`].
+    pub skin: u8,
+    /// Body colour, below [`BODY_COLOURS`].
+    pub body: u8,
+    pub pattern: Pattern,
+    pub hat: Hat,
+    pub eyes: Eyes,
+}
+
+impl Appearance {
+    /// Whether every colour index is in range.
+    pub fn is_valid(&self) -> bool {
+        self.skin < SKIN_TONES && self.body < BODY_COLOURS
+    }
+
+    /// A varied look for a new guest, the same for the same `seed`.
+    pub fn from_seed(seed: u64) -> Self {
+        // A small mix so neighbouring seeds look different.
+        let mut x = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        let mut pick = |n: u64| {
+            x ^= x >> 29;
+            x = x.wrapping_mul(0xBF58_476D_1CE4_E5B9);
+            ((x >> 32) % n) as u8
+        };
+        Self {
+            skin: pick(u64::from(SKIN_TONES)),
+            body: pick(u64::from(BODY_COLOURS)),
+            pattern: Pattern::ALL[usize::from(pick(Pattern::ALL.len() as u64))],
+            hat: Hat::ALL[usize::from(pick(Hat::ALL.len() as u64))],
+            eyes: Eyes::ALL[usize::from(pick(Eyes::ALL.len() as u64))],
+        }
+    }
+}
+
+/// The pattern on an avatar's body.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Pattern {
+    #[default]
+    Plain,
+    Stripes,
+    Dots,
+}
+
+impl Pattern {
+    pub const ALL: [Self; 3] = [Self::Plain, Self::Stripes, Self::Dots];
+}
+
+/// What an avatar wears on its head.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Hat {
+    #[default]
+    None,
+    Cap,
+    Beanie,
+    Crown,
+    Headphones,
+}
+
+impl Hat {
+    pub const ALL: [Self; 5] = [
+        Self::None,
+        Self::Cap,
+        Self::Beanie,
+        Self::Crown,
+        Self::Headphones,
+    ];
+}
+
+/// The shape of an avatar's eyes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Eyes {
+    #[default]
+    Dots,
+    Round,
+    Sleepy,
+    Happy,
+}
+
+impl Eyes {
+    pub const ALL: [Self; 4] = [Self::Dots, Self::Round, Self::Sleepy, Self::Happy];
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AvatarState {
     pub id: AvatarId,
@@ -112,6 +208,8 @@ pub struct AvatarState {
     /// A lasting gesture (sitting, dancing), if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gesture: Option<GestureKind>,
+    #[serde(default)]
+    pub appearance: Appearance,
 }
 
 /// One avatar's step during a tick: where it stands now.

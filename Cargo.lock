@@ -4768,6 +4768,7 @@ dependencies = [
  "pixelplein-protocol",
  "pixelplein-server",
  "pixelplein-world",
+ "serde_json",
  "tokio",
  "web-sys",
 ]

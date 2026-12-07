@@ -7,8 +7,8 @@ use std::time::Instant;
 use axum::extract::ws::{Message, WebSocket};
 use dashmap::mapref::entry::Entry;
 use pixelplein_protocol::{
-    AvatarId, ChatMode, ClientMsg, ErrorCode, GestureKind, PROTOCOL_VERSION, RoomId, ServerMsg,
-    TilePos, UserId, UserInfo, check_version, decode, encode,
+    Appearance, AvatarId, ChatMode, ClientMsg, ErrorCode, GestureKind, PROTOCOL_VERSION, RoomId,
+    ServerMsg, TilePos, UserId, UserInfo, check_version, decode, encode,
 };
 use tokio::sync::mpsc;
 
@@ -119,10 +119,12 @@ struct Session {
     room: Option<InRoom>,
     chat_limit: RateLimit,
     walk_limit: RateLimit,
+    look_limit: RateLimit,
 }
 
 struct LoggedIn {
     info: UserInfo,
+    appearance: Appearance,
     _name: NameGuard,
 }
 
@@ -140,6 +142,7 @@ impl Session {
             room: None,
             chat_limit: RateLimit::chat(),
             walk_limit: RateLimit::walk(),
+            look_limit: RateLimit::appearance(),
         }
     }
 
@@ -163,6 +166,7 @@ impl Session {
             ClientMsg::WalkTo { pos } => self.walk_to(pos).await,
             ClientMsg::Chat { text, mode } => self.chat(&text, mode).await,
             ClientMsg::Gesture { kind } => self.gesture(kind).await,
+            ClientMsg::SetAppearance { appearance } => self.set_appearance(appearance).await,
         }
     }
 
@@ -205,6 +209,7 @@ impl Session {
         tracing::info!(user = %info.id, name = %info.name, "gast binnen");
         self.user = Some(LoggedIn {
             info: info.clone(),
+            appearance: Appearance::from_seed(info.id.0),
             _name: guard,
         });
         Reply::send(ServerMsg::Welcome {
@@ -214,7 +219,8 @@ impl Session {
     }
 
     async fn join_room(&mut self, room_id: RoomId) -> Reply {
-        let Some(user) = self.user.as_ref().map(|u| u.info.clone()) else {
+        let Some((user, appearance)) = self.user.as_ref().map(|u| (u.info.clone(), u.appearance))
+        else {
             return Reply::none();
         };
         self.leave_room().await;
@@ -224,7 +230,7 @@ impl Session {
                 Err(code) => return Reply::error(code, room_error_text(code)),
             };
             let (out, inbox) = mpsc::channel(OUTBOX_CAPACITY);
-            match handle.join(user.clone(), out).await {
+            match handle.join(user.clone(), appearance, out).await {
                 Ok(Ok(avatar)) => {
                     self.room = Some(InRoom {
                         handle,
@@ -281,6 +287,27 @@ impl Session {
 
     async fn gesture(&mut self, kind: GestureKind) -> Reply {
         self.send_to_room(|avatar| RoomCmd::Gesture { avatar, kind })
+            .await
+    }
+
+    async fn set_appearance(&mut self, appearance: Appearance) -> Reply {
+        if !appearance.is_valid() {
+            return Reply::error(
+                ErrorCode::BadAppearance,
+                "Dat uiterlijk bestaat niet.".to_owned(),
+            );
+        }
+        if !self.look_limit.allow(Instant::now()) {
+            return too_fast();
+        }
+        if let Some(user) = self.user.as_mut() {
+            user.appearance = appearance;
+        }
+        if self.room.is_none() {
+            // Kept for the next plek.
+            return Reply::none();
+        }
+        self.send_to_room(|avatar| RoomCmd::SetAppearance { avatar, appearance })
             .await
     }
 

@@ -52,6 +52,45 @@ impl ShapeBuilder {
         self.polygon(&[a, b, c, d], color)
     }
 
+    /// An ellipse around `centre` with radii `rx` and `ry`, as a polygon
+    /// with [`ELLIPSE_SEGMENTS`] corners.
+    pub fn ellipse(&mut self, centre: Vec2, rx: f32, ry: f32, color: Color) -> &mut Self {
+        self.polygon(&ellipse_points(centre, rx, ry, 0.0, TAU), color)
+    }
+
+    /// The part of an ellipse from angle `from` to `to` (radians, 0 is to
+    /// the right, counter-clockwise), closed by a straight line.
+    pub fn ellipse_part(
+        &mut self,
+        centre: Vec2,
+        rx: f32,
+        ry: f32,
+        from: f32,
+        to: f32,
+        color: Color,
+    ) -> &mut Self {
+        self.polygon(&ellipse_points(centre, rx, ry, from, to), color)
+    }
+
+    /// A curved band between two ellipses around `centre` (inner radii
+    /// `inner`, outer radii `outer`), from angle `from` to `to`.
+    pub fn arc_band(
+        &mut self,
+        centre: Vec2,
+        inner: Vec2,
+        outer: Vec2,
+        from: f32,
+        to: f32,
+        color: Color,
+    ) -> &mut Self {
+        let a = ellipse_points(centre, inner.x, inner.y, from, to);
+        let b = ellipse_points(centre, outer.x, outer.y, from, to);
+        for i in 0..a.len() - 1 {
+            self.quad(a[i], a[i + 1], b[i + 1], b[i], color);
+        }
+        self
+    }
+
     /// Number of triangles so far.
     pub fn triangle_count(&self) -> usize {
         self.indices.len() / 3
@@ -66,6 +105,25 @@ impl ShapeBuilder {
         .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, self.colors.clone())
         .with_inserted_indices(Indices::U32(self.indices.clone()))
     }
+}
+
+/// Corners of a full ellipse.
+pub const ELLIPSE_SEGMENTS: usize = 24;
+
+const TAU: f32 = std::f32::consts::TAU;
+
+/// Points on an ellipse from angle `from` to `to`, both ends included.
+fn ellipse_points(centre: Vec2, rx: f32, ry: f32, from: f32, to: f32) -> Vec<Vec2> {
+    let full = (to - from).abs() >= TAU - 1e-4;
+    let steps = ((ELLIPSE_SEGMENTS as f32 * (to - from).abs() / TAU).ceil() as usize).max(2);
+    // A full ellipse would repeat its first point at the end.
+    let count = if full { steps } else { steps + 1 };
+    (0..count)
+        .map(|i| {
+            let angle = from + (to - from) * i as f32 / steps as f32;
+            centre + Vec2::new(angle.cos() * rx, angle.sin() * ry)
+        })
+        .collect()
 }
 
 /// Twice the signed area: positive for counter-clockwise corners.

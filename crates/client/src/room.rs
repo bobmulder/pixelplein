@@ -5,6 +5,7 @@
 //! drawing, input and the avatars do not care where the plek comes from.
 
 use bevy::prelude::*;
+use pixelplein_protocol::{Appearance, GestureKind};
 use pixelplein_world::{Height, RoomLayout, TilePos};
 
 /// Seconds between two room ticks, the same in the offline room and on the
@@ -43,7 +44,37 @@ pub struct AvatarAppeared {
     pub name: String,
     pub pos: TilePos,
     pub z: Height,
+    pub appearance: Appearance,
+    /// A lasting gesture (sitting, dancing) it is making.
+    pub gesture: Option<GestureKind>,
 }
+
+/// An avatar changed how it looks.
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AvatarRestyled {
+    pub id: u32,
+    pub appearance: Appearance,
+}
+
+/// An avatar made a gesture; `None` ends sitting or dancing.
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AvatarGestured {
+    pub id: u32,
+    pub kind: Option<GestureKind>,
+}
+
+/// How the player wants to look. Starts random (or as saved in the
+/// browser) and changes in the editor.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MyLook(pub Appearance);
+
+/// The player settled on a new look in the editor.
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LookChosen(pub Appearance);
+
+/// The player picked a gesture.
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GestureChosen(pub GestureKind);
 
 /// An avatar moved one tile.
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
@@ -90,6 +121,11 @@ pub enum RoomSystems {
 pub fn register(app: &mut App) {
     app.init_resource::<CurrentRoom>()
         .init_resource::<StatusLine>()
+        .init_resource::<MyLook>()
+        .add_message::<AvatarRestyled>()
+        .add_message::<AvatarGestured>()
+        .add_message::<LookChosen>()
+        .add_message::<GestureChosen>()
         .add_message::<AvatarAppeared>()
         .add_message::<AvatarStepped>()
         .add_message::<AvatarGone>()

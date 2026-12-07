@@ -13,11 +13,12 @@ bevy = { workspace = true, features = ["2d", "ui", "default_font"] }
 ewebsock.workspace = true
 pixelplein-protocol.workspace = true
 pixelplein-world.workspace = true
+serde_json.workspace = true
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 bevy = { workspace = true, features = ["2d", "ui", "default_font", "web"] }
 js-sys.workspace = true
-web-sys = { workspace = true, features = ["Location", "Window"] }
+web-sys = { workspace = true, features = ["Location", "Storage", "Window"] }
 
 [dev-dependencies]
 pixelplein-bot.workspace = true

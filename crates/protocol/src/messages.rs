@@ -4,8 +4,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::ids::{AvatarId, RoomId};
 use crate::types::{
-    AvatarState, AvatarStep, ChatMode, ErrorCode, GestureKind, ItemState, RoomInfo, TilePos,
-    UserInfo,
+    Appearance, AvatarState, AvatarStep, ChatMode, ErrorCode, GestureKind, ItemState, RoomInfo,
+    TilePos, UserInfo,
 };
 
 /// A message from a client to the server.
@@ -40,6 +40,8 @@ pub enum ClientMsg {
     Chat { text: String, mode: ChatMode },
     /// Make a gesture.
     Gesture { kind: GestureKind },
+    /// Change how your avatar looks. Kept for the rest of the session.
+    SetAppearance { appearance: Appearance },
     /// Keep-alive and latency check; the server answers [`ServerMsg::Pong`].
     Ping { nonce: u32 },
 }
@@ -70,6 +72,11 @@ pub enum ServerMsg {
         id: AvatarId,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         kind: Option<GestureKind>,
+    },
+    /// An avatar changed how it looks.
+    AvatarAppearance {
+        id: AvatarId,
+        appearance: Appearance,
     },
     /// Someone spoke.
     ChatMessage {

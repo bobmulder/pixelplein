@@ -18,6 +18,11 @@ pub const CHAT_WINDOW: Duration = Duration::from_secs(5);
 pub const WALK_LIMIT: usize = 10;
 /// Window of the walk limit.
 pub const WALK_WINDOW: Duration = Duration::from_secs(1);
+/// Appearance changes allowed per [`APPEARANCE_WINDOW`]. Clients wait a
+/// moment after the last click in the editor before they send one.
+pub const APPEARANCE_LIMIT: usize = 5;
+/// Window of the appearance limit.
+pub const APPEARANCE_WINDOW: Duration = Duration::from_secs(2);
 
 /// Checks a guest name: 3 to 16 characters from `A-Z a-z 0-9 _ -`.
 pub fn valid_guest_name(name: &str) -> bool {
@@ -65,6 +70,11 @@ impl RateLimit {
     /// The walk limit from the design: 10 requests per second.
     pub fn walk() -> Self {
         Self::new(WALK_LIMIT, WALK_WINDOW)
+    }
+
+    /// The limit on appearance changes: 5 per 2 seconds.
+    pub fn appearance() -> Self {
+        Self::new(APPEARANCE_LIMIT, APPEARANCE_WINDOW)
     }
 
     /// Records a hit at `now` if the limit allows it. A refused hit is not

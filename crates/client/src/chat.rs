@@ -10,7 +10,7 @@ use bevy::input::ButtonState;
 use bevy::input::keyboard::{Key, KeyboardInput};
 use bevy::prelude::*;
 
-use crate::avatar::{AvatarName, AvatarView, HEAD_TOP};
+use crate::avatar::{AvatarName, AvatarView, HEAD_TOP, Look, body_colour};
 use crate::palette;
 use crate::room::{self, ChatSaid, ChatTyped};
 
@@ -140,11 +140,12 @@ fn type_chat(
 fn spawn_balloons(
     mut commands: Commands,
     mut said: MessageReader<ChatSaid>,
-    speakers: Query<(&AvatarView, &AvatarName, &Transform)>,
+    speakers: Query<(&AvatarView, &AvatarName, &Look, &Transform)>,
     mut balloons: Query<(Entity, &mut Balloon)>,
 ) {
     for chat in said.read() {
-        let Some((_, name, at)) = speakers.iter().find(|(view, _, _)| view.id == chat.from) else {
+        let Some((_, name, look, at)) = speakers.iter().find(|(view, ..)| view.id == chat.from)
+        else {
             continue;
         };
         let mut older: Vec<_> = balloons.iter_mut().collect();
@@ -155,12 +156,15 @@ fn spawn_balloons(
                 commands.entity(*entity).despawn();
             }
         }
+        // A cloud in the speaker's colour (design 2.2), paler for a
+        // whisper.
+        let body = body_colour(&look.0);
         let background = if chat.loud {
-            palette::BALLOON_LOUD
+            palette::lighter(body, 0.45)
         } else if chat.quiet {
-            palette::BALLOON_QUIET
+            palette::lighter(body, 0.85)
         } else {
-            palette::BALLOON
+            palette::lighter(body, 0.65)
         };
         let y = at.translation.y + BALLOON_START;
         let text = if chat.loud {
@@ -222,6 +226,7 @@ fn spawn_chat_bar(mut commands: Commands) {
         })
         .with_children(|row| {
             row.spawn((
+                crate::ui_hit::Solid,
                 Node {
                     width: Val::Px(520.0),
                     max_width: Val::Percent(92.0),

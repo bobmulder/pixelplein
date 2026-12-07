@@ -14,6 +14,7 @@
 //! | [`input::InputPlugin`] | Cursor to tile, clicks on tiles. |
 //! | [`chat::ChatPlugin`] | Chat bar and balloons. |
 //! | [`hud::HudPlugin`] | Status line: connection, plek, who is there. |
+//! | [`editor::EditorPlugin`] | The look editor and gesture buttons. |
 //! | [`net::NetPlugin`] | The connection to the server, with reconnecting. |
 //! | [`offline::OfflinePlugin`] | The local room: route on click, tick every 500 ms. |
 
@@ -22,6 +23,7 @@ use bevy::prelude::*;
 pub mod avatar;
 pub mod camera;
 pub mod chat;
+pub mod editor;
 pub mod hud;
 pub mod input;
 pub mod iso;
@@ -31,8 +33,11 @@ pub mod palette;
 pub mod render;
 pub mod room;
 pub mod shape;
+pub mod storage;
+pub mod ui_hit;
 
 use net::{NetConfig, clean_name};
+use pixelplein_protocol::Appearance;
 
 pub use palette::BACKGROUND;
 
@@ -132,15 +137,20 @@ pub struct PixelpleinPlugin {
 
 impl Plugin for PixelpleinPlugin {
     fn build(&self, app: &mut App) {
-        app.insert_resource(ClearColor(BACKGROUND)).add_plugins((
-            input::InputPlugin,
-            camera::CameraPlugin,
-            render::IsoRenderPlugin,
-            avatar::AvatarPlugin,
-            chat::ChatPlugin,
-            chat::ChatBarPlugin,
-            hud::HudPlugin,
-        ));
+        let look = storage::load_look()
+            .unwrap_or_else(|| Appearance::from_seed(u64::from(random_below(u32::MAX))));
+        app.insert_resource(ClearColor(BACKGROUND))
+            .insert_resource(room::MyLook(look))
+            .add_plugins((
+                input::InputPlugin,
+                camera::CameraPlugin,
+                render::IsoRenderPlugin,
+                avatar::AvatarPlugin,
+                chat::ChatPlugin,
+                chat::ChatBarPlugin,
+                hud::HudPlugin,
+                editor::EditorPlugin,
+            ));
         match &self.mode {
             Mode::Offline => {
                 app.add_plugins(offline::OfflinePlugin);

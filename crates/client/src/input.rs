@@ -10,6 +10,7 @@ use pixelplein_world::TilePos;
 
 use crate::iso::world_to_screen;
 use crate::room::{self, CurrentRoom};
+use crate::ui_hit::PointerOnUi;
 
 /// How far, in logical pixels, the pointer may move between press and
 /// release for it to still count as a click.
@@ -36,7 +37,12 @@ impl Plugin for InputPlugin {
         app.init_resource::<HoveredTile>()
             .init_resource::<PressStart>()
             .add_message::<TileClicked>()
-            .add_systems(PreUpdate, (hover_tile, click_tile).chain());
+            .add_systems(
+                PreUpdate,
+                (hover_tile, click_tile)
+                    .chain()
+                    .after(crate::ui_hit::hit_test),
+            );
     }
 }
 
@@ -83,6 +89,7 @@ fn hover_tile(
 }
 
 fn click_tile(
+    ui: Option<Res<PointerOnUi>>,
     buttons: Res<ButtonInput<MouseButton>>,
     windows: Query<&Window, With<PrimaryWindow>>,
     hovered: Res<HoveredTile>,
@@ -99,7 +106,12 @@ fn click_tile(
             (Some(a), Some(b)) => a.distance(b) <= CLICK_SLOP,
             _ => false,
         };
-        if is_click && let Some(tile) = hovered.0 {
+        // A click on a button or panel is not meant for the floor.
+        let on_ui = ui.is_some_and(|ui| ui.any);
+        if is_click
+            && !on_ui
+            && let Some(tile) = hovered.0
+        {
             clicks.write(TileClicked(tile));
         }
     }

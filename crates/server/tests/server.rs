@@ -7,8 +7,8 @@ use std::time::Duration;
 use pixelplein_bot::load::{self, LoadConfig};
 use pixelplein_bot::{Bot, BotError, DEFAULT_TIMEOUT};
 use pixelplein_protocol::{
-    AvatarId, ChatMode, ClientMsg, ErrorCode, GestureKind, MAX_CHAT_CHARS, PROTOCOL_VERSION,
-    RoomId, ServerMsg, TilePos,
+    Appearance, AvatarId, BODY_COLOURS, ChatMode, ClientMsg, ErrorCode, Eyes, GestureKind, Hat,
+    MAX_CHAT_CHARS, PROTOCOL_VERSION, Pattern, RoomId, SKIN_TONES, ServerMsg, TilePos,
 };
 use pixelplein_server::plein::PLEIN_ID;
 use pixelplein_server::{AppState, RoomTiming, ServerConfig, app_with_state};
@@ -112,6 +112,117 @@ async fn three_bots_see_each_other_arrive_walk_and_talk() -> TestResult {
     for bot in [&mut a, &mut b, &mut c] {
         expect_chats(bot, &lines).await?;
     }
+    Ok(())
+}
+
+fn crowned() -> Appearance {
+    Appearance {
+        skin: 1,
+        body: 4,
+        pattern: Pattern::Dots,
+        hat: Hat::Crown,
+        eyes: Eyes::Round,
+    }
+}
+
+#[tokio::test]
+async fn appearance_changes_reach_everyone_and_stay() -> TestResult {
+    let (url, _) = start_server(fast()).await;
+    let (mut a, ida) = joined(&url, "Anna").await?;
+    let (mut b, idb) = joined(&url, "Bram").await?;
+    expect_joined(&mut a, idb).await?;
+
+    a.send(&ClientMsg::SetAppearance {
+        appearance: crowned(),
+    })
+    .await?;
+    for bot in [&mut a, &mut b] {
+        bot.expect(DEFAULT_TIMEOUT, |m| match m {
+            ServerMsg::AvatarAppearance { id, appearance } if *id == ida => Some(*appearance),
+            _ => None,
+        })
+        .await
+        .map(|look| assert_eq!(look, crowned()))?;
+    }
+
+    // Someone who arrives later sees the new look in the snapshot.
+    let mut c = Bot::login(&url, "Cato").await?;
+    let snapshot = c.join(PLEIN_ID).await?;
+    let anna = snapshot
+        .avatars
+        .iter()
+        .find(|s| s.id == ida)
+        .ok_or(BotError::Timeout)?;
+    assert_eq!(anna.appearance, crowned());
+
+    // The look belongs to the session: it comes along to the next visit.
+    a.send(&ClientMsg::LeaveRoom).await?;
+    let again = a.join(PLEIN_ID).await?;
+    let me = a.avatar().ok_or(BotError::Timeout)?;
+    let mine = again.avatars.iter().find(|s| s.id == me);
+    assert_eq!(mine.map(|s| s.appearance), Some(crowned()));
+    Ok(())
+}
+
+#[tokio::test]
+async fn appearance_set_before_entering_is_used() -> TestResult {
+    let (url, _) = start_server(fast()).await;
+    let mut a = Bot::login(&url, "Anna").await?;
+    a.send(&ClientMsg::SetAppearance {
+        appearance: crowned(),
+    })
+    .await?;
+    let snapshot = a.join(PLEIN_ID).await?;
+    let me = a.avatar().ok_or(BotError::Timeout)?;
+    let mine = snapshot.avatars.iter().find(|s| s.id == me);
+    assert_eq!(mine.map(|s| s.appearance), Some(crowned()));
+    Ok(())
+}
+
+#[tokio::test]
+async fn guests_start_with_different_looks() -> TestResult {
+    let (url, _) = start_server(fast()).await;
+    let mut present = Vec::new();
+    for name in ["Anna", "Bram", "Cato", "Dirk", "Eva"] {
+        present.push(joined(&url, name).await?);
+    }
+    let mut last = Bot::login(&url, "Fien").await?;
+    let snapshot = last.join(PLEIN_ID).await?;
+    let distinct: std::collections::HashSet<Appearance> =
+        snapshot.avatars.iter().map(|s| s.appearance).collect();
+    assert!(distinct.len() >= 3, "{distinct:?}");
+    assert!(distinct.iter().all(Appearance::is_valid));
+    Ok(())
+}
+
+#[tokio::test]
+async fn invalid_or_rapid_appearances_are_refused() -> TestResult {
+    let (url, _) = start_server(fast()).await;
+    let (mut a, _) = joined(&url, "Anna").await?;
+    for bad in [
+        Appearance {
+            skin: SKIN_TONES,
+            ..Appearance::default()
+        },
+        Appearance {
+            body: BODY_COLOURS,
+            ..Appearance::default()
+        },
+    ] {
+        a.send(&ClientMsg::SetAppearance { appearance: bad })
+            .await?;
+        a.expect_error(ErrorCode::BadAppearance).await?;
+    }
+    for body in 0..BODY_COLOURS {
+        a.send(&ClientMsg::SetAppearance {
+            appearance: Appearance {
+                body,
+                ..Appearance::default()
+            },
+        })
+        .await?;
+    }
+    a.expect_error(ErrorCode::RateLimited).await?;
     Ok(())
 }
 
