@@ -4575,6 +4575,7 @@ name = "pixelplein-protocol"
 version = "0.1.0"
 dependencies = [
  "insta",
+ "pixelplein-world",
  "serde",
  "serde_json",
 ]

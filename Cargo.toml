@@ -12,6 +12,7 @@ publish = false
 
 [workspace.dependencies]
 pixelplein-protocol = { path = "crates/protocol" }
+pixelplein-world = { path = "crates/world" }
 
 axum = "0.8"
 insta = "1"
