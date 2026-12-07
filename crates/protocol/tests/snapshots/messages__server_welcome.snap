@@ -1,0 +1,5 @@
+---
+source: crates/protocol/tests/messages.rs
+expression: encode(&msg)
+---
+{"t":"welcome","user":{"id":1001,"name":"Tegelfan","guest":true},"protocol":1}
