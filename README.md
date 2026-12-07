@@ -24,6 +24,8 @@ sudo apt-get install pkg-config libudev-dev libasound2-dev libwayland-dev libxkb
 | Alles testen | `cargo test --workspace` |
 | Alle controles (fmt, clippy, tests, wasm, trunk) | `scripts/check.sh` |
 
+De client draait voorlopig offline met een eigen proefplek: klik op een tegel om erheen te lopen, sleep om te schuiven en scroll om te zoomen.
+
 GitHub Actions draait niet automatisch; de workflow is met de hand te starten via het tabblad Actions.
 
 ## Opbouw
