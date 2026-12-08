@@ -32,7 +32,7 @@ Maat van een idee: **S** is een middag, **M** is een mijlpaal van gewone grootte
 | ✅ | Camera slepen en zoomen, avatars bewegen vloeiend tussen tegels | M4, M5 |
 | ✅ | Verbindingsstatus en zelf opnieuw verbinden (1, 2, 4 … tot 10 s) | M5 |
 | ✅ | Bediening op telefoon en tablet: tikken om te lopen en op knoppen, slepen om te schuiven, knijpen om te zoomen; het toetsenbord van de telefoon opent met een tik op de chatbalk, of in een open formulier (inloggen, Plattegrond, Vrienden, chat) met een tik in dat formulier. Op een smal scherm staan de status en de chatbalk onderin, past de plek op het scherm en passen de panelen; de chatbalk wijkt voor **Uiterlijk** en de rugzak | PR #35, `crates/client/src/touch.rs`, `toetsenbord.rs`, `mobiel.rs` |
-| ✅ | Geluid: achttien korte synthgeluiden die in de code worden gemaakt (chat, roepen, fluisteren, deur, bel, bericht, kopen, spul neerzetten en oppakken, lamp, dobbelsteen, Kleurvlak, fout, en in het zwembad boing, plons, kaartje en applaus); knop **Geluid aan/uit** linksboven, de keuze wordt onthouden | PR #28, `crates/client/src/geluid.rs` |
+| ✅ | Geluid: tweeëntwintig korte synthgeluiden die in de code worden gemaakt (chat, roepen, fluisteren, deur, bel, bericht, kopen, spul neerzetten en oppakken, lamp, dobbelsteen, Kleurvlak, fout, en in het zwembad boing, plons, kaartje en applaus); knop **Geluid aan/uit** linksboven, de keuze wordt onthouden | PR #28, `crates/client/src/geluid.rs` |
 
 ### Praten en avatars
 

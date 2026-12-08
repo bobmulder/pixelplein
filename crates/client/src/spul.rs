@@ -1190,7 +1190,9 @@ pub fn flat_tile_shape(def: &ItemDef, w: i16, l: i16, dx: i16, dy: i16) -> Shape
 
 /// Whether an item is drawn flat, per tile.
 pub fn is_flat(def: &ItemDef) -> bool {
-    def.height == 0 && def.walkable && def.interaction != pixelplein_protocol::Interaction::Kleedhokje
+    def.height == 0
+        && def.walkable
+        && def.interaction != pixelplein_protocol::Interaction::Kleedhokje
 }
 
 /// Marks every entity that draws spul.

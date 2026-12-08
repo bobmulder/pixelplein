@@ -18,8 +18,8 @@ use pixelplein_world::{Height, TilePos};
 
 use crate::figuur::{self, Emote, Expression, Frame, Outfit, Posture, View};
 use crate::iso::{layer, tile_translation};
-use crate::render::WATER_SINK;
 use crate::palette;
+use crate::render::WATER_SINK;
 use crate::room::{
     self, AvatarAppeared, AvatarGestured, AvatarGone, AvatarHeld, AvatarRestyled, AvatarStepped,
     CurrentRoom, RoomSpul, TICK_SECONDS,

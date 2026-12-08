@@ -72,9 +72,9 @@ pub mod tekenen;
 pub mod toetsenbord;
 pub mod touch;
 pub mod ui_hit;
-pub mod zwembad;
 pub mod uikit;
 pub mod whiteboard;
+pub mod zwembad;
 
 use net::NetConfig;
 use pixelplein_protocol::Appearance;
