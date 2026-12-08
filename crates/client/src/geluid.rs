@@ -390,7 +390,7 @@ pub fn sound_for(msg: &ServerMsg, cx: &Context) -> Option<Sound> {
                 Some((Interaction::Dice, _)) => None,
                 Some((Interaction::Toggle, key)) if *state != 0 => Some(switch_on_sound(key)),
                 // A piano plays its tune instead (see [`piano_tune`]).
-                Some((Interaction::Play(_), _)) => None,
+                Some((Interaction::Play(_), "piano")) => None,
                 _ => Some(Sound::Klik),
             }
         }
@@ -906,9 +906,9 @@ pub fn piano_tune(msg: &ServerMsg, spul: &RoomSpul) -> Option<Tune> {
         .defs
         .get(&id.0)
         .and_then(|key| crate::spul::catalogue().get(key))?;
-    let Interaction::Play(_) = def.interaction else {
+    if def.base() != "piano" {
         return None;
-    };
+    }
     Some(Tune::Piano(state.checked_sub(1)? % PIANO_TUNES))
 }
 
