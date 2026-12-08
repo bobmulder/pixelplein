@@ -91,8 +91,8 @@ Maat van een idee: **S** is een middag, **M** is een mijlpaal van gewone grootte
 | ✅ | Bouwpaneel in de Proefplek heet **Proberen (gratis)** en zegt dat het spul weer verdwijnt; alleen in je eigen plek is het je **Rugzak** | PR #36 |
 | ✅ | Rugzak: gekocht en opgepakt spul, plaatsen vanuit de rugzak | M10 |
 | ✅ | Plaatjes van het spul zelf in de Markt (kaartjes met naam, prijs en hoeveel je er al hebt), de rugzak (scrollt als hij vol is) en het ruilpaneel (wat jij en de ander geven). Getekend met dezelfde code als in de plek | PR #33 |
-| ✅ | Vrienden (was Buren): lade rechts met online vrienden en hun plek, **Ga naar**, **Ruil** en **Chat**; tabblad **Verzoeken** met ja/nee | M11, PR #VR |
-| ✅ | Chatvenster: elk gesprek een eigen venster rechtsonder in de kleur van de vriend, klein te maken tot een tegeltje; knop **Chats** met alle gesprekken en ongelezen tellers. De server bewaart gesprekken (500 berichten per vriend), ook aan wie offline is; **Oudere berichten** laadt verder terug; gelezen blijft gelezen; gesprek **melden** stuurt de laatste berichten mee naar de beheerders | M11, PR #VR |
+| ✅ | Vrienden (was Buren): lade rechts met online vrienden en hun plek, **Ga naar**, **Ruil** en **Chat**; tabblad **Verzoeken** met ja/nee | M11, PR #62 |
+| ✅ | Chatvenster: elk gesprek een eigen venster rechtsonder in de kleur van de vriend, klein te maken tot een tegeltje; knop **Chats** met alle gesprekken en ongelezen tellers. De server bewaart gesprekken (500 berichten per vriend), ook aan wie offline is; **Oudere berichten** laadt verder terug; gelezen blijft gelezen; gesprek **melden** stuurt de laatste berichten mee naar de beheerders | M11, PR #62 |
 | ✅ | Ruilen met iedereen met een account in dezelfde plek (vanaf het visitekaartje of de vriendenlade): akkoord en bevestigen door beiden, alles of niets | M12, PR #39 |
 | ✅ | Minispel Kleurvlak: 2–4 teams, 90 s, scorebord, 15 Knopen voor het winnende team | M14 |
 
