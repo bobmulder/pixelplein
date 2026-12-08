@@ -10,15 +10,15 @@ use std::collections::HashMap;
 use std::f32::consts::PI;
 
 use bevy::prelude::*;
-use pixelplein_protocol::{Appearance, Direction, GestureKind};
+use pixelplein_protocol::{Appearance, Direction, GestureKind, Snack};
 use pixelplein_world::{Height, TilePos};
 
 use crate::figuur::{self, Frame, Outfit, Posture, View};
 use crate::iso::{layer, tile_translation};
 use crate::palette;
 use crate::room::{
-    self, AvatarAppeared, AvatarGestured, AvatarGone, AvatarRestyled, AvatarStepped, CurrentRoom,
-    RoomSpul, TICK_SECONDS,
+    self, AvatarAppeared, AvatarGestured, AvatarGone, AvatarHeld, AvatarRestyled, AvatarStepped,
+    CurrentRoom, RoomSpul, TICK_SECONDS,
 };
 
 /// How high the avatar bobs during a step, in pixels.
@@ -51,6 +51,10 @@ pub struct Gesture {
     /// Seconds since it started.
     pub time: f32,
 }
+
+/// What the avatar holds, taken from a fridge.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Holding(pub Option<Snack>);
 
 /// The step the avatar is drawing: from one translation to the next.
 #[derive(Component, Debug, Clone, Copy, PartialEq)]
@@ -280,6 +284,7 @@ impl Plugin for AvatarPlugin {
                 remove_avatars,
                 restyle,
                 gestures,
+                holdings,
                 start_steps,
                 seat_avatars,
                 draw_figures,
@@ -360,6 +365,7 @@ fn spawn_avatars(
                 time: 0.0,
             },
             AvatarMotion::idle(at),
+            Holding::default(),
             Facing(avatar.dir),
             AvatarTile(avatar.pos),
             Seated::default(),
@@ -418,6 +424,16 @@ fn restyle(
         for (view, mut look) in &mut avatars {
             if view.id == change.id {
                 look.set_if_neq(Look(change.appearance));
+            }
+        }
+    }
+}
+
+fn holdings(mut held: MessageReader<AvatarHeld>, mut avatars: Query<(&AvatarView, &mut Holding)>) {
+    for change in held.read() {
+        for (view, mut holding) in &mut avatars {
+            if view.id == change.id {
+                holding.set_if_neq(Holding(change.snack));
             }
         }
     }
@@ -527,6 +543,7 @@ type Avatars<'w, 's> = Query<
         &'static Facing,
         &'static Seated,
         &'static Look,
+        &'static Holding,
         &'static Children,
     ),
     Without<Figure>,
@@ -545,8 +562,14 @@ type Figures<'w, 's> = Query<
 
 /// The frame of a figure facing `facing`, `progress` into a step, posed
 /// as `pose`.
-pub fn frame_for(facing: Facing, walking: bool, progress: f32, pose: &Pose) -> Frame {
-    frame_held(facing, walking, progress, pose, Posture::Stand)
+pub fn frame_for(
+    facing: Facing,
+    walking: bool,
+    progress: f32,
+    pose: &Pose,
+    snack: Option<Snack>,
+) -> Frame {
+    frame_held(facing, walking, progress, pose, snack, Posture::Stand)
 }
 
 /// [`frame_for`], with the body held in `posture`.
@@ -555,6 +578,7 @@ pub fn frame_held(
     walking: bool,
     progress: f32,
     pose: &Pose,
+    snack: Option<Snack>,
     posture: Posture,
 ) -> Frame {
     let step = if walking {
@@ -570,6 +594,7 @@ pub fn frame_held(
         step,
         wave: pose.wave,
         arms_up: pose.arms_up,
+        snack,
         posture,
     }
 }
@@ -585,7 +610,9 @@ fn animate(
     let dt = time.delta_secs();
     let advance = dt / TICK_SECONDS;
     let mut assets = assets;
-    for (mut motion, mut gesture, mut transform, facing, seated, look, children) in &mut avatars {
+    for (mut motion, mut gesture, mut transform, facing, seated, look, holding, children) in
+        &mut avatars
+    {
         if motion.progress < 1.0 {
             motion.progress = (motion.progress + advance).min(1.0);
         }
@@ -599,7 +626,14 @@ fn animate(
         transform.translation = Vec3::new(at.x.round(), at.y.round(), at.z);
         let pose = Pose::of(gesture.kind, gesture.time);
         let walking = motion.progress < 1.0 && motion.from != motion.to;
-        let frame = frame_held(*facing, walking, motion.progress, &pose, seated.0);
+        let frame = frame_held(
+            *facing,
+            walking,
+            motion.progress,
+            &pose,
+            holding.0,
+            seated.0,
+        );
         for &child in children {
             let Ok((entity, mut figure, mut shown, mesh)) = figures.get_mut(child) else {
                 continue;
@@ -708,7 +742,7 @@ mod tests {
             Direction::NorthWest,
         ]
         .into_iter()
-        .map(|d| frame_for(Facing(d), false, 1.0, &pose))
+        .map(|d| frame_for(Facing(d), false, 1.0, &pose, None))
         .collect();
         assert_eq!(frames.len(), 8);
     }
@@ -716,10 +750,13 @@ mod tests {
     #[test]
     fn walking_alternates_the_legs() {
         let pose = Pose::STANDING;
-        let a = frame_for(Facing::default(), true, 0.2, &pose);
-        let b = frame_for(Facing::default(), true, 0.7, &pose);
+        let a = frame_for(Facing::default(), true, 0.2, &pose, None);
+        let b = frame_for(Facing::default(), true, 0.7, &pose, None);
         assert_ne!(a.step, b.step);
-        assert_eq!(frame_for(Facing::default(), false, 1.0, &pose).step, 0);
+        assert_eq!(
+            frame_for(Facing::default(), false, 1.0, &pose, None).step,
+            0
+        );
     }
 
     #[test]

@@ -42,6 +42,9 @@ pub enum Interaction {
     /// Plays something once with every use: states 1 to `n` in turn, such
     /// as another tune on a piano. 0 means not played yet.
     Play(u8),
+    /// A fridge: whoever uses it takes something out to hold, and the door
+    /// is open (state 1) for a moment.
+    Fridge,
     /// Takes whoever stands on it to its paired plate, in another plek.
     Teleport,
     /// Whoever steps on it goes to the plek it points to.

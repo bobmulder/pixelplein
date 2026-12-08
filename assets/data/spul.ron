@@ -34,7 +34,7 @@
     (key: "nachtkastje", name: "Nachtkastje", width: 1, length: 1, height: 1),
     (key: "bureau", name: "Bureau", width: 2, length: 1, height: 4),
     (key: "keukenblok", name: "Keukenblok", width: 2, length: 1, height: 3),
-    (key: "koelkast", name: "Koelkast", width: 1, length: 1, height: 4),
+    (key: "koelkast", name: "Koelkast", width: 1, length: 1, height: 4, interaction: Fridge),
     (key: "barkruk", name: "Barkruk", width: 1, length: 1, height: 2, sittable: true, colours: 4),
     (key: "cafetafel", name: "Bistrotafel", width: 1, length: 1, height: 2),
     (key: "bijzettafel", name: "Bijzettafel met lamp", width: 1, length: 1, height: 3, interaction: Toggle),

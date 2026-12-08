@@ -12,7 +12,7 @@ use crate::rooms::{RoomSettings, RoomSummary, RoomTab};
 use crate::ruil::RuilView;
 use crate::types::{
     Appearance, AvatarState, AvatarStep, ChatMode, ErrorCode, GestureKind, ItemState, RoomInfo,
-    TilePos, UserInfo,
+    Snack, TilePos, UserInfo,
 };
 
 /// A message from a client to the server.
@@ -197,6 +197,13 @@ pub enum ServerMsg {
         id: AvatarId,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         kind: Option<GestureKind>,
+    },
+    /// An avatar took something from a fridge, or ate it up (`None`).
+    /// Sent to a newcomer for everyone who holds something.
+    AvatarHolds {
+        id: AvatarId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        snack: Option<Snack>,
     },
     /// An avatar changed how it looks.
     AvatarAppearance {

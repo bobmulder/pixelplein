@@ -71,6 +71,7 @@ Maat van een idee: **S** is een middag, **M** is een mijlpaal van gewone grootte
 | ✅ | **Muurspul**: schilderij, raam, wandplank, klok, lichtslinger (aan/uit) en prikbord hangen aan de achterste muren; klik op een tegel langs de muur, draaien kiest de muur. Vloerspul en muurspul zitten elkaar niet in de weg. Op de Markt onder **Muur** | PR #47 |
 | ✅ | **Kleur kiezen bij kopen**: stoel, kruk, barkruk, bank, fauteuil, bed, kleed, prullenbak, arcadekast, jukebox en parasol zijn er ook in roze, groen, geel en paars. Kies het kleurrondje boven de kaarten in de Markt; de prijs is gelijk. In je rugzak staat elke kleur apart | PR #51 |
 | ✅ | **Nog meer interactief spul**: de jukebox heeft vier liedjes en de platenspeler drie andere platen; elke dubbelklik zet de volgende op, daarna gaat hij uit. De piano speelt bij elke dubbelklik een ander deuntje. De dobbelsteen gooit altijd een ander getal dan de vorige keer. De parasol klapt in en uit. De arcadekast speelt een deuntje en heeft een bewegend balletjesspel op het scherm | PR #54 |
+| ✅ | **Koelkast**: dubbelklik en je pakt er iets uit (cola, appelsap, ijsje, kaas of een appel), elke keer iets anders. Je avatar houdt het een minuut vast in de hand, ook tijdens het lopen; de deur staat even open. Wie later binnenkomt ziet het ook | PR #55 |
 | ✅ | Spul en toestanden blijven bewaard na een herstart | M9, M13 |
 
 ### Economie en sociaal

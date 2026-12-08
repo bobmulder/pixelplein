@@ -9,8 +9,8 @@ use pixelplein_bot::{Bot, BotError, JoinedRoom, post_json};
 use pixelplein_protocol::auth::{LoggedIn, REGISTER_PATH, Registration};
 use pixelplein_protocol::rooms::DEFAULT_ROOM_USERS;
 use pixelplein_protocol::{
-    ClientMsg, DICE_ROLLING, DoorMode, ErrorCode, ItemId, ItemState, RoomId, RoomSettings,
-    RoomSummary, ServerMsg, TilePos,
+    AvatarId, ClientMsg, DICE_ROLLING, DoorMode, ErrorCode, ItemId, ItemState, RoomId,
+    RoomSettings, RoomSummary, ServerMsg, Snack, TilePos,
 };
 use pixelplein_server::plein::{
     BUILTIN_TELEPORT, CAFE_ID, PLEIN_ID, PLEIN_TELEPORT_AT, PROEFPLEK_ID, PROEFPLEK_TELEPORT_AT,
@@ -107,6 +107,15 @@ async fn changed(bot: &mut Bot, id: ItemId) -> Result<u8, BotError> {
     .await
 }
 
+/// What avatar `who` holds now, from the next message about it.
+async fn held(bot: &mut Bot, who: AvatarId) -> Result<Option<Snack>, BotError> {
+    bot.expect(WAIT, |msg| match msg {
+        ServerMsg::AvatarHolds { id, snack } if *id == who => Some(*snack),
+        _ => None,
+    })
+    .await
+}
+
 async fn use_item(bot: &mut Bot, id: ItemId) -> TestResult {
     bot.send(&ClientMsg::UseItem { id }).await
 }
@@ -192,6 +201,34 @@ async fn a_jukebox_goes_round_its_songs_and_a_piano_never_stops() -> TestResult 
         states.push(changed(&mut owner, piano.id).await?);
     }
     assert_eq!(states, [1, 2, 3, 4, 1], "another tune every time");
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_fridge_gives_something_to_hold_that_newcomers_see_too() -> TestResult {
+    let addr = server().await;
+    let mut owner = player(&addr, "Smulpaap", REGISTER_PATH).await?;
+    let room = create(&mut owner, "Keuken", "woonkamer").await?;
+    owner.join(room.id).await?;
+    let me = owner.avatar().expect("an avatar");
+    let fridge = place(&mut owner, "koelkast", TilePos::new(2, 2)).await?;
+    tokio::time::sleep(Duration::from_millis(250)).await;
+    use_item(&mut owner, fridge.id).await?;
+    let first = held(&mut owner, me).await?.expect("something to hold");
+    assert_eq!(changed(&mut owner, fridge.id).await?, 1, "the door opens");
+    assert_eq!(changed(&mut owner, fridge.id).await?, 0, "and shuts again");
+    tokio::time::sleep(Duration::from_millis(250)).await;
+    use_item(&mut owner, fridge.id).await?;
+    let second = held(&mut owner, me).await?.expect("something else");
+    assert_ne!(first, second, "another snack each time");
+
+    let mut guest = player(&addr, "Binnenloper", REGISTER_PATH).await?;
+    guest.join(room.id).await?;
+    assert_eq!(
+        held(&mut guest, me).await?,
+        Some(second),
+        "a newcomer sees it"
+    );
     Ok(())
 }
 
