@@ -27,6 +27,7 @@ pub mod auth;
 mod catalogue;
 mod codec;
 mod ids;
+pub mod markt;
 mod messages;
 pub mod rooms;
 mod types;
@@ -34,6 +35,7 @@ mod types;
 pub use catalogue::{Catalogue, DICE_ROLLING, Interaction, ItemDef, SPUL_RON, place_error_text};
 pub use codec::{DecodeError, MAX_FRAME_BYTES, decode, encode};
 pub use ids::{AvatarId, ItemId, RoomId, UserId};
+pub use markt::{Markt, RugzakItem};
 pub use messages::{ClientMsg, ServerMsg};
 pub use rooms::{DoorMode, LAYOUTS, LayoutDef, ROOM_COLOURS, RoomSettings, RoomSummary, RoomTab};
 pub use types::{
@@ -43,7 +45,7 @@ pub use types::{
 
 /// Version of the wire protocol. The server refuses clients that speak
 /// another version.
-pub const PROTOCOL_VERSION: u32 = 5;
+pub const PROTOCOL_VERSION: u32 = 6;
 
 /// Longest chat message, counted in characters (Unicode scalar values).
 /// Shared so the client can stop typing at the same limit the server

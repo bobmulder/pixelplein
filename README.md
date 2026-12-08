@@ -34,6 +34,8 @@ Met een account maak je onder **Plattegrond → Mijn plekken → Nieuwe plek** j
 
 Sommig spul doet iets als je erop dubbelklikt: een **lamp** gaat aan en uit, een **dobbelsteen** rolt en laat 1 tot 6 zien (iedereen in de plek ziet hetzelfde getal), en een **teleportplaat** brengt je naar de plaat waaraan hij gekoppeld is. Het Plein en de Proefplek hebben er elk een, die met elkaar verbonden zijn. Zet je twee teleportplaten neer in je eigen plekken, dan koppelen ze vanzelf aan elkaar. Een **deurmat** stuurt je naar een andere plek zodra je erop stapt: kies tijdens het bouwen de mat en klik op **Kies bestemming**, en daarna op een plek in de Plattegrond. Staat de deur aan de andere kant op slot, dan blijf je waar je bent. Een lamp die aan staat en de bestemming van een mat blijven bewaard.
 
+Met een account heb je **Knopen**, het geld van Pixelplein. Je begint met 200 Knopen en krijgt er elke dag dat je langskomt 25 bij. In de **Markt** (knop bovenaan) koop je er spul mee; wat je koopt komt in je rugzak. In je eigen plek zet je met **Bouwen** spul uit je rugzak neer, en wat je oppakt gaat terug in je rugzak. Een dubbelklik in de Markt koopt maar één keer, en je saldo kan nooit onder nul. De prijzen staan in `assets/data/markt.ron`. In de Proefplek blijft gratis spul neerzetten voor iedereen mogelijk.
+
 Met **Inloggen** rechtsboven maak je een account (naam en wachtwoord) of log je in. Een account houdt je naam en je uiterlijk vast, ook als de server opnieuw start; de browser onthoudt dat je ingelogd bent (30 dagen). Zonder account speel je gewoon als gast. De server bewaart alles in `pixelplein.db` (een SQLite-bestand in de map waar hij draait; een ander bestand kies je met `PIXELPLEIN_DB=sqlite:///pad/naar/bestand.db`).
 
 Met opties in het adres:
@@ -85,7 +87,7 @@ De loadtest eindigt met `geen fouten` als alles goed ging. GitHub Actions draait
 
 ## Status
 
-De MVP staat (M0 t/m M5): de server met het Plein, lopen en chat, en een browserclient waarin spelers elkaar zien lopen en praten. M6 (avatar aanpassen en gebaren), M7 (spul plaatsen), M8 (accounts en opslag), M9 (eigen plekken en de Plattegrond), M13 (lamp, dobbelsteen, teleportplaat en deurmat) en M16 (uitrol met Docker) staan ook. Daarna volgen M10, M11, M12, M14 en M15 uit het ontwerpdocument.
+De MVP staat (M0 t/m M5): de server met het Plein, lopen en chat, en een browserclient waarin spelers elkaar zien lopen en praten. M6 (avatar aanpassen en gebaren), M7 (spul plaatsen), M8 (accounts en opslag), M9 (eigen plekken en de Plattegrond), M10 (Knopen, de Markt en de rugzak), M13 (lamp, dobbelsteen, teleportplaat en deurmat) en M16 (uitrol met Docker) staan ook. Daarna volgen M11, M12, M14 en M15 uit het ontwerpdocument.
 
 ## Licentie
 

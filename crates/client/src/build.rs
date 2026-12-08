@@ -18,7 +18,9 @@ use crate::input::{BuildClicked, HoveredTile};
 use crate::iso::{layer, tile_translation};
 use crate::palette;
 use crate::render::marker_mesh;
-use crate::room::{self, BuildRequest, CurrentRoom, DestinationWanted, PlekDetails, RoomSpul};
+use crate::room::{
+    self, BuildRequest, CurrentRoom, DestinationWanted, MyRugzak, PlekDetails, RoomSpul,
+};
 use crate::spul::{catalogue, spawn_item};
 use crate::ui_hit::{ButtonClicked, ClickButton, PointerOnUi, Solid, UiHitPlugin};
 
@@ -106,6 +108,43 @@ struct SelectionName;
 #[derive(Component)]
 struct DestinationRow;
 
+/// The label of the rugzak button for this kind of spul.
+#[derive(Component)]
+struct PickLabel(String);
+
+#[derive(Component)]
+struct EmptyHint;
+
+const EMPTY_RUGZAK: &str = "Je rugzak is leeg. Koop spul in de Markt (knop Markt bovenaan).";
+
+/// Whether spul here comes from the player's own rugzak (a player's plek)
+/// rather than from the full catalogue (Pixelplein's own Plekken).
+pub fn from_rugzak(details: &PlekDetails) -> bool {
+    details.info.owner.is_some()
+}
+
+fn pick_button(def: &str, name: &str) -> impl Bundle {
+    (
+        ClickButton,
+        BuildButton::Pick(def.to_owned()),
+        Node {
+            width: Val::Px(127.0),
+            height: Val::Px(28.0),
+            justify_content: JustifyContent::Center,
+            align_items: AlignItems::Center,
+            border_radius: BorderRadius::all(Val::Px(8.0)),
+            ..default()
+        },
+        BackgroundColor(BUTTON),
+        children![(
+            PickLabel(def.to_owned()),
+            Text::new(name),
+            TextFont::from_font_size(14.0),
+            TextColor(palette::PANEL_TEXT),
+        )],
+    )
+}
+
 #[derive(Component)]
 struct ToolHint;
 
@@ -143,6 +182,7 @@ impl Plugin for BuildPlugin {
                     build_clicks,
                     keys,
                     forget_gone_items,
+                    drop_used_up,
                 )
                     .chain()
                     .in_set(room::RoomSystems::Sources),
@@ -229,13 +269,18 @@ fn spawn_panel(mut commands: Commands) {
                         })
                         .with_children(|grid| {
                             for def in catalogue().iter() {
-                                grid.spawn(button(
-                                    &def.name,
-                                    BuildButton::Pick(def.key.clone()),
-                                    127.0,
-                                ));
+                                grid.spawn(pick_button(&def.key, &def.name));
                             }
                         });
+                    panel.spawn((
+                        EmptyHint,
+                        label(EMPTY_RUGZAK, 13.0, palette::PANEL_HINT),
+                        Node {
+                            display: Display::None,
+                            max_width: Val::Px(260.0),
+                            ..default()
+                        },
+                    ));
                     panel
                         .spawn((
                             SelectionRow,
@@ -369,13 +414,41 @@ fn press_buttons(
 fn build_clicks(
     mut clicks: MessageReader<BuildClicked>,
     spul: Res<RoomSpul>,
+    details: Res<PlekDetails>,
+    rugzak: Res<MyRugzak>,
     mut building: ResMut<Building>,
     mut requests: MessageWriter<BuildRequest>,
 ) {
     for BuildClicked(tile) in clicks.read() {
-        if let Some(request) = building.click(*tile, &spul) {
-            requests.write(request);
-        }
+        let Some(request) = building.click(*tile, &spul) else {
+            continue;
+        };
+        requests.write(match request {
+            // In a player's plek the spul comes out of the rugzak.
+            BuildRequest::Place { def, pos, rot } if from_rugzak(&details) => {
+                match rugzak.first(&def) {
+                    Some(id) => BuildRequest::PlaceOwned { id, pos, rot },
+                    None => {
+                        building.tool = Tool::None;
+                        continue;
+                    }
+                }
+            }
+            other => other,
+        });
+    }
+}
+
+/// Puts down what was in hand once the rugzak has no more of it.
+fn drop_used_up(rugzak: Res<MyRugzak>, details: Res<PlekDetails>, mut building: ResMut<Building>) {
+    if !rugzak.is_changed() && !details.is_changed() {
+        return;
+    }
+    if let Tool::Place { def, .. } = &building.tool
+        && from_rugzak(&details)
+        && rugzak.count(def) == 0
+    {
+        building.tool = Tool::None;
     }
 }
 
@@ -459,24 +532,60 @@ fn show_panel(
     current: Res<CurrentRoom>,
     details: Res<PlekDetails>,
     spul: Res<RoomSpul>,
+    rugzak: Res<MyRugzak>,
     mut nodes: ParamSet<(
         Query<&mut Node, With<BuildRoot>>,
         Query<&mut Node, With<BuildPanel>>,
         Query<&mut Node, With<SelectionRow>>,
         Query<&mut Node, With<DestinationRow>>,
+        Query<(&mut Node, &BuildButton)>,
+        Query<&mut Node, With<EmptyHint>>,
     )>,
     mut texts: ParamSet<(
         Query<&mut Text, With<SelectionName>>,
         Query<&mut Text, With<ToolHint>>,
         Query<&mut Text, With<ToggleLabel>>,
+        Query<(&mut Text, &PickLabel)>,
     )>,
 ) {
     if !building.is_changed()
         && !current.is_changed()
         && !details.is_changed()
         && !spul.is_changed()
+        && !rugzak.is_changed()
     {
         return;
+    }
+    let owned = from_rugzak(&details);
+    for (mut node, action) in &mut nodes.p4() {
+        if let BuildButton::Pick(def) = action {
+            let display = if !owned || rugzak.count(def) > 0 {
+                Display::Flex
+            } else {
+                Display::None
+            };
+            node.display = display;
+        }
+    }
+    for mut node in &mut nodes.p5() {
+        node.display = if owned && rugzak.0.is_empty() {
+            Display::Flex
+        } else {
+            Display::None
+        };
+    }
+    for (mut text, PickLabel(def)) in &mut texts.p3() {
+        let name = catalogue()
+            .get(def)
+            .map_or(def.as_str(), |d| d.name.as_str());
+        let wanted = if owned {
+            format!("{name} ({})", rugzak.count(def))
+        } else {
+            name.to_owned()
+        };
+        if text.0 != wanted {
+            text.0 = wanted;
+        }
     }
     let show = |on: bool| if on { Display::Flex } else { Display::None };
     for mut node in &mut nodes.p0() {

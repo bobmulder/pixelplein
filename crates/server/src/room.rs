@@ -12,8 +12,8 @@ use std::time::Duration;
 
 use pixelplein_protocol::{
     Appearance, AvatarId, AvatarState, AvatarStep, Catalogue, ChatMode, DICE_ROLLING, Direction,
-    DoorMode, ErrorCode, GestureKind, Interaction, ItemId, ItemState, RoomId, RoomInfo,
-    RoomSettings, ServerMsg, TilePos, UserId, UserInfo,
+    DoorMode, ErrorCode, GestureKind, Interaction, ItemId, ItemState, Markt, RoomId, RoomInfo,
+    RoomSettings, RugzakItem, ServerMsg, TilePos, UserId, UserInfo,
 };
 use pixelplein_world::{PlaceError, Room, RoomLayout, Step};
 use tokio::sync::{mpsc, oneshot};
@@ -38,6 +38,12 @@ pub const MAX_ITEMS: usize = 200;
 pub fn catalogue() -> &'static Catalogue {
     static CATALOGUE: OnceLock<Catalogue> = OnceLock::new();
     CATALOGUE.get_or_init(Catalogue::builtin)
+}
+
+/// The built-in Markt, read once.
+pub fn markt() -> &'static Markt {
+    static MARKT: OnceLock<Markt> = OnceLock::new();
+    MARKT.get_or_init(Markt::builtin)
 }
 
 /// What the actor sends one member's session.
@@ -112,6 +118,15 @@ pub enum RoomCmd {
     PlaceItem {
         avatar: AvatarId,
         def: String,
+        pos: TilePos,
+        rot: u8,
+    },
+    /// Put item `id` from the rugzak of `owner` (the avatar's account)
+    /// down.
+    PlaceOwned {
+        avatar: AvatarId,
+        owner: UserId,
+        id: ItemId,
         pos: TilePos,
         rot: u8,
     },
@@ -385,6 +400,13 @@ impl RoomActor {
                 pos,
                 rot,
             } => self.place_item(avatar, &def, pos, rot).await,
+            RoomCmd::PlaceOwned {
+                avatar,
+                owner,
+                id,
+                pos,
+                rot,
+            } => self.place_owned(avatar, owner, id.0, pos, rot).await,
             RoomCmd::MoveItem {
                 avatar,
                 id,
@@ -492,16 +514,34 @@ impl RoomActor {
         true
     }
 
-    async fn place_item(&mut self, avatar: AvatarId, def: &str, pos: TilePos, rot: u8) {
-        if !self.may_build(avatar) {
-            return;
-        }
+    /// Whether another item fits; tells `avatar` if not.
+    fn has_room_for_more(&mut self, avatar: AvatarId) -> bool {
         if self.items.len() >= MAX_ITEMS {
             self.send_error(
                 avatar,
                 ErrorCode::BadPlacement,
                 format!("Er kan niet meer dan {MAX_ITEMS} spullen in een plek."),
             );
+            return false;
+        }
+        true
+    }
+
+    /// New spul from the catalogue, where everyone may build (the
+    /// Proefplek). Players' Plekken take spul from the rugzak instead.
+    async fn place_item(&mut self, avatar: AvatarId, def: &str, pos: TilePos, rot: u8) {
+        if !self.may_build(avatar) {
+            return;
+        }
+        if self.store.is_some() {
+            self.send_error(
+                avatar,
+                ErrorCode::NotForSale,
+                "Koop spul in de Markt en zet het neer vanuit je rugzak.".to_owned(),
+            );
+            return;
+        }
+        if !self.has_room_for_more(avatar) {
             return;
         }
         let id = self.local_id();
@@ -509,46 +549,82 @@ impl RoomActor {
             self.placement_error(avatar, err);
             return;
         }
-        let Some(mut item) = self.item_state(id) else {
+        if let Some(item) = self.item_state(id) {
+            self.broadcast(&ServerMsg::ItemPlaced { item });
+        }
+    }
+
+    /// Spul from the rugzak of `owner`, in a player's Plek.
+    async fn place_owned(
+        &mut self,
+        avatar: AvatarId,
+        owner: UserId,
+        id: u64,
+        pos: TilePos,
+        rot: u8,
+    ) {
+        if !self.may_build(avatar) {
+            return;
+        }
+        let Some(db) = self.store.clone() else {
+            self.send_error(
+                avatar,
+                ErrorCode::NotForSale,
+                "Hier zet je spul uit je rugzak niet neer.".to_owned(),
+            );
             return;
         };
-        if let Some(db) = &self.store {
-            // Kept in the database first, under the id it hands out.
-            let owner = self
-                .members
-                .get(&avatar)
-                .filter(|m| !m.user.guest)
-                .map(|m| m.user.id);
-            let saved = db
-                .insert_item(self.info.id, owner, &item.def, item.pos, item.z, item.rot)
-                .await;
-            match saved {
-                Ok(stored) if self.room.rename_item(id, stored) => {
-                    if let Some(placed) = self.items.remove(&id) {
-                        if placed.interaction == Interaction::Teleport
-                            && let Some(owner) = owner
-                            && let Err(err) = db.pair_teleport(stored, owner, &placed.def).await
-                        {
-                            tracing::error!(room_id = %self.info.id, %err, "teleport koppelen mislukt");
-                        }
-                        self.items.insert(stored, placed);
-                    }
-                    item.id = ItemId(stored);
-                }
-                outcome => {
-                    if let Err(err) = outcome {
-                        tracing::error!(room_id = %self.info.id, %err, "spul opslaan mislukt");
-                    }
-                    let _ = self.room.remove_item(id);
-                    self.items.remove(&id);
-                    self.send_error(
-                        avatar,
-                        ErrorCode::Internal,
-                        "Het spul kon niet bewaard worden. Probeer het opnieuw.".to_owned(),
-                    );
-                    return;
-                }
+        if !self.has_room_for_more(avatar) {
+            return;
+        }
+        let def = match db.rugzak_item(id, owner).await {
+            Ok(Some(def)) => def,
+            Ok(None) => {
+                self.send_error(
+                    avatar,
+                    ErrorCode::NotForSale,
+                    "Dat zit niet in je rugzak.".to_owned(),
+                );
+                return;
             }
+            Err(err) => {
+                tracing::error!(room_id = %self.info.id, %err, "rugzak opzoeken mislukt");
+                return;
+            }
+        };
+        if self.items.contains_key(&id) {
+            return;
+        }
+        if let Err(err) = self.put_item(id, &def, pos, rot) {
+            self.placement_error(avatar, err);
+            return;
+        }
+        let Some(item) = self.item_state(id) else {
+            return;
+        };
+        match db
+            .place_owned(id, owner, self.info.id, item.pos, item.z, item.rot)
+            .await
+        {
+            Ok(true) => {}
+            outcome => {
+                if let Err(err) = outcome {
+                    tracing::error!(room_id = %self.info.id, %err, "spul opslaan mislukt");
+                }
+                let _ = self.room.remove_item(id);
+                self.items.remove(&id);
+                self.send_error(
+                    avatar,
+                    ErrorCode::NotForSale,
+                    "Dat zit niet meer in je rugzak.".to_owned(),
+                );
+                return;
+            }
+        }
+        if self.items.get(&id).map(|p| p.interaction) == Some(Interaction::Teleport)
+            && let Err(err) = db.pair_teleport(id, owner, &def).await
+        {
+            tracing::error!(room_id = %self.info.id, %err, "teleport koppelen mislukt");
         }
         self.broadcast(&ServerMsg::ItemPlaced { item });
     }
@@ -592,12 +668,36 @@ impl RoomActor {
                         member.pending_use = None;
                     }
                 }
-                if let Some(db) = &self.store
-                    && let Err(err) = db.delete_item(id.0).await
-                {
-                    tracing::error!(room_id = %self.info.id, %err, "spul opslaan mislukt");
+                let mut back = None;
+                if let Some(db) = &self.store {
+                    match db.pick_up(id.0).await {
+                        Ok(owner) => back = owner,
+                        Err(err) => {
+                            tracing::error!(room_id = %self.info.id, %err, "spul opslaan mislukt");
+                        }
+                    }
                 }
                 self.broadcast(&ServerMsg::ItemRemoved { id });
+                // Back in its owner's rugzak; tell them if they are here.
+                if let Some((owner, def)) = back {
+                    let here: Vec<AvatarId> = self
+                        .members
+                        .iter()
+                        .filter(|(_, m)| m.user.id == owner && !m.user.guest)
+                        .map(|(&a, _)| a)
+                        .collect();
+                    for avatar in here {
+                        self.send_to(
+                            avatar,
+                            ServerMsg::RugzakAdded {
+                                item: RugzakItem {
+                                    id,
+                                    def: def.clone(),
+                                },
+                            },
+                        );
+                    }
+                }
                 self.update_seated();
             }
             Err(err) => self.placement_error(avatar, err),

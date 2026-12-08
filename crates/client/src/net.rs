@@ -21,8 +21,8 @@ use pixelplein_world::RoomLayout;
 use crate::input::TileClicked;
 use crate::room::{
     self, AvatarAppeared, AvatarGestured, AvatarGone, AvatarRestyled, AvatarStepped, BuildRequest,
-    ChatSaid, ChatTyped, CurrentRoom, GestureChosen, LookChosen, MyLook, PlekDetails, RoomChosen,
-    RoomSpul, StatusLine,
+    ChatSaid, ChatTyped, CurrentRoom, GestureChosen, LookChosen, MyKnopen, MyLook, MyRugzak,
+    PlekDetails, RoomChosen, RoomSpul, StatusLine,
 };
 
 /// Names tried after the first one was refused, before giving up.
@@ -122,12 +122,16 @@ fn handle_incoming(
     mut changed: (MessageWriter<AvatarRestyled>, MessageWriter<AvatarGestured>),
     mut spul: ResMut<RoomSpul>,
     mut details: ResMut<PlekDetails>,
+    (mut knopen, mut rugzak): (ResMut<MyKnopen>, ResMut<MyRugzak>),
 ) {
     for Incoming(msg) in incoming.read() {
         match msg {
             ServerMsg::Welcome { user, .. } => {
                 status.0 = format!("Je bent binnen als {}", user.name);
                 session.user = Some(user.clone());
+                // An account hears its Knopen and rugzak next.
+                knopen.0 = None;
+                rugzak.0.clear();
                 // Our look first, so we enter the plek in it. An account
                 // has its own saved look, unless it is brand new.
                 if user.guest || std::mem::take(&mut session.bring_look) {
@@ -210,8 +214,25 @@ fn handle_incoming(
                     kind: *kind,
                 });
             }
-            ServerMsg::ItemPlaced { item } | ServerMsg::ItemMoved { item } => {
+            ServerMsg::ItemPlaced { item } => {
                 spul.set(item);
+                // Spul from our rugzak is in the plek now.
+                rugzak.remove(item.id.0);
+            }
+            ServerMsg::ItemMoved { item } => {
+                spul.set(item);
+            }
+            ServerMsg::Wallet { knopen: k, bonus } => {
+                knopen.0 = Some(*k);
+                if *bonus > 0 {
+                    status.0 = format!("Dagbonus: {bonus} Knopen erbij! Je hebt er nu {k}.");
+                }
+            }
+            ServerMsg::Bought { item, .. } | ServerMsg::RugzakAdded { item } => {
+                rugzak.add(item);
+            }
+            ServerMsg::Rugzak { items } => {
+                rugzak.0.clone_from(items);
             }
             ServerMsg::ItemRemoved { id } => {
                 spul.remove(id.0);
@@ -333,6 +354,11 @@ pub fn build_message(request: &BuildRequest) -> ClientMsg {
         },
         BuildRequest::Rotate { id } => ClientMsg::RotateItem { id: ItemId(*id) },
         BuildRequest::Pickup { id } => ClientMsg::PickupItem { id: ItemId(*id) },
+        BuildRequest::PlaceOwned { id, pos, rot } => ClientMsg::PlaceOwned {
+            id: ItemId(*id),
+            pos: *pos,
+            rot: *rot,
+        },
         BuildRequest::Use { id } => ClientMsg::UseItem { id: ItemId(*id) },
         BuildRequest::Target { id, room } => ClientMsg::SetItemTarget {
             id: ItemId(*id),

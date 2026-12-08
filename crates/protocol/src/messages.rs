@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::ids::{AvatarId, ItemId, RoomId};
+use crate::markt::RugzakItem;
 use crate::rooms::{RoomSettings, RoomSummary, RoomTab};
 use crate::types::{
     Appearance, AvatarState, AvatarStep, ChatMode, ErrorCode, GestureKind, ItemState, RoomInfo,
@@ -43,8 +44,9 @@ pub enum ClientMsg {
     Gesture { kind: GestureKind },
     /// Change how your avatar looks. Kept for the rest of the session.
     SetAppearance { appearance: Appearance },
-    /// Put an item from the rugzak down. `def` is a key from the catalogue
-    /// (`assets/data/spul.ron`), `rot` is 0, 2, 4 or 6.
+    /// Put a new item down where everyone may build (the Proefplek). `def`
+    /// is a key from the catalogue (`assets/data/spul.ron`), `rot` is 0, 2,
+    /// 4 or 6.
     PlaceItem { def: String, pos: TilePos, rot: u8 },
     /// Move a placed item to another tile, possibly turning it.
     MoveItem { id: ItemId, pos: TilePos, rot: u8 },
@@ -58,6 +60,18 @@ pub enum ClientMsg {
     /// Choose where a deurmat sends whoever steps on it. Needs building
     /// rights.
     SetItemTarget { id: ItemId, room_id: RoomId },
+    /// Put an item from your rugzak down in the Plek you are in. Needs
+    /// building rights; in Pixelplein's own Plekken use
+    /// [`ClientMsg::PlaceItem`] instead.
+    PlaceOwned { id: ItemId, pos: TilePos, rot: u8 },
+    /// Buy one `def` from the Markt (needs an account). `key` names this
+    /// purchase: a second `Buy` with the same key is not charged again,
+    /// so a double click buys once. The server answers
+    /// [`ServerMsg::Bought`] and [`ServerMsg::Wallet`].
+    Buy { def: String, key: u32 },
+    /// Ask what is in your rugzak; the server answers
+    /// [`ServerMsg::Rugzak`].
+    ListRugzak,
     /// Ask for a list of the Plattegrond; the server answers
     /// [`ServerMsg::RoomList`].
     ListRooms { tab: RoomTab },
@@ -121,6 +135,21 @@ pub enum ServerMsg {
     ItemRemoved { id: ItemId },
     /// An item shows something else: on or off, a number on a dice.
     ItemChanged { id: ItemId, state: u8 },
+    /// How many Knopen you have; sent after logging in with an account
+    /// and after every change. `bonus` is today's bonus, when it was just
+    /// given.
+    Wallet {
+        knopen: u32,
+        #[serde(default, skip_serializing_if = "is_zero")]
+        bonus: u32,
+    },
+    /// The purchase `key` went through; `item` is in your rugzak now.
+    Bought { key: u32, item: RugzakItem },
+    /// Everything in your rugzak.
+    Rugzak { items: Vec<RugzakItem> },
+    /// Spul of yours was picked up in the Plek you are in and went back
+    /// into your rugzak.
+    RugzakAdded { item: RugzakItem },
     /// One list of the Plattegrond.
     RoomList {
         tab: RoomTab,
@@ -138,4 +167,8 @@ pub enum ServerMsg {
     Error { code: ErrorCode, message: String },
     /// Answer to [`ClientMsg::Ping`] with the same nonce.
     Pong { nonce: u32 },
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
 }

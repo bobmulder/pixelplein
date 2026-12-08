@@ -19,6 +19,7 @@
 //! | [`build::BuildPlugin`] | The rugzak: place, turn, move and pick up spul. |
 //! | [`account::AccountPlugin`] | Log in or make an account (online only). |
 //! | [`plekken::PlekkenPlugin`] | The Plattegrond and the settings of your own plek (online only). |
+//! | [`markt::MarktPlugin`] | The Markt: buy spul with Knopen (online only). |
 //! | [`net::NetPlugin`] | The connection to the server, with reconnecting. |
 //! | [`offline::OfflinePlugin`] | The local room: route on click, tick every 500 ms. |
 
@@ -33,6 +34,7 @@ pub mod editor;
 pub mod hud;
 pub mod input;
 pub mod iso;
+pub mod markt;
 pub mod net;
 pub mod offline;
 pub mod palette;
@@ -129,12 +131,12 @@ pub fn random_guest_name() -> String {
 }
 
 #[cfg(target_arch = "wasm32")]
-fn random_below(n: u32) -> u32 {
+pub(crate) fn random_below(n: u32) -> u32 {
     (js_sys::Math::random() * f64::from(n)) as u32 % n
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn random_below(n: u32) -> u32 {
+pub(crate) fn random_below(n: u32) -> u32 {
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.subsec_nanos());
@@ -174,6 +176,7 @@ impl Plugin for PixelpleinPlugin {
                     net::NetPlugin,
                     account::AccountPlugin,
                     plekken::PlekkenPlugin,
+                    markt::MarktPlugin,
                 ));
             }
         }

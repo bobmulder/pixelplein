@@ -369,6 +369,14 @@ impl Db {
     ) -> Result<Option<u64>, DbError> {
         let mut tx = self.pool.begin().await?;
         let id = i64::try_from(id).unwrap_or(-1);
+        // A plate that was picked up and put down again keeps its pair.
+        let own: Option<(Option<i64>,)> = sqlx::query_as("SELECT link_id FROM items WHERE id = ?")
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await?;
+        if matches!(own, Some((Some(_),))) {
+            return Ok(None);
+        }
         let partner: Option<(i64,)> = sqlx::query_as(
             "SELECT id FROM items WHERE owner_id = ? AND def_key = ? AND room_id IS NOT NULL \
              AND link_id IS NULL AND id != ? ORDER BY id LIMIT 1",

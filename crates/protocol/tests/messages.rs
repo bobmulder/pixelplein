@@ -116,6 +116,22 @@ fn client_samples() -> Vec<(&'static str, ClientMsg)> {
         ("pickup_item", ClientMsg::PickupItem { id: ItemId(12) }),
         ("use_item", ClientMsg::UseItem { id: ItemId(12) }),
         (
+            "place_owned",
+            ClientMsg::PlaceOwned {
+                id: ItemId(31),
+                pos: TilePos::new(2, 3),
+                rot: 2,
+            },
+        ),
+        (
+            "buy",
+            ClientMsg::Buy {
+                def: "stoel".into(),
+                key: 7,
+            },
+        ),
+        ("list_rugzak", ClientMsg::ListRugzak),
+        (
             "set_item_target",
             ClientMsg::SetItemTarget {
                 id: ItemId(12),
@@ -350,6 +366,48 @@ fn server_samples() -> Vec<(&'static str, ServerMsg)> {
         ),
         ("item_removed", ServerMsg::ItemRemoved { id: ItemId(12) }),
         (
+            "wallet",
+            ServerMsg::Wallet {
+                knopen: 215,
+                bonus: 25,
+            },
+        ),
+        (
+            "wallet_plain",
+            ServerMsg::Wallet {
+                knopen: 190,
+                bonus: 0,
+            },
+        ),
+        (
+            "bought",
+            ServerMsg::Bought {
+                key: 7,
+                item: RugzakItem {
+                    id: ItemId(31),
+                    def: "stoel".into(),
+                },
+            },
+        ),
+        (
+            "rugzak",
+            ServerMsg::Rugzak {
+                items: vec![RugzakItem {
+                    id: ItemId(31),
+                    def: "stoel".into(),
+                }],
+            },
+        ),
+        (
+            "rugzak_added",
+            ServerMsg::RugzakAdded {
+                item: RugzakItem {
+                    id: ItemId(32),
+                    def: "lamp".into(),
+                },
+            },
+        ),
+        (
             "item_changed",
             ServerMsg::ItemChanged {
                 id: ItemId(12),
@@ -436,6 +494,9 @@ fn client_kind(msg: &ClientMsg) -> &'static str {
         ClientMsg::PickupItem { .. } => "pickup_item",
         ClientMsg::UseItem { .. } => "use_item",
         ClientMsg::SetItemTarget { .. } => "set_item_target",
+        ClientMsg::PlaceOwned { .. } => "place_owned",
+        ClientMsg::Buy { .. } => "buy",
+        ClientMsg::ListRugzak => "list_rugzak",
         ClientMsg::ListRooms { .. } => "list_rooms",
         ClientMsg::CreateRoom { .. } => "create_room",
         ClientMsg::UpdateRoom { .. } => "update_room",
@@ -458,6 +519,9 @@ const CLIENT_KINDS: &[&str] = &[
     "pickup_item",
     "use_item",
     "set_item_target",
+    "place_owned",
+    "buy",
+    "list_rugzak",
     "list_rooms",
     "create_room",
     "update_room",
@@ -480,6 +544,10 @@ fn server_kind(msg: &ServerMsg) -> &'static str {
         ServerMsg::ItemMoved { .. } => "item_moved",
         ServerMsg::ItemRemoved { .. } => "item_removed",
         ServerMsg::ItemChanged { .. } => "item_changed",
+        ServerMsg::Wallet { .. } => "wallet",
+        ServerMsg::Bought { .. } => "bought",
+        ServerMsg::Rugzak { .. } => "rugzak",
+        ServerMsg::RugzakAdded { .. } => "rugzak_added",
         ServerMsg::RoomList { .. } => "room_list",
         ServerMsg::RoomCreated { .. } => "room_created",
         ServerMsg::RoomUpdated { .. } => "room_updated",
@@ -501,6 +569,10 @@ const SERVER_KINDS: &[&str] = &[
     "item_moved",
     "item_removed",
     "item_changed",
+    "wallet",
+    "bought",
+    "rugzak",
+    "rugzak_added",
     "room_list",
     "room_created",
     "room_updated",

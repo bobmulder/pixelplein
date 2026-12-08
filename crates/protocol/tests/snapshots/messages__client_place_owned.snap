@@ -1,0 +1,5 @@
+---
+source: crates/protocol/tests/messages.rs
+expression: encode(&msg)
+---
+{"t":"place_owned","id":31,"pos":{"x":2,"y":3},"rot":2}

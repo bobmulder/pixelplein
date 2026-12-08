@@ -7,7 +7,9 @@
 use bevy::prelude::*;
 use std::collections::BTreeMap;
 
-use pixelplein_protocol::{Appearance, GestureKind, Interaction, ItemDef, ItemState, RoomInfo};
+use pixelplein_protocol::{
+    Appearance, GestureKind, Interaction, ItemDef, ItemState, RoomInfo, RugzakItem,
+};
 use pixelplein_world::{Furniture, Height, Item, RoomLayout, TilePos};
 
 /// Seconds between two room ticks, the same in the offline room and on the
@@ -147,6 +149,12 @@ pub enum BuildRequest {
     Pickup {
         id: u64,
     },
+    /// Put item `id` from the rugzak down (in a player's plek, design M10).
+    PlaceOwned {
+        id: u64,
+        pos: TilePos,
+        rot: u8,
+    },
     /// Switch, roll or go through an item (design M13).
     Use {
         id: u64,
@@ -156,6 +164,37 @@ pub enum BuildRequest {
         id: u64,
         room: u64,
     },
+}
+
+/// How many Knopen the player has; `None` for guests and offline.
+#[derive(Resource, Default, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MyKnopen(pub Option<u32>);
+
+/// What is in the player's rugzak (design M10), oldest first.
+#[derive(Resource, Default, Debug, Clone, PartialEq, Eq)]
+pub struct MyRugzak(pub Vec<RugzakItem>);
+
+impl MyRugzak {
+    /// Adds an item unless it is in already.
+    pub fn add(&mut self, item: &RugzakItem) {
+        if !self.0.iter().any(|i| i.id == item.id) {
+            self.0.push(item.clone());
+        }
+    }
+
+    pub fn remove(&mut self, id: u64) {
+        self.0.retain(|i| i.id.0 != id);
+    }
+
+    /// How many items of kind `def` it holds.
+    pub fn count(&self, def: &str) -> usize {
+        self.0.iter().filter(|i| i.def == def).count()
+    }
+
+    /// The oldest item of kind `def`.
+    pub fn first(&self, def: &str) -> Option<u64> {
+        self.0.iter().find(|i| i.def == def).map(|i| i.id.0)
+    }
 }
 
 /// The player wants to choose where a deurmat goes: the Plattegrond opens
@@ -275,6 +314,8 @@ pub fn register(app: &mut App) {
         .init_resource::<MyLook>()
         .init_resource::<RoomSpul>()
         .init_resource::<PlekDetails>()
+        .init_resource::<MyKnopen>()
+        .init_resource::<MyRugzak>()
         .add_message::<BuildRequest>()
         .add_message::<RoomChosen>()
         .add_message::<DestinationWanted>()

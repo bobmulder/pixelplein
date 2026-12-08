@@ -148,6 +148,9 @@ impl LocalRoom {
             }
             BuildRequest::Use { id } => self.use_item(*id),
             BuildRequest::Target { .. } => Ok(SpulChange::Refused(OFFLINE_TRAVEL)),
+            BuildRequest::PlaceOwned { .. } => Ok(SpulChange::Refused(
+                "Zonder server heb je geen rugzak met eigen spul.",
+            )),
         }
     }
 
