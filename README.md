@@ -20,6 +20,8 @@ Pixelplein is geen kopie van een bestaand spel. Alle beelden worden procedureel 
    sudo apt-get install pkg-config libudev-dev libasound2-dev libwayland-dev libxkbcommon-dev
    ```
 
+Op Debian of Ubuntu doet `bash scripts/cloud-setup.sh` dit allemaal in één keer (ook trunk, wasm-bindgen en wasm-opt, en `cargo fetch`). Dat script is ook het setupscript van de Claude Code-cloudomgeving; zie [AGENTS.md](AGENTS.md).
+
 ### Spelen in de browser
 
 ```sh
@@ -110,9 +112,9 @@ Instellen gaat met omgevingsvariabelen: `PIXELPLEIN_ADDR` (standaard `0.0.0.0:80
 | Client native, offline | `cargo run -p pixelplein-client -- --offline` |
 | Loadtest tegen een draaiende server (50 bots, 60 s) | `cargo run --release -p pixelplein-bot -- --users 50 --seconds 60` (elke bot maakt een account: start de server met `PIXELPLEIN_NIEUWE_ACCOUNTS=1000`) |
 | Alle tests | `cargo test --workspace` |
-| Alle controles (fmt, clippy, tests, wasm, trunk) | `scripts/check.sh` |
+| Snelle controles tijdens het werk (fmt, clippy ook voor wasm, tests) | `scripts/check.sh --snel` |
+| Alle controles, met de trunk-releasebuild (vlak voor het mergen) | `scripts/check.sh` |
 | Browserclient comprimeren (.br en .gz naast de wasm, na `trunk build --release`) | `scripts/comprimeer.sh` |
-| Controles zonder de trage trunk-build | `SKIP_TRUNK=1 scripts/check.sh` |
 
 De loadtest eindigt met `geen fouten` als alles goed ging. GitHub Actions draait niet automatisch; de workflow is met de hand te starten via het tabblad Actions.
 
