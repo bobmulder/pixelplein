@@ -15,6 +15,7 @@ use bevy::prelude::*;
 use crate::avatar::{AvatarName, AvatarView, HEAD_TOP, Look, body_colour};
 use crate::palette;
 use crate::room::{self, ChatSaid, ChatTyped};
+use pixelplein_tekst::{Tekst, tekst};
 
 /// Most characters in one chat line, the same limit as the server's.
 pub const MAX_CHARS: usize = pixelplein_protocol::MAX_CHAT_CHARS;
@@ -31,7 +32,7 @@ const BALLOON_DEPTH: f32 = 900.0;
 /// How quickly a balloon slides to its place (per second).
 const SLIDE_SPEED: f32 = 10.0;
 /// Text shown in the empty chat bar.
-pub const PLACEHOLDER: &str = "Typ om te praten en druk op Enter, @naam om te fluisteren";
+pub const PLACEHOLDER: Tekst = Tekst::TypPratenDrukEnter;
 
 /// What the player is typing.
 #[derive(Resource, Default, Debug, Clone, PartialEq, Eq)]
@@ -222,8 +223,8 @@ fn spawn_balloons(
 /// whispered to the player named `to`.
 pub fn balloon_text(name: &str, text: &str, loud: bool, to: Option<&str>) -> String {
     match to {
-        Some("") => format!(" {name} fluistert: {text} "),
-        Some(to) => format!(" {name} fluistert tegen {to}: {text} "),
+        Some("") => format!(" {} ", tekst!(Fluistert, name, text)),
+        Some(to) => format!(" {} ", tekst!(BallonFluistertTegen, name, to, text)),
         None if loud => format!(" {name}: {} ", text.to_uppercase()),
         None => format!(" {name}: {text} "),
     }
@@ -280,7 +281,7 @@ fn spawn_chat_bar(mut commands: Commands) {
             .with_children(|bar| {
                 bar.spawn((
                     ChatBarText,
-                    Text::new(PLACEHOLDER),
+                    Text::new(PLACEHOLDER.tekst()),
                     TextFont::from_font_size(15.0),
                     TextColor(palette::PANEL_HINT),
                 ));
@@ -297,7 +298,7 @@ fn show_input(
     }
     for (mut text, mut color) in &mut bars {
         if input.0.is_empty() {
-            text.0 = PLACEHOLDER.to_owned();
+            text.0 = PLACEHOLDER.tekst().to_owned();
             color.0 = palette::PANEL_HINT;
         } else {
             text.0 = format!("{}|", input.0);

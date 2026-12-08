@@ -5,14 +5,14 @@ use std::time::Instant;
 
 use pixelplein_protocol::kaartje::{MAX_ZIN_CHARS, clean_zin};
 use pixelplein_protocol::{ErrorCode, ServerMsg, UserId};
+use pixelplein_tekst::{Tekst, tekst};
 
 use super::{Reply, Session, internal, needs_account, too_fast};
-use crate::GUEST_ID_BASE;
 
 fn unknown() -> Reply {
     Reply::error(
         ErrorCode::UnknownPlayer,
-        "Van deze speler is geen visitekaartje.".to_owned(),
+        Tekst::GeenVisitekaartje.tekst().to_owned(),
     )
 }
 
@@ -25,9 +25,6 @@ impl Session {
     }
 
     async fn look_up(&self, user: UserId) -> Reply {
-        if user.0 >= GUEST_ID_BASE {
-            return unknown();
-        }
         match self.state.db.kaartje(user).await {
             Ok(Some(kaartje)) => Reply::send(ServerMsg::Kaartje { kaartje }),
             Ok(None) => unknown(),
@@ -45,7 +42,7 @@ impl Session {
         let Some(zin) = clean_zin(zin) else {
             return Reply::error(
                 ErrorCode::BadSettings,
-                format!("Je zin is hoogstens {MAX_ZIN_CHARS} tekens lang."),
+                tekst!(ZinHoogstensTekens, max = MAX_ZIN_CHARS),
             );
         };
         if !self.list_limit.allow(Instant::now()) {

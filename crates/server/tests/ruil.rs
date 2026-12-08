@@ -6,7 +6,7 @@ use std::net::SocketAddr;
 use std::time::Duration;
 
 use pixelplein_bot::{Bot, BotError, post_json};
-use pixelplein_protocol::auth::{Credentials, LoggedIn, REGISTER_PATH};
+use pixelplein_protocol::auth::{LoggedIn, REGISTER_PATH, Registration};
 use pixelplein_protocol::{
     ClientMsg, ErrorCode, ItemId, PLEIN_ID, RoomSummary, RugzakItem, RuilView, ServerMsg, TilePos,
     UserId,
@@ -45,9 +45,11 @@ async fn player(
     name: &str,
     defs: &[&str],
 ) -> Result<(Player, Vec<RugzakItem>), BotError> {
-    let creds = Credentials {
+    let creds = Registration {
         name: name.to_owned(),
+        email: format!("{}@example.nl", name).to_lowercase(),
         password: "geheimpje".to_owned(),
+        age_confirmed: true,
     };
     let (status, body) = post_json(addr, REGISTER_PATH, &creds).await?;
     assert_eq!(status, 200, "{body}");

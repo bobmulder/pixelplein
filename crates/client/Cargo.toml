@@ -9,7 +9,8 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
-bevy = { workspace = true, features = ["2d", "ui", "default_font"] }
+pixelplein-tekst.workspace = true
+bevy = { workspace = true, features = ["2d", "ui", "default_font", "bevy_audio", "wav"] }
 ehttp.workspace = true
 ewebsock.workspace = true
 pixelplein-protocol.workspace = true
@@ -17,7 +18,7 @@ pixelplein-world.workspace = true
 serde_json.workspace = true
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-bevy = { workspace = true, features = ["2d", "ui", "default_font", "web"] }
+bevy = { workspace = true, features = ["2d", "ui", "default_font", "bevy_audio", "wav", "web"] }
 js-sys.workspace = true
 web-sys = { workspace = true, features = ["Location", "Storage", "Window"] }
 

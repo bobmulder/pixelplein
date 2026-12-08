@@ -9,6 +9,9 @@
 //! - [`NetPlugin`] adds the socket ([`ewebsock`], natively and in the
 //!   browser): it connects, says hello, sends and receives, and reconnects
 //!   after a growing pause when the connection drops.
+//!
+//! Only players with an account come in: without a session token the
+//! client does not connect at all, and the account form asks to log in.
 
 use bevy::prelude::*;
 use ewebsock::{Options, WsEvent, WsMessage, WsReceiver, WsSender};
@@ -26,9 +29,7 @@ use crate::room::{
     ChatSaid, ChatTyped, CurrentRoom, GestureChosen, LookChosen, MyKnopen, MyLook, MyRugzak,
     PlekDetails, RoomChosen, RoomSpul, StatusLine,
 };
-
-/// Names tried after the first one was refused, before giving up.
-const MAX_NAME_TRIES: u32 = 5;
+use pixelplein_tekst::{Tekst, tekst};
 
 /// Seconds to wait before the first reconnect; it doubles up to
 /// [`MAX_RETRY_SECONDS`].
@@ -36,14 +37,12 @@ pub const FIRST_RETRY_SECONDS: f32 = 1.0;
 /// Longest wait between two reconnects.
 pub const MAX_RETRY_SECONDS: f32 = 10.0;
 
-/// Where to connect and under which name.
+/// Where to connect and with which account.
 #[derive(Resource, Debug, Clone, PartialEq, Eq)]
 pub struct NetConfig {
     /// WebSocket address, such as `ws://127.0.0.1:8080/ws`.
     pub url: String,
-    /// The guest name to ask for. Changes when the name is taken.
-    pub guest_name: String,
-    /// Session token of an account; without one we play as a guest.
+    /// Session token of the account; without one we do not connect.
     pub token: Option<String>,
 }
 
@@ -67,10 +66,8 @@ pub struct Session {
     /// The plek we are in or are going to; we come back to it after a
     /// reconnect. `None` means the Plein.
     pub room: Option<RoomId>,
-    /// Names tried after the first one was taken.
-    name_tries: u32,
-    /// Send our look after the next welcome even as an account: a new
-    /// account takes along the look the guest made.
+    /// Send our look after the next welcome: a new account takes along
+    /// the look made in the editor before it existed.
     pub bring_look: bool,
     /// A beheerder banned us: do not connect again by ourselves.
     pub banned: bool,
@@ -131,14 +128,14 @@ fn handle_incoming(
     for Incoming(msg) in incoming.read() {
         match msg {
             ServerMsg::Welcome { user, .. } => {
-                status.0 = format!("Je bent binnen als {}", user.name);
+                status.0 = tekst!(BentBinnen, name = user.name);
                 session.user = Some(user.clone());
                 // An account hears its Knopen and rugzak next.
                 knopen.0 = None;
                 rugzak.0.clear();
                 // Our look first, so we enter the plek in it. An account
                 // has its own saved look, unless it is brand new.
-                if user.guest || std::mem::take(&mut session.bring_look) {
+                if std::mem::take(&mut session.bring_look) {
                     outgoing.write(Outgoing(ClientMsg::SetAppearance {
                         appearance: my_look.0,
                     }));
@@ -157,7 +154,7 @@ fn handle_incoming(
                 let layout = match RoomLayout::parse(layout) {
                     Ok(layout) => layout,
                     Err(err) => {
-                        status.0 = format!("Deze plek kan niet getekend worden ({err}).");
+                        status.0 = tekst!(DezePlekGetekendWorden, err);
                         continue;
                     }
                 };
@@ -173,14 +170,14 @@ fn handle_incoming(
                 current.own = own.map(|a| a.id.0);
                 // An account comes with its saved look: show it in the editor.
                 if let Some(own) = own
-                    && session.user.as_ref().is_some_and(|u| !u.guest)
+                    && session.user.is_some()
                 {
                     my_look.set_if_neq(MyLook(own.appearance));
                 }
                 session.room = Some(room.id);
                 // Inside: an old refusal no longer matters.
                 if let Some(user) = &session.user {
-                    status.0 = format!("Je bent binnen als {}", user.name);
+                    status.0 = tekst!(BentBinnen, name = user.name);
                 }
                 *spul = RoomSpul::from_items(items);
                 appeared.write_batch(avatars.iter().map(appeared_from));
@@ -232,7 +229,7 @@ fn handle_incoming(
             ServerMsg::Wallet { knopen: k, bonus } => {
                 knopen.0 = Some(*k);
                 if *bonus > 0 {
-                    status.0 = format!("Dagbonus: {bonus} Knopen erbij! Je hebt er nu {k}.");
+                    status.0 = tekst!(DagbonusKnopenErbijHebt, bonus, k);
                 }
             }
             ServerMsg::Bought { item, .. } | ServerMsg::RugzakAdded { item } => {
@@ -287,30 +284,15 @@ fn handle_incoming(
                 if *code == ErrorCode::BannedEverywhere {
                     session.banned = true;
                 }
-                if *code == ErrorCode::AccountDeleted
-                    && let Some(config) = config.as_mut()
-                {
-                    // Gone for good: the next connection is a guest's.
+                let logged_out = *code == ErrorCode::AccountDeleted
+                    || (session.user.is_none()
+                        && matches!(code, ErrorCode::BadToken | ErrorCode::NotLoggedIn));
+                if logged_out && let Some(config) = config.as_mut() {
+                    // The account is gone or the session ran out: forget
+                    // the token. Without one we stay away until the
+                    // player logs in again.
                     config.token = None;
                     crate::storage::save_token(None);
-                }
-                if *code == ErrorCode::BadToken
-                    && session.user.is_none()
-                    && let Some(config) = config.as_mut()
-                {
-                    // The session ran out: play on as a guest.
-                    config.token = None;
-                    crate::storage::save_token(None);
-                    outgoing.write(Outgoing(hello(None, &config.guest_name)));
-                } else if *code == ErrorCode::BadName
-                    && session.user.is_none()
-                    && session.name_tries < MAX_NAME_TRIES
-                    && let Some(config) = config.as_mut()
-                {
-                    // Most likely the name is taken: try it with a number.
-                    session.name_tries += 1;
-                    config.guest_name = numbered_name(&config.guest_name, session.name_tries);
-                    outgoing.write(Outgoing(hello(None, &config.guest_name)));
                 }
                 status.0 = message.clone();
             }
@@ -376,7 +358,7 @@ fn send_actions(
         match chat_message(text, find) {
             Ok(msg) => outgoing.write(Outgoing(msg)),
             Err(name) => {
-                status.0 = format!("Er is niemand die {name} heet in deze plek.");
+                status.0 = tekst!(NiemandInPlek, name);
                 // Do not keep whispering to nobody.
                 if let Some(input) = chat_input.as_mut()
                     && input.0 == whisper_start(&name)
@@ -457,40 +439,17 @@ pub fn chat_message(
     })
 }
 
-/// The hello message: with the session token of an account if there is
-/// one, otherwise as the guest `name`.
-pub fn hello(token: Option<&str>, name: &str) -> ClientMsg {
+/// The hello message, with the session token of the account.
+pub fn hello(token: &str) -> ClientMsg {
     ClientMsg::Hello {
         version: PROTOCOL_VERSION,
-        token: token.map(str::to_owned),
-        guest_name: Some(name.to_owned()),
+        token: Some(token.to_owned()),
     }
 }
 
-/// `wanted` as a name the server accepts: only letters, digits, `_` and
-/// `-`, 3 to 16 of them. Falls back to `fallback`.
-pub fn clean_name(wanted: &str, fallback: &str) -> String {
-    let name: String = wanted
-        .chars()
-        .map(|c| if c == ' ' { '_' } else { c })
-        .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
-        .take(16)
-        .collect();
-    if name.len() >= 3 {
-        name
-    } else {
-        fallback.to_owned()
-    }
-}
-
-/// `name` with `try_no` after it, cut so the result stays within the
-/// server's 16 characters.
-pub fn numbered_name(name: &str, try_no: u32) -> String {
-    let base = name.trim_end_matches(|c: char| c.is_ascii_digit() || c == '_');
-    let base = if base.len() < 3 { "Gast" } else { base };
-    let suffix = format!("_{try_no}");
-    let keep = 16usize.saturating_sub(suffix.len()).min(base.len());
-    format!("{}{suffix}", &base[..keep])
+/// Shown while nobody is logged in.
+pub fn log_in_first() -> &'static str {
+    Tekst::LogInOfMaakAccount.tekst()
 }
 
 /// Seconds to wait before reconnect attempt `attempt` (counting from 1).
@@ -543,23 +502,37 @@ fn pump_socket(
         link.attempts = 0;
         link.retry_at = 0.0;
         session.user = None;
-        session.name_tries = 0;
         session.banned = false;
         current.own = None;
     }
+    // No account, no connection: the account form asks to log in.
+    let Some(token) = config.token.clone() else {
+        if let Some(mut socket) = link.socket.take() {
+            socket.sender.close();
+        }
+        link.attempts = 0;
+        link.retry_at = 0.0;
+        session.user = None;
+        current.own = None;
+        // Keep a reason that is there, such as an expired session.
+        if status.0.is_empty() {
+            status.0 = log_in_first().to_owned();
+        }
+        return;
+    };
     if link.socket.is_none() && session.banned {
-        status.0 = "Een beheerder heeft je verbannen uit Pixelplein.".to_owned();
+        status.0 = Tekst::BeheerderHeeftVerbannenPixelplein.tekst().to_owned();
         return;
     }
     if link.socket.is_none() {
         if now < link.retry_at {
             let wait = (link.retry_at - now).ceil();
-            status.0 = format!("Geen verbinding. Opnieuw proberen over {wait} s...");
+            status.0 = tekst!(GeenVerbindingOpnieuwProberen, wait);
             return;
         }
         match ewebsock::connect(config.url.clone(), Options::default()) {
             Ok((sender, receiver)) => {
-                status.0 = "Verbinden met de server...".to_owned();
+                status.0 = Tekst::VerbindenServer.tekst().to_owned();
                 link.socket = Some(Socket {
                     sender,
                     receiver,
@@ -580,10 +553,7 @@ fn pump_socket(
             match event {
                 WsEvent::Opened => {
                     socket.open = true;
-                    socket.sender.send(WsMessage::Text(encode(&hello(
-                        config.token.as_deref(),
-                        &config.guest_name,
-                    ))));
+                    socket.sender.send(WsMessage::Text(encode(&hello(&token))));
                 }
                 WsEvent::Message(WsMessage::Text(text)) => match decode::<ServerMsg>(&text) {
                     Ok(msg) => {
@@ -611,7 +581,6 @@ fn pump_socket(
     if dropped {
         link.lost(now);
         session.user = None;
-        session.name_tries = 0;
         // Keep the plek on screen, but stop sending walks until we are back.
         current.own = None;
     }
@@ -638,28 +607,6 @@ mod tests {
         assert_eq!(retry_delay(3), 4.0);
         assert_eq!(retry_delay(5), MAX_RETRY_SECONDS);
         assert_eq!(retry_delay(1000), MAX_RETRY_SECONDS);
-    }
-
-    #[test]
-    fn taken_names_get_a_number_and_stay_short() {
-        assert_eq!(numbered_name("Gast1234", 1), "Gast_1");
-        assert_eq!(numbered_name("Mira", 2), "Mira_2");
-        assert_eq!(numbered_name("Mira_2", 3), "Mira_3");
-        let long = numbered_name("Abcdefghijklmnop", 12);
-        assert_eq!(long, "Abcdefghijklm_12");
-        assert!(long.len() <= 16);
-        assert_eq!(numbered_name("ab", 1), "Gast_1");
-    }
-
-    #[test]
-    fn names_are_cleaned() {
-        assert_eq!(clean_name("Mira", "Gast1"), "Mira");
-        assert_eq!(clean_name("Jan Piet!", "Gast1"), "Jan_Piet");
-        assert_eq!(clean_name("é", "Gast1"), "Gast1");
-        assert_eq!(
-            clean_name("abcdefghijklmnopqrst", "Gast1"),
-            "abcdefghijklmnop"
-        );
     }
 
     fn nobody(_: &str) -> Option<AvatarId> {

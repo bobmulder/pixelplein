@@ -30,19 +30,10 @@ fn avatar(id: u32, name: &str) -> AvatarState {
 fn client_samples() -> Vec<(&'static str, ClientMsg)> {
     vec![
         (
-            "hello_guest",
-            ClientMsg::Hello {
-                version: PROTOCOL_VERSION,
-                token: None,
-                guest_name: Some("Tegelfan".into()),
-            },
-        ),
-        (
             "hello_token",
             ClientMsg::Hello {
                 version: PROTOCOL_VERSION,
                 token: Some("abc123".into()),
-                guest_name: None,
             },
         ),
         (
@@ -305,7 +296,6 @@ fn server_samples() -> Vec<(&'static str, ServerMsg)> {
                 user: UserInfo {
                     id: UserId(1001),
                     name: "Tegelfan".into(),
-                    guest: true,
                 },
                 protocol: PROTOCOL_VERSION,
                 admin: false,
@@ -317,7 +307,6 @@ fn server_samples() -> Vec<(&'static str, ServerMsg)> {
                 user: UserInfo {
                     id: UserId(1),
                     name: "Beheer".into(),
-                    guest: false,
                 },
                 protocol: PROTOCOL_VERSION,
                 admin: true,
@@ -1062,7 +1051,6 @@ fn optional_fields_may_be_left_out() {
         ClientMsg::Hello {
             version: 1,
             token: None,
-            guest_name: None
         }
     );
     let msg: ServerMsg = decode(

@@ -20,6 +20,7 @@ use crate::palette;
 use crate::plekken::Plekken;
 use crate::room::{self, CurrentRoom, KeyboardTaken, StatusLine};
 use crate::ui_hit::{ButtonClicked, ClickButton, PointerOnUi, Solid, UiHitPlugin};
+use pixelplein_tekst::{Tekst, tekst};
 
 /// Buren shown in the list at once.
 pub const MAX_ROWS: usize = 8;
@@ -104,7 +105,7 @@ impl BurenUi {
                 *self = Self {
                     open: self.open,
                     me: Some(user.id.0),
-                    member: !user.guest,
+                    member: true,
                     ..Self::default()
                 };
             }
@@ -120,7 +121,7 @@ impl BurenUi {
                     None => {
                         self.list.push(buur.clone());
                         if self.open {
-                            self.message = format!("{} is nu je Buur.", buur.name);
+                            self.message = tekst!(NuBuur, name = buur.name);
                         }
                     }
                 }
@@ -136,11 +137,11 @@ impl BurenUi {
             ServerMsg::BuurRequested { request } => {
                 if !self.requests.iter().any(|r| r.user == request.user) {
                     self.requests.push(request.clone());
-                    return Some(format!("{} wil je Buur zijn.", request.name));
+                    return Some(tekst!(WilBuurZijn, name = request.name));
                 }
             }
             ServerMsg::BuurAsked { name } => {
-                self.message = format!("Verzoek gestuurd naar {name}.");
+                self.message = tekst!(VerzoekGestuurd, name);
             }
             ServerMsg::PrivateMsg { msg } => {
                 let mine = self.me == Some(msg.from.0);
@@ -153,8 +154,10 @@ impl BurenUi {
                 let reading = self.open && self.talking == Some(other);
                 if !mine && !reading {
                     *self.unread.entry(other).or_default() += 1;
-                    let name = self.buur(other).map_or("een Buur", |b| b.name.as_str());
-                    return Some(format!("Nieuw bericht van {name}."));
+                    let name = self
+                        .buur(other)
+                        .map_or(Tekst::EenBuur.tekst(), |b| b.name.as_str());
+                    return Some(tekst!(NieuwBericht, name));
                 }
             }
             ServerMsg::Error { code, message }
@@ -209,11 +212,11 @@ impl BurenUi {
     pub fn ask(&mut self) -> Option<ClientMsg> {
         let name = self.name.trim().to_owned();
         if !valid_name(&name) {
-            self.message = "Typ de naam van een speler met een account.".to_owned();
+            self.message = Tekst::TypNaamSpelerAccount.tekst().to_owned();
             return None;
         }
         self.name.clear();
-        self.message = format!("{name} vragen...");
+        self.message = tekst!(Vragen, name);
         Some(ClientMsg::AskBuur { name })
     }
 
@@ -238,8 +241,8 @@ impl BurenUi {
 pub fn row_text(buur: &Buur) -> String {
     match (&buur.place, buur.online) {
         (Some(place), _) => format!("{} | {}", buur.name, place.name),
-        (None, true) => format!("{} | online", buur.name),
-        (None, false) => format!("{} | offline", buur.name),
+        (None, true) => tekst!(RijOnline, name = buur.name),
+        (None, false) => tekst!(RijOffline, name = buur.name),
     }
 }
 
@@ -431,7 +434,10 @@ fn spawn_panel(mut commands: Commands) {
             BackgroundColor(palette::PANEL),
         ))
         .with_children(|panel| {
-            panel.spawn((Label::Title, text("Buren", 16.0, palette::PANEL_TEXT)));
+            panel.spawn((
+                Label::Title,
+                text(Tekst::Buren.tekst(), 16.0, palette::PANEL_TEXT),
+            ));
             panel
                 .spawn((
                     Part::List,
@@ -464,8 +470,8 @@ fn spawn_panel(mut commands: Commands) {
                                 Label::TalkButton(i),
                                 78.0,
                             ));
-                            row.spawn(button("Volg", BurenButton::Follow(i), 52.0));
-                            row.spawn(button("Ruil", BurenButton::Ruil(i), 52.0));
+                            row.spawn(button(Tekst::Volg.tekst(), BurenButton::Follow(i), 52.0));
+                            row.spawn(button(Tekst::Ruil.tekst(), BurenButton::Ruil(i), 52.0));
                         });
                     }
                     list.spawn((Label::RequestsTitle, text("", 13.0, palette::PANEL_HINT)));
@@ -483,13 +489,13 @@ fn spawn_panel(mut commands: Commands) {
                                     TextLayout::no_wrap()
                                 )],
                             ));
-                            row.spawn(button("Ja", BurenButton::Accept(i), 52.0));
-                            row.spawn(button("Nee", BurenButton::Decline(i), 52.0));
+                            row.spawn(button(Tekst::Ja.tekst(), BurenButton::Accept(i), 52.0));
+                            row.spawn(button(Tekst::Nee.tekst(), BurenButton::Decline(i), 52.0));
                         });
                     }
                     list.spawn(row()).with_children(|row| {
                         row.spawn(field(BurenButton::FocusName, Label::Name, 210.0));
-                        row.spawn(button("Vraag", BurenButton::Ask, 86.0));
+                        row.spawn(button(Tekst::Vraag.tekst(), BurenButton::Ask, 86.0));
                     });
                 });
             panel
@@ -515,9 +521,13 @@ fn spawn_panel(mut commands: Commands) {
                     }
                     talk.spawn(field(BurenButton::FocusLine, Label::Typed, 306.0));
                     talk.spawn(row()).with_children(|row| {
-                        row.spawn(button("Stuur", BurenButton::Send, 80.0));
-                        row.spawn(button("Terug", BurenButton::Back, 80.0));
-                        row.spawn(button("Geen Buren meer", BurenButton::Remove, 130.0));
+                        row.spawn(button(Tekst::Stuur.tekst(), BurenButton::Send, 80.0));
+                        row.spawn(button(Tekst::Terug.tekst(), BurenButton::Back, 80.0));
+                        row.spawn(button(
+                            Tekst::GeenBurenMeer.tekst(),
+                            BurenButton::Remove,
+                            130.0,
+                        ));
                     });
                 });
             panel.spawn((
@@ -528,7 +538,7 @@ fn spawn_panel(mut commands: Commands) {
                     ..default()
                 },
             ));
-            panel.spawn(button("Sluit", BurenButton::Close, 74.0));
+            panel.spawn(button(Tekst::Sluit.tekst(), BurenButton::Close, 74.0));
         });
 }
 
@@ -575,7 +585,7 @@ fn press_buttons(
                 if let Some(buur) = ui.list.get(i) {
                     let (user, name) = (buur.user, buur.name.clone());
                     outgoing.write(Outgoing(ClientMsg::RuilAsk { user }));
-                    ui.message = format!("Gevraagd of {name} wil ruilen.");
+                    ui.message = tekst!(GevraagdWilRuilen, name);
                 }
             }
             BurenButton::Talk(i) => {
@@ -727,18 +737,18 @@ fn show_panel(
     for (label, mut text, mut colour) in &mut labels {
         let (content, tint) = match *label {
             Label::Toggle => match ui.waiting() {
-                0 => ("Buren".to_owned(), palette::PANEL_TEXT),
-                n => (format!("Buren ({n})"), palette::PANEL_TEXT),
+                0 => (Tekst::Buren.tekst().to_owned(), palette::PANEL_TEXT),
+                n => (tekst!(BurenAantal, n), palette::PANEL_TEXT),
             },
             Label::Title => match talking {
-                Some(buur) => (format!("Berichten met {}", buur.name), palette::PANEL_TEXT),
-                None => ("Buren".to_owned(), palette::PANEL_TEXT),
+                Some(buur) => (tekst!(BerichtenMet, name = buur.name), palette::PANEL_TEXT),
+                None => (Tekst::Buren.tekst().to_owned(), palette::PANEL_TEXT),
             },
             Label::Empty => {
                 let hint = if !member {
-                    "Met een account kun je Buren hebben: klik op Inloggen."
+                    Tekst::AccountBurenHebbenKlik.tekst()
                 } else if ui.list.is_empty() {
-                    "Nog geen Buren. Vraag iemand hieronder om je Buur te worden."
+                    Tekst::GeenBurenVraagIemand.tekst()
                 } else {
                     ""
                 };
@@ -763,15 +773,15 @@ fn show_panel(
                     .copied()
                     .unwrap_or(0);
                 match unread {
-                    0 => ("Bericht".to_owned(), palette::PANEL_TEXT),
-                    n => (format!("Bericht ({n})"), palette::PANEL_TEXT),
+                    0 => (Tekst::Bericht.tekst().to_owned(), palette::PANEL_TEXT),
+                    n => (tekst!(BerichtAantal, n), palette::PANEL_TEXT),
                 }
             }
             Label::RequestsTitle => {
                 let title = if ui.requests.is_empty() {
                     ""
                 } else {
-                    "Willen je Buur worden:"
+                    Tekst::WillenBuurWorden.tekst()
                 };
                 (title.to_owned(), palette::PANEL_HINT)
             }
@@ -784,7 +794,7 @@ fn show_panel(
             ),
             Label::Name => {
                 if ui.name.is_empty() && ui.focus != Focus::Name {
-                    ("Naam van een speler".to_owned(), palette::PANEL_HINT)
+                    (Tekst::NaamSpeler.tekst().to_owned(), palette::PANEL_HINT)
                 } else {
                     let cursor = if ui.focus == Focus::Name { "|" } else { "" };
                     (format!("{}{cursor}", ui.name), palette::PANEL_TEXT)
@@ -805,7 +815,7 @@ fn show_panel(
                         palette::PANEL_TEXT,
                     ),
                     None if i == 0 && shown.is_empty() => {
-                        ("Nog geen berichten.".to_owned(), palette::PANEL_HINT)
+                        (Tekst::GeenBerichten.tekst().to_owned(), palette::PANEL_HINT)
                     }
                     None => (String::new(), palette::PANEL_TEXT),
                 }
@@ -874,7 +884,6 @@ mod tests {
             user: UserInfo {
                 id: UserId(1),
                 name: "Mira".into(),
-                guest: false,
             },
             protocol: PROTOCOL_VERSION,
             admin: false,

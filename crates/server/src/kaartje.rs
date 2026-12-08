@@ -46,7 +46,7 @@ mod tests {
     async fn a_new_account_has_an_empty_kaartje_until_it_writes_a_zin() {
         let db = Db::memory().await.expect("database");
         let session = db
-            .register("Mira", "geheim-wachtwoord")
+            .register("Mira", "mira@example.nl", "geheim-wachtwoord")
             .await
             .expect("account");
         let mira = session.account.id;

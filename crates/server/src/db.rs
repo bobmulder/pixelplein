@@ -11,7 +11,9 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use argon2::Argon2;
 use argon2::password_hash::phc::PasswordHash;
 use argon2::password_hash::{PasswordHasher, PasswordVerifier};
-use pixelplein_protocol::auth::{AuthErrorCode, valid_name, valid_password};
+use pixelplein_protocol::auth::{
+    AuthErrorCode, normalize_email, valid_email, valid_name, valid_password,
+};
 use pixelplein_protocol::{Appearance, ItemId, RoomId, RugzakItem, UserId, UserInfo};
 
 use crate::store::room_id;
@@ -57,7 +59,6 @@ impl Account {
         UserInfo {
             id: self.id,
             name: self.name.clone(),
-            guest: false,
         }
     }
 }
@@ -163,10 +164,22 @@ impl Db {
         self
     }
 
-    /// Creates an account and logs it in.
-    pub async fn register(&self, name: &str, password: &str) -> Result<NewSession, DbError> {
+    /// Creates an account with an e-mailadres and logs it in. The caller
+    /// has checked that the player confirmed being old enough
+    /// ([`Registration::age_confirmed`](pixelplein_protocol::auth::Registration));
+    /// the moment is stored.
+    pub async fn register(
+        &self,
+        name: &str,
+        email: &str,
+        password: &str,
+    ) -> Result<NewSession, DbError> {
         if !valid_name(name) {
             return Err(DbError::Refused(AuthErrorCode::BadName));
+        }
+        let email = normalize_email(email);
+        if !valid_email(&email) {
+            return Err(DbError::Refused(AuthErrorCode::BadEmail));
         }
         if !valid_password(password) {
             return Err(DbError::Refused(AuthErrorCode::BadPassword));
@@ -174,20 +187,27 @@ impl Db {
         if self.name_taken(name).await? {
             return Err(DbError::Refused(AuthErrorCode::NameTaken));
         }
+        if self.email_taken(&email).await? {
+            return Err(DbError::Refused(AuthErrorCode::EmailTaken));
+        }
         let hash = hash_password(password.to_owned()).await?;
         let inserted = sqlx::query(
-            "INSERT INTO users (name, password_hash, created_at) VALUES (?, ?, ?) RETURNING id",
+            "INSERT INTO users (name, email, password_hash, created_at, age_confirmed_at) \
+             VALUES (?, ?, ?, ?, ?) RETURNING id",
         )
         .bind(name)
+        .bind(&email)
         .bind(&hash)
+        .bind(unix_now())
         .bind(unix_now())
         .fetch_one(&self.pool)
         .await;
         let id: i64 = match inserted {
             Ok(row) => sqlx::Row::try_get(&row, 0)?,
-            // Someone took the name between the check and the insert.
+            // Someone took the name or address between the check and the
+            // insert.
             Err(SqlError::Database(e)) if e.is_unique_violation() => {
-                return Err(DbError::Refused(AuthErrorCode::NameTaken));
+                return Err(DbError::Refused(taken(e.message())));
             }
             Err(e) => return Err(e.into()),
         };
@@ -201,17 +221,24 @@ impl Db {
         self.new_session(account).await
     }
 
-    /// Checks a name and password and starts a session.
-    pub async fn login(&self, name: &str, password: &str) -> Result<NewSession, DbError> {
+    /// Checks a name (or e-mailadres, when `login` has an `@`) and
+    /// password and starts a session.
+    pub async fn login(&self, login: &str, password: &str) -> Result<NewSession, DbError> {
+        const BY_NAME: &str = "SELECT id, name, password_hash, appearance_json, role, \
+            banned_until FROM users WHERE name = ?";
+        const BY_EMAIL: &str = "SELECT id, name, password_hash, appearance_json, role, \
+            banned_until FROM users WHERE email = ?";
+        let (query, key) = if login.contains('@') {
+            (BY_EMAIL, normalize_email(login))
+        } else {
+            (BY_NAME, login.to_owned())
+        };
         #[allow(clippy::type_complexity)]
         let row: Option<(i64, String, String, Option<String>, String, Option<i64>)> =
-            sqlx::query_as(
-                "SELECT id, name, password_hash, appearance_json, role, banned_until \
-                 FROM users WHERE name = ?",
-            )
-            .bind(name)
-            .fetch_optional(&self.pool)
-            .await?;
+            sqlx::query_as(query)
+                .bind(key)
+                .fetch_optional(&self.pool)
+                .await?;
         let Some((id, name, hash, look, role, banned_until)) = row else {
             // Take as long as a real check, so names cannot be probed.
             let _ = hash_password(password.to_owned()).await;
@@ -269,6 +296,71 @@ impl Db {
             appearance: parse_look(look.as_deref()),
             admin: role == ADMIN_ROLE,
         }))
+    }
+
+    /// The account of a valid token with its e-mailadres and whether that
+    /// was confirmed.
+    pub async fn account_details(
+        &self,
+        token: &str,
+    ) -> Result<(Account, Option<String>, bool), DbError> {
+        let Some(account) = self.account_for_token(token).await? else {
+            return Err(DbError::Refused(AuthErrorCode::NotLoggedIn));
+        };
+        let (email, verified): (Option<String>, Option<i64>) =
+            sqlx::query_as("SELECT email, email_verified_at FROM users WHERE id = ?")
+                .bind(user_db_id(account.id))
+                .fetch_one(&self.pool)
+                .await?;
+        Ok((account, email, verified.is_some()))
+    }
+
+    /// Gives the account of `token` a new e-mailadres, after checking its
+    /// password. The new address is not confirmed yet.
+    pub async fn change_email(
+        &self,
+        token: &str,
+        password: &str,
+        email: &str,
+    ) -> Result<UserId, DbError> {
+        let (id, hash) = self.token_owner(token).await?;
+        if !verify_password(password.to_owned(), hash).await? {
+            return Err(DbError::Refused(AuthErrorCode::WrongPassword));
+        }
+        let email = normalize_email(email);
+        if !valid_email(&email) {
+            return Err(DbError::Refused(AuthErrorCode::BadEmail));
+        }
+        let mine: Option<(i64,)> = sqlx::query_as("SELECT id FROM users WHERE email = ?")
+            .bind(&email)
+            .fetch_optional(&self.pool)
+            .await?;
+        match mine {
+            Some((owner,)) if owner == id => return Ok(user_id(id)),
+            Some(_) => return Err(DbError::Refused(AuthErrorCode::EmailTaken)),
+            None => {}
+        }
+        let mut tx = self.write().await?;
+        let changed =
+            sqlx::query("UPDATE users SET email = ?, email_verified_at = NULL WHERE id = ?")
+                .bind(&email)
+                .bind(id)
+                .execute(&mut *tx)
+                .await;
+        match changed {
+            Ok(_) => {}
+            Err(SqlError::Database(e)) if e.is_unique_violation() => {
+                return Err(DbError::Refused(AuthErrorCode::EmailTaken));
+            }
+            Err(e) => return Err(e.into()),
+        }
+        // Links mailed to the old address no longer count.
+        sqlx::query("DELETE FROM email_tokens WHERE user_id = ?")
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(user_id(id))
     }
 
     /// Ends a session. Unknown tokens are ignored.
@@ -429,6 +521,15 @@ impl Db {
         Ok(row.is_some())
     }
 
+    /// Whether an account has this e-mailadres, ignoring case.
+    pub async fn email_taken(&self, email: &str) -> Result<bool, DbError> {
+        let row: Option<(i64,)> = sqlx::query_as("SELECT id FROM users WHERE email = ?")
+            .bind(normalize_email(email))
+            .fetch_optional(&self.pool)
+            .await?;
+        Ok(row.is_some())
+    }
+
     /// Saves how an account's avatar looks.
     pub async fn save_appearance(&self, id: UserId, look: &Appearance) -> Result<(), DbError> {
         let json = serde_json::to_string(look).map_err(|e| DbError::Internal(e.to_string()))?;
@@ -443,6 +544,16 @@ impl Db {
     /// Closes the pool; waits for running queries.
     pub async fn close(&self) {
         self.pool.close().await;
+    }
+}
+
+/// Which unique rule an insert into `users` broke, from SQLite's message
+/// (`UNIQUE constraint failed: users.email`).
+fn taken(message: &str) -> AuthErrorCode {
+    if message.contains("email") {
+        AuthErrorCode::EmailTaken
+    } else {
+        AuthErrorCode::NameTaken
     }
 }
 
@@ -467,31 +578,93 @@ fn new_token() -> Result<String, DbError> {
     Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }
 
+/// Password hashes computed at once. Each Argon2 hash takes about 19 MiB
+/// and a core for a moment; without a bound, a flood of logins starts
+/// hundreds at once and the server runs out of memory.
+fn hashing() -> &'static tokio::sync::Semaphore {
+    static HASHING: std::sync::OnceLock<tokio::sync::Semaphore> = std::sync::OnceLock::new();
+    HASHING.get_or_init(|| tokio::sync::Semaphore::new(hashing_permits()))
+}
+
+/// How many hashes may run at once: one per core, at least two.
+pub fn hashing_permits() -> usize {
+    std::thread::available_parallelism().map_or(2, |n| n.get().max(2))
+}
+
+/// Runs `work` on a blocking thread once a hashing permit is free.
+async fn with_hashing<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, DbError> + Send + 'static,
+) -> Result<T, DbError> {
+    let _permit = hashing()
+        .acquire()
+        .await
+        .map_err(|e| DbError::Internal(e.to_string()))?;
+    #[cfg(test)]
+    let _busy = tests::Busy::start();
+    tokio::task::spawn_blocking(work)
+        .await
+        .map_err(|e| DbError::Internal(e.to_string()))?
+}
+
 pub(crate) async fn hash_password(password: String) -> Result<String, DbError> {
-    tokio::task::spawn_blocking(move || {
+    with_hashing(move || {
         Argon2::default()
             .hash_password(password.as_bytes())
             .map(|h| h.to_string())
             .map_err(|e| DbError::Internal(e.to_string()))
     })
     .await
-    .map_err(|e| DbError::Internal(e.to_string()))?
 }
 
 pub(crate) async fn verify_password(password: String, hash: String) -> Result<bool, DbError> {
-    tokio::task::spawn_blocking(move || {
+    with_hashing(move || {
         let parsed = PasswordHash::new(&hash).map_err(|e| DbError::Internal(e.to_string()))?;
         Ok(Argon2::default()
             .verify_password(password.as_bytes(), &parsed)
             .is_ok())
     })
     .await
-    .map_err(|e| DbError::Internal(e.to_string()))?
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    static BUSY: AtomicUsize = AtomicUsize::new(0);
+    static PEAK: AtomicUsize = AtomicUsize::new(0);
+
+    /// Counts hashes running, while it lives.
+    pub(super) struct Busy;
+
+    impl Busy {
+        pub(super) fn start() -> Self {
+            let now = BUSY.fetch_add(1, Ordering::SeqCst) + 1;
+            PEAK.fetch_max(now, Ordering::SeqCst);
+            Self
+        }
+    }
+
+    impl Drop for Busy {
+        fn drop(&mut self) {
+            BUSY.fetch_sub(1, Ordering::SeqCst);
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_flood_of_logins_hashes_a_few_at_a_time() {
+        let db = db().await;
+        let tries: Vec<_> = (0..hashing_permits() * 4)
+            .map(|i| {
+                let db = db.clone();
+                tokio::spawn(async move { db.login(&format!("niemand{i}"), "geheimpje").await })
+            })
+            .collect();
+        for attempt in tries {
+            assert!(attempt.await.expect("task").is_err());
+        }
+        assert!(PEAK.load(Ordering::SeqCst) <= hashing_permits());
+    }
 
     async fn db() -> Db {
         Db::memory().await.expect("database")
@@ -508,7 +681,7 @@ mod tests {
     async fn register_then_log_in() {
         let db = db().await;
         let first = db
-            .register("Tegelfan", "geheimpje")
+            .register("Tegelfan", "tegelfan@example.nl", "geheimpje")
             .await
             .expect("registered");
         assert_eq!(first.token.len(), 64);
@@ -524,19 +697,22 @@ mod tests {
     #[tokio::test]
     async fn bad_registrations_are_refused() {
         let db = db().await;
-        db.register("Tegelfan", "geheimpje")
+        db.register("Tegelfan", "tegelfan@example.nl", "geheimpje")
             .await
             .expect("registered");
         assert_eq!(
-            refused(db.register("TEGELFAN", "anderwachtwoord").await),
+            refused(
+                db.register("TEGELFAN", "tegelfan@example.nl", "anderwachtwoord")
+                    .await
+            ),
             AuthErrorCode::NameTaken
         );
         assert_eq!(
-            refused(db.register("x", "geheimpje").await),
+            refused(db.register("x", "x@example.nl", "geheimpje").await),
             AuthErrorCode::BadName
         );
         assert_eq!(
-            refused(db.register("Kortje", "kort").await),
+            refused(db.register("Kortje", "kortje@example.nl", "kort").await),
             AuthErrorCode::BadPassword
         );
     }
@@ -544,7 +720,7 @@ mod tests {
     #[tokio::test]
     async fn wrong_passwords_and_unknown_names_are_refused() {
         let db = db().await;
-        db.register("Tegelfan", "geheimpje")
+        db.register("Tegelfan", "tegelfan@example.nl", "geheimpje")
             .await
             .expect("registered");
         assert_eq!(
@@ -561,7 +737,7 @@ mod tests {
     async fn tokens_expire_and_log_out() {
         let db = db().await.with_token_lifetime(Duration::ZERO);
         let session = db
-            .register("Tegelfan", "geheimpje")
+            .register("Tegelfan", "tegelfan@example.nl", "geheimpje")
             .await
             .expect("registered");
         assert_eq!(
@@ -590,7 +766,7 @@ mod tests {
     async fn appearance_is_saved() {
         let db = db().await;
         let session = db
-            .register("Tegelfan", "geheimpje")
+            .register("Tegelfan", "tegelfan@example.nl", "geheimpje")
             .await
             .expect("registered");
         assert_eq!(session.account.appearance, None);
@@ -606,7 +782,7 @@ mod tests {
     async fn a_new_password_ends_the_other_sessions() {
         let db = db().await;
         let first = db
-            .register("Tegelfan", "geheimpje")
+            .register("Tegelfan", "tegelfan@example.nl", "geheimpje")
             .await
             .expect("registered");
         let second = db.login("Tegelfan", "geheimpje").await.expect("logged in");
@@ -659,8 +835,14 @@ mod tests {
         use pixelplein_protocol::TilePos;
 
         let db = db().await;
-        let me = db.register("Vertrekker", "geheimpje").await.expect("me");
-        let friend = db.register("Blijver", "geheimpje").await.expect("friend");
+        let me = db
+            .register("Vertrekker", "vertrekker@example.nl", "geheimpje")
+            .await
+            .expect("me");
+        let friend = db
+            .register("Blijver", "blijver@example.nl", "geheimpje")
+            .await
+            .expect("friend");
         let (me_id, friend_id) = (me.account.id, friend.account.id);
         let mine = db
             .create_room(me_id, "Weg", "kamertje", 25)
@@ -721,7 +903,11 @@ mod tests {
             .expect("count");
         assert_eq!(count, 1, "only the plant of the friend is left");
         // The name is free again.
-        assert!(db.register("Vertrekker", "geheimpje").await.is_ok());
+        assert!(
+            db.register("Vertrekker", "vertrekker@example.nl", "geheimpje")
+                .await
+                .is_ok()
+        );
     }
 
     #[tokio::test]
@@ -731,7 +917,7 @@ mod tests {
         let token = {
             let db = Db::open(&url).await.expect("open");
             let session = db
-                .register("Blijvertje", "geheimpje")
+                .register("Blijvertje", "blijvertje@example.nl", "geheimpje")
                 .await
                 .expect("registered");
             db.close().await;
@@ -744,5 +930,92 @@ mod tests {
         for suffix in ["", "-wal", "-shm"] {
             let _ = std::fs::remove_file(format!("{}{suffix}", path.display()));
         }
+    }
+
+    #[tokio::test]
+    async fn e_mail_is_needed_unique_and_logs_in() {
+        let db = db().await;
+        let first = db
+            .register("Tegelfan", "  Tegel@Example.NL ", "geheimpje")
+            .await
+            .expect("registered");
+        let (_, email, verified) = db.account_details(&first.token).await.expect("details");
+        assert_eq!(
+            email.as_deref(),
+            Some("tegel@example.nl"),
+            "stored in lower case"
+        );
+        assert!(!verified, "nobody confirmed it yet");
+        assert_eq!(
+            refused(db.register("Ander", "TEGEL@example.nl", "geheimpje").await),
+            AuthErrorCode::EmailTaken
+        );
+        assert_eq!(
+            refused(db.register("Ander", "geen-adres", "geheimpje").await),
+            AuthErrorCode::BadEmail
+        );
+        // Logging in takes the name or the address, in any case.
+        let by_mail = db
+            .login("TEGEL@example.nl", "geheimpje")
+            .await
+            .expect("login");
+        assert_eq!(by_mail.account.id, first.account.id);
+        assert_eq!(
+            refused(db.login("tegel@example.nl", "verkeerd!").await),
+            AuthErrorCode::WrongPassword
+        );
+        assert_eq!(
+            refused(db.login("niemand@example.nl", "geheimpje").await),
+            AuthErrorCode::WrongPassword
+        );
+    }
+
+    #[tokio::test]
+    async fn old_accounts_set_their_e_mail_later() {
+        let db = db().await;
+        let old = db
+            .register("Oudgediende", "oud@example.nl", "geheimpje")
+            .await
+            .expect("registered");
+        let other = db
+            .register("Buurman", "buurman@example.nl", "geheimpje")
+            .await
+            .expect("registered");
+        // As it was before e-mail was asked.
+        sqlx::query("UPDATE users SET email = NULL WHERE id = ?")
+            .bind(user_db_id(old.account.id))
+            .execute(&db.pool)
+            .await
+            .expect("forget");
+        let (_, email, _) = db.account_details(&old.token).await.expect("details");
+        assert_eq!(email, None);
+        let change = |password: &'static str, email: &'static str| {
+            let db = db.clone();
+            let token = old.token.clone();
+            async move { db.change_email(&token, password, email).await }
+        };
+        assert!(matches!(
+            change("verkeerd!", "nieuw@example.nl").await,
+            Err(DbError::Refused(AuthErrorCode::WrongPassword))
+        ));
+        assert!(matches!(
+            change("geheimpje", "BUURMAN@example.nl").await,
+            Err(DbError::Refused(AuthErrorCode::EmailTaken))
+        ));
+        assert!(matches!(
+            change("geheimpje", "nergens").await,
+            Err(DbError::Refused(AuthErrorCode::BadEmail))
+        ));
+        change("geheimpje", "Nieuw@Example.nl").await.expect("set");
+        let (_, email, _) = db.account_details(&old.token).await.expect("details");
+        assert_eq!(email.as_deref(), Some("nieuw@example.nl"));
+        assert!(db.login("nieuw@example.nl", "geheimpje").await.is_ok());
+        // Setting the same address again is fine.
+        change("geheimpje", "nieuw@example.nl").await.expect("same");
+        assert!(matches!(
+            db.account_details("onzin").await,
+            Err(DbError::Refused(AuthErrorCode::NotLoggedIn))
+        ));
+        drop(other);
     }
 }

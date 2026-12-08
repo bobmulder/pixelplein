@@ -13,6 +13,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::ids::UserId;
+use pixelplein_tekst::Tekst;
 
 /// How long a mute lasts.
 pub const MUTE_MINUTES: u64 = 5;
@@ -67,10 +68,10 @@ impl ReportReason {
     /// The reason as players see it.
     pub fn label(self) -> &'static str {
         match self {
-            ReportReason::Language => "Schelden",
-            ReportReason::Bullying => "Pesten",
-            ReportReason::Spam => "Spam",
-            ReportReason::Other => "Anders",
+            ReportReason::Language => Tekst::Schelden.tekst(),
+            ReportReason::Bullying => Tekst::Pesten.tekst(),
+            ReportReason::Spam => Tekst::Spam.tekst(),
+            ReportReason::Other => Tekst::Anders.tekst(),
         }
     }
 }
@@ -83,9 +84,10 @@ pub struct Report {
     pub reporter: String,
     /// Name of who was reported.
     pub target: String,
-    /// The account or guest that was reported.
+    /// The account that was reported.
     pub target_user: UserId,
-    /// `true` if the reported player was a guest.
+    /// `true` if the reported player was a guest, from when Pixelplein
+    /// still let guests in. New reports are always about an account.
     #[serde(default, skip_serializing_if = "is_false")]
     pub target_guest: bool,
     /// Name of the Plek it happened in.

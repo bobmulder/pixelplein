@@ -28,6 +28,7 @@ use crate::net::{Incoming, Outgoing};
 use crate::palette;
 use crate::room::{self, KeyboardTaken, StatusLine};
 use crate::ui_hit::{ButtonClicked, ClickButton, PointerOnUi, Solid, UiHitPlugin};
+use pixelplein_tekst::{Tekst, tekst};
 
 /// Width of the card in logical pixels.
 pub const CARD_WIDTH: f32 = 244.0;
@@ -72,11 +73,8 @@ pub struct Shown {
 #[derive(Resource, Debug, Clone, Default, PartialEq)]
 pub struct KaartjeUi {
     pub target: Option<Target>,
-    /// What the server told about them; `None` while waiting, and for
-    /// guests.
+    /// What the server told about them; `None` while waiting.
     pub kaartje: Option<Kaartje>,
-    /// The server has no card for them: a guest.
-    pub guest: bool,
     /// Where the click was, in logical pixels from the top left.
     pub at: Vec2,
     /// Choosing a reason to report them.
@@ -160,17 +158,16 @@ impl KaartjeUi {
             ServerMsg::Kaartje { kaartje } if kaartje.user == target.user => {
                 if self.editing {
                     self.editing = false;
-                    self.message = "Je zin staat erop.".to_owned();
+                    self.message = Tekst::ZinStaatErop.tekst().to_owned();
                 }
                 self.kaartje = Some(kaartje.clone());
-                self.guest = false;
             }
             ServerMsg::Error {
-                code: ErrorCode::UnknownPlayer,
-                ..
-            } if self.kaartje.is_none() => self.guest = true,
-            ServerMsg::Error {
-                code: ErrorCode::BadSettings | ErrorCode::RateLimited | ErrorCode::NotLoggedIn,
+                code:
+                    ErrorCode::UnknownPlayer
+                    | ErrorCode::BadSettings
+                    | ErrorCode::RateLimited
+                    | ErrorCode::NotLoggedIn,
                 message,
             } => self.message.clone_from(message),
             ServerMsg::AvatarLeft { id } if *id == target.avatar => self.close(),
@@ -213,7 +210,7 @@ impl KaartjeUi {
                 None
             }
             KaartjeButton::Ruil => {
-                self.message = format!("Je vroeg {} om te ruilen.", target.name);
+                self.message = tekst!(GevraagdWilRuilen, name = target.name);
                 Some(ClientMsg::RuilAsk { user: target.user })
             }
             KaartjeButton::Report => {
@@ -222,7 +219,7 @@ impl KaartjeUi {
             }
             KaartjeButton::Reason(reason) => {
                 self.reporting = false;
-                self.message = "Melding versturen...".to_owned();
+                self.message = Tekst::MeldingVersturen.tekst().to_owned();
                 Some(ClientMsg::Report {
                     avatar: target.avatar,
                     reason,
@@ -286,7 +283,7 @@ impl KaartjeUi {
     }
 
     fn save_zin(&mut self) -> Option<ClientMsg> {
-        self.message = "Even opslaan...".to_owned();
+        self.message = Tekst::EvenOpslaan.tekst().to_owned();
         Some(ClientMsg::SetZin {
             zin: self.zin.trim().to_owned(),
         })
@@ -325,42 +322,28 @@ impl KaartjeUi {
         if self.editing {
             return (
                 format!("{}|", self.zin),
-                "Enter bewaart, Esc stopt.".to_owned(),
+                Tekst::EnterBewaartEscStopt.tekst().to_owned(),
             );
         }
-        if self.guest {
-            return ("Gast, nog zonder account.".to_owned(), String::new());
-        }
         let Some(kaartje) = &self.kaartje else {
-            return ("Even kijken...".to_owned(), String::new());
+            return (Tekst::EvenKijken.tekst().to_owned(), String::new());
         };
         let zin = if !kaartje.zin.is_empty() {
             format!("\"{}\"", kaartje.zin)
         } else if self.is_mine(mods) {
-            "Nog geen eigen zin. Schrijf er een!".to_owned()
+            Tekst::GeenEigenZinSchrijf.tekst().to_owned()
         } else {
-            "Nog geen eigen zin.".to_owned()
+            Tekst::GeenEigenZin.tekst().to_owned()
         };
         let plekken = match kaartje.plekken {
-            0 => "nog geen eigen plek".to_owned(),
-            1 => "1 plek".to_owned(),
-            n => format!("{n} plekken"),
+            0 => Tekst::GeenEigenPlek.tekst().to_owned(),
+            1 => Tekst::EenPlek.tekst().to_owned(),
+            n => tekst!(PlekkenAantal, n),
         };
-        let about = format!(
-            "Op Pixelplein sinds {}\n{}",
-            day_text(kaartje.since),
-            capitalised(&plekken)
-        );
+        let since = tekst!(OpPixelpleinSinds, day = day_text(kaartje.since));
+        let about = format!("{since}\n{plekken}");
         (zin, about)
     }
-}
-
-fn capitalised(text: &str) -> String {
-    let mut chars = text.chars();
-    chars
-        .next()
-        .map(|c| c.to_uppercase().chain(chars).collect())
-        .unwrap_or_default()
 }
 
 /// The buttons of the card.
@@ -587,10 +570,14 @@ fn spawn_card(mut commands: Commands) {
                                 Label::AskBuur,
                                 HALF,
                             ));
-                            r.spawn(button("Bericht", KaartjeButton::Message, HALF));
-                            r.spawn(button("Fluister", KaartjeButton::Whisper, HALF));
-                            r.spawn(button("Ruil", KaartjeButton::Ruil, HALF));
-                            r.spawn(button("Meld", KaartjeButton::Report, HALF));
+                            r.spawn(button(Tekst::Bericht.tekst(), KaartjeButton::Message, HALF));
+                            r.spawn(button(
+                                Tekst::Fluister.tekst(),
+                                KaartjeButton::Whisper,
+                                HALF,
+                            ));
+                            r.spawn(button(Tekst::Ruil.tekst(), KaartjeButton::Ruil, HALF));
+                            r.spawn(button(Tekst::Meld.tekst(), KaartjeButton::Report, HALF));
                         });
                         body.spawn((Part::Reasons, row())).with_children(|r| {
                             for reason in ReportReason::ALL {
@@ -603,7 +590,7 @@ fn spawn_card(mut commands: Commands) {
                         });
                         body.spawn((Part::Moderation, row())).with_children(|r| {
                             r.spawn(labelled_button(KaartjeButton::Mute, Label::Mute, HALF));
-                            r.spawn(button("Stuur weg", KaartjeButton::Kick, HALF));
+                            r.spawn(button(Tekst::StuurWeg.tekst(), KaartjeButton::Kick, HALF));
                             r.spawn(labelled_button(KaartjeButton::Ban, Label::Ban, HALF));
                             r.spawn(labelled_button(
                                 KaartjeButton::Everywhere,
@@ -781,43 +768,47 @@ fn show_card(
     }
     let target = ui.target.as_ref();
     let (zin, about) = ui.lines(&mods);
-    let sure = |c: Confirm, label: &str| {
+    let sure = |c: Confirm, label: Tekst| {
         if ui.confirm == Some(c) {
-            "Zeker?".to_owned()
+            Tekst::Zeker.tekst().to_owned()
         } else {
-            label.to_owned()
+            label.tekst().to_owned()
         }
     };
     for (label, mut text) in &mut labels {
         let content = match label {
             Label::Name => target.map(|t| t.name.clone()).unwrap_or_default(),
             Label::Role => match target {
-                Some(t) if Some(t.user) == mods.me => "Dit ben jij".to_owned(),
+                Some(t) if Some(t.user) == mods.me => Tekst::DitBenJij.tekst().to_owned(),
                 Some(t) if mods.room.owner.as_deref() == Some(t.name.as_str()) => {
-                    "Eigenaar van deze plek".to_owned()
+                    Tekst::EigenaarDezePlek.tekst().to_owned()
                 }
-                Some(t) if buren.list.iter().any(|b| b.user == t.user) => "Je Buur".to_owned(),
+                Some(t) if buren.list.iter().any(|b| b.user == t.user) => {
+                    Tekst::JeBuur.tekst().to_owned()
+                }
                 _ => String::new(),
             },
             Label::Zin => zin.clone(),
             Label::About => about.clone(),
             Label::AskBuur => if ui.asked_buur {
-                "Gevraagd"
+                Tekst::Gevraagd
             } else {
-                "Buur vragen"
+                Tekst::BuurVragen
             }
+            .tekst()
             .to_owned(),
             Label::Mute => match target {
-                Some(t) if mods.muted.contains(&t.avatar) => "Laat praten".to_owned(),
-                _ => "Demp".to_owned(),
+                Some(t) if mods.muted.contains(&t.avatar) => Tekst::LaatPraten.tekst().to_owned(),
+                _ => Tekst::Demp.tekst().to_owned(),
             },
-            Label::Ban => sure(Confirm::Ban, "Ban uit plek"),
-            Label::Everywhere => sure(Confirm::Everywhere, "Ban overal"),
+            Label::Ban => sure(Confirm::Ban, Tekst::BanUitPlek),
+            Label::Everywhere => sure(Confirm::Everywhere, Tekst::BanOveral),
             Label::EditZin => if ui.editing {
-                "Bewaar zin"
+                Tekst::BewaarZin
             } else {
-                "Zin aanpassen"
+                Tekst::ZinAanpassen
             }
+            .tekst()
             .to_owned(),
             Label::Message => ui.message.clone(),
         };
@@ -876,7 +867,7 @@ mod tests {
         }
     }
 
-    /// Eva (user 1) in her own plek with Pim (2) and the guest Gast (3).
+    /// Eva (user 1) in her own plek with Pim (2) and Noor (3).
     fn in_plek(admin: bool, is_owner: bool) -> (ModUi, BurenUi) {
         let mut mods = ModUi::default();
         let mut buren = BurenUi::default();
@@ -884,7 +875,6 @@ mod tests {
             user: UserInfo {
                 id: UserId(1),
                 name: "Eva".into(),
-                guest: false,
             },
             protocol: PROTOCOL_VERSION,
             admin,
@@ -904,7 +894,7 @@ mod tests {
                 avatars: vec![
                     avatar(1, 1, "Eva"),
                     avatar(2, 2, "Pim"),
-                    avatar(3, 3, "Gast"),
+                    avatar(3, 3, "Noor"),
                 ],
                 items: Vec::new(),
             },
@@ -931,7 +921,7 @@ mod tests {
             ui.show(AvatarId(2), Vec2::new(100.0, 200.0), &mods),
             Some(ClientMsg::Kaartje { user: UserId(2) })
         );
-        assert_eq!(ui.lines(&mods).0, "Even kijken...");
+        assert_eq!(ui.lines(&mods).0, Tekst::EvenKijken.tekst());
         // Before the answer: whisper and report already work.
         let shown = ui.shown(&mods, &buren);
         assert!(shown.whisper && shown.report && !shown.ruil && !shown.ask_buur);
@@ -946,21 +936,6 @@ mod tests {
         assert!(!shown.mute && !shown.kick && !shown.ban && !shown.everywhere);
         // Nobody else in the plek: no card for an unknown avatar.
         assert_eq!(ui.show(AvatarId(9), Vec2::ZERO, &mods), None);
-    }
-
-    #[test]
-    fn a_guest_has_no_card_but_can_be_whispered_to() {
-        let (mods, buren) = in_plek(false, false);
-        let mut ui = KaartjeUi::default();
-        ui.show(AvatarId(3), Vec2::ZERO, &mods);
-        ui.receive(&ServerMsg::Error {
-            code: ErrorCode::UnknownPlayer,
-            message: "Van deze speler is geen visitekaartje.".into(),
-        });
-        assert!(ui.guest);
-        assert_eq!(ui.lines(&mods).0, "Gast, nog zonder account.");
-        let shown = ui.shown(&mods, &buren);
-        assert!(shown.whisper && shown.report && !shown.ruil && !shown.ask_buur);
     }
 
     #[test]

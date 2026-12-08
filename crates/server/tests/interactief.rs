@@ -6,7 +6,7 @@ use std::net::SocketAddr;
 use std::time::Duration;
 
 use pixelplein_bot::{Bot, BotError, JoinedRoom, post_json};
-use pixelplein_protocol::auth::{Credentials, LoggedIn, REGISTER_PATH};
+use pixelplein_protocol::auth::{LoggedIn, REGISTER_PATH, Registration};
 use pixelplein_protocol::rooms::DEFAULT_ROOM_USERS;
 use pixelplein_protocol::{
     ClientMsg, DICE_ROLLING, DoorMode, ErrorCode, ItemId, ItemState, RoomId, RoomSettings,
@@ -50,9 +50,11 @@ async fn guest(addr: &str, name: &str) -> Result<Bot, BotError> {
 
 /// Registers an account (or logs in to it) and connects a bot.
 async fn player(addr: &str, name: &str, path: &str) -> Result<Bot, BotError> {
-    let creds = Credentials {
+    let creds = Registration {
         name: name.to_owned(),
+        email: format!("{}@example.nl", name).to_lowercase(),
         password: "geheimpje".to_owned(),
+        age_confirmed: true,
     };
     let (status, body) = post_json(addr, path, &creds).await?;
     assert_eq!(status, 200, "{body}");

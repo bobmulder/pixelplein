@@ -69,11 +69,12 @@ pub enum ErrorCode {
     VersionMismatch,
     /// The frame was not a valid message.
     BadMessage,
-    /// A message arrived before `Hello`, or `Hello` arrived twice.
+    /// A message arrived before `Hello`, `Hello` arrived twice, or it came
+    /// without a session token.
     NotLoggedIn,
     /// The session token is unknown or has expired.
     BadToken,
-    /// The guest name breaks the naming rules or is taken.
+    /// The account is already logged in elsewhere.
     BadName,
     /// The request needs the player to be in a Plek.
     NotInRoom,
@@ -142,8 +143,6 @@ pub enum ErrorCode {
 pub struct UserInfo {
     pub id: UserId,
     pub name: String,
-    /// `true` for a guest without an account.
-    pub guest: bool,
 }
 
 /// What a client needs to know about a Plek it enters.
@@ -206,7 +205,7 @@ impl Appearance {
         self.skin < SKIN_TONES && self.body < BODY_COLOURS
     }
 
-    /// A varied look for a new guest, the same for the same `seed`.
+    /// A varied look for a new account, the same for the same `seed`.
     pub fn from_seed(seed: u64) -> Self {
         // A small mix so neighbouring seeds look different.
         let mut x = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15);

@@ -5,6 +5,7 @@ use pixelplein_protocol::{AvatarId, ErrorCode, ServerMsg, UserId, UserInfo};
 use tokio::sync::mpsc;
 
 use super::RoomActor;
+use pixelplein_tekst::Tekst;
 
 /// Players who may wait at the door at the same time.
 pub const MAX_BELLS: usize = 10;
@@ -23,7 +24,7 @@ impl RoomActor {
         let access = self.access();
         self.members
             .iter()
-            .filter(|(_, m)| !m.user.guest && access.may_build(m.user.id))
+            .filter(|(_, m)| access.may_build(m.user.id))
             .map(|(&id, _)| id)
             .collect()
     }
@@ -64,11 +65,11 @@ impl RoomActor {
         let Some(member) = self.members.get(&avatar) else {
             return;
         };
-        if member.user.guest || !self.access().may_build(member.user.id) {
+        if !self.access().may_build(member.user.id) {
             self.send_error(
                 avatar,
                 ErrorCode::NoRights,
-                "Alleen wie hier mag bouwen kan de deur opendoen.".to_owned(),
+                Tekst::AlleenWieHierBouwen.tekst().to_owned(),
             );
             return;
         }

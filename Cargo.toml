@@ -14,6 +14,7 @@ publish = false
 pixelplein-bot = { path = "crates/bot" }
 pixelplein-protocol = { path = "crates/protocol" }
 pixelplein-server = { path = "crates/server" }
+pixelplein-tekst = { path = "crates/tekst" }
 pixelplein-world = { path = "crates/world" }
 
 argon2 = "0.6"

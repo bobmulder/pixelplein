@@ -5,6 +5,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use pixelplein_tekst::{Tekst, tekst};
+
 use crate::UserId;
 
 /// Longest zin, counted in characters.
@@ -32,25 +34,26 @@ pub fn clean_zin(text: &str) -> Option<String> {
     (cleaned.chars().count() <= MAX_ZIN_CHARS).then(|| cleaned.to_owned())
 }
 
-/// The day `since` (seconds since 1970, UTC) in Dutch, such as
+/// The day `since` (seconds since 1970, UTC) in words, such as
 /// `8 december 2026`.
 pub fn day_text(since: i64) -> String {
-    const MONTHS: [&str; 12] = [
-        "januari",
-        "februari",
-        "maart",
-        "april",
-        "mei",
-        "juni",
-        "juli",
-        "augustus",
-        "september",
-        "oktober",
-        "november",
-        "december",
+    const MONTHS: [Tekst; 12] = [
+        Tekst::Januari,
+        Tekst::Februari,
+        Tekst::Maart,
+        Tekst::April,
+        Tekst::Mei,
+        Tekst::Juni,
+        Tekst::Juli,
+        Tekst::Augustus,
+        Tekst::September,
+        Tekst::Oktober,
+        Tekst::November,
+        Tekst::December,
     ];
     let (year, month, day) = civil_from_days(since.div_euclid(86_400));
-    format!("{day} {} {year}", MONTHS[(month - 1) as usize])
+    let month = MONTHS[(month - 1) as usize].tekst();
+    tekst!(Datum, day, month, year)
 }
 
 /// Year, month (1 to 12) and day of the month of a day number counted

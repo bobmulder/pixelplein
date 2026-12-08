@@ -1,12 +1,12 @@
 //! Integration tests for the visitekaartje: anyone can look at the card
-//! of a player with an account, a guest has none, and a player writes the
-//! zin on their own card, through the word filter.
+//! of a player, and a player writes the zin on their own card, through
+//! the word filter.
 
 use std::net::SocketAddr;
 use std::time::Duration;
 
 use pixelplein_bot::{Bot, BotError, post_json};
-use pixelplein_protocol::auth::{Credentials, LoggedIn, REGISTER_PATH};
+use pixelplein_protocol::auth::{LoggedIn, REGISTER_PATH, Registration};
 use pixelplein_protocol::kaartje::MAX_ZIN_CHARS;
 use pixelplein_protocol::{ClientMsg, ErrorCode, Kaartje, ServerMsg, UserId};
 use pixelplein_server::{AppState, Db, ServerConfig, app_with_state};
@@ -28,9 +28,11 @@ async fn server() -> String {
 }
 
 async fn account(addr: &str, name: &str) -> Result<(Bot, UserId), BotError> {
-    let creds = Credentials {
+    let creds = Registration {
         name: name.to_owned(),
+        email: format!("{name}@example.nl").to_lowercase(),
         password: "geheimpje".to_owned(),
+        age_confirmed: true,
     };
     let (status, body) = post_json(addr, REGISTER_PATH, &creds).await?;
     assert_eq!(status, 200, "{body}");
@@ -53,8 +55,6 @@ async fn cards_and_zinnen() -> TestResult {
     let addr = server().await;
     let (mut mira, mira_id) = account(&addr, "Mira").await?;
     let (mut noor, _) = account(&addr, "Noor").await?;
-    let mut gast = Bot::login(&format!("ws://{addr}/ws"), "Zwerver").await?;
-    let gast_id = gast.user().expect("welcome").id;
 
     // A new account: no zin, no plekken, made just now.
     noor.send(&ClientMsg::Kaartje { user: mira_id }).await?;
@@ -82,13 +82,9 @@ async fn cards_and_zinnen() -> TestResult {
     let zin = kaartje(&mut mira).await?.zin;
     assert!(!zin.contains("kanker"), "{zin}");
 
-    // A guest can look, but has no card and no zin of their own.
-    gast.send(&ClientMsg::Kaartje { user: mira_id }).await?;
-    assert_eq!(kaartje(&mut gast).await?.name, "Mira");
-    noor.send(&ClientMsg::Kaartje { user: gast_id }).await?;
-    noor.expect_error(ErrorCode::UnknownPlayer).await?;
-    gast.send(&ClientMsg::SetZin { zin: "Hoi".into() }).await?;
-    gast.expect_error(ErrorCode::NotLoggedIn).await?;
+    // Noor sees the new zin; nobody has a card for an unknown account.
+    noor.send(&ClientMsg::Kaartje { user: mira_id }).await?;
+    assert_eq!(kaartje(&mut noor).await?.zin, zin);
     noor.send(&ClientMsg::Kaartje { user: UserId(999) }).await?;
     noor.expect_error(ErrorCode::UnknownPlayer).await?;
     Ok(())
