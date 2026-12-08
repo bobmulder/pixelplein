@@ -123,7 +123,7 @@ fn ds_off_colour(key: &str, rgb: u32) -> u32 {
 /// Whether a block of the design system only shows while the item is on:
 /// the jet of the fountain.
 fn ds_only_when_on(key: &str, (_, _, _, _, h0, _, _): spul_ds::DsPiece) -> bool {
-    key == "fontein" && h0 >= 34.0
+    matches!(key, "fontein" | "zandkasteel") && h0 >= 34.0
 }
 
 /// Steam: three small puffs rising from `(u, v)` at height `h`.
@@ -163,6 +163,15 @@ fn on_extras(key: &str, state: u8) -> Option<Vec<Piece>> {
             Some(p)
         }
         "koffiemachine" => Some(steam(0.45, 0.4, 55.0)),
+        "ijskar" => {
+            // An ice cream rises out of the open lid.
+            let cone = Color::srgb_u8(0xD8, 0xA0, 0x60);
+            let scoop = Color::srgb_u8(0xFF, 0x8A, 0xA8);
+            Some(vec![
+                b((0.62, 0.7), (0.62, 0.7), (34.0, 40.0), cone),
+                b((0.58, 0.74), (0.58, 0.74), (40.0, 45.0), scoop),
+            ])
+        }
         "fornuis" => Some(steam(0.28, 0.28, 37.0)),
         "douche" => {
             const WATER: Color = Color::srgb(0.416, 0.784, 0.910);
@@ -429,6 +438,28 @@ fn pieces(key: &str, state: u8) -> Groups {
                     b((0.86, 0.9), (0.86, 1.0), (2.0, 38.0), c(0xEAE7E4)),
                 ],
             ]
+        }
+        "strandbal" if state != 0 => {
+            // Kicked: the ball lies somewhere else on its tile.
+            let (du, dv) = [(-0.2, 0.18), (0.2, -0.16), (0.16, 0.22)][usize::from(state - 1) % 3];
+            spul_ds::pieces(key)
+                .map(|groups| {
+                    groups
+                        .iter()
+                        .map(|g| {
+                            g.iter()
+                                .map(|&(u0, u1, v0, v1, h0, h1, rgb)| {
+                                    ds_piece(
+                                        key,
+                                        state,
+                                        (u0 + du, u1 + du, v0 + dv, v1 + dv, h0, h1, rgb),
+                                    )
+                                })
+                                .collect()
+                        })
+                        .collect()
+                })
+                .unwrap_or_default()
         }
         "parasol" if state != 0 => {
             // Folded: the cloth hangs down along the pole.
@@ -1189,8 +1220,24 @@ mod tests {
                 .fold(0.0f32, f32::max)
         };
         assert!(top(0) > 0.9, "open, the cloth is wide");
-        let fridge = |state| format!("{:?}", pieces("koelkast", state));
-        assert_ne!(fridge(0), fridge(1), "an open fridge shows its inside");
+        let look = |key, state| format!("{:?}", pieces(key, state));
+        assert_ne!(
+            look("koelkast", 0),
+            look("koelkast", 1),
+            "an open fridge shows its inside"
+        );
+        assert_ne!(
+            look("ijskar", 0),
+            look("ijskar", 1),
+            "an ice cream comes out"
+        );
+        let balls: Vec<String> = (0..=3).map(|s| look("strandbal", s)).collect();
+        for (i, a) in balls.iter().enumerate() {
+            assert!(
+                !balls[i + 1..].contains(a),
+                "the ball lies elsewhere after kick {i}"
+            );
+        }
         assert!(top(1) < 0.35, "folded, it is narrow");
     }
 
