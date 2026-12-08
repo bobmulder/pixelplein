@@ -77,6 +77,7 @@ Maat van een idee: **S** is een middag, **M** is een mijlpaal van gewone grootte
 | ✅ | **Reeks Strand** (stijlgids ronde 3, `design/stijl/ds_obj3.py`): ligstoel (zitten, vier kleuren), zandkasteel (dubbelklik plant een vlag), surfplank, strandbal (dubbelklik schopt hem weg), emmertje met schepje en een ijskar (dubbelklik: je krijgt een ijsje). Op de Markt onder **Strand** | PR #64 |
 | ✅ | **Reeks Winter**: sneeuwpop (dubbelklik: hij tilt zijn hoed), slee (zitten, vier kleuren), open haard (vuur aan en uit, knettert), cadeautjes (dubbelklik maakt het bovenste open), ski's (vier kleuren) en een iglo. Op de Markt onder **Winter** | PR #66 |
 | ✅ | **Reeks Speeltuin**: schommel (zitten, dubbelklik schommelt), glijbaan, wip (dubbelklik: de andere kant omlaag), zandbak en ballenbak (allebei om in te zitten; dubbelklik roert de ballen door) en een trampoline die veert. Op de Markt onder **Speeltuin** | PR #67 |
+| ✅ | **Tekenen op het whiteboard**: dubbelklik op een whiteboard en er opent een tekenvel (42×24 pixels) met negen stiftkleuren, gum, fijn of dik. Iedereen in de plek tekent mee en ziet de streken meteen op het bord in de kamer; de tekening blijft bij het whiteboard, ook na een herstart en in de rugzak. Wie mag bouwen veegt het bord schoon (met een tweede klik), beheerders overal; iedereen kan een tekening **melden** tegen wie het laatst tekende, en na drie meldingen van verschillende spelers veegt de server het bord zelf schoon (in het moderatielogboek). Gedempt is ook niet tekenen; hoogstens 20 batches per 2 s | PR #59, `crates/client/src/whiteboard.rs` |
 | ✅ | Spul en toestanden blijven bewaard na een herstart | M9, M13 |
 
 ### Economie en sociaal
@@ -158,6 +159,7 @@ Verzoeken die Bob zelf deed, met hun stand. Een wens die gebouwd is, gaat naar *
 | ✅ | Geen gasten: alleen ingelogd, registreren met e-mailadres, 16+ | Gebouwd (PR #32) |
 | ✅ | Eigenaars tekenen zelf de vorm van hun plek (geen vaste plattegronden alleen) | Gebouwd: Plattegrond tekenen (PR #37) |
 | ✅ | Logo (naam blijft Pixelplein) | Gebouwd: woordmerk op het laadscherm en app-icoon als favicon (PR #31) |
+| ✅ | Whiteboard interactief: tekenen in een venster met een paint-achtig tooltje | Gebouwd: Tekenen op het whiteboard (PR #59) |
 
 ---
 

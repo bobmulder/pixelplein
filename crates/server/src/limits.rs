@@ -88,6 +88,11 @@ pub const REGISTER_WINDOW: Duration = Duration::from_secs(600);
 pub const REPORT_LIMIT: usize = 3;
 /// Window of the report limit.
 pub const REPORT_WINDOW: Duration = Duration::from_secs(60);
+/// Drawing messages (a batch of dots on a whiteboard) allowed per
+/// [`DRAW_WINDOW`]. A client sends one every 150 ms or so while drawing.
+pub const DRAW_LIMIT: usize = 20;
+/// Window of the draw limit.
+pub const DRAW_WINDOW: Duration = Duration::from_secs(2);
 /// The same chat message is allowed this many times per
 /// [`REPEAT_WINDOW`]; more is spam.
 pub const REPEAT_LIMIT: usize = 2;
@@ -171,6 +176,11 @@ impl RateLimit {
     /// The limit on reports: 3 per minute.
     pub fn report() -> Self {
         Self::new(REPORT_LIMIT, REPORT_WINDOW)
+    }
+
+    /// The limit on drawing on whiteboards: 20 batches per 2 seconds.
+    pub fn draw() -> Self {
+        Self::new(DRAW_LIMIT, DRAW_WINDOW)
     }
 
     /// Records a hit at `now` if the limit allows it. A refused hit is not

@@ -29,7 +29,7 @@ fn not_admin() -> Reply {
 }
 
 impl Session {
-    fn is_admin(&self) -> bool {
+    pub(super) fn is_admin(&self) -> bool {
         self.user.as_ref().is_some_and(|u| u.admin)
     }
 

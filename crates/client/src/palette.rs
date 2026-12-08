@@ -242,6 +242,12 @@ pub const TEAM_COLOURS: [Color; 4] = [
     Color::srgb(0.612, 0.482, 0.878),
 ];
 
+/// A colour written as `0xRRGGBB`.
+pub fn hex(rgb: u32) -> Color {
+    let channel = |shift: u32| ((rgb >> shift) & 0xFF) as u8;
+    Color::srgb_u8(channel(16), channel(8), channel(0))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
