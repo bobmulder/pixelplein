@@ -29,6 +29,7 @@
 //! | [`buren::BurenPlugin`] | Buren, following them and private messages (online only). |
 //! | [`ruil::RuilPlugin`] | Ruilen spul with a Buur in the same plek (online only). |
 //! | [`kleurvlak::KleurvlakPlugin`] | The minigame Kleurvlak: coloured tiles and scoreboard (online only). |
+//! | [`zwembad::ZwembadPlugin`] | Buitenbad De Plons: the springplank, jumps and cijfers (online only). |
 //! | [`kaartje::KaartjePlugin`] | Click an avatar: its visitekaartje with what you can do (online only). |
 //! | [`whiteboard::WhiteboardPlugin`] | Draw on a whiteboard together (online only). |
 //! | [`moderatie::ModeratiePlugin`] | People in the plek: report, mute, send away, ban; reports for beheerders (online only). |
@@ -73,6 +74,7 @@ pub mod touch;
 pub mod ui_hit;
 pub mod uikit;
 pub mod whiteboard;
+pub mod zwembad;
 
 use net::NetConfig;
 use pixelplein_protocol::Appearance;
@@ -204,6 +206,7 @@ impl Plugin for PixelpleinPlugin {
                     kleurvlak::KleurvlakPlugin,
                     moderatie::ModeratiePlugin,
                     kaartje::KaartjePlugin,
+                    zwembad::ZwembadPlugin,
                     whiteboard::WhiteboardPlugin,
                 ));
             }

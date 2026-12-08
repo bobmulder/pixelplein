@@ -37,6 +37,7 @@ pub mod rooms;
 pub mod ruil;
 pub mod tekening;
 mod types;
+pub mod zwembad;
 
 pub use buren::{Buur, BuurPlace, BuurRequest, ChatSummary, PrivateMessage};
 pub use catalogue::{
@@ -56,10 +57,11 @@ pub use types::{
     Appearance, AvatarState, AvatarStep, BODY_COLOURS, ChatMode, Direction, ErrorCode, Eyes,
     GestureKind, Hat, ItemState, Pattern, RoomInfo, SKIN_TONES, Snack, TilePos, UserInfo,
 };
+pub use zwembad::{DiveMove, DiveResult, Judging, Springplank};
 
 /// Version of the wire protocol. The server refuses clients that speak
 /// another version.
-pub const PROTOCOL_VERSION: u32 = 18;
+pub const PROTOCOL_VERSION: u32 = 19;
 
 /// Longest chat message, counted in characters (Unicode scalar values).
 /// Shared so the client can stop typing at the same limit the server

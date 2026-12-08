@@ -1,0 +1,5 @@
+---
+source: crates/protocol/tests/messages.rs
+expression: encode(&msg)
+---
+{"t":"dived","avatar":3,"plank":12,"moves":["salto"],"to":{"x":7,"y":4}}

@@ -80,10 +80,18 @@ pub enum Sound {
     Einde,
     /// The server said no.
     Fout,
+    /// Someone jumps off the springplank: the board wobbles.
+    Boing,
+    /// Someone lands in the water.
+    Plons,
+    /// A score card goes up.
+    Kaartje,
+    /// A jump scored high.
+    Applaus,
 }
 
 impl Sound {
-    pub const ALL: [Sound; 18] = [
+    pub const ALL: [Sound; 22] = [
         Sound::Chat,
         Sound::Roep,
         Sound::Fluister,
@@ -102,6 +110,10 @@ impl Sound {
         Sound::Aftellen,
         Sound::Einde,
         Sound::Fout,
+        Sound::Boing,
+        Sound::Plons,
+        Sound::Kaartje,
+        Sound::Applaus,
     ];
 
     /// Shortest time between two of the same sound, in seconds, so a busy
@@ -255,6 +267,33 @@ pub fn recipe(sound: Sound) -> Vec<Note> {
             note(0.0, 0.1, 233.0, 220.0, Square, 0.25),
             note(0.12, 0.16, 196.0, 185.0, Square, 0.25),
         ],
+        Sound::Boing => vec![
+            // The board springs: a pitch that wobbles up and settles.
+            note(0.0, 0.09, 140.0, 330.0, Sine, 0.6),
+            note(0.08, 0.09, 330.0, 220.0, Sine, 0.5),
+            note(0.16, 0.12, 220.0, 280.0, Sine, 0.35),
+            note(0.0, 0.015, 0.0, 0.0, Noise, 0.15),
+        ],
+        Sound::Plons => vec![
+            // A deep plop, then the water falling back.
+            note(0.0, 0.14, 260.0, 70.0, Sine, 0.8),
+            note(0.0, 0.08, 0.0, 0.0, Noise, 0.35),
+            note(0.08, 0.5, 0.0, 0.0, Noise, 0.16),
+            note(0.18, 0.05, 1400.0, 900.0, Sine, 0.12),
+            note(0.3, 0.05, 1700.0, 1100.0, Sine, 0.1),
+        ],
+        Sound::Kaartje => vec![
+            note(0.0, 0.02, 0.0, 0.0, Noise, 0.25),
+            note(0.01, 0.06, E6, G6, Triangle, 0.2),
+        ],
+        Sound::Applaus => (0..14)
+            .map(|i| {
+                // Claps at uneven moments, loudest in the middle.
+                let at = i as f32 * 0.055 + 0.013 * ((i * 7) % 5) as f32;
+                let gain = 0.12 + 0.05 * ((i * 3) % 4) as f32;
+                note(at, 0.03, 0.0, 0.0, Noise, gain)
+            })
+            .collect(),
     }
 }
 
@@ -394,6 +433,8 @@ pub fn sound_for(msg: &ServerMsg, cx: &Context) -> Option<Sound> {
                 _ => Some(Sound::Klik),
             }
         }
+        ServerMsg::Dived { .. } => Some(Sound::Boing),
+        ServerMsg::ScoreCard { .. } => Some(Sound::Kaartje),
         ServerMsg::Kleurvlak { game } if game.phase != cx.kleurvlak => match game.phase {
             KleurvlakPhase::Countdown => Some(Sound::Aftellen),
             KleurvlakPhase::Result => Some(Sound::Einde),

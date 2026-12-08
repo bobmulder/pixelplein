@@ -9,7 +9,8 @@
 //! ```
 //!
 //! Each character is one tile: `x` is no tile, `0`–`9` is a floor at that
-//! level, `d` is the door (at level 0). Row `r`, column `c` is tile
+//! level, `d` is the door (at level 0), `w` is water (at level 0: only
+//! avatars that may swim go in). Row `r`, column `c` is tile
 //! `x = c, y = r`. Rows may have different lengths; missing tiles count as
 //! `x`. Leading and trailing blank lines and trailing spaces are ignored.
 
@@ -32,7 +33,7 @@ pub enum LayoutError {
     Empty,
     /// The layout is wider or deeper than [`MAX_LAYOUT_SIZE`].
     TooLarge { width: usize, depth: usize },
-    /// A character that is not `x`, `0`–`9` or `d`.
+    /// A character that is not `x`, `0`–`9`, `d` or `w`.
     InvalidChar { pos: TilePos, ch: char },
     /// There is no door.
     NoDoor,
@@ -70,6 +71,8 @@ pub struct RoomLayout {
     depth: i16,
     /// Row-major heights in half steps; `None` is no tile.
     tiles: Vec<Option<Height>>,
+    /// Row-major: whether the tile is water.
+    water: Vec<bool>,
     door: TilePos,
 }
 
@@ -93,6 +96,7 @@ impl RoomLayout {
         let (w, d) = (to_i16(width), to_i16(depth));
 
         let mut tiles = vec![None; width * depth];
+        let mut water = vec![false; width * depth];
         let mut door: Option<TilePos> = None;
         for (row, line) in rows.iter().enumerate() {
             for (col, ch) in line.chars().enumerate() {
@@ -107,6 +111,10 @@ impl RoomLayout {
                         Some(0)
                     }
                     '0'..='9' => ch.to_digit(10).map(|n| to_i16(n as usize) * 2),
+                    'w' | 'W' => {
+                        water[row * width + col] = true;
+                        Some(0)
+                    }
                     _ => return Err(LayoutError::InvalidChar { pos, ch }),
                 };
                 tiles[row * width + col] = tile;
@@ -118,6 +126,7 @@ impl RoomLayout {
             width: w,
             depth: d,
             tiles,
+            water,
             door,
         };
         if let Some(pos) = layout.first_unreachable() {
@@ -152,6 +161,16 @@ impl RoomLayout {
         self.height(pos).is_some()
     }
 
+    /// Whether `pos` is water: a tile only avatars that may swim go on.
+    pub fn is_water(&self, pos: TilePos) -> bool {
+        self.index(pos).is_some_and(|i| self.water[i])
+    }
+
+    /// Whether the layout has any water.
+    pub fn has_water(&self) -> bool {
+        self.water.contains(&true)
+    }
+
     /// Whether `pos` has a wall on its edge towards `x - 1` (the first tile
     /// of its row) and on its edge towards `y - 1` (the first of its
     /// column). That puts walls along the whole back of any room shape.
@@ -176,6 +195,7 @@ impl RoomLayout {
                     match self.height(pos) {
                         _ if pos == self.door => 'd',
                         None => 'x',
+                        Some(_) if self.is_water(pos) => 'w',
                         Some(h) => {
                             let level = u32::try_from((h / 2).clamp(0, 9)).unwrap_or(0);
                             char::from_digit(level, 10).unwrap_or('0')
@@ -387,6 +407,19 @@ d00111
         }
         .to_string();
         assert_eq!(msg, "tile (3, 4) cannot be reached from the door");
+    }
+
+    #[test]
+    fn water_is_a_tile_at_level_zero() -> Result<(), LayoutError> {
+        let layout = RoomLayout::parse("x111\nd0ww\nx0ww\n")?;
+        assert!(layout.has_water());
+        assert!(layout.is_water(TilePos::new(2, 1)));
+        assert!(!layout.is_water(TilePos::new(1, 1)));
+        assert!(!layout.is_water(TilePos::new(9, 9)));
+        assert_eq!(layout.height(TilePos::new(3, 2)), Some(0));
+        assert_eq!(layout.to_text(), "x111\nd0ww\nx0ww\n");
+        assert!(!RoomLayout::parse("d00\n")?.has_water());
+        Ok(())
     }
 
     #[test]

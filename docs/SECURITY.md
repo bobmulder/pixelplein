@@ -20,6 +20,7 @@ Een doorlopende sessie zoekt en repareert beveiligingsproblemen: elk probleem wo
 | ✅ | **Geen beveiligingsheaders.** De site kon in een frame van een andere site (clickjacking), browsers mochten MIME-types raden, en er was geen HSTS. | Laag | Caddy zet HSTS, `nosniff`, `X-Frame-Options: DENY`, `frame-ancestors 'none'`, een Referrer- en Permissions-Policy, en haalt de `Server`-header weg. Lichamen op `/api/*` hoogstens 16 KB. | #46 |
 | ✅ | **systemd-dienst weinig afgeschermd** (`systemd-analyze security`: 8,3 *EXPOSED*). | Laag | Geen apparaten, kernel, klok, namespaces of capabilities; alleen IPv4/IPv6/Unix-sockets; geen schrijfbaar-en-uitvoerbaar geheugen; `UMask=0077`. Nu 2,8 *OK*. | #46 |
 | ✅ | **Eindeloos Knopen met Kleurvlak.** Twee accounts die stilstaan spelen elk spel gelijk, en gelijkspel is winst voor allebei: 15 Knopen per ~100 s, zo'n 500 per uur per account, zonder iets te doen. | Middel | Hoogstens 8 gewonnen spellen per account per dag leveren Knopen op (120 per dag); daarna een melding. De Markt noemt het. | #52 |
+| ✅ | **Meldingen over privéchats telden niet mee voor automatisch dempen.** Wie drie spelers in privéchats pestte, werd niet gedempt; alleen meldingen in een plek telden. En „gelezen tot hier” was een schrijfactie zonder limiet. | Middel | Een melding over een privéchat telt mee zoals in een plek: drie spelers melden binnen 30 minuten, dan automatisch gedempt, met een regel in het logboek en een bericht als ze online zijn. Gelezen-markeringen hoogstens 10 per 2 s. | #78 |
 
 ## Automatische moderatie
 
@@ -29,7 +30,7 @@ Wens van Bob: moderatie gaat vooral automatisch. De server dempt een speler zelf
 |---|---|
 | 3 keer een woord uit het woordfilter binnen 10 minuten | 5 minuten, |
 | 4 keer een bericht geweigerd als spam (te snel, steeds hetzelfde) binnen 2 minuten | daarna 10, 20, 40 en hoogstens 60 minuten |
-| 3 verschillende spelers melden dezelfde speler binnen 30 minuten | als het die dag vaker gebeurt |
+| 3 verschillende spelers melden dezelfde speler binnen 30 minuten (in een plek, een privéchat of een tekening) | als het die dag vaker gebeurt |
 
 Bij elke automatische demping komt er een melding van **Pixelplein (automatisch)** bij de beheerders, met de laatste chatregels, zodat ze kunnen ingrijpen (ban overal). Een beheerder kan een automatische demping opheffen met **Ontdemp**. Alles staat in het **moderatielogboek** (tabel `moderation_log`): automatische dempingen, en dempen, wegsturen en bannen door eigenaars en beheerders, bans overal en afgehandelde meldingen. Lezen kan met `pixelplein-server logboek [AANTAL]` op de server. Status: ✅ #44.
 
@@ -42,6 +43,7 @@ Bij elke automatische demping komt er een melding van **Pixelplein (automatisch)
 
 ## Rondes
 
+- 8 dec, 22:20 UTC: nieuwe code nagelopen (gastenlijst en privé-plekken, bewaarde chats, chat melden, whiteboard). Privé-plekken blijven uit de lijsten en zijn dicht voor wie niet op de gastenlijst staat; tekenen is begrensd en gecontroleerd. Gevonden: meldingen over privéchats telden niet mee voor automatisch dempen (opgelost).
 - 8 dec, 21:20 UTC: nieuwe code nagelopen (koelkast, zitten en liggen, acht richtingen, interactief spul). Gebruiken van spul valt onder de bouwlimiet (10 per 2 s); geen problemen gevonden.
 
 ## Nog op de lijst

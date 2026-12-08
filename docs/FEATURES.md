@@ -32,7 +32,7 @@ Maat van een idee: **S** is een middag, **M** is een mijlpaal van gewone grootte
 | ✅ | Camera slepen en zoomen, avatars bewegen vloeiend tussen tegels | M4, M5 |
 | ✅ | Verbindingsstatus en zelf opnieuw verbinden (1, 2, 4 … tot 10 s) | M5 |
 | ✅ | Bediening op telefoon en tablet: tikken om te lopen en op knoppen, slepen om te schuiven, knijpen om te zoomen; het toetsenbord van de telefoon opent met een tik op de chatbalk, of in een open formulier (inloggen, Plattegrond, Vrienden, chat) met een tik in dat formulier. Op een smal scherm staan de status en de chatbalk onderin, past de plek op het scherm en passen de panelen; de chatbalk wijkt voor **Uiterlijk** en de rugzak | PR #35, `crates/client/src/touch.rs`, `toetsenbord.rs`, `mobiel.rs` |
-| ✅ | Geluid: veertien korte synthgeluiden die in de code worden gemaakt (chat, roepen, fluisteren, deur, bel, bericht, kopen, spul neerzetten en oppakken, lamp, dobbelsteen, Kleurvlak, fout); knop met de luidspreker rechtsboven zet het aan of uit, de keuze wordt onthouden | PR #28, `crates/client/src/geluid.rs` |
+| ✅ | Geluid: tweeëntwintig korte synthgeluiden die in de code worden gemaakt (chat, roepen, fluisteren, deur, bel, bericht, kopen, spul neerzetten en oppakken, lamp, dobbelsteen, Kleurvlak, fout, en in het zwembad boing, plons, kaartje en applaus); knop met de luidspreker rechtsboven zet het aan of uit, de keuze wordt onthouden | PR #28, `crates/client/src/geluid.rs` |
 
 ### Praten en avatars
 
@@ -87,6 +87,7 @@ Maat van een idee: **S** is een middag, **M** is een mijlpaal van gewone grootte
 | ✅ | **Reeks Sport**: basketbalpaal (dubbelklik: de bal gaat omhoog, door de ring en stuitert weg), boksbal (zwaait), hometrainer (scherm aan, pedalen draaien), pingpongtafel (de bal gaat heen en weer), voetbaldoel (goal!) en halters. Op de Markt onder **Sport** | PR #79 |
 | ✅ | **Reeks Ruimte**: raket (dubbelklik: vuur en hij komt los van de grond), telescoop (draait naar een ander stuk lucht, vier kleuren), robot (steekt zijn armen op), ufo (lampjes en een lichtbundel), meteoriet (de kristallen gloeien) en een ruimtepak. Op de Markt onder **Ruimte** | PR #81 |
 | ✅ | **Meer bestaand spul interactief**: dubbelklik zet de tv aan (met beeld), laat het bad schuimen en de kraan lopen, zet de kraan van de wastafel open, laat de waterkoeler bubbelen, de printer een vel uitspugen, de radiator warmte geven, de lichtjes in de kerstboom branden, het deksel van de prullenbak opengaan en de speaker en draaitafel muziek maken. Het aquarium voer je (de vissen zwemmen naar een andere plek) en op de schildersezel staat elke keer een ander schilderij | PR #82 |
+| ✅ | **Nog meer bestaand spul interactief**: het lampje op het nachtkastje en de computer op het bureau gaan aan en uit, uit de dozen kijkt een kat, de archiefkast en het dressoir trekken een la open, de cactus bloeit en de wereldbol draait met elke klik verder | PR #84 |
 | ✅ | **Tekenen op het whiteboard**: dubbelklik op een whiteboard en er opent een tekenvel (42×24 pixels) met negen stiftkleuren, gum, fijn of dik. Iedereen in de plek tekent mee en ziet de streken meteen op het bord in de kamer; de tekening blijft bij het whiteboard, ook na een herstart en in de rugzak. Wie mag bouwen veegt het bord schoon (met een tweede klik), beheerders overal; iedereen kan een tekening **melden** tegen wie het laatst tekende, en na drie meldingen van verschillende spelers veegt de server het bord zelf schoon (in het moderatielogboek). Gedempt is ook niet tekenen; hoogstens 20 batches per 2 s | PR #59, `crates/client/src/whiteboard.rs` |
 | ✅ | Spul en toestanden blijven bewaard na een herstart | M9, M13 |
 
@@ -111,6 +112,7 @@ Maat van een idee: **S** is een middag, **M** is een mijlpaal van gewone grootte
 | ✅ | Chatvenster: elk gesprek een eigen venster rechtsonder in de kleur van de vriend, klein te maken tot een tegeltje; knop **Chats** met alle gesprekken en ongelezen tellers. De server bewaart gesprekken (500 berichten per vriend), ook aan wie offline is; **Oudere berichten** laadt verder terug; gelezen blijft gelezen; gesprek **melden** stuurt de laatste berichten mee naar de beheerders | M11, PR #62 |
 | ✅ | Ruilen met iedereen met een account in dezelfde plek (vanaf het visitekaartje of de vriendenlade): akkoord en bevestigen door beiden, alles of niets | M12, PR #39 |
 | ✅ | Minispel Kleurvlak: 2–4 teams, 90 s, scorebord, 15 Knopen voor het winnende team | M14 |
+| ✅ | **Buitenbad De Plons**: een Pleinplek met een zwembad (mat op het Plein). Water is een eigen soort tegel (`w`) en wie zwemkleding aanheeft, zwemt erin; omkleden doe je in een kleedhokje. De springplank heeft een rij die de server bijhoudt (niemand kan de ingang blokkeren, hoogstens 10 s op de plank, anders een bommetje). Je kiest tot drie bewegingen (bommetje, salto, schroef, spreidsprong) en springt; iedereen in het bad geeft een cijfer van 1 tot 10 en vanaf vier cijfers tellen het hoogste en laagste niet. Met paneel, cijferkaartjes boven de hoofden, plons en applaus. Nieuw spul: kleedhokje, springplank, ligbed, reddingsboei (alleen voor het bad) | PR #80, `crates/server/src/zwembad.rs`, `crates/client/src/zwembad.rs` |
 
 ### Moderatie en beheer
 
@@ -121,7 +123,7 @@ Maat van een idee: **S** is een middag, **M** is een mijlpaal van gewone grootte
 | ✅ | Eigenaar kan dempen (5 min), wegsturen en bannen uit de eigen plek | M15 |
 | ✅ | Beheerdersrol: overal modereren, ban van 7 dagen uit heel Pixelplein, meldingen afhandelen | M15 |
 | ✅ | Limieten op chat, lopen, bouwen, inloggen, registreren, melden en herhalen | M3, M15 |
-| 🟡 | Automatische moderatie: zelf dempen bij herhaald filtergebruik, spam en meldingen van drie spelers, met een melding voor de beheerders en een moderatielogboek (`pixelplein-server logboek`); zie [SECURITY.md](SECURITY.md) | security |
+| 🟡 | Automatische moderatie: zelf dempen bij herhaald filtergebruik, spam en meldingen van drie spelers (ook over privéchats), met een melding voor de beheerders en een moderatielogboek (`pixelplein-server logboek`); zie [SECURITY.md](SECURITY.md) | security |
 
 ### Techniek en uitrol
 
@@ -170,6 +172,7 @@ Verzoeken die Bob zelf deed, met hun stand. Een wens die gebouwd is, gaat naar *
 | ✅ | Eigenaars tekenen zelf de vorm van hun plek (geen vaste plattegronden alleen) | Gebouwd: Plattegrond tekenen (PR #37) |
 | ✅ | Logo (naam blijft Pixelplein) | Gebouwd: woordmerk op het laadscherm en app-icoon als favicon (PR #31) |
 | ✅ | Whiteboard interactief: tekenen in een venster met een paint-achtig tooltje | Gebouwd: Tekenen op het whiteboard (PR #59) |
+| ✅ | Het zwembad, waar mensen lyrisch over waren: onderzoek, eigen voorbeelden, plan en bouwen | Gebouwd: Buitenbad De Plons; plan met onderzoek: https://claude.ai/artifact/Eax2C6986ffV6w3vXoyq2L |
 
 ---
 
@@ -224,6 +227,7 @@ Gegroepeerd per thema. Elk idee heeft een maat en de mijlpalen waar het op leunt
 | | Idee | Wat | Maat | Leunt op |
 |---|---|---|---|---|
 | ⬜ | **Ranglijst** | Wie won de meeste potjes Kleurvlak deze week. | S | M14 |
+| ⬜ | **Zwembad, ronde 2** | Pool-spul op de Markt en water in je eigen plek tekenen; een badmeester-rol; een week-ranglijst van de beste sprongen; meer bewegingen. | M | zwembad |
 | ⬜ | **Kleurvlak-varianten** | Ander veld (met hoogte of gaten), kortere potjes, één-tegen-één. | S | M14 |
 | ⬜ | **Stoelendans** | Muziek (of aftelling) stopt, iedereen zoekt een stoel, wie er geen heeft, valt af. Gebruikt zitten en lopen die er al zijn. | M | M7, M14 |
 | ⬜ | **Quiz** | De eigenaar of de server stelt vragen; spelers lopen naar het vak met het goede antwoord. | M | M14 |

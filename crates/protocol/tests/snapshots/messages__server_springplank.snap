@@ -1,0 +1,5 @@
+---
+source: crates/protocol/tests/messages.rs
+expression: encode(&msg)
+---
+{"t":"springplank","plank":{"on_plank":3,"ticks_left":14,"queue":[5,2],"judging":{"avatar":4,"name":"Noor","moves":["bommetje"],"ticks_left":9},"last":{"name":"Sem","moves":["spreid"],"tenths":75,"scores":4},"best":{"name":"Lot","moves":["salto","schroef"],"tenths":92,"scores":6}}}

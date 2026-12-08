@@ -6,9 +6,11 @@
 // lopen. stackable: er kan ander spul op. interaction (ontwerp M13): wat er
 // gebeurt als je erop dubbelklikt: Toggle (aan/uit), Dice (dobbelen),
 // Teleport (naar de gekoppelde plaat), Doormat (stap erop en je gaat naar
-// de bestemming), Draw (een tekenvel opent; iedereen tekent mee). wall:
-// hangt aan een achterste muur in plaats van op de vloer te staan (lengte 1,
-// hoogte 0).
+// de bestemming), Draw (een tekenvel opent; iedereen tekent mee), Kleedhokje
+// (stap erin en je komt er in zwemkleding uit, of weer aangekleed),
+// Springplank (in de rij om eraf te springen). pool_only: alleen voor het
+// zwembad, niet op de Markt. wall: hangt aan een achterste muur in plaats van
+// op de vloer te staan (lengte 1, hoogte 0).
 [
     (key: "stoel", name: "Stoel", width: 1, length: 1, height: 1, sittable: true, colours: 4),
     (key: "kruk", name: "Kruk", width: 1, length: 1, height: 1, sittable: true, colours: 4),
@@ -30,10 +32,10 @@
     (key: "fauteuil", name: "Fauteuil", width: 1, length: 1, height: 1, sittable: true, colours: 4),
     (key: "salontafel", name: "Salontafel", width: 2, length: 1, height: 1, stackable: true),
     (key: "boekenkast", name: "Boekenkast", width: 2, length: 1, height: 5),
-    (key: "dressoir", name: "Dressoir", width: 2, length: 1, height: 3),
+    (key: "dressoir", name: "Dressoir", width: 2, length: 1, height: 3, interaction: Toggle),
     (key: "tv-meubel", name: "Tv-meubel", width: 2, length: 1, height: 3, interaction: Toggle),
-    (key: "nachtkastje", name: "Nachtkastje", width: 1, length: 1, height: 1),
-    (key: "bureau", name: "Bureau", width: 2, length: 1, height: 4),
+    (key: "nachtkastje", name: "Nachtkastje", width: 1, length: 1, height: 1, interaction: Toggle),
+    (key: "bureau", name: "Bureau", width: 2, length: 1, height: 4, interaction: Toggle),
     (key: "keukenblok", name: "Keukenblok", width: 2, length: 1, height: 3),
     (key: "koelkast", name: "Koelkast", width: 1, length: 1, height: 4, interaction: Fridge),
     (key: "barkruk", name: "Barkruk", width: 1, length: 1, height: 2, sittable: true, colours: 4),
@@ -48,14 +50,14 @@
     (key: "radiator", name: "Radiator", width: 2, length: 1, height: 2, interaction: Toggle),
     (key: "arcadekast", name: "Arcadekast", width: 1, length: 1, height: 4, interaction: Toggle, colours: 4),
     (key: "grote-plant", name: "Grote plant", width: 1, length: 1, height: 5),
-    (key: "cactus", name: "Cactus", width: 1, length: 1, height: 3),
+    (key: "cactus", name: "Cactus", width: 1, length: 1, height: 3, interaction: Toggle),
     (key: "palm", name: "Palm", width: 1, length: 1, height: 4),
     (key: "wc", name: "Wc", width: 1, length: 1, height: 1, sittable: true),
     (key: "wastafel", name: "Wastafel", width: 1, length: 1, height: 4, interaction: Toggle),
     (key: "douche", name: "Douche", width: 1, length: 1, height: 5, interaction: Toggle),
     (key: "fornuis", name: "Fornuis", width: 1, length: 1, height: 3, interaction: Toggle),
     (key: "hoge-kast", name: "Hoge kast", width: 1, length: 1, height: 5),
-    (key: "archiefkast", name: "Archiefkast", width: 1, length: 1, height: 4),
+    (key: "archiefkast", name: "Archiefkast", width: 1, length: 1, height: 4, interaction: Toggle),
     (key: "waterkoeler", name: "Waterkoeler", width: 1, length: 1, height: 4, interaction: Toggle),
     (key: "printer", name: "Printer", width: 1, length: 1, height: 3, interaction: Toggle),
     (key: "whiteboard", name: "Whiteboard", width: 2, length: 1, height: 4, interaction: Draw),
@@ -73,8 +75,8 @@
     (key: "picknicktafel", name: "Picknicktafel", width: 2, length: 2, height: 2),
     (key: "parasol", name: "Parasol", width: 1, length: 1, height: 5, interaction: Toggle, colours: 4),
     (key: "schildersezel", name: "Schildersezel", width: 1, length: 1, height: 4, interaction: Play(3)),
-    (key: "wereldbol", name: "Wereldbol", width: 1, length: 1, height: 3),
-    (key: "dozen", name: "Dozen", width: 1, length: 1, height: 3),
+    (key: "wereldbol", name: "Wereldbol", width: 1, length: 1, height: 3, interaction: Play(4)),
+    (key: "dozen", name: "Dozen", width: 1, length: 1, height: 3, interaction: Toggle),
     (key: "kerstboom", name: "Kerstboom", width: 1, length: 1, height: 5, interaction: Toggle),
     // Muurspul: hangt aan de achterste muren (wall: true). Draaien kiest de
     // muur. De lichtslinger gaat aan en uit.
@@ -84,6 +86,11 @@
     (key: "klok", name: "Klok", width: 1, length: 1, height: 0, wall: true),
     (key: "lichtslinger", name: "Lichtslinger", width: 2, length: 1, height: 0, wall: true, interaction: Toggle),
     (key: "prikbord", name: "Prikbord", width: 2, length: 1, height: 0, wall: true),
+    // Voor Buitenbad De Plons (design/stijl/zwembad.py).
+    (key: "kleedhokje", name: "Kleedhokje", width: 1, length: 1, height: 0, walkable: true, interaction: Kleedhokje, pool_only: true),
+    (key: "springplank", name: "Springplank", width: 1, length: 2, height: 5, interaction: Springplank, pool_only: true),
+    (key: "ligbed", name: "Ligbed", width: 1, length: 2, height: 1, sittable: true, pool_only: true),
+    (key: "reddingsboei", name: "Reddingsboei", width: 1, length: 1, height: 4, pool_only: true),
     // Ronde 3: strand.
     (key: "ligstoel", name: "Ligstoel", width: 1, length: 2, height: 1, sittable: true, colours: 4),
     (key: "zandkasteel", name: "Zandkasteel", width: 1, length: 1, height: 3, interaction: Toggle),

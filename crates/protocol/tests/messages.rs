@@ -23,6 +23,7 @@ fn avatar(id: u32, name: &str) -> AvatarState {
             pattern: Pattern::Stripes,
             hat: Hat::Beanie,
             eyes: Eyes::Happy,
+            swim: false,
         },
     }
 }
@@ -236,6 +237,7 @@ fn client_samples() -> Vec<(&'static str, ClientMsg)> {
                     pattern: Pattern::Plain,
                     hat: Hat::Headphones,
                     eyes: Eyes::Sleepy,
+                    swim: false,
                 },
             },
         ),
@@ -299,6 +301,14 @@ fn client_samples() -> Vec<(&'static str, ClientMsg)> {
         ("ruil_agree", ClientMsg::RuilAgree),
         ("ruil_stop", ClientMsg::RuilStop),
         ("kleurvlak_start", ClientMsg::KleurvlakStart),
+        ("dive_queue", ClientMsg::DiveQueue { join: true }),
+        (
+            "dive",
+            ClientMsg::Dive {
+                moves: vec![DiveMove::Salto, DiveMove::Schroef],
+            },
+        ),
+        ("dive_score", ClientMsg::DiveScore { score: 8 }),
         (
             "moderate",
             ClientMsg::Moderate {
@@ -497,6 +507,7 @@ fn server_samples() -> Vec<(&'static str, ServerMsg)> {
                     pattern: Pattern::Dots,
                     hat: Hat::Crown,
                     eyes: Eyes::Round,
+                    swim: false,
                 },
             },
         ),
@@ -856,6 +867,56 @@ fn server_samples() -> Vec<(&'static str, ServerMsg)> {
             },
         ),
         (
+            "springplank",
+            ServerMsg::Springplank {
+                plank: Springplank {
+                    on_plank: Some(AvatarId(3)),
+                    ticks_left: 14,
+                    queue: vec![AvatarId(5), AvatarId(2)],
+                    judging: Some(Judging {
+                        avatar: AvatarId(4),
+                        name: "Noor".into(),
+                        moves: vec![DiveMove::Bommetje],
+                        ticks_left: 9,
+                    }),
+                    last: Some(DiveResult {
+                        name: "Sem".into(),
+                        moves: vec![DiveMove::Spreid],
+                        tenths: 75,
+                        scores: 4,
+                    }),
+                    best: Some(DiveResult {
+                        name: "Lot".into(),
+                        moves: vec![DiveMove::Salto, DiveMove::Schroef],
+                        tenths: 92,
+                        scores: 6,
+                    }),
+                },
+            },
+        ),
+        (
+            "springplank_empty",
+            ServerMsg::Springplank {
+                plank: Springplank::default(),
+            },
+        ),
+        (
+            "dived",
+            ServerMsg::Dived {
+                avatar: AvatarId(3),
+                plank: ItemId(12),
+                moves: vec![DiveMove::Salto],
+                to: TilePos::new(7, 4),
+            },
+        ),
+        (
+            "score_card",
+            ServerMsg::ScoreCard {
+                avatar: AvatarId(5),
+                score: 9,
+            },
+        ),
+        (
             "notice",
             ServerMsg::Notice {
                 text: "Je melding is verstuurd.".into(),
@@ -957,6 +1018,9 @@ fn client_kind(msg: &ClientMsg) -> &'static str {
         ClientMsg::RuilAgree => "ruil_agree",
         ClientMsg::RuilStop => "ruil_stop",
         ClientMsg::KleurvlakStart => "kleurvlak_start",
+        ClientMsg::DiveQueue { .. } => "dive_queue",
+        ClientMsg::Dive { .. } => "dive",
+        ClientMsg::DiveScore { .. } => "dive_score",
         ClientMsg::Moderate { .. } => "moderate",
         ClientMsg::LiftBan { .. } => "lift_ban",
         ClientMsg::Report { .. } => "report",
@@ -1012,6 +1076,9 @@ const CLIENT_KINDS: &[&str] = &[
     "ruil_agree",
     "ruil_stop",
     "kleurvlak_start",
+    "dive_queue",
+    "dive",
+    "dive_score",
     "moderate",
     "lift_ban",
     "report",
@@ -1067,6 +1134,9 @@ fn server_kind(msg: &ServerMsg) -> &'static str {
         ServerMsg::RuilDone { .. } => "ruil_done",
         ServerMsg::Kleurvlak { .. } => "kleurvlak",
         ServerMsg::TilesColoured { .. } => "tiles_coloured",
+        ServerMsg::Springplank { .. } => "springplank",
+        ServerMsg::Dived { .. } => "dived",
+        ServerMsg::ScoreCard { .. } => "score_card",
         ServerMsg::Notice { .. } => "notice",
         ServerMsg::RoomBans { .. } => "room_bans",
         ServerMsg::Reports { .. } => "reports",
@@ -1117,6 +1187,9 @@ const SERVER_KINDS: &[&str] = &[
     "ruil_done",
     "kleurvlak",
     "tiles_coloured",
+    "springplank",
+    "dived",
+    "score_card",
     "notice",
     "room_bans",
     "reports",

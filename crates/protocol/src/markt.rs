@@ -119,7 +119,7 @@ mod tests {
     fn the_builtin_markt_sells_every_kind_of_spul() {
         let catalogue = Catalogue::builtin();
         let markt = Markt::parse(MARKT_RON, &catalogue).expect("markt.ron parses");
-        for def in catalogue.iter() {
+        for def in catalogue.iter().filter(|d| !d.pool_only) {
             assert!(
                 markt.price(&def.key).is_some(),
                 "{} is not for sale",

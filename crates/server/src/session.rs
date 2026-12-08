@@ -266,6 +266,7 @@ struct Session {
     list_limit: RateLimit,
     slow_limit: RateLimit,
     report_limit: RateLimit,
+    read_limit: RateLimit,
     draw_limit: RateLimit,
     gesture_limit: RateLimit,
     join_limit: RateLimit,
@@ -309,6 +310,7 @@ impl Session {
             list_limit: RateLimit::list(),
             slow_limit: RateLimit::slow(),
             report_limit: RateLimit::report(),
+            read_limit: RateLimit::read(),
             draw_limit: RateLimit::draw(),
             gesture_limit: RateLimit::gesture(),
             join_limit: RateLimit::join(),
@@ -478,6 +480,36 @@ impl Session {
                     return too_fast();
                 }
                 self.send_to_room(|avatar| RoomCmd::KleurvlakStart { avatar })
+                    .await
+            }
+            ClientMsg::DiveQueue { join } => {
+                if self.room.is_none() {
+                    return not_in_room();
+                }
+                if !self.build_limit.allow(Instant::now()) {
+                    return too_fast();
+                }
+                self.send_to_room(|avatar| RoomCmd::DiveQueue { avatar, join })
+                    .await
+            }
+            ClientMsg::Dive { moves } => {
+                if self.room.is_none() {
+                    return not_in_room();
+                }
+                if !self.build_limit.allow(Instant::now()) {
+                    return too_fast();
+                }
+                self.send_to_room(|avatar| RoomCmd::Dive { avatar, moves })
+                    .await
+            }
+            ClientMsg::DiveScore { score } => {
+                if self.room.is_none() {
+                    return not_in_room();
+                }
+                if !self.build_limit.allow(Instant::now()) {
+                    return too_fast();
+                }
+                self.send_to_room(|avatar| RoomCmd::DiveScore { avatar, score })
                     .await
             }
         }
@@ -1163,6 +1195,11 @@ impl Session {
         let Some((me, _)) = self.account_name() else {
             return needs_account();
         };
+        // Each mark is a write; a flood of them is dropped without a word,
+        // the next mark covers what was read.
+        if with == me || !self.read_limit.allow(Instant::now()) {
+            return Reply::none();
+        }
         if let Err(err) = self.state.db.mark_read(me, with, upto).await {
             tracing::error!(%err, "gelezen bewaren mislukt");
         }
