@@ -277,7 +277,7 @@ fn echo_chat(mut typed: MessageReader<ChatTyped>, mut said: MessageWriter<ChatSa
             from: PLAYER,
             text: text.clone(),
             loud: false,
-            quiet: false,
+            whisper: None,
         });
     }
 }

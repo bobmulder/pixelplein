@@ -2,8 +2,10 @@
 //! the plek (design 3.7).
 //!
 //! Typing goes straight into the bar; Enter sends the line as
-//! [`ChatTyped`], Escape empties it. Every [`ChatSaid`] becomes a balloon
-//! above the speaker. A new balloon pushes the older ones up, and each one
+//! [`ChatTyped`], Escape empties it. A line that starts with `@naam`
+//! whispers to that player; the `@naam ` stays in the bar afterwards, so
+//! the next line whispers too. Every [`ChatSaid`] becomes a balloon above
+//! the speaker. A new balloon pushes the older ones up, and each one
 //! fades out after [`BALLOON_SECONDS`].
 
 use bevy::input::ButtonState;
@@ -29,7 +31,7 @@ const BALLOON_DEPTH: f32 = 900.0;
 /// How quickly a balloon slides to its place (per second).
 const SLIDE_SPEED: f32 = 10.0;
 /// Text shown in the empty chat bar.
-pub const PLACEHOLDER: &str = "Typ om te praten en druk op Enter";
+pub const PLACEHOLDER: &str = "Typ om te praten en druk op Enter, @naam om te fluisteren";
 
 /// What the player is typing.
 #[derive(Resource, Default, Debug, Clone, PartialEq, Eq)]
@@ -86,13 +88,34 @@ pub fn balloon_alpha(age: f32) -> f32 {
     ((BALLOON_SECONDS - age) / 1.0).clamp(0.0, 1.0)
 }
 
+/// A whispered line split into the name after the `@` and the text:
+/// `"@Noor hoi"` is `("Noor", "hoi")`. `None` when the line does not start
+/// with `@` and a name.
+pub fn whisper_parts(line: &str) -> Option<(&str, &str)> {
+    let rest = line.trim_start().strip_prefix('@')?;
+    let (name, text) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
+    (!name.is_empty()).then_some((name, text.trim()))
+}
+
+/// What the chat bar holds to whisper to `name`.
+pub fn whisper_start(name: &str) -> String {
+    format!("@{name} ")
+}
+
 /// Applies one key press to the chat line. Returns the line to send when
-/// the key was Enter and the line holds more than spaces.
+/// the key was Enter and the line holds more than spaces. After a
+/// whisper the `@naam ` stays, and a whisper without text is not sent.
 pub fn apply_key(input: &mut String, key: &Key, text: Option<&str>) -> Option<String> {
     match key {
         Key::Enter => {
             let line = input.trim().to_owned();
             input.clear();
+            if let Some((name, text)) = whisper_parts(&line) {
+                input.push_str(&whisper_start(name));
+                if text.is_empty() {
+                    return None;
+                }
+            }
             (!line.is_empty()).then_some(line)
         }
         Key::Backspace => {
@@ -153,6 +176,12 @@ fn spawn_balloons(
         else {
             continue;
         };
+        let to = chat.whisper.map(|target| {
+            speakers
+                .iter()
+                .find(|(view, ..)| view.id == target)
+                .map_or("", |(_, name, ..)| name.0.as_str())
+        });
         let mut older: Vec<_> = balloons.iter_mut().collect();
         older.sort_by(|a, b| a.1.age.total_cmp(&b.1.age));
         for (i, (entity, balloon)) in older.iter_mut().enumerate() {
@@ -166,17 +195,13 @@ fn spawn_balloons(
         let body = body_colour(&look.0);
         let background = if chat.loud {
             palette::lighter(body, 0.45)
-        } else if chat.quiet {
+        } else if chat.whisper.is_some() {
             palette::lighter(body, 0.85)
         } else {
             palette::lighter(body, 0.65)
         };
         let y = at.translation.y + BALLOON_START;
-        let text = if chat.loud {
-            format!(" {}: {} ", name.0, chat.text.to_uppercase())
-        } else {
-            format!(" {}: {} ", name.0, chat.text)
-        };
+        let text = balloon_text(&name.0, &chat.text, chat.loud, to);
         commands.spawn((
             Balloon {
                 age: 0.0,
@@ -190,6 +215,17 @@ fn spawn_balloons(
             bevy::sprite::Anchor::BOTTOM_CENTER,
             Transform::from_xyz(at.translation.x, y, BALLOON_DEPTH),
         ));
+    }
+}
+
+/// The text of a balloon: `name` says `text`, shouted when `loud`, or
+/// whispered to the player named `to`.
+pub fn balloon_text(name: &str, text: &str, loud: bool, to: Option<&str>) -> String {
+    match to {
+        Some("") => format!(" {name} fluistert: {text} "),
+        Some(to) => format!(" {name} fluistert tegen {to}: {text} "),
+        None if loud => format!(" {name}: {} ", text.to_uppercase()),
+        None => format!(" {name}: {text} "),
     }
 }
 
@@ -316,6 +352,42 @@ mod tests {
             apply_key(&mut line, &Key::Character("é".into()), Some("é"));
         }
         assert_eq!(line.chars().count(), MAX_CHARS);
+    }
+
+    #[test]
+    fn an_at_and_a_name_whisper_and_the_name_stays() {
+        assert_eq!(whisper_parts("@Noor hoi daar"), Some(("Noor", "hoi daar")));
+        assert_eq!(whisper_parts("  @Noor   hoi "), Some(("Noor", "hoi")));
+        assert_eq!(whisper_parts("@Noor"), Some(("Noor", "")));
+        assert_eq!(whisper_parts("@ hoi"), None);
+        assert_eq!(whisper_parts("hoi @Noor"), None);
+
+        let mut line = "@Noor hoi".to_owned();
+        assert_eq!(
+            apply_key(&mut line, &Key::Enter, None),
+            Some("@Noor hoi".to_owned())
+        );
+        assert_eq!(line, "@Noor ");
+        // Without text nothing goes, and the name stays.
+        assert_eq!(apply_key(&mut line, &Key::Enter, None), None);
+        assert_eq!(line, "@Noor ");
+        // Escape stops whispering.
+        apply_key(&mut line, &Key::Escape, None);
+        assert!(line.is_empty());
+    }
+
+    #[test]
+    fn balloons_say_who_whispers_to_whom() {
+        assert_eq!(balloon_text("Mira", "hoi", false, None), " Mira: hoi ");
+        assert_eq!(balloon_text("Mira", "hoi", true, None), " Mira: HOI ");
+        assert_eq!(
+            balloon_text("Mira", "hoi", false, Some("Noor")),
+            " Mira fluistert tegen Noor: hoi "
+        );
+        assert_eq!(
+            balloon_text("Mira", "hoi", false, Some("")),
+            " Mira fluistert: hoi "
+        );
     }
 
     #[test]
