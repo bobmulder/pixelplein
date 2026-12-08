@@ -48,7 +48,7 @@ Maat van een idee: **S** is een middag, **M** is een mijlpaal van gewone grootte
 
 | | Feature | Waar |
 |---|---|---|
-| ✅ | 64 soorten spul, procedureel getekend (`assets/data/spul.ron`); 49 daarvan komen rechtstreeks uit het design system "Grote koppen" (`design/stijl/ds_naar_rust.py` zet ze om) | M7, M13, PR #PR |
+| ✅ | 64 soorten spul, procedureel getekend (`assets/data/spul.ron`); 49 daarvan komen rechtstreeks uit het design system "Grote koppen" (`design/stijl/ds_naar_rust.py` zet ze om), alles te koop op de Markt (elf pagina's) | M7, M13, PR #25 |
 | ✅ | Bouwen: plaatsen, draaien, verplaatsen, oppakken, stapelen op tafel, kast, kleed en tegelvloer; rood als het niet past | M7 |
 | ✅ | Zitten op stoel, kruk, bank en bed | M7 |
 | ✅ | De Proefplek: iedereen bouwt gratis, begint na een minuut leeg weer zoals nieuw | M7 |
@@ -56,7 +56,7 @@ Maat van een idee: **S** is een middag, **M** is een mijlpaal van gewone grootte
 | ✅ | Plekinstellingen: naam, omschrijving, deur (open, op slot, wachtwoord), max. bezoekers, muur- en vloerkleur | M9 |
 | ✅ | Bouwrechten geven en afnemen | M9 |
 | ✅ | Plattegrond: Pleinplekken, populair, mijn plekken, zoeken | M9 |
-| ✅ | **Pleinplekken**: vijf publieke plekken die Pixelplein zelf inricht en die er altijd zijn: Café Het Kopje, Het Stadspark, De Lounge, De Speelhal (met de mat naar Kleurvlak) en De Leeszaal. Ze staan in de Plattegrond onder *Het Plein*; op het terras van Het Plein ligt een deurmat naar elk van hen, en in elke plek een mat terug | PR #PR |
+| ✅ | **Pleinplekken**: vijf publieke plekken die Pixelplein zelf inricht en die er altijd zijn: Koffiehuis Het Kopje, Het Stadspark, De Lounge, De Speelhal (met de mat naar Kleurvlak) en De Leeszaal. Ze staan in de Plattegrond onder *Het Plein*; op het terras van Het Plein ligt een deurmat naar elk van hen, en in elke plek een mat terug | PR #25 |
 | ✅ | Plek weggooien (met een tweede klik): iedereen gaat naar Het Plein, spul gaat terug naar de rugzak van wie het neerzette | PR #22 |
 | ✅ | Aanbellen bij een deur op slot: wie binnen is en mag bouwen, doet open (één keer naar binnen) of niet; is er niemand, dan hoor je dat meteen | PR #22 |
 | ✅ | Interactief spul: lamp aan/uit, dobbelsteen (server kiest), teleportplaten die vanzelf koppelen, deurmat naar een andere plek | M13 |
@@ -109,7 +109,6 @@ Dingen die het ontwerp noemt of die bij een gebouwde feature horen, maar die nog
 | 🟡 | Teksten in één tabel, Engels | Wordt gebouwd. Het ontwerp (2.1) wil alle teksten in één tabel zodat Engels kan. Nu staan ze verspreid in de code. | M |
 | 🟡 | Geluid | Wordt gebouwd. Ontwerp 2.2 noemt zelfgemaakte synthgeluiden als optie. Er is nog geen geluid. | M |
 | 🟡 | Bediening op telefoon en tablet | Wordt gebouwd: tikken, knijpen om te zoomen, toetsenbord op het scherm, panelen op een klein scherm. | M |
-| ⬜ | Nieuw spul op de Markt | De 49 objecten uit het design system staan in de catalogus en in de Pleinplekken, maar nog niet in `assets/data/markt.ron`. Kiezen welke te koop zijn en voor hoeveel. | S |
 | ⬜ | Knopengeschiedenis in beeld | De server houdt elke mutatie bij (`transactions`), de speler ziet die niet. | S |
 | ⬜ | Postgres | Het ontwerp houdt Postgres open voor later; nu alleen SQLite. Nodig zodra één server niet meer genoeg is. | M |
 | ⬜ | CI die vanzelf draait | De workflow start alleen met de hand, om minuten te sparen. Een lichte variant (fmt, clippy, tests zonder trunk) op elke PR zou fouten vroeger vangen. | S |
@@ -127,8 +126,8 @@ Verzoeken die Bob zelf deed, met hun stand. Een wens die gebouwd is, gaat naar *
 | ✅ | Featurelijst met bouwstatus | Gebouwd: dit document (PR #20) |
 | 🟡 | Online testen op een kleine DigitalOcean-server, met automatische uitrol | Uitrol gemerged (PR #23), server wordt ingericht |
 | 🟡 | Markt mooier, met plaatjes van het spul zelf | Wordt gebouwd |
-| ✅ | Meer meubels | Gebouwd: alle 55 objecten uit de stijlgids staan in het spel (PR #PR); op de Markt nog niet |
-| ✅ | Standaard ingerichte publieke kamers | Gebouwd: de vijf Pleinplekken (PR #PR) |
+| ✅ | Meer meubels | Gebouwd: alle 55 objecten uit de stijlgids staan in het spel en op de Markt (PR #25) |
+| ✅ | Standaard ingerichte publieke kamers | Gebouwd: de vijf Pleinplekken (PR #25) |
 
 ---
 

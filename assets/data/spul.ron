@@ -35,7 +35,7 @@
     (key: "keukenblok", name: "Keukenblok", width: 2, length: 1, height: 3),
     (key: "koelkast", name: "Koelkast", width: 1, length: 1, height: 4),
     (key: "barkruk", name: "Barkruk", width: 1, length: 1, height: 2, sittable: true),
-    (key: "cafetafel", name: "Cafétafel", width: 1, length: 1, height: 2),
+    (key: "cafetafel", name: "Bistrotafel", width: 1, length: 1, height: 2),
     (key: "bijzettafel", name: "Bijzettafel met lamp", width: 1, length: 1, height: 3),
     (key: "platenspeler", name: "Platenspeler", width: 1, length: 1, height: 2),
     (key: "piano", name: "Piano", width: 2, length: 1, height: 4),

@@ -120,7 +120,7 @@ pub const PLEIN_MATS: &[(TilePos, RoomId)] = &[
     (TilePos::new(14, 2), LEESZAAL_ID),
 ];
 
-/// Id of Café Het Kopje.
+/// Id of Koffiehuis Het Kopje.
 pub const CAFE_ID: RoomId = RoomId(4);
 /// Id of Het Stadspark.
 pub const PARK_ID: RoomId = RoomId(5);
@@ -154,7 +154,7 @@ pub struct PublicPlek {
 pub const PUBLIC_PLEKKEN: [PublicPlek; 5] = [
     PublicPlek {
         id: CAFE_ID,
-        name: "Café Het Kopje",
+        name: "Koffiehuis Het Kopje",
         description: "Koffie aan de bar, een plaatje op de jukebox.",
         max_users: 40,
         layout: "\
@@ -341,7 +341,10 @@ xxxxxxxxxxxx
             ("prullenbak", TilePos::new(10, 4), 0),
             ("cactus", TilePos::new(10, 3), 0),
         ],
-        mats: &[(TilePos::new(1, 6), PLEIN_ID), (TilePos::new(10, 8), KLEURVLAK_ID)],
+        mats: &[
+            (TilePos::new(1, 6), PLEIN_ID),
+            (TilePos::new(10, 8), KLEURVLAK_ID),
+        ],
     },
     PublicPlek {
         id: LEESZAAL_ID,
@@ -728,7 +731,9 @@ mod tests {
                 .shape();
             let id = item.id.unwrap_or(i as u64 + 100);
             room.place_item(id, shape, item.pos, item.rot)
-                .unwrap_or_else(|e| panic!("{}: {} at {:?}: {e}", def.info.name, item.def, item.pos));
+                .unwrap_or_else(|e| {
+                    panic!("{}: {} at {:?}: {e}", def.info.name, item.def, item.pos)
+                });
         }
         (def, room)
     }
@@ -744,13 +749,22 @@ mod tests {
     fn the_pleinplekken_are_public_and_furnished() {
         for plek in &PUBLIC_PLEKKEN {
             assert!(plek.id.0 < 100, "ids below 100 are Pixelplein's own");
-            assert!(BUILTIN_ROOMS.contains(&plek.id), "{} in the Plattegrond", plek.name);
+            assert!(
+                BUILTIN_ROOMS.contains(&plek.id),
+                "{} in the Plattegrond",
+                plek.name
+            );
             let def = builtin_room(plek.id).expect("room");
             assert!(!def.info.may_build && def.access.owner.is_none() && !def.stored);
             assert_eq!(def.access.door, DoorMode::Open);
             assert!(def.spul.len() >= 10, "{} has spul", plek.name);
             assert!(usize::from(plek.wall) < usize::from(pixelplein_protocol::ROOM_COLOURS));
             assert!(usize::from(plek.floor) < usize::from(pixelplein_protocol::ROOM_COLOURS));
+        }
+        for id in BUILTIN_ROOMS {
+            let info = builtin_room(id).expect("room").info;
+            // The game font has no accents: "Café" would show a box.
+            assert!(info.name.is_ascii(), "{} is plain ASCII", info.name);
         }
         let mut ids: Vec<RoomId> = BUILTIN_ROOMS.to_vec();
         ids.sort();
@@ -772,7 +786,11 @@ mod tests {
         let from_plein = targets(PLEIN_ID);
         for plek in &PUBLIC_PLEKKEN {
             assert!(from_plein.contains(&plek.id), "Plein to {}", plek.name);
-            assert!(targets(plek.id).contains(&PLEIN_ID), "{} to the Plein", plek.name);
+            assert!(
+                targets(plek.id).contains(&PLEIN_ID),
+                "{} to the Plein",
+                plek.name
+            );
         }
         assert!(targets(SPEELHAL_ID).contains(&KLEURVLAK_ID));
         for id in BUILTIN_ROOMS {

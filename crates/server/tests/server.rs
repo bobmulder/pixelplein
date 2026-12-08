@@ -236,16 +236,17 @@ async fn invalid_or_rapid_appearances_are_refused() -> TestResult {
 async fn heights_and_directions_arrive_with_the_steps() -> TestResult {
     let (url, _) = start_server(fast()).await;
     let (mut a, ida) = joined(&url, "Klimmer").await?;
-    // The terrace (row 1) is at floor level 2, i.e. 4 half steps.
+    // The terrace (row 1) is at floor level 2, i.e. 4 half steps. (1, 1)
+    // has a café table on it; (2, 1) is free.
     a.send(&ClientMsg::WalkTo {
-        pos: TilePos::new(1, 1),
+        pos: TilePos::new(2, 1),
     })
     .await?;
     let step = a
         .expect(DEFAULT_TIMEOUT, |m| match m {
             ServerMsg::AvatarMoves { moves } => moves
                 .iter()
-                .find(|s| s.id == ida && s.pos == TilePos::new(1, 1))
+                .find(|s| s.id == ida && s.pos == TilePos::new(2, 1))
                 .copied(),
             _ => None,
         })
