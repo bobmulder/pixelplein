@@ -454,6 +454,7 @@ mod tests {
             sittable: false,
             walkable: false,
             stackable: true,
+            wall: false,
         };
         let lamp = ItemShape {
             stackable: false,
