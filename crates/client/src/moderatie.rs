@@ -23,7 +23,7 @@ use crate::net::{Incoming, Outgoing};
 use crate::palette;
 use crate::plekken::Plekken;
 use crate::room::{self, StatusLine};
-use crate::ui_hit::{ButtonClicked, ClickButton, PointerOnUi, Solid, UiHitPlugin};
+use crate::ui_hit::{ButtonClicked, ClickButton, Solid, UiHitPlugin};
 use pixelplein_tekst::{Tekst, tekst};
 
 /// People shown at once.
@@ -442,12 +442,6 @@ impl Plugin for ModeratiePlugin {
     }
 }
 
-const BUTTON: Color = Color::srgb(0.27, 0.33, 0.45);
-const BUTTON_HOVER: Color = Color::srgb(0.36, 0.43, 0.57);
-const BUTTON_ACTIVE: Color = Color::srgb(0.96, 0.55, 0.22);
-const WARN: Color = Color::srgb(0.62, 0.25, 0.25);
-const NOTICE_BG: Color = Color::srgba(0.13, 0.16, 0.24, 0.92);
-
 const PANEL_WIDTH: f32 = 550.0;
 const INNER: f32 = PANEL_WIDTH - 24.0;
 
@@ -471,7 +465,7 @@ fn button(label: &str, action: ModButton, width: f32) -> impl Bundle {
             border_radius: BorderRadius::all(Val::Px(8.0)),
             ..default()
         },
-        BackgroundColor(BUTTON),
+        crate::uikit::Look::Button,
         children![text(label, 13.0, palette::PANEL_TEXT)],
     )
 }
@@ -488,7 +482,7 @@ fn labelled_button(action: ModButton, label: Label, width: f32) -> impl Bundle {
             border_radius: BorderRadius::all(Val::Px(8.0)),
             ..default()
         },
-        BackgroundColor(BUTTON),
+        crate::uikit::Look::Button,
         children![(label, text("", 13.0, palette::PANEL_TEXT))],
     )
 }
@@ -547,7 +541,7 @@ fn spawn_panel(mut commands: Commands) {
             border_radius: BorderRadius::all(Val::Px(10.0)),
             ..default()
         },
-        BackgroundColor(NOTICE_BG),
+        crate::uikit::Look::Panel,
         children![(Label::Notice, text("", 14.0, palette::PANEL_TEXT))],
     ));
 
@@ -569,7 +563,7 @@ fn spawn_panel(mut commands: Commands) {
                 border_radius: BorderRadius::all(Val::Px(14.0)),
                 ..default()
             },
-            BackgroundColor(palette::PANEL),
+            crate::uikit::Look::Panel,
         ))
         .with_children(|panel| {
             panel.spawn((Label::Title, text("", 16.0, palette::PANEL_TEXT)));
@@ -910,17 +904,18 @@ fn show_panel(
 }
 
 fn colour_buttons(
-    pointer: Res<PointerOnUi>,
     ui: Res<ModUi>,
-    mut buttons: Query<(Entity, &ModButton, &mut BackgroundColor)>,
+    mut buttons: Query<(&ModButton, &mut crate::uikit::On, &mut crate::uikit::Look)>,
 ) {
-    for (entity, action, mut background) in &mut buttons {
+    use crate::uikit::{Look, On};
+    for (action, mut on, mut look) in &mut buttons {
         let active = match action {
             ModButton::Toggle => ui.open,
             ModButton::People => ui.view == View::People,
             ModButton::Reports => ui.view == View::Reports,
             _ => false,
         };
+        // A button that asks "are you sure?" turns red.
         let warn = match action {
             ModButton::Ban(i) => ui
                 .person(*i)
@@ -933,18 +928,8 @@ fn colour_buttons(
                 .is_some_and(|r| ui.confirm == Some(Confirm::Everywhere(r.target_user))),
             _ => false,
         };
-        let colour = if active || pointer.pressed == Some(entity) {
-            BUTTON_ACTIVE
-        } else if warn {
-            WARN
-        } else if pointer.button == Some(entity) {
-            BUTTON_HOVER
-        } else {
-            BUTTON
-        };
-        if background.0 != colour {
-            background.0 = colour;
-        }
+        on.set_if_neq(On(active));
+        look.set_if_neq(if warn { Look::Danger } else { Look::Button });
     }
 }
 

@@ -96,4 +96,20 @@
         (def: "lichtslinger", price: 16),
         (def: "prikbord", price: 8),
     ]),
+    (name: "Strand", offers: [
+        (def: "ligstoel", price: 14),
+        (def: "zandkasteel", price: 8),
+        (def: "surfplank", price: 16),
+        (def: "strandbal", price: 6),
+        (def: "emmertje", price: 5),
+        (def: "ijskar", price: 30),
+    ]),
+    (name: "Winter", offers: [
+        (def: "sneeuwpop", price: 12),
+        (def: "slee", price: 14),
+        (def: "openhaard", price: 40),
+        (def: "cadeautjes", price: 8),
+        (def: "skirek", price: 18),
+        (def: "iglo", price: 35),
+    ]),
 ]

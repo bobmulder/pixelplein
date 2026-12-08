@@ -1,0 +1,5 @@
+---
+source: crates/protocol/tests/messages.rs
+expression: encode(&msg)
+---
+{"t":"chat_history","with":9,"messages":[{"from":7,"to":9,"text":"hoi!","sent_at":1795999000,"id":120}],"more":true}

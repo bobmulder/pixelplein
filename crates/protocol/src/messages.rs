@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::buren::{Buur, BuurRequest, PrivateMessage};
+use crate::buren::{Buur, BuurRequest, ChatSummary, PrivateMessage};
 use crate::ids::{AvatarId, ItemId, RoomId, UserId};
 use crate::kaartje::Kaartje;
 use crate::kleurvlak::{ColouredTile, KleurvlakState};
@@ -10,9 +10,10 @@ use crate::markt::RugzakItem;
 use crate::moderatie::{ModAction, Report, ReportReason};
 use crate::rooms::{RoomSettings, RoomSummary, RoomTab};
 use crate::ruil::RuilView;
+use crate::tekening::Dot;
 use crate::types::{
     Appearance, AvatarState, AvatarStep, ChatMode, ErrorCode, GestureKind, ItemState, RoomInfo,
-    TilePos, UserInfo,
+    Snack, TilePos, UserInfo,
 };
 
 /// A message from a client to the server.
@@ -68,6 +69,15 @@ pub enum ClientMsg {
     /// Choose where a deurmat sends whoever steps on it. Needs building
     /// rights.
     SetItemTarget { id: ItemId, room_id: RoomId },
+    /// Draw on a whiteboard in the Plek you are in: set these pixels (at
+    /// most [`MAX_DOTS`](crate::tekening::MAX_DOTS)). Everyone else there
+    /// gets [`ServerMsg::DrawingDots`].
+    Draw { id: ItemId, dots: Vec<Dot> },
+    /// Wipe a whiteboard clean. Needs building rights (or a beheerder).
+    WipeDrawing { id: ItemId },
+    /// Report the drawing on a whiteboard to the beheerders, against
+    /// whoever drew on it last.
+    ReportDrawing { id: ItemId },
     /// Put an item from your rugzak down in the Plek you are in. Needs
     /// building rights; in Pixelplein's own Plekken use
     /// [`ClientMsg::PlaceItem`] instead.
@@ -100,6 +110,12 @@ pub enum ClientMsg {
     GiveRights { name: String },
     /// Take building rights away again.
     TakeRights { name: String },
+    /// Put a player on the guest list of the Plek you are in and own:
+    /// they may always come in, whatever the door. The server answers
+    /// [`ServerMsg::RoomGuests`].
+    AddGuest { name: String },
+    /// Take a player off the guest list again.
+    RemoveGuest { name: String },
     /// Throw away a Plek of your own for good. Everyone in it goes to Het
     /// Plein and all spul in it goes back into its owner's rugzak. The
     /// server answers [`ServerMsg::RoomDeleted`].
@@ -123,6 +139,19 @@ pub enum ClientMsg {
     /// Send your Buur `to` a private message. It waits for them if they
     /// are offline.
     SendPrivate { to: UserId, text: String },
+    /// Ask for the kept messages with `with`, newest first in pages of
+    /// [`crate::buren::CHAT_PAGE`]: those before message `before`, or the
+    /// newest without it. The server answers [`ServerMsg::ChatHistory`].
+    ChatHistory {
+        with: UserId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        before: Option<u64>,
+    },
+    /// You have read the messages of `with` up to message `upto`.
+    ChatRead { with: UserId, upto: u64 },
+    /// Report the conversation with `with` to the beheerders; its last
+    /// messages go with the report.
+    ReportChat { with: UserId, reason: ReportReason },
     /// Ask `user`, a player with an account in the same Plek, to ruil.
     RuilAsk { user: UserId },
     /// Answer a request to ruil; yes opens the ruil for both.
@@ -201,6 +230,13 @@ pub enum ServerMsg {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         kind: Option<GestureKind>,
     },
+    /// An avatar took something from a fridge, or ate it up (`None`).
+    /// Sent to a newcomer for everyone who holds something.
+    AvatarHolds {
+        id: AvatarId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        snack: Option<Snack>,
+    },
     /// An avatar changed how it looks.
     AvatarAppearance {
         id: AvatarId,
@@ -220,6 +256,22 @@ pub enum ServerMsg {
     ItemRemoved { id: ItemId },
     /// An item shows something else: on or off, a number on a dice.
     ItemChanged { id: ItemId, state: u8 },
+    /// The whole drawing on a whiteboard: after entering a Plek (only for
+    /// boards with a drawing), and when a board is wiped. `pixels` is in
+    /// the wire form of [`Drawing`](crate::tekening::Drawing); `by` is who
+    /// drew on it last.
+    Drawing {
+        id: ItemId,
+        pixels: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        by: Option<String>,
+    },
+    /// Someone drew these pixels on a whiteboard.
+    DrawingDots {
+        id: ItemId,
+        dots: Vec<Dot>,
+        by: String,
+    },
     /// How many Knopen you have; sent after logging in with an account
     /// and after every change. `bonus` is today's bonus, when it was just
     /// given.
@@ -248,6 +300,9 @@ pub enum ServerMsg {
     /// Who may build in your Plek; sent to its owner on entering and on
     /// every change.
     RoomRights { names: Vec<String> },
+    /// Who may always come in to your Plek; sent to its owner on entering
+    /// and on every change.
+    RoomGuests { names: Vec<String> },
     /// Your Plek is gone for good.
     RoomDeleted { room_id: RoomId, name: String },
     /// `name` rings the bell at the door of the Plek you are in. Sent to
@@ -279,6 +334,18 @@ pub enum ServerMsg {
     /// A private message to you, or one of yours that went out. Messages
     /// that waited while you were offline come after [`ServerMsg::Buren`].
     PrivateMsg { msg: PrivateMessage },
+    /// Your conversations, newest first; sent after [`ServerMsg::Buren`]
+    /// when logging in.
+    Chats { chats: Vec<ChatSummary> },
+    /// A page of kept messages with `with`, oldest first; `more` when
+    /// there are older ones.
+    ChatHistory {
+        with: UserId,
+        messages: Vec<PrivateMessage>,
+        #[serde(default)]
+        more: bool,
+    },
+    /// Your Buur `user` asks to ruil.
     /// `user`, in the same Plek, asks to ruil.
     RuilAsked { user: UserId, name: String },
     /// The ruil as it stands now; sent on every change.

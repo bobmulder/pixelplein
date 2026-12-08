@@ -25,9 +25,9 @@ use crate::avatar::{AvatarName, AvatarView};
 use crate::chat::{ChatInput, whisper_parts, whisper_start};
 use crate::input::TileClicked;
 use crate::room::{
-    self, AvatarAppeared, AvatarGestured, AvatarGone, AvatarRestyled, AvatarStepped, BuildRequest,
-    ChatSaid, ChatTyped, CurrentRoom, GestureChosen, LookChosen, MyKnopen, MyLook, MyRugzak,
-    PlekDetails, RoomChosen, RoomSpul, StatusLine,
+    self, AvatarAppeared, AvatarGestured, AvatarGone, AvatarHeld, AvatarRestyled, AvatarStepped,
+    BuildRequest, ChatSaid, ChatTyped, CurrentRoom, GestureChosen, LookChosen, MyKnopen, MyLook,
+    MyRugzak, PlekDetails, RoomChosen, RoomSpul, StatusLine,
 };
 use pixelplein_tekst::{Tekst, tekst};
 
@@ -124,11 +124,19 @@ fn handle_incoming(
     mut stepped: MessageWriter<AvatarStepped>,
     mut gone: MessageWriter<AvatarGone>,
     mut said: MessageWriter<ChatSaid>,
-    mut changed: (MessageWriter<AvatarRestyled>, MessageWriter<AvatarGestured>),
+    mut changed: (
+        MessageWriter<AvatarRestyled>,
+        MessageWriter<AvatarGestured>,
+        MessageWriter<AvatarHeld>,
+    ),
     mut spul: ResMut<RoomSpul>,
     mut details: ResMut<PlekDetails>,
     (mut knopen, mut rugzak): (ResMut<MyKnopen>, ResMut<MyRugzak>),
 ) {
+    // Who came and went this frame, in order; only the last word on each
+    // avatar counts. The server takes an avatar that hops between two
+    // teleport plates in one Plek away and puts it back in one go.
+    let mut presence: Vec<(u32, Option<AvatarAppeared>)> = Vec::new();
     for Incoming(msg) in incoming.read() {
         match msg {
             ServerMsg::Welcome { user, .. } => {
@@ -169,6 +177,7 @@ fn handle_incoming(
                 *details = PlekDetails {
                     info: room.clone(),
                     rights: Vec::new(),
+                    guests: Vec::new(),
                 };
                 let own = avatars.iter().find(|a| Some(a.user) == me);
                 current.own = own.map(|a| a.id.0);
@@ -184,13 +193,15 @@ fn handle_incoming(
                     status.0 = tekst!(BentBinnen, name = user.name);
                 }
                 *spul = RoomSpul::from_items(items);
-                appeared.write_batch(avatars.iter().map(appeared_from));
+                // The avatars of the plek we left no longer matter.
+                presence.clear();
+                presence.extend(avatars.iter().map(|a| (a.id.0, Some(appeared_from(a)))));
             }
             ServerMsg::AvatarJoined { avatar } => {
-                appeared.write(appeared_from(avatar));
+                presence.push((avatar.id.0, Some(appeared_from(avatar))));
             }
             ServerMsg::AvatarLeft { id } => {
-                gone.write(AvatarGone(id.0));
+                presence.push((id.0, None));
             }
             ServerMsg::AvatarMoves { moves } => {
                 stepped.write_batch(moves.iter().map(|step| AvatarStepped {
@@ -220,6 +231,12 @@ fn handle_incoming(
                 changed.1.write(AvatarGestured {
                     id: id.0,
                     kind: *kind,
+                });
+            }
+            ServerMsg::AvatarHolds { id, snack } => {
+                changed.2.write(AvatarHeld {
+                    id: id.0,
+                    snack: *snack,
                 });
             }
             ServerMsg::ItemPlaced { item } => {
@@ -257,6 +274,7 @@ fn handle_incoming(
                 details.info = room.clone();
             }
             ServerMsg::RoomRights { names } => details.rights.clone_from(names),
+            ServerMsg::RoomGuests { names } => details.guests.clone_from(names),
             ServerMsg::RoomUpdated { .. }
             | ServerMsg::RoomList { .. }
             | ServerMsg::RoomCreated { .. }
@@ -264,8 +282,10 @@ fn handle_incoming(
             | ServerMsg::Doorbell { .. }
             | ServerMsg::DoorbellDone { .. }
             | ServerMsg::BellAnswer { .. }
-            // The Buren panel handles these.
+            // The Vrienden lade and the chat windows handle these.
             | ServerMsg::Buren { .. }
+            | ServerMsg::Chats { .. }
+            | ServerMsg::ChatHistory { .. }
             | ServerMsg::BuurChanged { .. }
             | ServerMsg::BuurRemoved { .. }
             | ServerMsg::BuurRequested { .. }
@@ -283,7 +303,10 @@ fn handle_incoming(
             | ServerMsg::Notice { .. }
             | ServerMsg::RoomBans { .. }
             | ServerMsg::Reports { .. }
-            | ServerMsg::Kaartje { .. } => {}
+            | ServerMsg::Kaartje { .. }
+            // And the whiteboards these.
+            | ServerMsg::Drawing { .. }
+            | ServerMsg::DrawingDots { .. } => {}
             ServerMsg::Error { code, message } => {
                 if *code == ErrorCode::BannedEverywhere {
                     session.banned = true;
@@ -302,6 +325,22 @@ fn handle_incoming(
                     crate::storage::save_token(None);
                 }
                 status.0 = message.clone();
+            }
+        }
+    }
+    let mut seen = std::collections::HashSet::new();
+    let last: Vec<_> = presence
+        .into_iter()
+        .rev()
+        .filter(|(id, _)| seen.insert(*id))
+        .collect();
+    for (id, came) in last.into_iter().rev() {
+        match came {
+            Some(avatar) => {
+                appeared.write(avatar);
+            }
+            None => {
+                gone.write(AvatarGone(id));
             }
         }
     }

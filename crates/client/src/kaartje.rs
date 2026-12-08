@@ -1,7 +1,7 @@
 //! The visitekaartje: a click on an avatar opens a small card beside it
 //! with the name, their own short line (the zin), since when they play and
 //! how many plekken they have. Under it are what you can do with them:
-//! ask them to be your Buur, open your messages with a Buur, whisper,
+//! ask them to be your Vriend, open your chat with a Vriend, whisper,
 //! ruil, report, and for the owner of the plek and beheerders mute, send
 //! away and ban. On your own card you write your zin. Online only.
 //!
@@ -177,7 +177,7 @@ impl KaartjeUi {
     }
 
     /// What a click on `action` does. Mute changes the Mensen panel's
-    /// list of who we muted, and "Bericht" opens the Buren panel.
+    /// list of who we muted, and "Chat" opens the chat window with them.
     pub fn press(
         &mut self,
         action: KaartjeButton,
@@ -199,8 +199,7 @@ impl KaartjeUi {
                 Some(ClientMsg::AskBuur { name: target.name })
             }
             KaartjeButton::Message => {
-                buren.open = true;
-                buren.talk(target.user.0);
+                buren.open_chat(target.user.0);
                 self.close();
                 None
             }
@@ -570,7 +569,7 @@ fn spawn_card(mut commands: Commands) {
                                 Label::AskBuur,
                                 HALF,
                             ));
-                            r.spawn(button(Tekst::Bericht.tekst(), KaartjeButton::Message, HALF));
+                            r.spawn(button(Tekst::Chat.tekst(), KaartjeButton::Message, HALF));
                             r.spawn(button(
                                 Tekst::Fluister.tekst(),
                                 KaartjeButton::Whisper,
@@ -784,7 +783,7 @@ fn show_card(
                     Tekst::EigenaarDezePlek.tekst().to_owned()
                 }
                 Some(t) if buren.list.iter().any(|b| b.user == t.user) => {
-                    Tekst::JeBuur.tekst().to_owned()
+                    Tekst::JeVriend.tekst().to_owned()
                 }
                 _ => String::new(),
             },
@@ -793,7 +792,7 @@ fn show_card(
             Label::AskBuur => if ui.asked_buur {
                 Tekst::Gevraagd
             } else {
-                Tekst::BuurVragen
+                Tekst::VriendVragen
             }
             .tekst()
             .to_owned(),
@@ -940,7 +939,7 @@ mod tests {
     }
 
     #[test]
-    fn a_buur_gets_a_message_button_that_opens_the_buren_panel() {
+    fn a_vriend_gets_a_chat_button_that_opens_the_chat_window() {
         let (mut mods, mut buren) = in_plek(false, false);
         buren.receive(&ServerMsg::BuurChanged {
             buur: Buur {
@@ -959,8 +958,7 @@ mod tests {
             ui.press(KaartjeButton::Message, &mut mods, &mut buren),
             None
         );
-        assert!(buren.open);
-        assert_eq!(buren.talking, Some(2));
+        assert_eq!(buren.windows, [2]);
         assert!(!ui.open());
     }
 

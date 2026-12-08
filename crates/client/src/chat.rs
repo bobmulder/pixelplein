@@ -339,16 +339,18 @@ fn spawn_chat_bar(mut commands: Commands) {
             row.spawn((
                 crate::ui_hit::Solid,
                 crate::mobiel::ChatBar,
+                crate::uikit::Look::Field,
                 Node {
                     width: Val::Px(520.0),
                     max_width: Val::Percent(92.0),
-                    padding: UiRect::axes(Val::Px(14.0), Val::Px(10.0)),
-                    border_radius: BorderRadius::all(Val::Px(18.0)),
+                    padding: UiRect::axes(Val::Px(18.0), Val::Px(10.0)),
+                    column_gap: Val::Px(10.0),
+                    align_items: AlignItems::Center,
                     ..default()
                 },
-                BackgroundColor(palette::PANEL),
             ))
             .with_children(|bar| {
+                bar.spawn(crate::uikit::icon_node(crate::uikit::PixelIcon::Praat, 2.0));
                 bar.spawn((
                     ChatBarText,
                     Text::new(PLACEHOLDER.tekst()),
@@ -362,9 +364,13 @@ fn spawn_chat_bar(mut commands: Commands) {
 fn show_input(
     input: Res<ChatInput>,
     mut bars: Query<(&mut Text, &mut TextColor), With<ChatBarText>>,
+    mut fields: Query<&mut crate::uikit::On, With<crate::mobiel::ChatBar>>,
 ) {
     if !input.is_changed() {
         return;
+    }
+    for mut on in &mut fields {
+        on.set_if_neq(crate::uikit::On(!input.0.is_empty()));
     }
     for (mut text, mut color) in &mut bars {
         if input.0.is_empty() {

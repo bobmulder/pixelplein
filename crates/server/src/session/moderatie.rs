@@ -5,16 +5,21 @@
 use std::time::Instant;
 
 use pixelplein_protocol::moderatie::MAX_BAN_DAYS;
-use pixelplein_protocol::{AvatarId, ErrorCode, ModAction, ReportReason, ServerMsg, UserId};
+use pixelplein_protocol::{
+    AvatarId, ErrorCode, ModAction, ReportReason, RoomId, ServerMsg, UserId,
+};
 use tokio::sync::oneshot;
 
-use super::{Reply, Session, internal, not_in_room, too_fast};
+use super::{Reply, Session, internal, needs_account, not_in_room, too_fast};
 use crate::db::unix_now;
-use crate::moderatie::LogEntry;
+use crate::moderatie::{LogEntry, NewReport};
 use crate::room::RoomCmd;
 use pixelplein_tekst::{Tekst, tekst};
 
 const DAY: i64 = 24 * 60 * 60;
+
+/// Lines of a private conversation that go with a report about it.
+const CHAT_LINES_IN_REPORT: usize = 20;
 
 fn not_admin() -> Reply {
     Reply::error(
@@ -24,7 +29,7 @@ fn not_admin() -> Reply {
 }
 
 impl Session {
-    fn is_admin(&self) -> bool {
+    pub(super) fn is_admin(&self) -> bool {
         self.user.as_ref().is_some_and(|u| u.admin)
     }
 
@@ -85,6 +90,84 @@ impl Session {
             reason,
         })
         .await
+    }
+
+    /// Reports the conversation with `with`; its last messages go along.
+    pub(super) async fn report_chat(&mut self, with: UserId, reason: ReportReason) -> Reply {
+        let Some((me, my_name)) = self.account_name() else {
+            return needs_account();
+        };
+        if with == me {
+            return Reply::error(ErrorCode::BadTarget, Tekst::JezelfMelden.tekst().to_owned());
+        }
+        if !self.report_limit.allow(Instant::now()) {
+            return Reply::error(
+                ErrorCode::RateLimited,
+                Tekst::HebtNetAlPaar.tekst().to_owned(),
+            );
+        }
+        let found = async {
+            let name = self
+                .state
+                .db
+                .chats(me)
+                .await?
+                .into_iter()
+                .find(|c| c.with == with)
+                .map(|c| c.name);
+            let (messages, _) = self.state.db.chat_history(me, with, None).await?;
+            Ok::<_, crate::db::DbError>((name, messages))
+        }
+        .await;
+        let (target_name, messages) = match found {
+            Ok((Some(name), messages)) => (name, messages),
+            Ok((None, _)) => {
+                return Reply::error(
+                    ErrorCode::BadTarget,
+                    Tekst::GeenGesprekOmTeMelden.tekst().to_owned(),
+                );
+            }
+            Err(err) => {
+                tracing::error!(%err, "gesprek lezen mislukt");
+                return internal();
+            }
+        };
+        let chat = messages
+            .iter()
+            .rev()
+            .take(CHAT_LINES_IN_REPORT)
+            .rev()
+            .map(|m| {
+                let who = if m.from == me { &my_name } else { &target_name };
+                format!("{who}: {}", m.text)
+            })
+            .collect();
+        let report = NewReport {
+            reporter: me,
+            reporter_name: my_name,
+            target: with,
+            target_name: target_name.clone(),
+            target_guest: false,
+            room: RoomId(0),
+            room_name: Tekst::Privechat.tekst().to_owned(),
+            reason,
+            chat,
+        };
+        match self.state.db.store_report(&report).await {
+            Ok(id) => {
+                tracing::info!(report = id, target = %with, "melding over privéchat");
+                Reply::send(ServerMsg::Notice {
+                    text: tekst!(BedanktMeldingOverBeheerders, name = target_name),
+                })
+            }
+            Err(err) => {
+                tracing::error!(%err, "melding opslaan mislukt");
+                Reply::error(
+                    ErrorCode::Internal,
+                    Tekst::MeldingKonBewaardWorden.tekst().to_owned(),
+                )
+            }
+        }
     }
 
     pub(super) async fn global_ban(&mut self, user: UserId, days: u16) -> Reply {

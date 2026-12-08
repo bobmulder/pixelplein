@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 
 use pixelplein_protocol::{
     Appearance, Direction, GestureKind, Interaction, ItemDef, ItemState, RoomInfo, RugzakItem,
+    Snack,
 };
 use pixelplein_world::{Furniture, Height, Item, RoomLayout, TilePos};
 
@@ -51,6 +52,24 @@ pub struct PlekDetails {
     pub info: RoomInfo,
     /// Players with building rights; only sent to the owner.
     pub rights: Vec<String>,
+    /// Players who may always come in; only sent to the owner.
+    pub guests: Vec<String>,
+}
+
+impl PlekDetails {
+    /// Builders and guests, in the order the settings list them.
+    pub fn people(&self) -> Vec<Person> {
+        let builders = self.rights.iter().map(|n| Person::Builder(n.clone()));
+        let guests = self.guests.iter().map(|n| Person::Guest(n.clone()));
+        builders.chain(guests).collect()
+    }
+}
+
+/// Someone the owner of a plek named: a builder or a guest.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Person {
+    Builder(String),
+    Guest(String),
 }
 
 /// The spul in the current plek. Kept apart from [`CurrentRoom`], so a
@@ -279,6 +298,13 @@ pub struct AvatarGestured {
     pub kind: Option<GestureKind>,
 }
 
+/// An avatar took something from a fridge; `None` when it is eaten up.
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AvatarHeld {
+    pub id: u32,
+    pub snack: Option<Snack>,
+}
+
 /// How the player wants to look. Starts random (or as saved in the
 /// browser) and changes in the editor.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -348,6 +374,7 @@ pub fn register(app: &mut App) {
         .add_message::<DestinationWanted>()
         .add_message::<AvatarRestyled>()
         .add_message::<AvatarGestured>()
+        .add_message::<AvatarHeld>()
         .add_message::<LookChosen>()
         .add_message::<GestureChosen>()
         .add_message::<AvatarAppeared>()

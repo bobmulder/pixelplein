@@ -5,8 +5,13 @@
 use std::sync::Arc;
 
 use dashmap::DashMap;
-use pixelplein_protocol::buren::{MAX_BUREN, MAX_BUUR_REQUESTS, MAX_WAITING_PRIVATE};
-use pixelplein_protocol::{Buur, BuurPlace, BuurRequest, PrivateMessage, ServerMsg, UserId};
+use pixelplein_protocol::buren::{
+    CHAT_PAGE, MAX_BUREN, MAX_BUUR_REQUESTS, MAX_CHATS_LISTED, MAX_KEPT_PER_CHAT,
+    MAX_WAITING_PRIVATE,
+};
+use pixelplein_protocol::{
+    Buur, BuurPlace, BuurRequest, ChatSummary, PrivateMessage, ServerMsg, UserId,
+};
 use tokio::sync::mpsc;
 
 use crate::db::{Db, DbError, unix_now, user_db_id, user_id};
@@ -191,13 +196,15 @@ impl Db {
         Ok(removed > 0)
     }
 
-    /// Keeps a private message. One that is not `delivered` waits for its
-    /// receiver; `Ok(false)` when too many wait for them already.
+    /// Keeps a private message and gives back the number it is kept
+    /// under. One that is not `delivered` waits for its receiver;
+    /// `Ok(None)` when too many wait for them already. Of each
+    /// conversation only the newest [`MAX_KEPT_PER_CHAT`] are kept.
     pub async fn store_private(
         &self,
         msg: &PrivateMessage,
         delivered: bool,
-    ) -> Result<bool, DbError> {
+    ) -> Result<Option<u64>, DbError> {
         let mut tx = self.write().await?;
         if !delivered {
             let (waiting,): (i64,) = sqlx::query_as(
@@ -207,30 +214,155 @@ impl Db {
             .fetch_one(&mut *tx)
             .await?;
             if usize::try_from(waiting).unwrap_or(usize::MAX) >= MAX_WAITING_PRIVATE {
-                return Ok(false);
+                return Ok(None);
             }
         }
-        sqlx::query(
+        let (id,): (i64,) = sqlx::query_as(
             "INSERT INTO private_messages (from_id, to_id, text, sent_at, delivered) \
-             VALUES (?, ?, ?, ?, ?)",
+             VALUES (?, ?, ?, ?, ?) RETURNING id",
         )
         .bind(user_db_id(msg.from))
         .bind(user_db_id(msg.to))
         .bind(&msg.text)
         .bind(msg.sent_at)
         .bind(i64::from(delivered))
+        .fetch_one(&mut *tx)
+        .await?;
+        // Forget what falls off the end of this conversation.
+        let (a, b) = (user_db_id(msg.from), user_db_id(msg.to));
+        sqlx::query(
+            "DELETE FROM private_messages WHERE id IN ( \
+             SELECT id FROM private_messages \
+             WHERE (from_id = ? AND to_id = ?) OR (from_id = ? AND to_id = ?) \
+             ORDER BY id DESC LIMIT -1 OFFSET ?)",
+        )
+        .bind(a)
+        .bind(b)
+        .bind(b)
+        .bind(a)
+        .bind(i64::try_from(MAX_KEPT_PER_CHAT).unwrap_or(i64::MAX))
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;
-        Ok(true)
+        Ok(Some(u64::try_from(id).unwrap_or(0)))
+    }
+
+    /// A message kept as delivered did not reach its receiver after all:
+    /// it waits for them.
+    pub async fn undeliver(&self, id: u64) -> Result<(), DbError> {
+        sqlx::query("UPDATE private_messages SET delivered = 0 WHERE id = ?")
+            .bind(i64::try_from(id).unwrap_or(i64::MAX))
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    /// The conversations of `user`, newest first: with whom, the last
+    /// message and how many of theirs are not read yet.
+    pub async fn chats(&self, user: UserId) -> Result<Vec<ChatSummary>, DbError> {
+        let me = user_db_id(user);
+        #[allow(clippy::type_complexity)]
+        let rows: Vec<(i64, String, i64, i64, i64, String, i64, i64)> = sqlx::query_as(
+            "WITH pairs AS ( \
+               SELECT CASE WHEN from_id = ?1 THEN to_id ELSE from_id END AS with_id, \
+                      MAX(id) AS last_id \
+               FROM private_messages WHERE from_id = ?1 OR to_id = ?1 \
+               GROUP BY with_id ORDER BY last_id DESC LIMIT ?2) \
+             SELECT pairs.with_id, users.name, m.id, m.from_id, m.to_id, m.text, m.sent_at, \
+               (SELECT COUNT(*) FROM private_messages u \
+                WHERE u.from_id = pairs.with_id AND u.to_id = ?1 \
+                  AND u.id > COALESCE((SELECT upto FROM chat_reads \
+                       WHERE user_id = ?1 AND with_id = pairs.with_id), 0)) \
+             FROM pairs JOIN private_messages m ON m.id = pairs.last_id \
+             JOIN users ON users.id = pairs.with_id \
+             ORDER BY m.id DESC",
+        )
+        .bind(me)
+        .bind(i64::try_from(MAX_CHATS_LISTED).unwrap_or(i64::MAX))
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(
+                |(with, name, id, from, to, text, sent_at, unread)| ChatSummary {
+                    with: user_id(with),
+                    name,
+                    last: PrivateMessage {
+                        from: user_id(from),
+                        to: user_id(to),
+                        text,
+                        sent_at,
+                        id: u64::try_from(id).unwrap_or(0),
+                    },
+                    unread: u32::try_from(unread).unwrap_or(u32::MAX),
+                },
+            )
+            .collect())
+    }
+
+    /// A page of the conversation of `user` with `with`, oldest first:
+    /// the newest [`CHAT_PAGE`] before message `before`, or the newest of
+    /// all. The flag says whether older ones are kept.
+    pub async fn chat_history(
+        &self,
+        user: UserId,
+        with: UserId,
+        before: Option<u64>,
+    ) -> Result<(Vec<PrivateMessage>, bool), DbError> {
+        let (a, b) = (user_db_id(user), user_db_id(with));
+        let before = before.map_or(i64::MAX, |id| i64::try_from(id).unwrap_or(i64::MAX));
+        let page = i64::try_from(CHAT_PAGE).unwrap_or(i64::MAX);
+        let mut rows: Vec<(i64, i64, i64, String, i64)> = sqlx::query_as(
+            "SELECT id, from_id, to_id, text, sent_at FROM private_messages \
+             WHERE ((from_id = ? AND to_id = ?) OR (from_id = ? AND to_id = ?)) AND id < ? \
+             ORDER BY id DESC LIMIT ?",
+        )
+        .bind(a)
+        .bind(b)
+        .bind(b)
+        .bind(a)
+        .bind(before)
+        .bind(page + 1)
+        .fetch_all(&self.pool)
+        .await?;
+        let more = rows.len() > CHAT_PAGE;
+        rows.truncate(CHAT_PAGE);
+        rows.reverse();
+        Ok((
+            rows.into_iter()
+                .map(|(id, from, to, text, sent_at)| PrivateMessage {
+                    from: user_id(from),
+                    to: user_id(to),
+                    text,
+                    sent_at,
+                    id: u64::try_from(id).unwrap_or(0),
+                })
+                .collect(),
+            more,
+        ))
+    }
+
+    /// `user` read the messages of `with` up to message `upto`. Never
+    /// goes back.
+    pub async fn mark_read(&self, user: UserId, with: UserId, upto: u64) -> Result<(), DbError> {
+        sqlx::query(
+            "INSERT INTO chat_reads (user_id, with_id, upto) VALUES (?, ?, ?) \
+             ON CONFLICT (user_id, with_id) DO UPDATE SET upto = MAX(upto, excluded.upto)",
+        )
+        .bind(user_db_id(user))
+        .bind(user_db_id(with))
+        .bind(i64::try_from(upto).unwrap_or(i64::MAX))
+        .execute(&self.pool)
+        .await?;
+        Ok(())
     }
 
     /// Takes the messages that waited for `user`, oldest first, and marks
     /// them delivered.
     pub async fn take_waiting(&self, user: UserId) -> Result<Vec<PrivateMessage>, DbError> {
         let mut tx = self.write().await?;
-        let rows: Vec<(i64, String, i64)> = sqlx::query_as(
-            "SELECT from_id, text, sent_at FROM private_messages \
+        let rows: Vec<(i64, i64, String, i64)> = sqlx::query_as(
+            "SELECT id, from_id, text, sent_at FROM private_messages \
              WHERE to_id = ? AND delivered = 0 ORDER BY id",
         )
         .bind(user_db_id(user))
@@ -243,11 +375,12 @@ impl Db {
         tx.commit().await?;
         Ok(rows
             .into_iter()
-            .map(|(from, text, sent_at)| PrivateMessage {
+            .map(|(id, from, text, sent_at)| PrivateMessage {
                 from: user_id(from),
                 to: user,
                 text,
                 sent_at,
+                id: u64::try_from(id).unwrap_or(0),
             })
             .collect())
     }
@@ -447,8 +580,14 @@ mod tests {
                 to: noor,
                 text: format!("bericht {i}"),
                 sent_at: i,
+                id: 0,
             };
-            assert!(db.store_private(&msg, delivered).await.expect("db"));
+            assert!(
+                db.store_private(&msg, delivered)
+                    .await
+                    .expect("db")
+                    .is_some()
+            );
         }
         let waiting = db.take_waiting(noor).await.expect("db");
         let texts: Vec<&str> = waiting.iter().map(|m| m.text.as_str()).collect();
@@ -461,12 +600,110 @@ mod tests {
             to: noor,
             text: "hoi".into(),
             sent_at: 9,
+            id: 0,
         };
         for _ in 0..MAX_WAITING_PRIVATE {
-            assert!(db.store_private(&msg, false).await.expect("db"));
+            assert!(db.store_private(&msg, false).await.expect("db").is_some());
         }
-        assert!(!db.store_private(&msg, false).await.expect("db"));
-        assert!(db.store_private(&msg, true).await.expect("db"));
+        assert!(db.store_private(&msg, false).await.expect("db").is_none());
+        assert!(db.store_private(&msg, true).await.expect("db").is_some());
+    }
+
+    fn msg(from: UserId, to: UserId, text: &str) -> PrivateMessage {
+        PrivateMessage {
+            from,
+            to,
+            text: text.into(),
+            sent_at: 1,
+            id: 0,
+        }
+    }
+
+    #[tokio::test]
+    async fn conversations_are_kept_and_paged() {
+        let (db, mira, noor, sem) = two().await;
+        let mut ids = Vec::new();
+        for i in 0..(CHAT_PAGE + 5) {
+            let (from, to) = if i % 2 == 0 {
+                (mira, noor)
+            } else {
+                (noor, mira)
+            };
+            let id = db
+                .store_private(&msg(from, to, &format!("m{i}")), true)
+                .await
+                .expect("db");
+            ids.push(id.expect("kept"));
+        }
+        db.store_private(&msg(sem, mira, "hoi Mira"), false)
+            .await
+            .expect("db");
+
+        let (page, more) = db.chat_history(mira, noor, None).await.expect("db");
+        assert_eq!(page.len(), CHAT_PAGE);
+        assert!(more);
+        assert_eq!(
+            page.last().map(|m| m.text.as_str()),
+            Some(format!("m{}", CHAT_PAGE + 4).as_str())
+        );
+        assert!(page.windows(2).all(|w| w[0].id < w[1].id), "oldest first");
+        let (older, more) = db
+            .chat_history(noor, mira, Some(page[0].id))
+            .await
+            .expect("db");
+        assert_eq!(older.len(), 5);
+        assert!(!more);
+        assert_eq!(older[0].text, "m0");
+        // Sem's message is not part of it.
+        assert!(
+            page.iter()
+                .chain(&older)
+                .all(|m| m.from != sem && m.to != sem)
+        );
+
+        // Mira's conversations: Sem last, so first; Noor's odd messages unread.
+        let chats = db.chats(mira).await.expect("db");
+        assert_eq!(chats.len(), 2);
+        assert_eq!(chats[0].name, "Sem");
+        assert_eq!(chats[0].unread, 1);
+        assert_eq!(chats[1].name, "Noor");
+        assert_eq!(
+            chats[1].unread,
+            u32::try_from((CHAT_PAGE + 5) / 2).expect("small")
+        );
+        db.mark_read(mira, noor, ids[ids.len() - 2])
+            .await
+            .expect("db");
+        db.mark_read(mira, noor, ids[0]).await.expect("db"); // never goes back
+        let chats = db.chats(mira).await.expect("db");
+        assert_eq!(chats[1].unread, 0);
+        // Noor wrote nothing unread to herself.
+        assert_eq!(
+            db.chats(noor).await.expect("db")[0].unread,
+            u32::try_from((CHAT_PAGE + 5).div_ceil(2)).expect("small")
+        );
+    }
+
+    #[tokio::test]
+    async fn only_the_newest_messages_are_kept() {
+        let (db, mira, noor, _) = two().await;
+        for i in 0..(MAX_KEPT_PER_CHAT + 3) {
+            db.store_private(&msg(mira, noor, &format!("m{i}")), true)
+                .await
+                .expect("db");
+        }
+        let mut all = Vec::new();
+        let mut before = None;
+        loop {
+            let (page, more) = db.chat_history(noor, mira, before).await.expect("db");
+            before = page.first().map(|m| m.id);
+            all.splice(0..0, page);
+            if !more {
+                break;
+            }
+        }
+        assert_eq!(all.len(), MAX_KEPT_PER_CHAT);
+        assert_eq!(all[0].text, "m3");
     }
 
     #[test]

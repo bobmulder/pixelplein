@@ -15,7 +15,7 @@ use pixelplein_protocol::{Appearance, BODY_COLOURS, Eyes, GestureKind, Hat, Patt
 
 use crate::palette;
 use crate::room::{self, CurrentRoom, GestureChosen, LookChosen, MyLook};
-use crate::ui_hit::{ButtonClicked, ClickButton, PointerOnUi, Solid, UiHitPlugin};
+use crate::ui_hit::{ButtonClicked, ClickButton, Solid, UiHitPlugin};
 use pixelplein_tekst::{Tekst, tekst};
 
 /// Seconds without clicks before a new look is sent.
@@ -175,21 +175,12 @@ impl Plugin for EditorPlugin {
             .add_systems(Startup, spawn_editor)
             .add_systems(
                 Update,
-                (
-                    press_buttons,
-                    send_when_settled,
-                    show_values,
-                    colour_buttons,
-                )
+                (press_buttons, send_when_settled, show_values)
                     .chain()
                     .in_set(room::RoomSystems::Sources),
             );
     }
 }
-
-const BUTTON: Color = Color::srgb(0.27, 0.33, 0.45);
-const BUTTON_HOVER: Color = Color::srgb(0.36, 0.43, 0.57);
-const BUTTON_PRESSED: Color = Color::srgb(0.96, 0.55, 0.22);
 
 fn button(label: &str, action: EditorButton, width: f32) -> impl Bundle {
     (
@@ -203,7 +194,7 @@ fn button(label: &str, action: EditorButton, width: f32) -> impl Bundle {
             border_radius: BorderRadius::all(Val::Px(8.0)),
             ..default()
         },
-        BackgroundColor(BUTTON),
+        crate::uikit::Look::Button,
         children![(
             Text::new(label),
             TextFont::from_font_size(14.0),
@@ -236,7 +227,7 @@ fn spawn_editor(mut commands: Commands, look: Res<MyLook>) {
                         border_radius: BorderRadius::all(Val::Px(14.0)),
                         ..default()
                     },
-                    BackgroundColor(palette::PANEL),
+                    crate::uikit::Look::Panel,
                 ))
                 .with_children(|panel| {
                     for field in Field::ALL {
@@ -405,24 +396,6 @@ fn show_values(look: Res<MyLook>, mut values: Query<(&FieldValue, &mut Text)>) {
     }
     for (value, mut text) in &mut values {
         text.0 = value_name(&look.0, value.0);
-    }
-}
-
-fn colour_buttons(
-    pointer: Res<PointerOnUi>,
-    mut buttons: Query<(Entity, &mut BackgroundColor), With<EditorButton>>,
-) {
-    for (entity, mut background) in &mut buttons {
-        let colour = if pointer.pressed == Some(entity) {
-            BUTTON_PRESSED
-        } else if pointer.button == Some(entity) {
-            BUTTON_HOVER
-        } else {
-            BUTTON
-        };
-        if background.0 != colour {
-            background.0 = colour;
-        }
     }
 }
 

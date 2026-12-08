@@ -33,7 +33,7 @@ use pixelplein_tekst::Tekst;
 use crate::net::Incoming;
 use crate::palette;
 use crate::room::{self, ChatSaid, RoomSpul};
-use crate::ui_hit::{ButtonClicked, ClickButton, PointerOnUi, UiHitPlugin};
+use crate::ui_hit::{ButtonClicked, ClickButton, UiHitPlugin};
 
 /// Samples per second. Plenty for little synth sounds, and small.
 pub const SAMPLE_RATE: u32 = 22_050;
@@ -390,7 +390,7 @@ pub fn sound_for(msg: &ServerMsg, cx: &Context) -> Option<Sound> {
                 Some((Interaction::Dice, _)) => None,
                 Some((Interaction::Toggle, key)) if *state != 0 => Some(switch_on_sound(key)),
                 // A piano plays its tune instead (see [`piano_tune`]).
-                Some((Interaction::Play(_), _)) => None,
+                Some((Interaction::Play(_), "piano")) => None,
                 _ => Some(Sound::Klik),
             }
         }
@@ -412,7 +412,7 @@ pub fn sound_for(msg: &ServerMsg, cx: &Context) -> Option<Sound> {
 pub fn switch_on_sound(key: &str) -> Sound {
     match key {
         "koffiemachine" => Sound::Koffie,
-        "fornuis" => Sound::Sissen,
+        "fornuis" | "openhaard" => Sound::Sissen,
         "douche" => Sound::Douche,
         "fontein" => Sound::Klater,
         _ => Sound::Klik,
@@ -906,9 +906,9 @@ pub fn piano_tune(msg: &ServerMsg, spul: &RoomSpul) -> Option<Tune> {
         .defs
         .get(&id.0)
         .and_then(|key| crate::spul::catalogue().get(key))?;
-    let Interaction::Play(_) = def.interaction else {
+    if def.base() != "piano" {
         return None;
-    };
+    }
     Some(Tune::Piano(state.checked_sub(1)? % PIANO_TUNES))
 }
 
@@ -1013,7 +1013,7 @@ impl Plugin for GeluidPlugin {
                         chat_sounds,
                     )
                         .in_set(room::RoomSystems::Views),
-                    (press_button, show_button, colour_button),
+                    (press_button, show_button, under_status_row),
                     (play, play_tunes).after(room::RoomSystems::Overlays),
                     music.after(room::RoomSystems::Overlays),
                 ),
@@ -1164,10 +1164,6 @@ fn play(
 #[derive(Component)]
 struct SoundButton;
 
-const BUTTON: Color = Color::srgb(0.27, 0.33, 0.45);
-const BUTTON_HOVER: Color = Color::srgb(0.36, 0.43, 0.57);
-const BUTTON_PRESSED: Color = Color::srgb(0.96, 0.55, 0.22);
-
 /// The text on the button.
 pub fn button_label(on: bool) -> &'static str {
     if on {
@@ -1185,7 +1181,7 @@ fn spawn_button(mut commands: Commands, on: Res<SoundOn>) {
         crate::mobiel::Verschuif::top_right(46.0, 12.0),
         Node {
             position_type: PositionType::Absolute,
-            top: Val::Px(48.0),
+            top: Val::Px(BUTTON_TOP),
             left: Val::Px(12.0),
             width: Val::Px(104.0),
             height: Val::Px(28.0),
@@ -1194,13 +1190,45 @@ fn spawn_button(mut commands: Commands, on: Res<SoundOn>) {
             border_radius: BorderRadius::all(Val::Px(8.0)),
             ..default()
         },
-        BackgroundColor(BUTTON),
+        crate::uikit::Look::Button,
         children![(
             Text::new(button_label(on.0)),
             TextFont::from_font_size(14.0),
             TextColor(palette::PANEL_TEXT),
         )],
     ));
+}
+
+/// Where the button sits on a wide screen: under the status row, which
+/// is `row_height` logical pixels high and wraps onto more lines when its
+/// text is long.
+pub fn button_top(row_height: f32) -> f32 {
+    (STATUS_TOP + row_height + GAP).max(BUTTON_TOP)
+}
+
+const STATUS_TOP: f32 = 12.0;
+const BUTTON_TOP: f32 = 48.0;
+const GAP: f32 = 8.0;
+
+/// Keeps the button under the status row, so a long notice there never
+/// falls over it. On a compact screen the button has its own corner.
+fn under_status_row(
+    compact: Option<Res<crate::mobiel::Compact>>,
+    rows: Query<&ComputedNode, With<crate::hud::StatusRow>>,
+    mut buttons: Query<&mut Node, With<SoundButton>>,
+) {
+    if compact.is_some_and(|c| c.0) {
+        return;
+    }
+    let Some(row) = rows.iter().next() else {
+        return;
+    };
+    let top = Val::Px(button_top(row.size().y * row.inverse_scale_factor()));
+    for mut node in &mut buttons {
+        if node.top != top {
+            node.top = top;
+        }
+    }
 }
 
 fn press_button(
@@ -1237,24 +1265,6 @@ fn show_button(
             if let Ok(mut text) = texts.get_mut(*child) {
                 text.0 = button_label(on.0).to_owned();
             }
-        }
-    }
-}
-
-fn colour_button(
-    pointer: Res<PointerOnUi>,
-    mut buttons: Query<(Entity, &mut BackgroundColor), With<SoundButton>>,
-) {
-    for (entity, mut background) in &mut buttons {
-        let colour = if pointer.pressed == Some(entity) {
-            BUTTON_PRESSED
-        } else if pointer.button == Some(entity) {
-            BUTTON_HOVER
-        } else {
-            BUTTON
-        };
-        if background.0 != colour {
-            background.0 = colour;
         }
     }
 }
@@ -1465,6 +1475,16 @@ mod tests {
         assert!(!last.allow(Sound::Chat, 1.05));
         assert!(last.allow(Sound::Bericht, 1.05), "another sound may");
         assert!(last.allow(Sound::Chat, 1.2));
+    }
+
+    #[test]
+    fn the_button_stays_under_the_status_row() {
+        // One line of status: the usual place.
+        assert_eq!(button_top(28.0), 48.0);
+        // A long notice wraps onto a second line, or the Knopen go to
+        // a row of their own: the button moves down along with it.
+        assert_eq!(button_top(62.0), 82.0);
+        assert_eq!(button_top(0.0), 48.0, "nothing to show yet");
     }
 
     #[test]
