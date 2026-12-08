@@ -57,7 +57,7 @@ Met een account maak je onder **Plattegrond → Mijn plekken → Nieuwe plek** j
 
 **Ruimte**: raket, telescoop, robot, ufo, meteoriet en ruimtepak, op de Markt onder Ruimte. Dubbelklik laat de raket opstijgen, de telescoop draaien, de robot zijn armen opsteken, de ufo stralen en de meteoriet gloeien.
 
-**Ouder spul doet nu ook iets**: de tv, het bad, de wastafel, de waterkoeler, de printer, de radiator, de kerstboom, de prullenbak, de speaker en de draaitafel gaan aan en uit met dubbelklik. Het aquarium voer je, en de schildersezel toont steeds een ander schilderij.
+**Ouder spul doet nu ook iets**: de tv, het bad, de wastafel, de waterkoeler, de printer, de radiator, de kerstboom, de prullenbak, de speaker en de draaitafel gaan aan en uit met dubbelklik. Het aquarium voer je, en de schildersezel toont steeds een ander schilderij. Ook het nachtkastje (lampje), het bureau (computer), de dozen (er kijkt een kat uit), de archiefkast en het dressoir (la open), de cactus (bloeit) en de wereldbol (draait) doen iets.
 
 **Kleuren**: veel spul koop je ook in roze, groen, geel of paars. Kies een kleurrondje boven de kaarten in de Markt; elke kleur kost hetzelfde.
 
