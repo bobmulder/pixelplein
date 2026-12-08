@@ -20,6 +20,14 @@ LOS = dict(V, floor=(H('#D8D0E8'), H('#CCC4DE')), cellbg=H('#F8F5FC'))
 
 KAMP = dict(V, floor=(H('#8CC070'), H('#80B464')), cellbg=H('#F0F6E6'))
 
+FEEST = dict(V, floor=(H('#F4D8E4'), H('#ECCCDA')), cellbg=H('#FFF4F8'))
+
+TUIN = dict(V, floor=(H('#9AD07A'), H('#8CC46C')), cellbg=H('#F0F8E8'))
+
+SPORT = dict(V, floor=(H('#E8C898'), H('#DCBC8A')), cellbg=H('#FBF4EA'))
+
+RUIMTE = dict(V, floor=(H('#3A3458'), H('#332D50')), cellbg=H('#ECEAF6'))
+
 SPEEL = dict(V, floor=(H('#9AD07A'), H('#8CC46C')), cellbg=H('#F3F8E8'))
 
 cat = [
@@ -41,6 +49,18 @@ cat = [
     ('tent', tent, 2, 2, KAMP), ('kampvuur', campfire, 1, 1, KAMP),
     ('klapstoel', camp_chair, 1, 1, KAMP), ('koelbox', cool_box, 1, 1, KAMP),
     ('campinglamp', camp_lamp, 1, 1, KAMP), ('kano', canoe, 1, 2, KAMP),
+    ('taart', cake, 1, 1, FEEST), ('confettikanon', confetti_cannon, 1, 1, FEEST),
+    ('ballonnen', balloons, 1, 1, FEEST), ('buffettafel', buffet, 2, 1, FEEST),
+    ('pinata', pinata, 1, 1, FEEST), ('springkussen', bouncy_castle, 2, 2, FEEST),
+    ('barbecue', barbecue, 1, 1, TUIN), ('sproeier', sprinkler, 1, 1, TUIN),
+    ('vijver', pond, 2, 2, TUIN), ('vogelhuisje', birdhouse, 1, 1, TUIN),
+    ('kruiwagen', wheelbarrow, 1, 1, TUIN), ('tuinkabouter', gnome, 1, 1, TUIN),
+    ('basketbalpaal', hoop, 1, 1, SPORT), ('boksbal', punching_bag, 1, 1, SPORT),
+    ('hometrainer', exercise_bike, 1, 1, SPORT), ('pingpongtafel', ping_pong, 2, 1, SPORT),
+    ('voetbaldoel', goal, 2, 1, SPORT), ('halters', weights, 1, 1, SPORT),
+    ('raket', rocket, 1, 1, RUIMTE), ('telescoop', telescope, 1, 1, RUIMTE),
+    ('robot', robot, 1, 1, RUIMTE), ('ufo', ufo, 1, 1, RUIMTE),
+    ('meteoriet', meteorite, 1, 1, RUIMTE), ('ruimtepak', space_suit, 1, 1, RUIMTE),
 ]
 
 os.makedirs('ds', exist_ok=True)

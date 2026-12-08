@@ -45,8 +45,14 @@ unsafe_code = "forbid"
 unwrap_used = "warn"
 
 # Bevy compiles slowly in debug; optimize dependencies, keep our own code fast to build.
+# Volledige debuginfo maakte elke testbinary 1,5 tot 1,8 GB en het linken traag:
+# eigen code houdt regelnummers (voor backtraces), afhankelijkheden niets.
+[profile.dev]
+debug = "line-tables-only"
+
 [profile.dev.package."*"]
 opt-level = 2
+debug = false
 
 [profile.release]
 lto = "thin"
