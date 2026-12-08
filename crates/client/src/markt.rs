@@ -373,7 +373,16 @@ pub fn earn_hint() -> String {
     let day = DAY_BONUS;
     let most = PAY * PAYS_PER_DAY;
     let win = pixelplein_protocol::kleurvlak::REWARD;
-    tekst!(MeerKnopenVerdienen, day, pay = PAY, minutes, most, win)
+    let wins = pixelplein_protocol::kleurvlak::REWARDS_PER_DAY;
+    tekst!(
+        MeerKnopenVerdienen,
+        day,
+        pay = PAY,
+        minutes,
+        most,
+        win,
+        wins
+    )
 }
 
 /// The price on a card.
