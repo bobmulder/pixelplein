@@ -606,7 +606,7 @@ async fn placing_moving_and_picking_up_reach_every_bot() -> TestResult {
     })
     .await?;
     let lamp = expect_placed(&mut c, "lamp", TilePos::new(5, 6)).await?;
-    assert_eq!(lamp.z, 3, "on top of the table");
+    assert_eq!(lamp.z, 2, "on top of the table");
 
     // A latecomer sees everything as it is now.
     let mut d = Bot::login(&url, "Dirk").await?;

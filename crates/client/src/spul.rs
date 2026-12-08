@@ -1,6 +1,8 @@
-//! Drawing spul (design M7). Every item in `assets/data/spul.ron` is drawn
-//! from a few flat-shaded boxes and blobs in code, in the same pastel style
-//! as the floor: there are no image assets.
+//! Drawing spul (design M7, style "Grote koppen"). Every item in
+//! `assets/data/spul.ron` is built in code from boxes with three flat tones
+//! and one ink outline ([`crate::blok`]), in the furniture language of the
+//! design system: wood or metal, fronts a tone darker, gold knobs. There
+//! are no image assets.
 //!
 //! An item is drawn in one piece, at the depth of its front tile, so it
 //! covers whatever stands behind it. Flat items you walk over (a rug, a
@@ -13,8 +15,9 @@ use bevy::prelude::*;
 use pixelplein_protocol::{Catalogue, DICE_ROLLING, ItemDef};
 use pixelplein_world::{HALF_STEP_PIXELS, Item, TILE_HEIGHT, TILE_WIDTH, TilePos, footprint};
 
+use crate::blok::{self, Blok, blok};
 use crate::iso::{layer, tile_depth, tile_translation};
-use crate::palette::{self, darker, lighter};
+use crate::palette;
 use crate::room::{self, CurrentRoom, RoomSpul};
 use crate::shape::ShapeBuilder;
 
@@ -34,93 +37,39 @@ fn point(x: f32, y: f32, up: f32) -> Vec2 {
     Vec2::new((x - y) * HALF_W, -(x + y) * HALF_H + up)
 }
 
-/// Which side of an item a piece belongs to. Pieces on the side that faces
-/// away from the viewer are drawn first.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Side {
-    /// At the back: a backrest or a headboard.
-    Back,
-    Body,
-    /// On the front face: doors.
-    Front,
+/// A piece of an item: a box in item space, `u` along its width and `v`
+/// along its length in tiles from its first tile's corner, `h` in pixels.
+type Piece = Blok;
+
+/// The pieces of an item, in groups that each get their own outline (the
+/// things standing on a piece of furniture are a group of their own).
+type Groups = Vec<Vec<Piece>>;
+
+fn b(u: (f32, f32), v: (f32, f32), h: (f32, f32), color: Color) -> Piece {
+    blok(u, v, h, color)
 }
 
-#[derive(Clone, Copy, Debug)]
-enum Form {
-    /// A box from `u0..u1`, `v0..v1` (tiles) and `h0..h1` (half steps).
-    Block {
-        u: (f32, f32),
-        v: (f32, f32),
-        h: (f32, f32),
-    },
-    /// A round blob around `(u, v)` at height `h`, `r` tiles wide.
-    Ball { u: f32, v: f32, h: f32, r: f32 },
-    /// A flat round spot lying at height `h`, such as a pip on a dice.
-    Dot { u: f32, v: f32, h: f32, r: f32 },
-}
-
-#[derive(Clone, Copy, Debug)]
-struct Piece {
-    form: Form,
-    color: Color,
-    side: Side,
-}
-
-fn block(u: (f32, f32), v: (f32, f32), h: (f32, f32), color: Color) -> Piece {
-    Piece {
-        form: Form::Block { u, v, h },
-        color,
-        side: Side::Body,
-    }
-}
-
-fn ball(u: f32, v: f32, h: f32, r: f32, color: Color) -> Piece {
-    Piece {
-        form: Form::Ball { u, v, h, r },
-        color,
-        side: Side::Body,
-    }
-}
-
-fn dot(u: f32, v: f32, h: f32, r: f32, color: Color) -> Piece {
-    Piece {
-        form: Form::Dot { u, v, h, r },
-        color,
-        side: Side::Body,
-    }
-}
-
-fn back(mut piece: Piece) -> Piece {
-    piece.side = Side::Back;
-    piece
-}
-
-fn front(mut piece: Piece) -> Piece {
-    piece.side = Side::Front;
-    piece
-}
-
-const WOOD: Color = Color::srgb(0.851, 0.604, 0.384);
-const WOOD_LIGHT: Color = Color::srgb(0.902, 0.690, 0.478);
-const DARK: Color = Color::srgb(0.290, 0.271, 0.376);
-const CUSHION: Color = Color::srgb(0.431, 0.608, 0.902);
-const RED: Color = Color::srgb(0.878, 0.314, 0.290);
-const POT: Color = Color::srgb(0.878, 0.478, 0.310);
-const LEAF: Color = Color::srgb(0.365, 0.722, 0.416);
-const LEAF_LIGHT: Color = Color::srgb(0.486, 0.796, 0.478);
-const SHADE: Color = Color::srgb(1.000, 0.847, 0.431);
-const RUG: Color = Color::srgb(0.949, 0.608, 0.682);
-const RUG_EDGE: Color = Color::srgb(0.788, 0.388, 0.494);
-const TILE: Color = Color::srgb(0.941, 0.867, 0.706);
-const LINEN: Color = Color::srgb(0.984, 0.965, 0.925);
-const SCREEN: Color = Color::srgb(0.749, 0.878, 0.961);
-const BOARD: Color = Color::srgb(1.000, 0.976, 0.933);
+const WOOD: Color = Color::srgb(0.690, 0.478, 0.314);
+const METAL: Color = Color::srgb(0.227, 0.208, 0.314);
+const GOLD: Color = Color::srgb(0.878, 0.690, 0.251);
+const FABRIC: Color = Color::srgb(0.227, 0.416, 0.690);
+const TERRA: Color = Color::srgb(0.847, 0.353, 0.251);
+const ORANGE: Color = Color::srgb(0.941, 0.627, 0.188);
+const ROSE: Color = Color::srgb(1.0, 0.416, 0.541);
+const WHITE: Color = Color::srgb(0.965, 0.949, 0.918);
+const LINEN: Color = Color::srgb(1.0, 1.0, 1.0);
+const POT: Color = Color::srgb(0.847, 0.353, 0.251);
+const LEAF: Color = Color::srgb(0.247, 0.659, 0.353);
+const STEM: Color = Color::srgb(0.420, 0.267, 0.188);
+const SHADE_ON: Color = Color::srgb(1.0, 0.957, 0.816);
 const SHADE_OFF: Color = Color::srgb(0.788, 0.765, 0.722);
-const BULB: Color = Color::srgb(1.000, 0.965, 0.847);
-const LAMP_ON: Color = Color::srgb(1.000, 0.847, 0.431);
+const ROOM: Color = Color::srgb(0.965, 0.922, 0.847);
+const PLINTH: Color = Color::srgb(0.416, 0.353, 0.478);
 const DICE: Color = Color::srgb(0.984, 0.965, 0.925);
-const PIP: Color = Color::srgb(0.169, 0.137, 0.251);
-const SHADOW: Color = Color::srgb(0.612, 0.576, 0.690);
+const PIP: Color = blok::INK;
+const RUG: Color = Color::srgb(0.847, 0.353, 0.251);
+const RUG_EDGE: Color = Color::srgb(0.965, 0.922, 0.847);
+const TILE: Color = Color::srgb(0.941, 0.867, 0.706);
 const PLATE: Color = Color::srgb(0.353, 0.392, 0.533);
 const GLOW: Color = Color::srgb(0.498, 0.878, 0.941);
 const MAT: Color = Color::srgb(0.659, 0.459, 0.310);
@@ -130,19 +79,10 @@ fn legs(w: f32, l: f32, inset: f32, t: f32, h: f32, color: Color) -> Vec<Piece> 
     let mut legs = Vec::new();
     for u in [inset, w - inset - t] {
         for v in [inset, l - inset - t] {
-            legs.push(block((u, u + t), (v, v + t), (0.0, h), color));
+            legs.push(b((u, u + t), (v, v + t), (0.0, h), color));
         }
     }
-    // Back legs first, so the front ones cover them.
-    legs.sort_by(|a, b| depth(a).total_cmp(&depth(b)));
     legs
-}
-
-fn depth(piece: &Piece) -> f32 {
-    match piece.form {
-        Form::Block { u, v, .. } => u.0 + u.1 + v.0 + v.1,
-        Form::Ball { u, v, .. } | Form::Dot { u, v, .. } => 2.0 * (u + v),
-    }
 }
 
 /// Where the pips of a dice showing `number` are, from its centre.
@@ -163,90 +103,177 @@ fn pips(number: u8) -> &'static [(f32, f32)] {
     }
 }
 
-/// The pieces of an item showing `state`, facing `+v` (rotation 0), in
-/// drawing order.
-fn pieces(key: &str, state: u8) -> Vec<Piece> {
+/// The pieces of an item showing `state`, facing `+v` (rotation 0).
+fn pieces(key: &str, state: u8) -> Groups {
+    let w = WOOD;
     match key {
         "stoel" => {
-            let mut p = legs(1.0, 1.0, 0.18, 0.1, 0.55, darker(WOOD, 0.2));
-            p.push(block((0.15, 0.85), (0.15, 0.85), (0.55, 1.0), WOOD));
-            p.push(back(block((0.15, 0.85), (0.12, 0.24), (0.55, 3.2), WOOD)));
-            p
+            let mut p = legs(1.0, 1.0, 0.2, 0.08, 14.0, w);
+            p.push(b((0.16, 0.84), (0.16, 0.84), (14.0, 17.0), w));
+            p.push(b((0.24, 0.78), (0.26, 0.8), (17.0, 19.0), FABRIC));
+            for x in [0.16, 0.76] {
+                p.push(b((x, x + 0.08), (0.16, 0.24), (17.0, 40.0), w));
+            }
+            p.push(b((0.16, 0.84), (0.16, 0.24), (32.0, 40.0), w));
+            p.push(b((0.16, 0.84), (0.16, 0.24), (22.0, 25.0), w));
+            vec![p]
         }
-        "kruk" => vec![
-            block((0.42, 0.58), (0.42, 0.58), (0.0, 0.8), DARK),
-            block((0.22, 0.78), (0.22, 0.78), (0.8, 1.0), RED),
-        ],
+        "kruk" => vec![vec![
+            b((0.3, 0.7), (0.3, 0.7), (0.0, 2.0), METAL),
+            b((0.46, 0.54), (0.46, 0.54), (2.0, 12.0), METAL),
+            b((0.26, 0.74), (0.26, 0.74), (12.0, 16.0), TERRA),
+        ]],
         "bank" => {
-            let mut p = legs(2.0, 1.0, 0.12, 0.12, 0.55, DARK);
-            p.push(block((0.08, 1.92), (0.15, 0.85), (0.55, 1.0), CUSHION));
-            p.push(back(block(
+            let f = FABRIC;
+            let mut p = legs(2.0, 1.0, 0.12, 0.08, 4.0, w);
+            p.push(b(
                 (0.08, 1.92),
-                (0.12, 0.28),
-                (0.55, 3.0),
-                CUSHION,
-            )));
-            p
+                (0.15, 0.9),
+                (4.0, 12.0),
+                blok::shade(f, 0.08),
+            ));
+            p.push(b(
+                (0.08, 1.92),
+                (0.12, 0.36),
+                (12.0, 30.0),
+                blok::shade(f, 0.12),
+            ));
+            for i in 0..2 {
+                let c0 = 0.34 + i as f32 * 0.66;
+                p.push(b((c0, c0 + 0.62), (0.34, 0.46), (14.0, 28.0), f));
+            }
+            for i in 0..2 {
+                let c0 = 0.32 + i as f32 * 0.69;
+                p.push(b((c0, c0 + 0.66), (0.42, 0.88), (12.0, 16.0), f));
+            }
+            for a in [0.08, 1.68] {
+                p.push(b(
+                    (a, a + 0.24),
+                    (0.15, 0.9),
+                    (12.0, 21.0),
+                    blok::shade(f, 0.05),
+                ));
+            }
+            p.push(b((0.08, 1.92), (0.89, 0.91), (8.0, 10.0), ORANGE));
+            p.push(b((0.4, 0.62), (0.48, 0.58), (16.0, 25.0), ORANGE));
+            p.push(b((1.3, 1.52), (0.5, 0.6), (16.0, 24.0), ROSE));
+            vec![p]
         }
         "tafel" => {
-            let mut p = legs(2.0, 2.0, 0.15, 0.14, 2.6, darker(WOOD, 0.15));
-            p.push(block((0.05, 1.95), (0.05, 1.95), (2.6, 3.0), WOOD_LIGHT));
-            p
+            let mut p = legs(2.0, 2.0, 0.15, 0.13, 29.0, blok::shade(w, 0.05));
+            p.push(b((0.1, 1.9), (0.1, 1.9), (26.0, 29.0), blok::shade(w, 0.1)));
+            p.push(b((0.6, 1.4), (1.9, 1.92), (26.0, 29.0), ORANGE));
+            p.push(b((0.04, 1.96), (0.04, 1.96), (29.0, 32.0), w));
+            vec![p]
         }
-        "kast" => vec![
-            block((0.06, 1.94), (0.1, 0.9), (0.0, 6.0), WOOD),
-            front(block((0.12, 0.96), (0.9, 0.93), (0.4, 5.6), WOOD_LIGHT)),
-            front(block((1.04, 1.88), (0.9, 0.93), (0.4, 5.6), WOOD_LIGHT)),
-        ],
-        "plant" => vec![
-            block((0.3, 0.7), (0.3, 0.7), (0.0, 1.4), POT),
-            ball(0.5, 0.5, 2.3, 0.34, LEAF),
-            ball(0.4, 0.6, 3.0, 0.26, LEAF_LIGHT),
-            ball(0.6, 0.45, 3.5, 0.2, LEAF),
-        ],
-        "lamp" if state == 0 => vec![
-            block((0.3, 0.7), (0.3, 0.7), (0.0, 0.3), DARK),
-            block((0.46, 0.54), (0.46, 0.54), (0.3, 4.5), DARK),
-            block((0.25, 0.75), (0.25, 0.75), (4.4, 6.0), SHADE_OFF),
-        ],
-        "lamp" => vec![
-            // A pool of light on the floor, then the lamp and its bulb.
-            dot(0.5, 0.5, 0.05, 0.8, lighter(SHADE, 0.3)),
-            dot(0.5, 0.5, 0.06, 0.5, lighter(SHADE, 0.6)),
-            block((0.3, 0.7), (0.3, 0.7), (0.0, 0.3), DARK),
-            block((0.46, 0.54), (0.46, 0.54), (0.3, 4.5), DARK),
-            block((0.25, 0.75), (0.25, 0.75), (4.4, 6.0), LAMP_ON),
-            ball(0.5, 0.5, 4.15, 0.2, BULB),
-        ],
-        "dobbelsteen" if state == DICE_ROLLING => vec![
-            dot(0.5, 0.5, 0.05, 0.26, SHADOW),
-            block((0.3, 0.7), (0.3, 0.7), (1.0, 1.8), DICE),
-        ],
-        "dobbelsteen" => {
-            let mut p = vec![block((0.25, 0.75), (0.25, 0.75), (0.0, 1.0), DICE)];
-            let number = if (1..=6).contains(&state) { state } else { 1 };
-            for &(du, dv) in pips(number) {
-                p.push(dot(0.5 + du * 0.14, 0.5 + dv * 0.14, 1.0, 0.065, PIP));
+        "kast" => {
+            let mut p = legs(2.0, 1.0, 0.1, 0.08, 4.0, blok::shade(w, 0.1));
+            p.push(b((0.06, 1.94), (0.12, 0.8), (4.0, 62.0), w));
+            for a in [0.12, 1.0] {
+                p.push(b(
+                    (a, a + 0.86),
+                    (0.8, 0.82),
+                    (7.0, 59.0),
+                    blok::shade(w, 0.08),
+                ));
             }
-            p
+            for a in [0.86, 1.06] {
+                p.push(b((a, a + 0.08), (0.82, 0.85), (30.0, 36.0), GOLD));
+            }
+            p.push(b(
+                (0.04, 1.96),
+                (0.1, 0.82),
+                (62.0, 64.0),
+                blok::shade(w, 0.05),
+            ));
+            vec![p]
         }
-        "bed" => vec![
-            block((0.05, 0.95), (0.05, 1.95), (0.0, 1.4), WOOD),
-            block((0.1, 0.9), (0.2, 1.9), (1.4, 2.0), LINEN),
-            block((0.08, 0.92), (0.9, 1.92), (1.45, 2.05), CUSHION),
-            block((0.2, 0.8), (0.25, 0.65), (2.0, 2.4), LINEN),
-            back(block((0.05, 0.95), (0.02, 0.16), (0.0, 4.0), WOOD)),
-        ],
-        "wand" => vec![
-            block((0.0, 2.0), (0.4, 0.6), (0.0, 5.6), SCREEN),
-            block((0.0, 2.0), (0.4, 0.6), (5.6, 6.0), lighter(SCREEN, 0.4)),
-        ],
-        "bord" => vec![
-            block((0.45, 0.55), (0.45, 0.55), (0.0, 3.0), DARK),
-            block((0.1, 0.9), (0.42, 0.58), (2.6, 5.0), palette::ACCENT),
-            front(block((0.16, 0.84), (0.58, 0.6), (2.75, 4.85), BOARD)),
-        ],
-        // Anything new in the catalogue without a drawing: a plain box.
+        "plant" => {
+            let mut p = vec![
+                b((0.28, 0.72), (0.28, 0.72), (0.0, 14.0), POT),
+                b(
+                    (0.24, 0.76),
+                    (0.24, 0.76),
+                    (14.0, 18.0),
+                    blok::light(POT, 0.15),
+                ),
+                b((0.46, 0.54), (0.46, 0.54), (18.0, 26.0), STEM),
+            ];
+            for (dx, dy, h, k) in [
+                (0.5, 0.5, 24.0, 0),
+                (0.32, 0.55, 34.0, 1),
+                (0.62, 0.38, 35.0, 2),
+                (0.5, 0.5, 46.0, 1),
+                (0.4, 0.36, 56.0, 0),
+                (0.6, 0.6, 51.0, 2),
+            ] {
+                let c = [LEAF, blok::light(LEAF, 0.15), blok::shade(LEAF, 0.1)][k];
+                p.push(b(
+                    (dx - 0.15, dx + 0.15),
+                    (dy - 0.15, dy + 0.15),
+                    (h, h + 9.0),
+                    c,
+                ));
+            }
+            vec![p]
+        }
+        "lamp" => vec![vec![
+            b((0.32, 0.68), (0.32, 0.68), (0.0, 3.0), METAL),
+            b((0.46, 0.54), (0.46, 0.54), (3.0, 44.0), METAL),
+            b(
+                (0.24, 0.76),
+                (0.24, 0.76),
+                (44.0, 60.0),
+                if state == 0 { SHADE_OFF } else { SHADE_ON },
+            ),
+        ]],
+        "dobbelsteen" => {
+            let lift = if state == DICE_ROLLING { 10.0 } else { 0.0 };
+            vec![vec![b((0.3, 0.7), (0.3, 0.7), (lift, lift + 13.0), DICE)]]
+        }
+        "bed" => {
+            let f = Color::srgb(0.541, 0.416, 0.941);
+            let mut p = legs(1.0, 2.0, 0.05, 0.08, 6.0, w);
+            p.push(b((0.04, 0.96), (0.04, 0.12), (0.0, 30.0), w));
+            p.push(b(
+                (0.06, 0.94),
+                (0.12, 1.94),
+                (6.0, 10.0),
+                blok::shade(w, 0.1),
+            ));
+            p.push(b((0.1, 0.9), (0.14, 1.9), (10.0, 14.0), LINEN));
+            p.push(b((0.18, 0.82), (0.18, 0.5), (14.0, 18.0), WHITE));
+            p.push(b((0.08, 0.92), (0.62, 1.92), (12.0, 17.0), f));
+            p.push(b(
+                (0.08, 0.92),
+                (0.62, 0.72),
+                (17.0, 18.0),
+                blok::light(f, 0.25),
+            ));
+            p.push(b((0.04, 0.96), (1.9, 1.98), (0.0, 16.0), w));
+            vec![p]
+        }
+        "wand" => vec![vec![
+            b((0.0, 2.0), (0.4, 0.6), (0.0, 8.0), PLINTH),
+            b((0.0, 2.0), (0.42, 0.58), (8.0, 90.0), ROOM),
+            b(
+                (0.0, 2.0),
+                (0.4, 0.6),
+                (90.0, 96.0),
+                blok::light(ROOM, 0.35),
+            ),
+        ]],
+        "bord" => vec![vec![
+            b((0.3, 0.7), (0.4, 0.6), (0.0, 2.0), METAL),
+            b((0.46, 0.54), (0.46, 0.54), (2.0, 46.0), METAL),
+            b((0.08, 0.92), (0.44, 0.52), (44.0, 78.0), METAL),
+            b((0.12, 0.88), (0.52, 0.53), (46.0, 76.0), LINEN),
+            b((0.2, 0.6), (0.53, 0.54), (66.0, 70.0), palette::ACCENT),
+            b((0.2, 0.75), (0.53, 0.54), (58.0, 61.0), FABRIC),
+            b((0.2, 0.5), (0.53, 0.54), (51.0, 54.0), LEAF),
+        ]],
+        // Anything new in the catalogue without a drawing: no pieces, and
+        // `item_shape` draws a plain box.
         _ => Vec::new(),
     }
 }
@@ -263,118 +290,40 @@ fn turn(u: f32, v: f32, w: f32, l: f32, rot: u8) -> (f32, f32) {
     (x - 0.5, y - 0.5)
 }
 
-/// The silhouette of a box, pushed one pixel outwards on every side, for
-/// its coloured outline.
-fn outline_hexagon(corners: [Vec2; 6]) -> [Vec2; 6] {
-    let centre = corners.iter().copied().sum::<Vec2>() / 6.0;
-    corners.map(|p| {
-        let dx = if p.x > centre.x + 0.5 {
-            1.0
-        } else if p.x < centre.x - 0.5 {
-            -1.0
-        } else {
-            0.0
-        };
-        let dy = if p.y < centre.y { -1.0 } else { 1.0 };
-        p + Vec2::new(dx, dy)
-    })
-}
-
-/// A box from `x0..x1`, `y0..y1` (tiles) and `h0..h1` (pixels): a
-/// one-pixel coloured outline, its two front faces (left lighter than
-/// right: light comes from the top left), its top and a light rim along the
-/// top's front edges.
-fn iso_box(shape: &mut ShapeBuilder, x: (f32, f32), y: (f32, f32), h: (f32, f32), color: Color) {
-    let (x0, x1, y0, y1, h0, h1) = (x.0, x.1, y.0, y.1, h.0, h.1);
-    shape.polygon(
-        &outline_hexagon([
-            point(x0, y1, h0),
-            point(x1, y1, h0),
-            point(x1, y0, h0),
-            point(x1, y0, h1),
-            point(x0, y0, h1),
-            point(x0, y1, h1),
-        ]),
-        palette::outline(color),
-    );
-    if h1 > h0 {
-        shape.quad(
-            point(x0, y1, h0),
-            point(x1, y1, h0),
-            point(x1, y1, h1),
-            point(x0, y1, h1),
-            darker(color, 0.2),
-        );
-        shape.quad(
-            point(x1, y0, h0),
-            point(x1, y1, h0),
-            point(x1, y1, h1),
-            point(x1, y0, h1),
-            darker(color, 0.38),
-        );
-    }
-    shape.quad(
-        point(x0, y0, h1),
-        point(x1, y0, h1),
-        point(x1, y1, h1),
-        point(x0, y1, h1),
-        color,
-    );
-    let rim = lighter(color, 0.45);
-    let down = Vec2::new(0.0, -1.0);
-    shape.line(point(x0, y1, h1), point(x1, y1, h1), down, rim);
-    if h1 - h0 > 2.0 {
-        shape.line(
-            point(x1, y1, h1) + down,
-            point(x1, y1, h0 + 1.0),
-            Vec2::new(-1.0, 0.0),
-            lighter(darker(color, 0.2), 0.25),
-        );
-    }
-}
-
 /// The mesh of an item of kind `def` showing `state`, turned to `rot`,
 /// around the centre of its first tile at the height it stands on.
 pub fn item_shape(def: &ItemDef, rot: u8, state: u8) -> ShapeBuilder {
     let (w, l) = (f32::from(def.width), f32::from(def.length));
-    let mut list = pieces(&def.key, state);
-    if list.is_empty() {
-        let top = f32::from(def.height.max(1));
-        list.push(block((0.1, w - 0.1), (0.1, l - 0.1), (0.0, top), WOOD));
+    let mut groups = pieces(&def.key, state);
+    if groups.is_empty() {
+        let top = f32::from(def.height.max(1)) * STEP;
+        groups.push(vec![b((0.1, w - 0.1), (0.1, l - 0.1), (0.0, top), WOOD)]);
     }
-    // The back is behind for rotations 0 and 6, in front for 2 and 4.
-    let order = if matches!(rot, 2 | 4) {
-        [Side::Front, Side::Body, Side::Back]
-    } else {
-        [Side::Back, Side::Body, Side::Front]
-    };
     let mut shape = ShapeBuilder::new();
-    for side in order {
-        for piece in list.iter().filter(|p| p.side == side) {
-            match piece.form {
-                Form::Block { u, v, h } => {
-                    let (ax, ay) = turn(u.0, v.0, w, l, rot);
-                    let (bx, by) = turn(u.1, v.1, w, l, rot);
-                    iso_box(
-                        &mut shape,
-                        (ax.min(bx), ax.max(bx)),
-                        (ay.min(by), ay.max(by)),
-                        (h.0 * STEP, h.1 * STEP),
-                        piece.color,
-                    );
-                }
-                Form::Ball { u, v, h, r } => {
-                    let (x, y) = turn(u, v, w, l, rot);
-                    let centre = point(x, y, h * STEP);
-                    let radius = r * HALF_W;
-                    shape.marble(centre, radius, radius * 0.85, piece.color);
-                }
-                Form::Dot { u, v, h, r } => {
-                    let (x, y) = turn(u, v, w, l, rot);
-                    let radius = r * HALF_W;
-                    shape.ellipse(point(x, y, h * STEP), radius, radius * 0.5, piece.color);
-                }
-            }
+    for group in &groups {
+        let turned: Vec<Blok> = group
+            .iter()
+            .map(|p| {
+                let (ax, ay) = turn(p.x.0, p.y.0, w, l, rot);
+                let (bx, by) = turn(p.x.1, p.y.1, w, l, rot);
+                blok((ax, bx), (ay, by), p.h, p.color)
+            })
+            .collect();
+        blok::draw(&mut shape, &turned);
+    }
+    if def.key == "dobbelsteen" && state != DICE_ROLLING {
+        // Pips on the top face, two by one pixels each.
+        let number = if (1..=6).contains(&state) { state } else { 1 };
+        for &(du, dv) in pips(number) {
+            let (x, y) = turn(0.5 + du * 0.12, 0.5 + dv * 0.12, w, l, rot);
+            let at = point(x, y, 13.0).round();
+            shape.quad(
+                at + Vec2::new(-1.0, 0.0),
+                at + Vec2::new(1.0, 0.0),
+                at + Vec2::new(1.0, 1.0),
+                at + Vec2::new(-1.0, 1.0),
+                PIP,
+            );
         }
     }
     shape
@@ -416,15 +365,15 @@ pub fn flat_tile_shape(def: &ItemDef, w: i16, l: i16, dx: i16, dy: i16) -> Shape
             }
         }
     } else if def.key == "teleportplaat" {
-        let centre = point(0.0, 0.0, up);
+        // Flat squares, one inside the other: no rings, no glow lines.
         shape.polygon(&corners(0.04), PLATE);
-        shape.ellipse(centre, HALF_W * 0.8, HALF_H * 0.8, darker(GLOW, 0.3));
-        shape.ellipse(centre, HALF_W * 0.6, HALF_H * 0.6, GLOW);
-        shape.ellipse(centre, HALF_W * 0.3, HALF_H * 0.3, lighter(GLOW, 0.6));
+        shape.polygon(&corners(0.14), blok::shade(GLOW, 0.34));
+        shape.polygon(&corners(0.22), GLOW);
+        shape.polygon(&corners(0.34), blok::light(GLOW, 0.5));
     } else if def.key == "deurmat" {
-        shape.polygon(&corners(0.06), darker(MAT, 0.2));
+        shape.polygon(&corners(0.06), blok::shade(MAT, 0.34));
         shape.polygon(&corners(0.12), MAT);
-        // Bristle stripes across the mat.
+        // Bristle stripes across the mat, a flat tone darker.
         for i in 0..3 {
             let y = -0.28 + 0.22 * i as f32;
             shape.quad(
@@ -432,13 +381,24 @@ pub fn flat_tile_shape(def: &ItemDef, w: i16, l: i16, dx: i16, dy: i16) -> Shape
                 point(0.3, y, up),
                 point(0.3, y + 0.1, up),
                 point(-0.3, y + 0.1, up),
-                lighter(MAT, 0.3),
+                blok::shade(MAT, 0.2),
             );
         }
     } else {
-        shape.polygon(&corners(0.02), darker(TILE, 0.15));
-        shape.polygon(&corners(0.08), TILE);
-        shape.polygon(&corners(0.3), lighter(TILE, 0.4));
+        // A tile of two by two flat squares, like the floors.
+        let dark = blok::shade(TILE, 0.12);
+        for (i, (x0, y0)) in [(-0.5, -0.5), (0.0, -0.5), (-0.5, 0.0), (0.0, 0.0)]
+            .into_iter()
+            .enumerate()
+        {
+            shape.quad(
+                point(x0, y0, up),
+                point(x0 + 0.5, y0, up),
+                point(x0 + 0.5, y0 + 0.5, up),
+                point(x0, y0 + 0.5, up),
+                if i == 0 || i == 3 { TILE } else { dark },
+            );
+        }
     }
     shape
 }
@@ -575,7 +535,7 @@ mod tests {
                 assert!(shape.triangle_count() >= 2, "{}", def.key);
             } else {
                 assert!(
-                    !pieces(&def.key, 0).is_empty(),
+                    pieces(&def.key, 0).iter().any(|g| !g.is_empty()),
                     "{} has no drawing",
                     def.key
                 );
@@ -599,16 +559,14 @@ mod tests {
             let (w, l) = (f32::from(def.width), f32::from(def.length));
             for rot in [0u8, 2, 4, 6] {
                 let (fw, fl) = if rot % 4 == 2 { (l, w) } else { (w, l) };
-                for piece in pieces(&def.key, 0) {
-                    if let Form::Block { u, v, .. } = piece.form {
-                        for (pu, pv) in [(u.0, v.0), (u.1, v.1)] {
-                            let (x, y) = turn(pu, pv, w, l, rot);
-                            assert!(
-                                (-0.5..=fw - 0.5).contains(&x) && (-0.5..=fl - 0.5).contains(&y),
-                                "{} rot {rot}: ({x}, {y})",
-                                def.key
-                            );
-                        }
+                for piece in pieces(&def.key, 0).into_iter().flatten() {
+                    for (pu, pv) in [(piece.x.0, piece.y.0), (piece.x.1, piece.y.1)] {
+                        let (x, y) = turn(pu, pv, w, l, rot);
+                        assert!(
+                            (-0.5..=fw - 0.5).contains(&x) && (-0.5..=fl - 0.5).contains(&y),
+                            "{} rot {rot}: ({x}, {y})",
+                            def.key
+                        );
                     }
                 }
             }
@@ -617,12 +575,15 @@ mod tests {
 
     #[test]
     fn the_lamp_and_the_dice_show_their_state() {
-        let lamp = catalogue().get("lamp").expect("lamp");
-        assert_ne!(
-            item_shape(lamp, 0, 0).triangle_count(),
-            item_shape(lamp, 0, 1).triangle_count(),
-            "on looks different from off"
-        );
+        // The shade of a lamp that is on has another colour.
+        let colours = |state| {
+            pieces("lamp", state)
+                .into_iter()
+                .flatten()
+                .map(|p| format!("{:?}", p.color))
+                .collect::<Vec<_>>()
+        };
+        assert_ne!(colours(0), colours(1), "on looks different from off");
         let dice = catalogue().get("dobbelsteen").expect("dice");
         let counts: Vec<usize> = (1..=6)
             .map(|n| item_shape(dice, 0, n).triangle_count())

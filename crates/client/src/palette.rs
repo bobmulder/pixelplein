@@ -112,11 +112,11 @@ pub const SHADOW: Color = Color::srgba(0.231, 0.184, 0.361, 0.28);
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FloorColours {
     pub top: Color,
-    /// Every other tile, a touch darker, for a soft chequerboard.
+    /// Every other square of the two by two per tile, a touch darker.
     pub checker: Color,
-    /// The one-pixel seam along a tile's two front edges.
+    /// Not drawn in the style "Grote koppen"; kept for older callers.
     pub grid: Color,
-    /// The one-pixel light rim along a tile's two back edges.
+    /// Not drawn in the style "Grote koppen"; kept for older callers.
     pub highlight: Color,
     pub side_left: Color,
     pub side_right: Color,
@@ -129,14 +129,14 @@ pub struct FloorColours {
 pub struct WallColours {
     pub left: Color,
     pub right: Color,
-    /// The cap along the top.
+    /// The light cap along the top of the left side.
     pub top: Color,
-    /// The line above the cap.
+    /// The cap along the top of the right side, a shade darker.
     pub edge: Color,
     /// The baseboard along the floor, per side.
     pub plinth_left: Color,
     pub plinth_right: Color,
-    /// The vertical seam at every tile, per side.
+    /// The flat panel on every tile of wall, per side.
     pub seam_left: Color,
     pub seam_right: Color,
 }
@@ -177,12 +177,12 @@ pub fn floor_colours(index: u8) -> FloorColours {
     let top = FLOOR_TOPS.get(usize::from(index)).copied().unwrap_or(FLOOR);
     FloorColours {
         top,
-        checker: darker(top, 0.05),
+        checker: darker(top, 0.06),
         grid: darker(top, 0.16),
         highlight: lighter(top, 0.55),
-        side_left: darker(top, 0.25),
-        side_right: darker(top, 0.42),
-        edge: darker(top, 0.65),
+        side_left: crate::blok::shade(top, 0.25),
+        side_right: crate::blok::shade(top, 0.42),
+        edge: crate::blok::shade(top, 0.65),
     }
 }
 
@@ -192,15 +192,19 @@ pub fn wall_colours(index: u8) -> WallColours {
         .get(usize::from(index))
         .copied()
         .unwrap_or(WALL_LEFT);
+    let shade = crate::blok::shade;
+    let right = shade(left, 0.12);
+    let top = crate::blok::light(left, 0.35);
+    let plinth = shade(left, 0.35);
     WallColours {
         left,
-        right: darker(left, 0.12),
-        top: lighter(left, 0.55),
-        edge: darker(left, 0.55),
-        plinth_left: darker(left, 0.3),
-        plinth_right: darker(left, 0.42),
-        seam_left: darker(left, 0.07),
-        seam_right: darker(left, 0.18),
+        right,
+        top,
+        edge: shade(top, 0.12),
+        plinth_left: plinth,
+        plinth_right: shade(plinth, 0.12),
+        seam_left: shade(left, 0.07),
+        seam_right: shade(right, 0.07),
     }
 }
 

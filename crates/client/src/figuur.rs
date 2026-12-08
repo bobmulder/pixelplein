@@ -435,15 +435,13 @@ pub fn figure_shape(outfit: &Outfit, frame: Frame) -> ShapeBuilder {
             cb(-2.0, 2.0, -2.0, 2.0, top + 5.0, top + 9.0, WHITE);
         }
         Hat::Crown => {
-            cb(
-                -hw - 0.5,
-                hw + 0.5,
-                -hy - 0.5,
-                hy + 0.5,
-                top - 1.0,
-                top + 3.0,
-                c,
-            );
+            // A ring around the top of the head, open so the hair shows:
+            // the two walls at the back first, then the two at the front.
+            let (x0, x1, y0, y1, t) = (-hw - 0.5, hw + 0.5, -hy - 0.5, hy + 0.5, 1.5);
+            cb(x0, x1, y0, y0 + t, top - 1.0, top + 3.0, c);
+            cb(x0, x0 + t, y0, y1, top - 1.0, top + 3.0, c);
+            cb(x1 - t, x1, y0, y1, top - 1.0, top + 3.0, c);
+            cb(x0, x1, y1 - t, y1, top - 1.0, top + 3.0, c);
             for a in [-hw - 0.5, hw - 2.5] {
                 for b in [-hy - 0.5, hy - 2.5] {
                     cb(a, a + 3.0, b, b + 3.0, top + 3.0, top + 6.0, c);
