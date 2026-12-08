@@ -1,6 +1,6 @@
 # Pixelplein — featurelijst
 
-*Bijgewerkt 8 december 2026 · gecontroleerd tegen `main` op commit `d6b1cfd`*
+*Bijgewerkt 8 december 2026 · gecontroleerd tegen `main` op commit `ace448e`*
 
 Wat je kunt testen, wat in aanbouw is en wat gewenst is, staat ook op de [overzichtspagina](https://claude.ai/artifact/C4a7VYvW59DFqw68AmPjum), die bij elke merge wordt bijgewerkt.
 
