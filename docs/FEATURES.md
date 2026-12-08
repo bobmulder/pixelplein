@@ -107,7 +107,7 @@ Dingen die het ontwerp noemt of die bij een gebouwde feature horen, maar die nog
 |---|---|---|---|
 | 🟡 | Teksten in één tabel, Engels | Wordt gebouwd. Het ontwerp (2.1) wil alle teksten in één tabel zodat Engels kan. Nu staan ze verspreid in de code. | M |
 | 🟡 | Geluid | Wordt gebouwd. Ontwerp 2.2 noemt zelfgemaakte synthgeluiden als optie. Er is nog geen geluid. | M |
-| 🟡 | Bediening op telefoon en tablet | Wordt gebouwd. Niet gebouwd en niet getest: tikken, knijpen om te zoomen, toetsenbord op het scherm, panelen op een klein scherm. | M |
+| 🟡 | Bediening op telefoon en tablet | Wordt gebouwd: tikken, knijpen om te zoomen, toetsenbord op het scherm, panelen op een klein scherm. | M |
 | ⬜ | Knopengeschiedenis in beeld | De server houdt elke mutatie bij (`transactions`), de speler ziet die niet. | S |
 | ⬜ | Postgres | Het ontwerp houdt Postgres open voor later; nu alleen SQLite. Nodig zodra één server niet meer genoeg is. | M |
 | ⬜ | CI die vanzelf draait | De workflow start alleen met de hand, om minuten te sparen. Een lichte variant (fmt, clippy, tests zonder trunk) op elke PR zou fouten vroeger vangen. | S |
