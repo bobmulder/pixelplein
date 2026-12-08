@@ -282,6 +282,13 @@ fn client_samples() -> Vec<(&'static str, ClientMsg)> {
         ),
         ("list_reports", ClientMsg::ListReports),
         ("handle_report", ClientMsg::HandleReport { id: 3 }),
+        ("kaartje", ClientMsg::Kaartje { user: UserId(12) }),
+        (
+            "set_zin",
+            ClientMsg::SetZin {
+                zin: "Altijd in voor Kleurvlak".into(),
+            },
+        ),
     ]
 }
 
@@ -763,6 +770,18 @@ fn server_samples() -> Vec<(&'static str, ServerMsg)> {
             },
         ),
         (
+            "kaartje",
+            ServerMsg::Kaartje {
+                kaartje: Kaartje {
+                    user: UserId(12),
+                    name: "Mira".into(),
+                    zin: "Altijd in voor Kleurvlak".into(),
+                    since: 1_700_000_000,
+                    plekken: 2,
+                },
+            },
+        ),
+        (
             "ruil_done",
             ServerMsg::RuilDone {
                 gave: vec![ItemId(40)],
@@ -822,6 +841,8 @@ fn client_kind(msg: &ClientMsg) -> &'static str {
         ClientMsg::GlobalBan { .. } => "global_ban",
         ClientMsg::ListReports => "list_reports",
         ClientMsg::HandleReport { .. } => "handle_report",
+        ClientMsg::Kaartje { .. } => "kaartje",
+        ClientMsg::SetZin { .. } => "set_zin",
         ClientMsg::Ping { .. } => "ping",
     }
 }
@@ -869,6 +890,8 @@ const CLIENT_KINDS: &[&str] = &[
     "global_ban",
     "list_reports",
     "handle_report",
+    "kaartje",
+    "set_zin",
     "ping",
 ];
 
@@ -913,6 +936,7 @@ fn server_kind(msg: &ServerMsg) -> &'static str {
         ServerMsg::Notice { .. } => "notice",
         ServerMsg::RoomBans { .. } => "room_bans",
         ServerMsg::Reports { .. } => "reports",
+        ServerMsg::Kaartje { .. } => "kaartje",
         ServerMsg::Error { .. } => "error",
         ServerMsg::Pong { .. } => "pong",
     }
@@ -957,6 +981,7 @@ const SERVER_KINDS: &[&str] = &[
     "notice",
     "room_bans",
     "reports",
+    "kaartje",
     "error",
     "pong",
 ];

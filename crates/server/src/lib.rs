@@ -19,6 +19,7 @@ pub mod buren;
 pub mod db;
 pub mod filter;
 pub mod ip;
+pub mod kaartje;
 pub mod kleurvlak;
 pub mod knopen;
 pub mod limits;
