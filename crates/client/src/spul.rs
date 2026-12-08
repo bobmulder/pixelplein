@@ -535,9 +535,9 @@ fn ds_move(key: &str, state: u8, group: usize, p: spul_ds::DsPiece) -> spul_ds::
         // A telescope turned to another bit of sky.
         ("telescoop", _, 1) => {
             let (du, dv) = match state {
-                1 => (-0.12, 0.0),
-                2 => (0.12, 0.0),
-                _ => (0.0, -0.1),
+                1 => (-0.05, 0.0),
+                2 => (0.05, 0.0),
+                _ => (0.0, -0.05),
             };
             (u0 + du, u1 + du, v0 + dv, v1 + dv, h0, h1, rgb)
         }
