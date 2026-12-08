@@ -12,7 +12,10 @@
 //! | [`avatar::AvatarPlugin`] | Avatars with name labels, gliding from tile to tile. |
 //! | [`camera::CameraPlugin`] | Drag to pan, scroll to zoom. |
 //! | [`input::InputPlugin`] | Cursor to tile, clicks on tiles. |
+//! | [`touch::TouchPlugin`] | Tap, drag and pinch on a touch screen. |
+//! | [`toetsenbord::ToetsenbordPlugin`] | The on-screen keyboard of a phone (browser only). |
 //! | [`chat::ChatPlugin`] | Chat bar and balloons. |
+//! | [`mobiel::MobielPlugin`] | The layout on a phone: nothing on top of each other. |
 //! | [`hud::HudPlugin`] | Status line: connection, plek, who is there. |
 //! | [`editor::EditorPlugin`] | The look editor and gesture buttons. |
 //! | [`spul::SpulPlugin`] | Spul, drawn from boxes and blobs in code. |
@@ -45,6 +48,7 @@ pub mod input;
 pub mod iso;
 pub mod kleurvlak;
 pub mod markt;
+pub mod mobiel;
 pub mod moderatie;
 pub mod net;
 pub mod offline;
@@ -56,6 +60,8 @@ pub mod ruil;
 pub mod shape;
 pub mod spul;
 pub mod storage;
+pub mod toetsenbord;
+pub mod touch;
 pub mod ui_hit;
 
 use net::NetConfig;
@@ -157,12 +163,15 @@ impl Plugin for PixelpleinPlugin {
             .insert_resource(room::MyLook(look))
             .add_plugins((
                 input::InputPlugin,
+                touch::TouchPlugin,
+                toetsenbord::ToetsenbordPlugin,
                 camera::CameraPlugin,
                 render::IsoRenderPlugin,
                 avatar::AvatarPlugin,
                 chat::ChatPlugin,
                 chat::ChatBarPlugin,
                 hud::HudPlugin,
+                mobiel::MobielPlugin,
                 editor::EditorPlugin,
                 spul::SpulPlugin,
                 build::BuildPlugin,
