@@ -170,7 +170,7 @@ crate::teksten! {
     LogInVoorKnopen: "Log in voor Knopen",
     GekochtVoorZitRugzak: "{name} gekocht voor {price} Knopen! Het zit in je rugzak.",
     NogKnopenTeWeinig: "Daarvoor heb je nog {missing} Knopen te weinig. Kom morgen terug of blijf wat langer: dan verdien je er meer.",
-    MeerKnopenVerdienen: "Meer Knopen: {day} per dag dat je langskomt, {pay} per {minutes} minuten in een plek (tot {most} per dag) en {win} als je team Kleurvlak wint.",
+    MeerKnopenVerdienen: "Meer Knopen: {day} per dag dat je langskomt, {pay} per {minutes} minuten in een plek (tot {most} per dag) en {win} als je team Kleurvlak wint (tot {wins} keer per dag).",
     SaldoKnopen: "{knopen} Knopen",
     EenKnoop: "1 Knoop",
     BedanktBezoekKnopenErbij: "Bedankt voor je bezoek: {pay} Knopen erbij! Je hebt er nu {knopen}.",
@@ -371,6 +371,9 @@ crate::teksten! {
     ZoHoogStapelen: "Zo hoog kun je niet stapelen.",
     StaatIetsBovenop: "Er staat nog iets bovenop.",
     SpulBestaat: "Dat spul bestaat niet.",
+    AlleenAanMuur: "Dat hangt alleen aan een muur.",
+    DaarHangtAl: "Daar hangt al iets.",
+    Kleur: "Kleur:",
 
     // ── Redenen om te melden
     Schelden: "Schelden",
@@ -394,6 +397,7 @@ crate::teksten! {
     ZijnMinstensTweeSpelers: "Er zijn minstens twee spelers nodig.",
     SpelAlBegonnen: "Het spel is al begonnen.",
     WachtEvenVolgendeSpel: "Wacht even, het volgende spel kan zo beginnen.",
+    KleurvlakGenoegVandaag: "Gewonnen! Je kreeg vandaag al {most} keer Knopen voor Kleurvlak; morgen weer.",
 
     // ── Weggooien (server)
     PlekBestaatMeer: "Die plek bestaat niet (meer).",

@@ -8,7 +8,7 @@ use bevy::prelude::*;
 use std::collections::BTreeMap;
 
 use pixelplein_protocol::{
-    Appearance, GestureKind, Interaction, ItemDef, ItemState, RoomInfo, RugzakItem,
+    Appearance, Direction, GestureKind, Interaction, ItemDef, ItemState, RoomInfo, RugzakItem,
 };
 use pixelplein_world::{Furniture, Height, Item, RoomLayout, TilePos};
 
@@ -114,10 +114,18 @@ impl RoomSpul {
     }
 
     /// The item on top at `tile` and what using it does, if anything.
+    /// A wall item above the tile counts when what stands there does
+    /// nothing.
     pub fn usable_at(&self, tile: TilePos) -> Option<(u64, &'static ItemDef)> {
-        let (id, _) = self.furniture.top_at(tile, None)?;
-        let def = crate::spul::catalogue().get(self.defs.get(&id)?)?;
-        (def.interaction != Interaction::None).then_some((id, def))
+        let usable = |id: u64| {
+            let def = crate::spul::catalogue().get(self.defs.get(&id)?)?;
+            (def.interaction != Interaction::None).then_some((id, def))
+        };
+        let standing = self.furniture.top_at(tile, None).map(|(id, _)| id);
+        let hanging = self.furniture.wall_at(tile, None).map(|(id, _)| id);
+        standing
+            .and_then(usable)
+            .or_else(|| hanging.and_then(usable))
     }
 
     /// The spul of a snapshot.
@@ -251,6 +259,8 @@ pub struct AvatarAppeared {
     pub appearance: Appearance,
     /// A lasting gesture (sitting, dancing) it is making.
     pub gesture: Option<GestureKind>,
+    /// The way it looks.
+    pub dir: Direction,
 }
 
 /// An avatar changed how it looks.

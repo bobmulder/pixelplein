@@ -8,16 +8,59 @@ from PIL import Image, ImageOps
 SKIN=[hx(c) for c in ['#FCE0C4','#F2C29A','#D89A68','#B07448','#83522F','#5A3722']]
 PROP=dict(leg=9,tor=12,head=19,tw=6.5,lw=4,aw=3,arm=9,es=3.5,hwid=10,nose=True)
 
+R2=2**0.5
+
+def flat_must(j,i,jn,inn):
+    """Whether box j (the jn-th made) has to be drawn before box i (the inn-th) in a flat
+    view. Boxes are (lat0,lat1,dep0,dep1,h0,h1,c) in pixels; dep grows towards the viewer."""
+    E=1e-3
+    if j[5]<=i[4]+E: return True          # wholly below
+    if i[5]<=j[4]+E: return False
+    if j[3]<=i[2]+E: return True          # wholly behind
+    if i[3]<=j[2]+E: return False
+    if j[1]<=i[0]+E or i[1]<=j[0]+E: return False   # side by side: they do not overlap
+    if abs(j[3]-i[3])<=0.5: return jn<inn            # one on the other: in the order made
+    return j[3]<i[3]                      # stuck into each other: the front further back first
+
+def flat_order(bs):
+    left=list(enumerate(bs)); out=[]
+    while left:
+        n=next((i for i in range(len(left)) if not any(j!=i and flat_must(left[j][1],left[i][1],left[j][0],left[i][0]) for j in range(len(left)))),0)
+        out.append(left.pop(n)[1])
+    return out
+
+def flat_point(o,lat,dep,up,k=1.0):
+    """Flat views: the figure turned 45 degrees, so one side faces the viewer.
+    lat and dep in pixels of the figure; a pixel sideways is sqrt(2) wide on screen."""
+    return (round(o[0]+lat*k*R2), round(o[1]+dep*k*R2/2-up))
+
+def flat_cube(L,o,b,V,k):
+    a0,a1,d0,d1,h0,h1,c=b; t,l,r=tones(c,V); tf=lambda col:(lambda *a:col)
+    F=lambda a,d,h: flat_point(o,a,d,h,k)
+    if h1>h0: L.face(F(a0,d1,h0),sub(F(a1,d1,h0),F(a0,d1,h0)),(0,-(F(a0,d1,h0)[1]-F(a0,d1,h1)[1])),tf(l))
+    L.face(F(a0,d0,h1),sub(F(a1,d0,h1),F(a0,d0,h1)),sub(F(a0,d1,h1),F(a0,d0,h1)),tf(t))
+
 def figure(cv,fx,fy,V,look):
+    """look['view']: 'schuin' (default, facing the lower left), 'voor' (facing the
+    viewer; with back: facing away) or 'zij' (in profile, facing left)."""
     o=(fx,fy); L=Layer(cv.w,cv.h); A=V['prop']; k=A.get('k',1.0)
     back=look.get('back',False); st=look.get('step',0)
+    view=look.get('view','schuin'); flat=view!='schuin'; zij=view=='zij'; voor=view=='voor'
+    if zij: back=False
     shadow(cv,fx,fy,13*k,5*k,V)
     q=lambda v: v*S*k
     # y helper: in back view the front of the body (+y) is turned away
     Y=lambda a,b: (q(-b),q(-a)) if back else (q(a),q(b))
+    bx=[]
+    def cb(x0,x1,ya,yb,h0,h1,c):
+        if not flat: y0,y1=Y(ya,yb); cube(L,o,q(x0),q(x1),y0,y1,h0,h1,c,V); return
+        x0,x1=min(x0,x1),max(x0,x1); ya,yb=min(ya,yb),max(ya,yb); h0,h1=min(h0,h1),max(h0,h1)
+        if back: ya,yb=-yb,-ya
+        bx.append((x0,x1,ya,yb,h0/k,h1/k,c) if voor else (-yb,-ya,x0,x1,h0/k,h1/k,c))
+    def draw_flat():
+        for b in flat_order(bx): flat_cube(L,o,(b[0],b[1],b[2],b[3],b[4]*k,b[5]*k,b[6]),V,k)
     leg=A['leg']*k; tor=A['tor']*k; hd=A['head']*k; lw=A.get('lw',4); aw=A.get('aw',3); tw=A.get('tw',7); hw=A.get('hwid',hd/2/k); hy=hd/2/k
     sh=look.get('shoes',hx('#3A3550')); pa=look['bottom']; tp=look['top']; sk=look['skin']
-    def cb(x0,x1,ya,yb,h0,h1,c): y0,y1=Y(ya,yb); cube(L,o,q(x0),q(x1),y0,y1,h0,h1,c,V)
     for sx in (-1,1):
         x0=-0.5-lw if sx<0 else 0.5; dy=st*sx*2.5
         cb(x0,x0+lw,-3+dy,3+dy,3*k,leg,pa)
@@ -47,16 +90,18 @@ def figure(cv,fx,fy,V,look):
     cb(-hw,hw,-hy,hy,h0,h0+hd,sk)
     hr=look.get('hair'); hc=look.get('haircol',sk)
     if hr is not None:
-        if back: cb(-hw-0.5,hw+0.5,-hy+1,hy+0.5,h0+hd*0.3,h0+hd-1.5*k,hc)       # back of head is all hair
+        if back: cb(-hw-0.5,hw+0.5,-hy-0.5 if flat else -hy+1,hy+0.5,h0+hd*0.3,h0+hd-1.5*k,hc)       # back of head is all hair
         else: cb(-hw-0.5,hw+0.5,-hy-0.5,hy-4,h0+hd*0.35,h0+hd-1.5*k,hc)
         cb(-hw-0.5,hw+0.5,-hy-0.5,hy+0.5,h0+hd-1.5*k,h0+hd+2*k,hc)
+        if voor and not back:   # seen from the front: hair down the sides of the face
+            for a in (-hw-0.5,hw-1.5): cb(a,a+2,-hy-0.5,hy+0.5,h0+hd*0.5,h0+hd-1.5*k,hc)
         if hr=='pony' and not back: cb(-hw-0.5,hw+0.5,hy-3,hy+0.6,h0+hd-5*k,h0+hd+2*k,hc)
-        if hr=='zij' and not back: cb(-hw-0.5,hw+0.5,hy-4,hy+0.6,h0+hd-4*k,h0+hd+2*k,hc); cb(hw-3,hw+0.5,-hy,hy+0.6,h0+hd*0.45,h0+hd,hc)
-        if hr=='lang': cb(-hw-1,-hw+2,-hy-0.5,hy+0.6,h0+hd*0.05,h0+hd-1.5*k,hc); cb(hw-2,hw+1,-hy-0.5,hy+0.6,h0+hd*0.05,h0+hd-1.5*k,hc) if back else None
+        if hr=='zij' and not back: cb(-hw-0.5,hw+0.5,hy-4,hy+0.6,h0+hd-4*k,h0+hd+2*k,hc); cb(hw-3,hw+0.5,-hy,hy-4 if zij else hy+0.6,h0+hd*0.45,h0+hd,hc)
+        if hr=='lang': cb(-hw-1,-hw+2,-hy-0.5,hy+0.6,h0+hd*0.05,h0+hd-1.5*k,hc); cb(hw-2,hw+1,-hy-0.5,hy-4 if zij else hy+0.6,h0+hd*0.05,h0+hd-1.5*k,hc) if back or flat else None
         if hr=='lang': cb(-hw-0.5,hw+0.5,-hy-0.5,hy+0.5,h0+hd-1.5*k,h0+hd+2*k,hc)
         if hr=='knot': cb(-3,3,-4,2,h0+hd+2*k,h0+hd+7*k,hc)
         if hr=='hoog': cb(-hw-0.5,hw+0.5,-hy-0.5,hy+0.5,h0+hd-1.5*k,h0+hd+6*k,hc)
-        if hr=='afro': cb(-hw-2.5,hw+2.5,-hy-2.5,hy-2,h0+hd*0.3,h0+hd+6*k,hc); cb(-hw-2.5,hw+2.5,-hy-2.5,hy+1,h0+hd-1*k,h0+hd+6*k,hc)
+        if hr=='afro': cb(-hw-2.5,hw+2.5,-hy-2.5,hy-4 if zij else hy-2,h0+hd*0.3,h0+hd+6*k,hc); cb(-hw-2.5,hw+2.5,-hy-2.5,hy+1,h0+hd-1*k,h0+hd+6*k,hc)
         if hr=='staart': cb(-2,2,-hy-4,-hy-0.5,h0+hd*0.15,h0+hd*0.75,hc)
         if hr=='krul': 
             for i,(a,b) in enumerate([(-hw-1,-hw+4),(-2,3),(hw-4,hw+1)]): cb(a,b,-hy-1,hy+1,h0+hd+1*k,h0+hd+4*k+(i%2)*2*k,hc)
@@ -72,11 +117,19 @@ def figure(cv,fx,fy,V,look):
     if ht=='band': cb(-hw-0.6,hw+0.6,-hy-0.6,hy+0.6,h0+hd*0.72,h0+hd*0.85,c)
     if ht=='koptel':
         cb(-hw-1,-hw+0.5,-2,2,h0+hd*0.45,h0+hd*0.75,c); cb(hw-0.5,hw+1,-2,2,h0+hd*0.45,h0+hd*0.75,c); cb(-hw-1,hw+1,-1,1,h0+hd+2*k,h0+hd+3.5*k,c)
+    if flat:
+        if zij and not back: cb(-1,1,hy,hy+1.5,h0+hd*0.36,h0+hd*0.46,sk)    # the nose sticks out
+        if voor and not back and look.get('beard'): cb(-hw,hw,hy,hy+0.6,h0,h0+hd*0.2,hc)
+        draw_flat()
     if back:
         finish(cv,L,V,'av'); return
+    ex=look.get('expr','gewoon')
+    if zij:
+        side_face(L,o,look,sk,hc if hr is not None else sk,ex,hy,hw,h0,hd,k); finish(cv,L,V,'av'); return
     # face
-    fy0=q(hy); es=A.get('es',3.5); ex=look.get('expr','gewoon')
-    e=P(o,q(-es-0.5),fy0,h0+hd*0.55); e2=P(o,q(es-0.5),fy0,h0+hd*0.55)
+    fy0=q(hy); es=A.get('es',3.5)
+    FP=(lambda x,h: flat_point(o,x,hy,h,k)) if voor else (lambda x,h: P(o,q(x),fy0,h))
+    e=FP(-es-0.5,h0+hd*0.55); e2=FP(es-0.5,h0+hd*0.55)
     def eye(p,kind):
         if kind=='open': L.rect(p[0]-2,p[1]-3,4,4,WHITE); L.rect(p[0]-1,p[1]-2,2,3,INK); L.px(p[0]-1,p[1]-2,WHITE)
         elif kind=='dicht': L.rect(p[0]-2,p[1]-1,4,1,INK)
@@ -93,8 +146,8 @@ def figure(cv,fx,fy,V,look):
         elif ex=='verdrietig': (L.px(p[0]+1,p[1]-6,bc),L.rect(p[0]-1,p[1]-5,2,1,bc),L.px(p[0]-2,p[1]-4,bc)) if i==0 else (L.px(p[0]-2,p[1]-6,bc),L.rect(p[0]-1,p[1]-5,2,1,bc),L.px(p[0]+1,p[1]-4,bc))
         elif ex=='verbaasd': L.rect(p[0]-2,p[1]-7,4,1,bc)
         else: L.rect(p[0]-2,p[1]-5,4,1,bc)
-    n=P(o,q(-0.5),fy0,h0+hd*0.4); L.rect(n[0],n[1]-1,1,2,shade(sk,0.22))
-    m=P(o,q(-0.5),fy0,h0+hd*0.24); mc=shade(sk,0.5)
+    n=FP(-0.5,h0+hd*0.4); L.rect(n[0],n[1]-1,1,2,shade(sk,0.22))
+    m=FP(-0.5,h0+hd*0.24); mc=shade(sk,0.5)
     if ex in ('blij','knipoog'): L.rect(m[0]-2,m[1]-1,5,2,hx('#7A2A3A')); L.rect(m[0]-1,m[1]-1,3,1,WHITE)
     elif ex=='verbaasd': L.rect(m[0]-1,m[1]-2,2,3,hx('#7A2A3A'))
     elif ex=='verdrietig': L.px(m[0]-2,m[1],mc); L.rect(m[0]-1,m[1]-1,3,1,mc); L.px(m[0]+2,m[1],mc)
@@ -103,9 +156,35 @@ def figure(cv,fx,fy,V,look):
     else: L.px(m[0]-2,m[1]-1,mc); L.rect(m[0]-1,m[1],3,1,mc); L.px(m[0]+2,m[1]-1,mc)
     if look.get('blush',True) and ex!='boos':
         for p in (e,e2): L.rect(p[0]-3,p[1]+2,2,1,mix(sk,hx('#F07A7A'),0.45))
-    if look.get('beard'):
-        bp=P(o,q(-hw),fy0,h0+hd*0.3); cb(-hw,hw,hy,hy+0.6,h0,h0+hd*0.2,hc)
+    if look.get('beard') and not flat:
+        cb(-hw,hw,hy,hy+0.6,h0,h0+hd*0.2,hc)
     finish(cv,L,V,'av')
+
+def side_face(L,o,look,sk,hc,ex,hy,hw,h0,hd,k):
+    """The face in profile, facing left: one eye just behind the front of the head,
+    the mouth at the front edge, the cheek behind the eye."""
+    e=flat_point(o,-(hy-2),hw,h0+hd*0.55,k)
+    kind={'gewoon':'open','blij':'blij','verbaasd':'groot','knipoog':'open','slaperig':'dicht','boos':'open','verdrietig':'open'}[ex]
+    if kind=='open': L.rect(e[0]-2,e[1]-3,4,4,WHITE); L.rect(e[0]-2,e[1]-2,2,3,INK); L.px(e[0]-2,e[1]-2,WHITE)
+    elif kind=='dicht': L.rect(e[0]-2,e[1]-1,4,1,INK)
+    elif kind=='blij': L.rect(e[0]-1,e[1]-2,2,1,INK); L.px(e[0]-2,e[1]-1,INK); L.px(e[0]+1,e[1]-1,INK)
+    elif kind=='groot': L.rect(e[0]-2,e[1]-4,4,5,WHITE); L.rect(e[0]-2,e[1]-3,2,4,INK); L.px(e[0]-2,e[1]-3,WHITE)
+    if look.get('glasses'):
+        L.rect(e[0]-3,e[1]-4,6,1,INK); L.rect(e[0]-3,e[1]+1,6,1,INK); L.rect(e[0]-3,e[1]-4,1,6,INK); L.rect(e[0]+2,e[1]-4,1,6,INK)
+        L.line((e[0]+3,e[1]-3),(e[0]+7,e[1]-3),INK)
+    bc=shade(hc,0.3)
+    if ex=='boos': L.rect(e[0]-2,e[1]-5,2,1,bc); L.rect(e[0],e[1]-6,2,1,bc)
+    elif ex=='verdrietig': L.rect(e[0]-2,e[1]-6,2,1,bc); L.rect(e[0],e[1]-5,2,1,bc)
+    elif ex=='verbaasd': L.rect(e[0]-2,e[1]-7,4,1,bc)
+    else: L.rect(e[0]-2,e[1]-5,4,1,bc)
+    m=flat_point(o,-(hy-1),hw,h0+hd*0.24,k); mc=shade(sk,0.5); mo=hx('#7A2A3A')
+    if ex in ('blij','knipoog'): L.rect(m[0]-1,m[1]-1,3,2,mo); L.rect(m[0]-1,m[1]-1,2,1,WHITE)
+    elif ex=='verbaasd': L.rect(m[0]-1,m[1]-2,2,3,mo)
+    elif ex=='verdrietig': L.px(m[0]-1,m[1]-1,mc); L.rect(m[0],m[1],2,1,mc)
+    elif ex=='boos': L.rect(m[0]-1,m[1],3,1,mc)
+    elif ex=='slaperig': L.px(m[0],m[1],mc)
+    else: L.px(m[0]-1,m[1],mc); L.px(m[0],m[1],mc); L.px(m[0]+1,m[1]-1,mc)
+    if look.get('blush',True) and ex!='boos': L.rect(e[0]+2,e[1]+2,2,1,mix(sk,hx('#F07A7A'),0.45))
 
 def lineup(V,looks,path,scale=4,step=52,h=118,pad=30,bg=None,mirror=()):
     W=pad*2+step*(len(looks)-1); cv=Canvas(W,h,bg or V.get('bg'))
