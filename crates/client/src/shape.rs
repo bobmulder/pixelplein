@@ -128,6 +128,44 @@ impl ShapeBuilder {
         self
     }
 
+    /// Copies the triangles of `other` in, moved by `offset`, on top of
+    /// what is there already.
+    pub fn append(&mut self, other: &ShapeBuilder, offset: Vec2) -> &mut Self {
+        let base = u32::try_from(self.positions.len()).unwrap_or(u32::MAX);
+        self.positions.extend(
+            other
+                .positions
+                .iter()
+                .map(|p| [p[0] + offset.x, p[1] + offset.y, p[2]]),
+        );
+        self.colors.extend_from_slice(&other.colors);
+        self.indices.extend(other.indices.iter().map(|i| i + base));
+        self
+    }
+
+    /// The smallest rectangle around every corner, as its lower left and
+    /// upper right corner; `None` for an empty shape.
+    pub fn bounds(&self) -> Option<(Vec2, Vec2)> {
+        let mut points = self.positions.iter().map(|p| Vec2::new(p[0], p[1]));
+        let first = points.next()?;
+        Some(points.fold((first, first), |(lo, hi), p| (lo.min(p), hi.max(p))))
+    }
+
+    /// Every triangle in drawing order (later ones cover earlier ones),
+    /// with its colour in linear RGBA.
+    pub fn triangles(&self) -> impl Iterator<Item = ([Vec2; 3], [f32; 4])> + '_ {
+        self.indices.as_chunks::<3>().0.iter().map(|tri| {
+            let corner = |i: u32| {
+                let p = self.positions[i as usize];
+                Vec2::new(p[0], p[1])
+            };
+            (
+                [corner(tri[0]), corner(tri[1]), corner(tri[2])],
+                self.colors[tri[0] as usize],
+            )
+        })
+    }
+
     /// Number of triangles so far.
     pub fn triangle_count(&self) -> usize {
         self.indices.len() / 3

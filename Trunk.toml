@@ -12,3 +12,9 @@ port = 8081
 [[proxy]]
 backend = "ws://127.0.0.1:8080/ws"
 ws = true
+
+# Zet de echte wasm-grootte in index.html voor de voortgangsbalk.
+[[hooks]]
+stage = "post_build"
+command = "sh"
+command_arguments = ["scripts/wasm-grootte.sh"]

@@ -35,7 +35,7 @@ Met een account maak je onder **Plattegrond → Mijn plekken → Nieuwe plek** j
 
 Sommig spul doet iets als je erop dubbelklikt: een **lamp** gaat aan en uit, een **dobbelsteen** rolt en laat 1 tot 6 zien (iedereen in de plek ziet hetzelfde getal), en een **teleportplaat** brengt je naar de plaat waaraan hij gekoppeld is. Het Plein en de Proefplek hebben er elk een, die met elkaar verbonden zijn. Zet je twee teleportplaten neer in je eigen plekken, dan koppelen ze vanzelf aan elkaar. Een **deurmat** stuurt je naar een andere plek zodra je erop stapt: kies tijdens het bouwen de mat en klik op **Kies bestemming**, en daarna op een plek in de Plattegrond. Staat de deur aan de andere kant op slot, dan blijf je waar je bent. Een lamp die aan staat en de bestemming van een mat blijven bewaard.
 
-Met een account heb je **Knopen**, het geld van Pixelplein. Je begint met 200 Knopen en krijgt er elke dag dat je langskomt 25 bij. In de **Markt** (knop bovenaan) koop je er spul mee; wat je koopt komt in je rugzak. In je eigen plek zet je met **Bouwen** spul uit je rugzak neer, en wat je oppakt gaat terug in je rugzak. Een dubbelklik in de Markt koopt maar één keer, en je saldo kan nooit onder nul. De prijzen staan in `assets/data/markt.ron`. In de Proefplek blijft gratis spul neerzetten voor iedereen mogelijk.
+Met een account heb je **Knopen**, het geld van Pixelplein. Je begint met 200 Knopen en krijgt er elke dag dat je langskomt 25 bij. Ben je in een plek, dan komen er elke 10 minuten 5 bij, tot 30 per dag. Je saldo staat altijd naast de statusregel bovenaan. In de **Markt** (knop bovenaan) koop je er spul mee; wat je koopt komt in je rugzak. In je eigen plek zet je met **Bouwen** spul uit je rugzak neer, en wat je oppakt gaat terug in je rugzak. Een dubbelklik in de Markt koopt maar één keer, en je saldo kan nooit onder nul. De prijzen staan in `assets/data/markt.ron`. In de Proefplek blijft gratis spul neerzetten voor iedereen mogelijk; het bouwpaneel heet daar **Proberen (gratis)** en wat je neerzet verdwijnt weer.
 
 Met de knop **Buren** (onder Account) houd je contact met andere spelers met een account. Typ de naam van een speler en klik op **Vraag**; zegt die ja, dan zijn jullie Buren. In de lijst zie je wie online is en in welke plek, met **Volg** ga je erheen (de deur van die plek beslist zoals altijd), en met **Bericht** stuur je een privébericht. Een bericht aan een Buur die offline is, wacht tot die weer inlogt. Het getal op de knop telt nieuwe berichten en verzoeken.
 
@@ -82,6 +82,7 @@ Instellen gaat met omgevingsvariabelen: `PIXELPLEIN_ADDR` (standaard `0.0.0.0:80
 | Loadtest tegen een draaiende server (50 bots, 60 s) | `cargo run --release -p pixelplein-bot -- --users 50 --seconds 60` (elke bot maakt een account: start de server met `PIXELPLEIN_NIEUWE_ACCOUNTS=1000`) |
 | Alle tests | `cargo test --workspace` |
 | Alle controles (fmt, clippy, tests, wasm, trunk) | `scripts/check.sh` |
+| Browserclient comprimeren (.br en .gz naast de wasm, na `trunk build --release`) | `scripts/comprimeer.sh` |
 | Controles zonder de trage trunk-build | `SKIP_TRUNK=1 scripts/check.sh` |
 
 De loadtest eindigt met `geen fouten` als alles goed ging. GitHub Actions draait niet automatisch; de workflow is met de hand te starten via het tabblad Actions.

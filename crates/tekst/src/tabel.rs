@@ -62,6 +62,8 @@ crate::teksten! {
     // ── Bouwen en rugzak
     RugzakLeegKoopSpul: "Je rugzak is leeg. Koop spul in de Markt (knop Markt bovenaan).",
     Rugzak: "Rugzak",
+    ProberenGratis: "Proberen (gratis)",
+    ProberenGratisUitleg: "Hier is alles gratis om te proberen, en het verdwijnt weer. Eigen spul voor je eigen plek koop je met Knopen in de Markt.",
     Draai: "Draai",
     Verplaats: "Verplaats",
     PakOp: "Pak op",
@@ -159,13 +161,19 @@ crate::teksten! {
 
     // ── Markt
     Markt: "Markt",
-    KnopenRugzak: "{name} | {price} Knopen | {owned} in je rugzak",
-    PrijsKnopen: "{name} | {price} Knopen",
+    PrijsKnopen: "{price} Knopen",
+    AantalKeer: "{n}x",
     Kopen: "{name} kopen...",
     GekochtZitRugzak: "{name} gekocht! Het zit in je rugzak.",
     LogKnopInloggenKnopen: "Log in (knop Inloggen) om met Knopen te kopen.",
     HebtKnopen: "Je hebt {k} Knopen.",
-    AccountKrijgKnopenSpul: "Met een account krijg je Knopen om spul te kopen.",
+    LogInVoorKnopen: "Log in voor Knopen",
+    GekochtVoorZitRugzak: "{name} gekocht voor {price} Knopen! Het zit in je rugzak.",
+    NogKnopenTeWeinig: "Daarvoor heb je nog {missing} Knopen te weinig. Kom morgen terug of blijf wat langer: dan verdien je er meer.",
+    MeerKnopenVerdienen: "Meer Knopen: {day} per dag dat je langskomt, {pay} per {minutes} minuten in een plek (tot {most} per dag) en {win} als je team Kleurvlak wint.",
+    SaldoKnopen: "{knopen} Knopen",
+    EenKnoop: "1 Knoop",
+    BedanktBezoekKnopenErbij: "Bedankt voor je bezoek: {pay} Knopen erbij! Je hebt er nu {knopen}.",
 
     // ── Mensen en meldingen
     GeenOpenMeldingen: "Geen open meldingen.",
@@ -304,7 +312,8 @@ crate::teksten! {
     UitJeRugzak: "Uit je rugzak:",
     Bevestig: "Bevestig",
     JaRuilen: "Ja, ruilen",
-    Geeft: "{name} geeft: {items}",
+    Geeft: "{name} geeft:",
+    GeeftNogNiets: "{name} geeft nog niets.",
     NietsKlein: "niets",
 
     // ── Accounts (server)
@@ -420,6 +429,7 @@ crate::teksten! {
     NaamPixelpleinKiesAndere: "Die naam mag niet op Pixelplein. Kies een andere.",
     SessieVerlopenLogOpnieuw: "Je sessie is verlopen. Log opnieuw in.",
     BentAlErgensAnders: "Je bent al ergens anders ingelogd.",
+    EldersIngelogdHierUit: "Je bent ergens anders ingelogd, dus hier ben je uitgelogd. Herlaad de pagina om hier verder te spelen.",
     WegRuilGestopt: "{name} is weg. De ruil is gestopt.",
     KuntAlleenRuilenBuur: "Je kunt alleen ruilen met een Buur.",
     RuilenAlleenBuurDezelfde: "Ruilen kan alleen met een Buur in dezelfde plek.",

@@ -71,6 +71,10 @@ pub struct Session {
     pub bring_look: bool,
     /// A beheerder banned us: do not connect again by ourselves.
     pub banned: bool,
+    /// We logged in somewhere else and the server sent this page away:
+    /// do not connect again by ourselves, or the two would keep taking
+    /// turns.
+    pub replaced: bool,
 }
 
 /// Turns server messages into the plek on screen and player actions into
@@ -282,6 +286,9 @@ fn handle_incoming(
             ServerMsg::Error { code, message } => {
                 if *code == ErrorCode::BannedEverywhere {
                     session.banned = true;
+                }
+                if *code == ErrorCode::BadName && session.user.is_some() {
+                    session.replaced = true;
                 }
                 let logged_out = *code == ErrorCode::AccountDeleted
                     || (session.user.is_none()
@@ -503,6 +510,7 @@ fn pump_socket(
         link.retry_at = 0.0;
         session.user = None;
         session.banned = false;
+        session.replaced = false;
         current.own = None;
     }
     // No account, no connection: the account form asks to log in.
@@ -522,6 +530,10 @@ fn pump_socket(
     };
     if link.socket.is_none() && session.banned {
         status.0 = Tekst::BeheerderHeeftVerbannenPixelplein.tekst().to_owned();
+        return;
+    }
+    if link.socket.is_none() && session.replaced {
+        status.0 = Tekst::EldersIngelogdHierUit.tekst().to_owned();
         return;
     }
     if link.socket.is_none() {

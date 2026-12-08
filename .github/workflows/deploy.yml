@@ -43,6 +43,10 @@ jobs:
         run: cargo build --release --locked -p pixelplein-server
       - name: Build browser client
         run: trunk build --release
+      - name: Compress browser client
+        run: |
+          command -v brotli || (sudo apt-get update && sudo apt-get install -y --no-install-recommends brotli)
+          scripts/comprimeer.sh dist
       - name: Package
         run: |
           mkdir -p out

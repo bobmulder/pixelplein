@@ -10,6 +10,7 @@ use std::time::Instant;
 use axum::extract::ws::{Message, WebSocket};
 use dashmap::mapref::entry::Entry;
 use pixelplein_protocol::buren::{MAX_PRIVATE_CHARS, clean_private};
+use pixelplein_protocol::markt::PAY;
 use pixelplein_protocol::rooms::{
     DEFAULT_ROOM_USERS, MAX_LISTED_ROOMS, MAX_OWN_ROOMS, MAX_SEARCH_CHARS, layout,
     settings_problem, valid_room_name,
@@ -20,7 +21,8 @@ use pixelplein_protocol::{
     GestureKind, ItemId, PROTOCOL_VERSION, PrivateMessage, RoomId, RoomSettings, RoomSummary,
     RoomTab, ServerMsg, TilePos, UserId, UserInfo, check_version, decode, encode,
 };
-use tokio::sync::mpsc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use tokio::sync::{mpsc, oneshot};
 
 use crate::AppState;
 use crate::buren::{Asked, DIRECT_CAPACITY};
@@ -41,14 +43,17 @@ pub async fn run(mut socket: WebSocket, state: AppState) {
     let mut session = Session::new(state);
     loop {
         let waiting_for_hello = session.user.is_none();
+        let pay_due = session.pay_due();
         let event = tokio::select! {
             frame = socket.recv() => Event::Frame(frame),
             msg = recv_from_room(&mut session.room) => Event::Room(msg),
             msg = recv_direct(&mut session.direct) => Event::Direct(msg),
             msg = recv_bell(&mut session.ringing) => Event::Bell(msg),
+            () = sleep_until(pay_due) => Event::Pay,
             () = tokio::time::sleep_until(hello_deadline), if waiting_for_hello => {
                 Event::HelloTimeout
             }
+            () = recv_kick(&mut session.kicked) => Event::Kicked,
         };
         let reply = match event {
             Event::Frame(Some(Ok(Message::Text(_) | Message::Binary(_))))
@@ -78,6 +83,13 @@ pub async fn run(mut socket: WebSocket, state: AppState) {
             // axum answers pings itself.
             Event::Frame(Some(Ok(Message::Ping(_) | Message::Pong(_)))) => Reply::none(),
             Event::Frame(Some(Ok(Message::Close(_)) | Err(_)) | None) => break,
+            Event::Kicked => Reply {
+                msgs: vec![ServerMsg::Error {
+                    code: ErrorCode::BadName,
+                    message: Tekst::EldersIngelogdHierUit.tekst().to_owned(),
+                }],
+                close: true,
+            },
             Event::HelloTimeout => Reply {
                 msgs: vec![ServerMsg::Error {
                     code: ErrorCode::NotLoggedIn,
@@ -97,6 +109,7 @@ pub async fn run(mut socket: WebSocket, state: AppState) {
                 session.direct = None;
                 Reply::none()
             }
+            Event::Pay => session.pay().await,
             Event::Bell(Some(msg)) => session.bell_answered(msg).await,
             Event::Bell(None) => session.bell_gone(),
             Event::Room(Some(RoomEvent::MoveTo { room, arrive })) => {
@@ -141,15 +154,37 @@ pub async fn run(mut socket: WebSocket, state: AppState) {
 
 enum Event {
     HelloTimeout,
+    /// Time for the pay of an account in a plek.
+    Pay,
+    Kicked,
     Frame(Option<Result<Message, axum::Error>>),
     Room(Option<RoomEvent>),
     Direct(Option<ServerMsg>),
     Bell(Option<ServerMsg>),
 }
 
+/// Waits until another login takes this account over; never without one.
+async fn recv_kick(kicked: &mut Option<oneshot::Receiver<()>>) {
+    match kicked {
+        Some(rx) => {
+            // A dropped sender also means: someone else has the name now.
+            let _ = rx.await;
+            *kicked = None;
+        }
+        None => std::future::pending().await,
+    }
+}
+
 async fn recv_direct(direct: &mut Option<mpsc::Receiver<ServerMsg>>) -> Option<ServerMsg> {
     match direct {
         Some(direct) => direct.recv().await,
+        None => std::future::pending().await,
+    }
+}
+
+async fn sleep_until(at: Option<tokio::time::Instant>) {
+    match at {
+        Some(at) => tokio::time::sleep_until(at).await,
         None => std::future::pending().await,
     }
 }
@@ -232,6 +267,11 @@ struct Session {
     /// All messages of this connection.
     msg_limit: RateLimit,
     repeats: Repeats,
+    /// When an account in a plek earns its next pay.
+    pay_at: tokio::time::Instant,
+    /// Fires when the same account logs in somewhere else: the newest
+    /// login wins, so a reloaded page never waits for its old self.
+    kicked: Option<oneshot::Receiver<()>>,
 }
 
 struct LoggedIn {
@@ -268,6 +308,46 @@ impl Session {
             join_limit: RateLimit::join(),
             msg_limit: RateLimit::messages(),
             repeats: Repeats::default(),
+            pay_at: tokio::time::Instant::now(),
+            kicked: None,
+        }
+    }
+
+    /// When the next pay is due: only for an account that is in a plek.
+    fn pay_due(&self) -> Option<tokio::time::Instant> {
+        (self.account().is_some() && self.room.is_some()).then_some(self.pay_at)
+    }
+
+    /// Starts counting towards the next pay again if the last count ran
+    /// out while we were not in a plek.
+    fn count_pay_from_now(&mut self) {
+        let now = tokio::time::Instant::now();
+        if self.pay_at <= now {
+            self.pay_at = now + self.state.config.pay_interval;
+        }
+    }
+
+    /// Pays an account for its time in a plek, a few times a day.
+    async fn pay(&mut self) -> Reply {
+        self.pay_at = tokio::time::Instant::now() + self.state.config.pay_interval;
+        let Some(user) = self.account() else {
+            return Reply::none();
+        };
+        match self.state.db.pay(user, today()).await {
+            Ok(Some(knopen)) => Reply {
+                msgs: vec![
+                    ServerMsg::Wallet { knopen, bonus: 0 },
+                    ServerMsg::Notice {
+                        text: tekst!(BedanktBezoekKnopenErbij, pay = PAY, knopen),
+                    },
+                ],
+                close: false,
+            },
+            Ok(None) => Reply::none(),
+            Err(err) => {
+                tracing::error!(%err, "aanwezigheidsloon mislukt");
+                Reply::none()
+            }
         }
     }
 
@@ -439,12 +519,16 @@ impl Session {
                 return internal();
             }
         };
-        let Some(guard) = NameGuard::reserve(&self.state, &account.name) else {
-            return Reply::error(
-                ErrorCode::BadName,
-                Tekst::BentAlErgensAnders.tekst().to_owned(),
-            );
+        let Some((guard, kicked)) = NameGuard::take_over(&self.state, &account.name).await else {
+            return Reply {
+                msgs: vec![ServerMsg::Error {
+                    code: ErrorCode::BadName,
+                    message: Tekst::BentAlErgensAnders.tekst().to_owned(),
+                }],
+                close: true,
+            };
         };
+        self.kicked = Some(kicked);
         let info = account.info();
         tracing::info!(user = %info.id, name = %info.name, "speler binnen");
         let admin = account.admin;
@@ -1173,6 +1257,7 @@ impl Session {
                         avatar,
                         inbox,
                     });
+                    self.count_pay_from_now();
                     return Reply::none();
                 }
                 Ok(Err(code)) => return Reply::error(code, room_error_text(code)),
@@ -1548,26 +1633,70 @@ fn room_error_text(code: ErrorCode) -> String {
 struct NameGuard {
     state: AppState,
     key: String,
+    id: u64,
 }
 
+/// Who holds a name: the session's number, and how to send it away.
+#[derive(Debug)]
+pub(crate) struct NameSlot {
+    id: u64,
+    kick: Option<oneshot::Sender<()>>,
+}
+
+/// How long a new login waits for the old session to let go of the name.
+const TAKE_OVER_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
+
 impl NameGuard {
-    fn reserve(state: &AppState, name: &str) -> Option<Self> {
+    fn reserve(state: &AppState, name: &str) -> Option<(Self, oneshot::Receiver<()>)> {
         let key = name.to_ascii_lowercase();
         match state.names.entry(key.clone()) {
             Entry::Occupied(_) => None,
             Entry::Vacant(e) => {
-                e.insert(());
-                Some(Self {
-                    state: state.clone(),
-                    key,
-                })
+                let id = NEXT_NAME_ID.fetch_add(1, Ordering::Relaxed);
+                let (tx, rx) = oneshot::channel();
+                e.insert(NameSlot { id, kick: Some(tx) });
+                Some((
+                    Self {
+                        state: state.clone(),
+                        key,
+                        id,
+                    },
+                    rx,
+                ))
             }
         }
     }
+
+    /// Takes the name, sending away a session that still holds it: the
+    /// newest login wins. `None` if the old session does not let go.
+    async fn take_over(state: &AppState, name: &str) -> Option<(Self, oneshot::Receiver<()>)> {
+        if let Some(taken) = Self::reserve(state, name) {
+            return Some(taken);
+        }
+        let key = name.to_ascii_lowercase();
+        if let Some(mut slot) = state.names.get_mut(&key)
+            && let Some(kick) = slot.kick.take()
+        {
+            let _ = kick.send(());
+        }
+        let deadline = tokio::time::Instant::now() + TAKE_OVER_WAIT;
+        while tokio::time::Instant::now() < deadline {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            if let Some(taken) = Self::reserve(state, name) {
+                return Some(taken);
+            }
+        }
+        None
+    }
 }
+
+static NEXT_NAME_ID: AtomicU64 = AtomicU64::new(1);
 
 impl Drop for NameGuard {
     fn drop(&mut self) {
-        self.state.names.remove(&self.key);
+        let id = self.id;
+        self.state
+            .names
+            .remove_if(&self.key, |_, slot| slot.id == id);
     }
 }
