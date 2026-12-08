@@ -38,8 +38,8 @@ pub fn field_change(old: &str, new: &str) -> FieldChange {
     }
 }
 
-/// The key messages for `change`, followed by the special `keys` (`Enter`
-/// or `Backspace`) the page caught, for `window`.
+/// The key messages for `change`, followed by the special `keys` (`enter`
+/// or `backspace`) the page caught, for `window`.
 pub fn key_messages(change: &FieldChange, keys: &[String], window: Entity) -> Vec<KeyboardInput> {
     let message = |key_code, logical_key, text: Option<&str>| KeyboardInput {
         key_code,
@@ -63,8 +63,8 @@ pub fn key_messages(change: &FieldChange, keys: &[String], window: Entity) -> Ve
     }
     for key in keys {
         match key.as_str() {
-            "Enter" => out.push(message(KeyCode::Enter, Key::Enter, None)),
-            "Backspace" => out.push(message(KeyCode::Backspace, Key::Backspace, None)),
+            "enter" => out.push(message(KeyCode::Enter, Key::Enter, None)),
+            "backspace" => out.push(message(KeyCode::Backspace, Key::Backspace, None)),
             _ => {}
         }
     }
@@ -167,7 +167,7 @@ mod web {
         };
         let change = field_change(&last.value, &value);
         last.value = value;
-        let sent_enter = special.iter().any(|k| k == "Enter");
+        let sent_enter = special.iter().any(|k| k == "enter");
         keys.write_batch(key_messages(&change, &special, window));
         if sent_enter {
             // The line went out: start the field over.
@@ -221,7 +221,7 @@ mod tests {
         let change = field_change("", "Hoi!");
         let mut line = String::new();
         let mut sent = None;
-        let keys = key_messages(&change, &["Backspace".into(), "Enter".into()], window);
+        let keys = key_messages(&change, &["backspace".into(), "enter".into()], window);
         assert_eq!(keys.len(), 6);
         for key in &keys {
             if let Some(out) =

@@ -57,7 +57,7 @@
         left: 50%;
         bottom: 16px;
         width: min(520px, 92%);
-        height: 40px;
+        height: 52px;
         transform: translateX(-50%);
         margin: 0;
         padding: 0;
@@ -93,10 +93,10 @@
         veld.addEventListener("keydown", function (e) {
           if (e.key === "Enter") {
             e.preventDefault();
-            toetsen.push("Enter");
+            toetsen.push("enter");
           } else if (e.key === "Backspace" && veld.value === "") {
             // Nothing left in the field to erase: pass the key on.
-            toetsen.push("Backspace");
+            toetsen.push("backspace");
           } else if (e.key === "Escape") {
             veld.blur();
           }

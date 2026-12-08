@@ -33,22 +33,24 @@ const MIN_UI_SCALE: f32 = 0.8;
 /// corner buttons. `web/index.html` puts the phone's text field there too.
 pub const CHAT_BOTTOM_COMPACT: f32 = 60.0;
 /// Where the status line sits on a compact screen, from the bottom: above
-/// the chat bar.
-pub const STATUS_BOTTOM_COMPACT: f32 = 108.0;
+/// the chat bar, whose hint takes two lines on a phone.
+pub const STATUS_BOTTOM_COMPACT: f32 = 124.0;
 /// Where notices sit on a compact screen, from the bottom: above the
 /// status line, which may take two lines.
-pub const NOTICE_BOTTOM_COMPACT: f32 = 160.0;
+pub const NOTICE_BOTTOM_COMPACT: f32 = 176.0;
 
 /// Whether the screen is compact.
 #[derive(Resource, Default, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Compact(pub bool);
 
 /// A part of the screen that takes another place on a compact screen:
-/// its `top` and `bottom` there, where given.
+/// its `top`, `bottom`, `left` and `right` there, where given.
 #[derive(Component, Debug, Clone, Copy, Default, PartialEq)]
 pub struct Verschuif {
     pub top: Option<Val>,
     pub bottom: Option<Val>,
+    pub left: Option<Val>,
+    pub right: Option<Val>,
 }
 
 impl Verschuif {
@@ -57,6 +59,18 @@ impl Verschuif {
         Self {
             top: Some(Val::Px(top)),
             bottom: Some(Val::Auto),
+            ..default()
+        }
+    }
+
+    /// In the top right corner on a compact screen: `top` and `right`
+    /// logical pixels from the edges.
+    pub fn top_right(top: f32, right: f32) -> Self {
+        Self {
+            top: Some(Val::Px(top)),
+            bottom: Some(Val::Auto),
+            left: Some(Val::Auto),
+            right: Some(Val::Px(right)),
         }
     }
 
@@ -65,6 +79,7 @@ impl Verschuif {
         Self {
             top: Some(Val::Auto),
             bottom: Some(Val::Px(bottom)),
+            ..default()
         }
     }
 }
@@ -94,6 +109,8 @@ pub fn overlaps(a: Rect, b: Rect) -> bool {
 struct Wide {
     top: Val,
     bottom: Val,
+    left: Val,
+    right: Val,
 }
 
 /// Whether a window `width` logical pixels wide is compact.
@@ -168,24 +185,30 @@ fn place(
                 let wide = Wide {
                     top: node.top,
                     bottom: node.bottom,
+                    left: node.left,
+                    right: node.right,
                 };
                 commands.entity(entity).insert(wide);
                 wide
             }
         };
-        let (top, bottom) = if compact.0 {
-            (
-                shift.top.unwrap_or(wide.top),
-                shift.bottom.unwrap_or(wide.bottom),
-            )
+        let place = if compact.0 {
+            Wide {
+                top: shift.top.unwrap_or(wide.top),
+                bottom: shift.bottom.unwrap_or(wide.bottom),
+                left: shift.left.unwrap_or(wide.left),
+                right: shift.right.unwrap_or(wide.right),
+            }
         } else {
-            (wide.top, wide.bottom)
+            wide
         };
-        if node.top != top {
-            node.top = top;
-        }
-        if node.bottom != bottom {
-            node.bottom = bottom;
+        if (node.top, node.bottom, node.left, node.right)
+            != (place.top, place.bottom, place.left, place.right)
+        {
+            node.top = place.top;
+            node.bottom = place.bottom;
+            node.left = place.left;
+            node.right = place.right;
         }
     }
 }
