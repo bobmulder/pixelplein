@@ -254,28 +254,19 @@ fn spawn_card(grid: &mut ChildSpawnerCommands, i: usize) {
     });
 }
 
-fn spawn_panel(mut commands: Commands) {
-    // The button, left of the account button in the top right corner.
+fn spawn_panel(mut commands: Commands, bars: Option<Res<uikit::Toolbars>>) {
+    // The button, first in the werkbalk.
+    let toggle = uikit::spawn_tool(
+        &mut commands,
+        bars.as_deref(),
+        uikit::Bar::Bottom,
+        uikit::slot::MARKT,
+        PixelIcon::Markt,
+        MarktButton::Toggle,
+    );
     commands
-        .spawn(Node {
-            position_type: PositionType::Absolute,
-            top: Val::Px(12.0),
-            right: Val::Px(290.0),
-            ..default()
-        })
-        .with_children(|corner| {
-            corner
-                .spawn((
-                    ClickButton,
-                    MarktButton::Toggle,
-                    Look::Button,
-                    uikit::button_node(None),
-                ))
-                .with_children(|button| {
-                    button.spawn(uikit::icon_node(PixelIcon::Markt, 2.0));
-                    button.spawn(uikit::label(Tekst::Markt.tekst()));
-                });
-        });
+        .entity(toggle)
+        .with_child(uikit::label(Tekst::Markt.tekst()));
 
     commands
         .spawn(Node {

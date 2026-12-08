@@ -514,18 +514,19 @@ fn clipped(width: f32, label: Label, size: f32, color: Color) -> impl Bundle {
     )
 }
 
-fn spawn_panel(mut commands: Commands) {
-    // The button, under the Markt button.
+fn spawn_panel(mut commands: Commands, bars: Option<Res<crate::uikit::Toolbars>>) {
+    // The button, in the werkbalk.
+    let toggle = crate::uikit::spawn_tool(
+        &mut commands,
+        bars.as_deref(),
+        crate::uikit::Bar::Bottom,
+        crate::uikit::slot::MENSEN,
+        crate::uikit::PixelIcon::Mensen,
+        ModButton::Toggle,
+    );
     commands
-        .spawn(Node {
-            position_type: PositionType::Absolute,
-            top: Val::Px(46.0),
-            right: Val::Px(290.0),
-            ..default()
-        })
-        .with_children(|corner| {
-            corner.spawn(button(Tekst::Mensen.tekst(), ModButton::Toggle, 76.0));
-        });
+        .entity(toggle)
+        .with_child(text(Tekst::Mensen.tekst(), 13.0, palette::PANEL_TEXT));
 
     // Notices, under the status line.
     commands.spawn((
@@ -929,7 +930,9 @@ fn colour_buttons(
             _ => false,
         };
         on.set_if_neq(On(active));
-        look.set_if_neq(if warn { Look::Danger } else { Look::Button });
+        if *action != ModButton::Toggle {
+            look.set_if_neq(if warn { Look::Danger } else { Look::Button });
+        }
     }
 }
 
