@@ -20,7 +20,8 @@ use pixelplein_protocol::{
     GestureKind, ItemId, PROTOCOL_VERSION, PrivateMessage, RoomId, RoomSettings, RoomSummary,
     RoomTab, ServerMsg, TilePos, UserId, UserInfo, check_version, decode, encode,
 };
-use tokio::sync::mpsc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use tokio::sync::{mpsc, oneshot};
 
 use crate::AppState;
 use crate::buren::{Asked, DIRECT_CAPACITY};
@@ -49,6 +50,7 @@ pub async fn run(mut socket: WebSocket, state: AppState) {
             () = tokio::time::sleep_until(hello_deadline), if waiting_for_hello => {
                 Event::HelloTimeout
             }
+            () = recv_kick(&mut session.kicked) => Event::Kicked,
         };
         let reply = match event {
             Event::Frame(Some(Ok(Message::Text(_) | Message::Binary(_))))
@@ -78,6 +80,13 @@ pub async fn run(mut socket: WebSocket, state: AppState) {
             // axum answers pings itself.
             Event::Frame(Some(Ok(Message::Ping(_) | Message::Pong(_)))) => Reply::none(),
             Event::Frame(Some(Ok(Message::Close(_)) | Err(_)) | None) => break,
+            Event::Kicked => Reply {
+                msgs: vec![ServerMsg::Error {
+                    code: ErrorCode::BadName,
+                    message: Tekst::EldersIngelogdHierUit.tekst().to_owned(),
+                }],
+                close: true,
+            },
             Event::HelloTimeout => Reply {
                 msgs: vec![ServerMsg::Error {
                     code: ErrorCode::NotLoggedIn,
@@ -141,10 +150,23 @@ pub async fn run(mut socket: WebSocket, state: AppState) {
 
 enum Event {
     HelloTimeout,
+    Kicked,
     Frame(Option<Result<Message, axum::Error>>),
     Room(Option<RoomEvent>),
     Direct(Option<ServerMsg>),
     Bell(Option<ServerMsg>),
+}
+
+/// Waits until another login takes this account over; never without one.
+async fn recv_kick(kicked: &mut Option<oneshot::Receiver<()>>) {
+    match kicked {
+        Some(rx) => {
+            // A dropped sender also means: someone else has the name now.
+            let _ = rx.await;
+            *kicked = None;
+        }
+        None => std::future::pending().await,
+    }
 }
 
 async fn recv_direct(direct: &mut Option<mpsc::Receiver<ServerMsg>>) -> Option<ServerMsg> {
@@ -232,6 +254,9 @@ struct Session {
     /// All messages of this connection.
     msg_limit: RateLimit,
     repeats: Repeats,
+    /// Fires when the same account logs in somewhere else: the newest
+    /// login wins, so a reloaded page never waits for its old self.
+    kicked: Option<oneshot::Receiver<()>>,
 }
 
 struct LoggedIn {
@@ -268,6 +293,7 @@ impl Session {
             join_limit: RateLimit::join(),
             msg_limit: RateLimit::messages(),
             repeats: Repeats::default(),
+            kicked: None,
         }
     }
 
@@ -438,12 +464,16 @@ impl Session {
                 return internal();
             }
         };
-        let Some(guard) = NameGuard::reserve(&self.state, &account.name) else {
-            return Reply::error(
-                ErrorCode::BadName,
-                Tekst::BentAlErgensAnders.tekst().to_owned(),
-            );
+        let Some((guard, kicked)) = NameGuard::take_over(&self.state, &account.name).await else {
+            return Reply {
+                msgs: vec![ServerMsg::Error {
+                    code: ErrorCode::BadName,
+                    message: Tekst::BentAlErgensAnders.tekst().to_owned(),
+                }],
+                close: true,
+            };
         };
+        self.kicked = Some(kicked);
         let info = account.info();
         tracing::info!(user = %info.id, name = %info.name, "speler binnen");
         let admin = account.admin;
@@ -1547,26 +1577,70 @@ fn room_error_text(code: ErrorCode) -> String {
 struct NameGuard {
     state: AppState,
     key: String,
+    id: u64,
 }
 
+/// Who holds a name: the session's number, and how to send it away.
+#[derive(Debug)]
+pub(crate) struct NameSlot {
+    id: u64,
+    kick: Option<oneshot::Sender<()>>,
+}
+
+/// How long a new login waits for the old session to let go of the name.
+const TAKE_OVER_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
+
 impl NameGuard {
-    fn reserve(state: &AppState, name: &str) -> Option<Self> {
+    fn reserve(state: &AppState, name: &str) -> Option<(Self, oneshot::Receiver<()>)> {
         let key = name.to_ascii_lowercase();
         match state.names.entry(key.clone()) {
             Entry::Occupied(_) => None,
             Entry::Vacant(e) => {
-                e.insert(());
-                Some(Self {
-                    state: state.clone(),
-                    key,
-                })
+                let id = NEXT_NAME_ID.fetch_add(1, Ordering::Relaxed);
+                let (tx, rx) = oneshot::channel();
+                e.insert(NameSlot { id, kick: Some(tx) });
+                Some((
+                    Self {
+                        state: state.clone(),
+                        key,
+                        id,
+                    },
+                    rx,
+                ))
             }
         }
     }
+
+    /// Takes the name, sending away a session that still holds it: the
+    /// newest login wins. `None` if the old session does not let go.
+    async fn take_over(state: &AppState, name: &str) -> Option<(Self, oneshot::Receiver<()>)> {
+        if let Some(taken) = Self::reserve(state, name) {
+            return Some(taken);
+        }
+        let key = name.to_ascii_lowercase();
+        if let Some(mut slot) = state.names.get_mut(&key)
+            && let Some(kick) = slot.kick.take()
+        {
+            let _ = kick.send(());
+        }
+        let deadline = tokio::time::Instant::now() + TAKE_OVER_WAIT;
+        while tokio::time::Instant::now() < deadline {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            if let Some(taken) = Self::reserve(state, name) {
+                return Some(taken);
+            }
+        }
+        None
+    }
 }
+
+static NEXT_NAME_ID: AtomicU64 = AtomicU64::new(1);
 
 impl Drop for NameGuard {
     fn drop(&mut self) {
-        self.state.names.remove(&self.key);
+        let id = self.id;
+        self.state
+            .names
+            .remove_if(&self.key, |_, slot| slot.id == id);
     }
 }

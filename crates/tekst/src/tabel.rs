@@ -417,6 +417,7 @@ crate::teksten! {
     NaamPixelpleinKiesAndere: "Die naam mag niet op Pixelplein. Kies een andere.",
     SessieVerlopenLogOpnieuw: "Je sessie is verlopen. Log opnieuw in.",
     BentAlErgensAnders: "Je bent al ergens anders ingelogd.",
+    EldersIngelogdHierUit: "Je bent ergens anders ingelogd, dus hier ben je uitgelogd. Herlaad de pagina om hier verder te spelen.",
     WegRuilGestopt: "{name} is weg. De ruil is gestopt.",
     KuntAlleenRuilenBuur: "Je kunt alleen ruilen met een Buur.",
     RuilenAlleenBuurDezelfde: "Ruilen kan alleen met een Buur in dezelfde plek.",
