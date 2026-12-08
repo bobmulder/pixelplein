@@ -20,6 +20,8 @@ pub fn place_error_text(err: PlaceError) -> &'static str {
         PlaceError::TooHigh => Tekst::ZoHoogStapelen.tekst(),
         PlaceError::Covered => Tekst::StaatIetsBovenop.tekst(),
         PlaceError::Unknown => Tekst::SpulBestaat.tekst(),
+        PlaceError::NoWall => Tekst::AlleenAanMuur.tekst(),
+        PlaceError::WallTaken => Tekst::DaarHangtAl.tekst(),
     }
 }
 
@@ -60,6 +62,9 @@ pub struct ItemDef {
     pub stackable: bool,
     #[serde(default)]
     pub interaction: Interaction,
+    /// Hangs on a wall (a painting, a clock) instead of standing.
+    #[serde(default)]
+    pub wall: bool,
 }
 
 impl ItemDef {
@@ -72,6 +77,7 @@ impl ItemDef {
             sittable: self.sittable,
             walkable: self.walkable,
             stackable: self.stackable,
+            wall: self.wall,
         }
     }
 }
@@ -102,6 +108,13 @@ impl Catalogue {
             );
             if stand_on && !(def.walkable && def.height == 0) {
                 return Err(format!("item {} must be flat and walkable", def.key));
+            }
+            let floor_only = def.sittable || def.walkable || def.stackable || stand_on;
+            if def.wall && (def.length != 1 || def.height != 0 || floor_only) {
+                return Err(format!(
+                    "wall item {} must be one long, height 0 and only hang",
+                    def.key
+                ));
             }
         }
         Ok(Self { defs })
@@ -158,5 +171,9 @@ mod tests {
         let wide = r#"[(key: "a", name: "A", width: 9, length: 1, height: 1)]"#;
         assert!(Catalogue::parse(wide).is_err());
         assert!(Catalogue::parse("niet ron").is_err());
+        let deep = r#"[(key: "a", name: "A", width: 2, length: 2, height: 0, wall: true)]"#;
+        assert!(Catalogue::parse(deep).is_err());
+        let seat = r#"[(key: "a", name: "A", width: 1, length: 1, height: 0, wall: true, sittable: true)]"#;
+        assert!(Catalogue::parse(seat).is_err());
     }
 }

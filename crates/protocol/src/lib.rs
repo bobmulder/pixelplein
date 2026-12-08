@@ -28,6 +28,7 @@ pub mod buren;
 mod catalogue;
 mod codec;
 mod ids;
+pub mod kaartje;
 pub mod kleurvlak;
 pub mod markt;
 mod messages;
@@ -40,6 +41,7 @@ pub use buren::{Buur, BuurPlace, BuurRequest, PrivateMessage};
 pub use catalogue::{Catalogue, DICE_ROLLING, Interaction, ItemDef, SPUL_RON, place_error_text};
 pub use codec::{DecodeError, MAX_FRAME_BYTES, decode, encode};
 pub use ids::{AvatarId, ItemId, RoomId, UserId};
+pub use kaartje::Kaartje;
 pub use kleurvlak::{ColouredTile, KleurvlakPhase, KleurvlakState, KleurvlakTeam};
 pub use markt::{Markt, RugzakItem};
 pub use messages::{ClientMsg, ServerMsg};
@@ -53,7 +55,7 @@ pub use types::{
 
 /// Version of the wire protocol. The server refuses clients that speak
 /// another version.
-pub const PROTOCOL_VERSION: u32 = 14;
+pub const PROTOCOL_VERSION: u32 = 15;
 
 /// Longest chat message, counted in characters (Unicode scalar values).
 /// Shared so the client can stop typing at the same limit the server

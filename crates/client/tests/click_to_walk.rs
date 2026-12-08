@@ -1,14 +1,18 @@
 //! Headless tests: a click on a screen position picks the right tile, and
 //! the avatar then walks there along the world crate's A* route; while
-//! building, a click puts spul down instead.
+//! building, a click puts spul down instead; online, a click on an avatar
+//! opens its visitekaartje instead.
 
 use std::time::Duration;
 
 use bevy::prelude::*;
 use bevy::time::TimeUpdateStrategy;
 use bevy::window::PrimaryWindow;
+use pixelplein_client::avatar::AvatarView;
 use pixelplein_client::build::{BuildPlugin, Building, Tool};
-use pixelplein_client::input::{HoveredTile, InputPlugin, TileClicked};
+use pixelplein_client::input::{
+    AvatarClicked, AvatarsClickable, HoveredTile, InputPlugin, TileClicked,
+};
 use pixelplein_client::iso::screen_to_world;
 use pixelplein_client::offline::{LocalRoom, OfflinePlugin, PLAYER, TICK_SECONDS, player_tile};
 use pixelplein_client::room::RoomSpul;
@@ -191,4 +195,50 @@ fn while_building_a_click_places_spul_instead_of_walking() {
     let spul = app.world().resource::<RoomSpul>();
     assert_eq!(spul.furniture.len(), before + 1);
     assert!(spul.furniture.top_at(tile, None).is_some());
+}
+
+#[test]
+fn a_click_on_an_avatar_does_not_walk() {
+    let camera_at = Vec2::ZERO;
+    let mut app = headless_app(camera_at, 1.0);
+    let tile = TilePos::new(7, 6);
+    let z = app
+        .world()
+        .resource::<LocalRoom>()
+        .room
+        .layout()
+        .height(tile)
+        .expect("tile exists");
+    app.world_mut().spawn((
+        AvatarView { id: 42 },
+        Transform::from_translation(pixelplein_client::avatar::standing_translation(tile, z)),
+    ));
+    let cursor = cursor_over(&mut app, tile, camera_at, 1.0);
+
+    // Offline nobody has a card: the click walks there as always.
+    click(&mut app, cursor, cursor);
+    assert_eq!(goal(&app), Some(tile));
+    let clicked = |app: &App| {
+        app.world()
+            .resource::<Messages<AvatarClicked>>()
+            .iter_current_update_messages()
+            .map(|c| c.id)
+            .collect::<Vec<_>>()
+    };
+    assert!(clicked(&app).is_empty());
+
+    // With cards, a click on the head (above the tile) opens the card.
+    app.insert_resource(AvatarsClickable);
+    let elsewhere = TilePos::new(10, 2);
+    app.world_mut().write_message(TileClicked(elsewhere));
+    app.update();
+    assert_eq!(goal(&app), Some(elsewhere));
+    let head = cursor - Vec2::new(0.0, 30.0);
+    click(&mut app, head, head);
+    assert_eq!(clicked(&app), vec![42]);
+    assert_eq!(
+        goal(&app),
+        Some(elsewhere),
+        "still on the way, not to the avatar"
+    );
 }

@@ -26,6 +26,7 @@ const MAG_LOS: &[&str] = &[
     "item {} has an odd size",
     "item {} has an odd height",
     "item {} must be flat and walkable",
+    "wall item {} must be one long, height 0 and only hang",
     "page {} is empty",
     "{} is not in the catalogue",
     "{} has an odd price",
@@ -53,6 +54,8 @@ const MAG_LOS: &[&str] = &[
     "gebruik: pixelplein-server knopen NAAM AANTAL",
     "{name} heeft nu {balance} Knopen.",
     "Er is geen account dat {name} heet.",
+    "gebruik: pixelplein-server knopen NAAM AANTAL",
+    "{name} heeft nu {balance} Knopen.",
     // Namen en omschrijvingen van de Pleinplekken: die staan als gewone
     // plekken in de database, zoals de plekken van spelers.
     "Het Plein",

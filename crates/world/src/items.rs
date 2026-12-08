@@ -11,6 +11,11 @@
 //! - Everything else blocks its tiles.
 //! - Only stackable items (a table, a cabinet) take other items on top, and
 //!   all tiles under a new item must be equally high.
+//! - Wall items (a painting, a clock) hang on the back walls and have
+//!   nothing to do with the floor: they go on tiles with a wall behind
+//!   them, along that wall, and only other wall items get in their way.
+//!   Rotation 0 hangs on the wall towards `y - 1` (running along x), 2 on
+//!   the wall towards `x - 1` (running along y).
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -33,6 +38,8 @@ pub struct ItemShape {
     pub sittable: bool,
     pub walkable: bool,
     pub stackable: bool,
+    /// Hangs on a wall instead of standing on the floor.
+    pub wall: bool,
 }
 
 impl ItemShape {
@@ -80,6 +87,12 @@ impl Item {
     pub fn top(&self) -> Height {
         self.z + self.shape.height
     }
+
+    /// Whether it hangs on the wall that runs along x (rotation 0 and 4)
+    /// rather than the one along y.
+    pub fn on_x_wall(&self) -> bool {
+        self.rot.is_multiple_of(4)
+    }
 }
 
 /// Why an item cannot go somewhere.
@@ -101,6 +114,10 @@ pub enum PlaceError {
     Covered,
     /// No item with that id, or the rotation is not 0, 2, 4 or 6.
     Unknown,
+    /// A wall item needs a wall behind every tile.
+    NoWall,
+    /// Another wall item hangs there already.
+    WallTaken,
 }
 
 impl fmt::Display for PlaceError {
@@ -114,6 +131,8 @@ impl fmt::Display for PlaceError {
             Self::TooHigh => "that would stand too high",
             Self::Covered => "something stands on top of it",
             Self::Unknown => "no such item or rotation",
+            Self::NoWall => "there is no wall there",
+            Self::WallTaken => "something hangs there already",
         })
     }
 }
@@ -144,11 +163,68 @@ impl Furniture {
         self.items.is_empty()
     }
 
-    /// The highest item on `tile`, leaving out `ignore`.
+    /// The highest item standing on `tile`, leaving out `ignore`. Wall
+    /// items do not stand on the floor and are left out.
     pub fn top_at(&self, tile: TilePos, ignore: Option<u64>) -> Option<(u64, &Item)> {
         self.iter()
-            .filter(|&(id, item)| Some(id) != ignore && item.covers(tile))
+            .filter(|&(id, item)| Some(id) != ignore && !item.shape.wall && item.covers(tile))
             .max_by_key(|(id, item)| (item.top(), *id))
+    }
+
+    /// A wall item hanging above `tile`, leaving out `ignore`.
+    pub fn wall_at(&self, tile: TilePos, ignore: Option<u64>) -> Option<(u64, &Item)> {
+        self.iter()
+            .find(|&(id, item)| Some(id) != ignore && item.shape.wall && item.covers(tile))
+    }
+
+    /// Whether a wall item fits at `pos` with `rot`: every tile has the
+    /// wall it hangs on, and no other wall item hangs on that wall there.
+    fn can_hang(
+        &self,
+        layout: &RoomLayout,
+        shape: &ItemShape,
+        pos: TilePos,
+        rot: u8,
+        ignore: Option<u64>,
+    ) -> Result<Height, PlaceError> {
+        let hung = Item {
+            shape: *shape,
+            pos,
+            rot,
+            z: 0,
+        };
+        let mut z = None;
+        for tile in footprint(shape, pos, rot) {
+            let (x_wall_back, y_wall_back) = layout.walls(tile);
+            // Rotation 0 runs along x and hangs on the wall towards y - 1.
+            let has_wall = if hung.on_x_wall() {
+                y_wall_back
+            } else {
+                x_wall_back
+            };
+            if !has_wall {
+                return Err(PlaceError::NoWall);
+            }
+            if tile == layout.door() {
+                return Err(PlaceError::Door);
+            }
+            let taken = self.iter().any(|(id, other)| {
+                Some(id) != ignore
+                    && other.shape.wall
+                    && other.on_x_wall() == hung.on_x_wall()
+                    && other.covers(tile)
+            });
+            if taken {
+                return Err(PlaceError::WallTaken);
+            }
+            let here = layout.height(tile).ok_or(PlaceError::NotFloor)?;
+            match z {
+                None => z = Some(here),
+                Some(z) if z != here => return Err(PlaceError::Uneven),
+                Some(_) => {}
+            }
+        }
+        z.ok_or(PlaceError::NotFloor)
     }
 
     /// Height where the next item on `tile` would stand.
@@ -179,6 +255,9 @@ impl Furniture {
     ) -> Result<Height, PlaceError> {
         if !valid_rotation(rot) {
             return Err(PlaceError::Unknown);
+        }
+        if shape.wall {
+            return self.can_hang(layout, shape, pos, rot, ignore);
         }
         let mut z = None;
         for tile in footprint(shape, pos, rot) {
@@ -218,8 +297,14 @@ impl Furniture {
         let Some(item) = self.items.get(&id) else {
             return false;
         };
+        if item.shape.wall {
+            return false;
+        }
         self.iter().any(|(other_id, other)| {
-            other_id != id && other.z >= item.top() && other.tiles().iter().any(|&t| item.covers(t))
+            other_id != id
+                && !other.shape.wall
+                && other.z >= item.top()
+                && other.tiles().iter().any(|&t| item.covers(t))
         })
     }
 
@@ -283,6 +368,7 @@ d0000
             sittable: false,
             walkable: false,
             stackable: false,
+            wall: false,
         }
     }
 
@@ -435,6 +521,70 @@ d0000
         );
         assert!(floor.seat(TilePos::new(1, 1)).is_some());
         assert_eq!(floor.height(TilePos::new(3, 1)), Some(0), "a rug is flat");
+        assert_eq!(floor.height(TilePos::new(0, 0)), Some(0));
+    }
+
+    #[test]
+    fn wall_items_hang_on_the_back_walls_only() {
+        let l = layout(ROOM);
+        let painting = ItemShape {
+            wall: true,
+            ..shape(2, 1, 0)
+        };
+        let mut f = Furniture::default();
+        // Along the wall towards y - 1, over the first row.
+        assert_eq!(
+            f.can_place(&l, &painting, TilePos::new(1, 0), 0, None, &[]),
+            Ok(0)
+        );
+        // Not in the middle of the room, nor along the other wall turned
+        // the wrong way.
+        assert_eq!(
+            f.can_place(&l, &painting, TilePos::new(1, 1), 0, None, &[]),
+            Err(PlaceError::NoWall)
+        );
+        assert_eq!(
+            f.can_place(&l, &painting, TilePos::new(0, 0), 2, None, &[]),
+            Ok(0)
+        );
+        assert_eq!(
+            f.can_place(&l, &painting, TilePos::new(0, 1), 2, None, &[]),
+            Err(PlaceError::Door),
+            "the door is on the wall towards x - 1 at (0, 2)"
+        );
+        // Floor spul does not mind wall items, and the other way round.
+        put(&mut f, &l, 1, table(), TilePos::new(1, 0), 0);
+        put(&mut f, &l, 2, painting, TilePos::new(1, 0), 0);
+        assert_eq!(
+            f.top_at(TilePos::new(1, 0), None).map(|(id, _)| id),
+            Some(1)
+        );
+        assert_eq!(
+            f.wall_at(TilePos::new(2, 0), None).map(|(id, _)| id),
+            Some(2)
+        );
+        assert!(!f.is_covered(1));
+        assert!(!f.is_covered(2));
+        // But two wall items do not hang on top of each other.
+        assert_eq!(
+            f.can_place(&l, &painting, TilePos::new(2, 0), 0, None, &[]),
+            Err(PlaceError::WallTaken)
+        );
+        // The corner tile has both walls: one on each is fine.
+        let clock = ItemShape {
+            wall: true,
+            ..shape(1, 1, 0)
+        };
+        put(&mut f, &l, 3, clock, TilePos::new(0, 0), 2);
+        assert_eq!(
+            f.can_place(&l, &clock, TilePos::new(0, 0), 0, None, &[]),
+            Ok(0)
+        );
+        // Avatars walk under them.
+        let floor = Floor {
+            layout: &l,
+            furniture: &f,
+        };
         assert_eq!(floor.height(TilePos::new(0, 0)), Some(0));
     }
 }

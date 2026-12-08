@@ -132,10 +132,18 @@ impl RoomSpul {
     }
 
     /// The item on top at `tile` and what using it does, if anything.
+    /// A wall item above the tile counts when what stands there does
+    /// nothing.
     pub fn usable_at(&self, tile: TilePos) -> Option<(u64, &'static ItemDef)> {
-        let (id, _) = self.furniture.top_at(tile, None)?;
-        let def = crate::spul::catalogue().get(self.defs.get(&id)?)?;
-        (def.interaction != Interaction::None).then_some((id, def))
+        let usable = |id: u64| {
+            let def = crate::spul::catalogue().get(self.defs.get(&id)?)?;
+            (def.interaction != Interaction::None).then_some((id, def))
+        };
+        let standing = self.furniture.top_at(tile, None).map(|(id, _)| id);
+        let hanging = self.furniture.wall_at(tile, None).map(|(id, _)| id);
+        standing
+            .and_then(usable)
+            .or_else(|| hanging.and_then(usable))
     }
 
     /// The spul of a snapshot.
@@ -245,11 +253,13 @@ pub struct KeyboardTaken {
     pub plekken: bool,
     /// The Buren panel.
     pub buren: bool,
+    /// The zin on your own visitekaartje.
+    pub kaartje: bool,
 }
 
 impl KeyboardTaken {
     pub fn any(&self) -> bool {
-        self.account || self.plekken || self.buren
+        self.account || self.plekken || self.buren || self.kaartje
     }
 }
 

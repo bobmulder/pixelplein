@@ -527,3 +527,109 @@ async fn new_accounts_are_limited() -> TestResult {
     assert_eq!(status, 429, "{body}");
     Ok(())
 }
+
+/// Waits for an automatic mute notice and returns it; refusals on the
+/// way there are what led to it.
+async fn auto_muted(bot: &mut Bot) -> Result<String, BotError> {
+    loop {
+        match bot.recv_timeout(WAIT).await? {
+            Some(ServerMsg::Notice { text }) if text.contains("automatisch gedempt") => {
+                return Ok(text);
+            }
+            Some(_) => {}
+            None => return Err(BotError::Timeout),
+        }
+    }
+}
+
+/// After an automatic mute, chat is refused.
+async fn expect_muted(bot: &mut Bot) -> TestResult {
+    say(bot, "mag ik weer?").await?;
+    let text = bot.expect_error(ErrorCode::Muted).await?;
+    assert!(text.contains("automatisch gedempt"), "{text}");
+    Ok(())
+}
+
+#[tokio::test]
+async fn swearing_again_and_again_mutes_automatically() -> TestResult {
+    let (addr, db) = server().await;
+    let mut anna = player(&addr, "Anna").await?;
+    anna.join(PLEIN_ID).await?;
+    for line in ["kut", "echt kut", "zo kut dit"] {
+        say(&mut anna, line).await?;
+    }
+    let text = auto_muted(&mut anna).await?;
+    assert!(text.contains("5 minuten"), "{text}");
+    expect_muted(&mut anna).await?;
+
+    let log = db.moderation_log(10).await.expect("log");
+    let line = log.first().expect("a line in the log");
+    assert_eq!(
+        (
+            line.action.as_str(),
+            line.reason.as_str(),
+            line.target_name.as_str()
+        ),
+        ("demp", "filter", "Anna")
+    );
+    assert_eq!(line.minutes, Some(5));
+    assert_eq!(line.by_name, "", "the server did it by itself");
+
+    // The beheerders find it with their reports, with the chat.
+    let mut admin = beheerder(&addr, &db).await?;
+    admin.send(&ClientMsg::ListReports).await?;
+    let open = reports(&mut admin).await?;
+    let report = open.first().expect("an automatic report");
+    assert_eq!(report.reporter, "Pixelplein (automatisch)");
+    assert_eq!(report.target, "Anna");
+    assert_eq!(report.reason, ReportReason::Language);
+    assert_eq!(report.chat.len(), 2, "{:?}", report.chat);
+
+    // A beheerder can lift the automatic mute, in any Plek.
+    let anna_avatar = anna.avatar().expect("avatar");
+    moderate(&mut admin, anna_avatar, ModAction::Unmute).await?;
+    notice(&mut anna).await?;
+    say(&mut anna, "sorry").await?;
+    assert_eq!(heard(&mut anna).await?, "sorry");
+    Ok(())
+}
+
+#[tokio::test]
+async fn spamming_mutes_automatically() -> TestResult {
+    let (addr, db) = server().await;
+    let mut spammer = player(&addr, "Spammer").await?;
+    spammer.join(PLEIN_ID).await?;
+    for i in 0..9 {
+        say(&mut spammer, &format!("koop nu {i}")).await?;
+    }
+    auto_muted(&mut spammer).await?;
+    expect_muted(&mut spammer).await?;
+    let log = db.moderation_log(10).await.expect("log");
+    assert_eq!(log.first().map(|l| l.reason.as_str()), Some("spam"));
+    Ok(())
+}
+
+#[tokio::test]
+async fn reports_by_three_players_mute_automatically() -> TestResult {
+    let (addr, db) = server().await;
+    let mut pestkop = player(&addr, "Pestkop").await?;
+    pestkop.join(PLEIN_ID).await?;
+    let target = pestkop.avatar().expect("avatar");
+    for name in ["Een", "Twee", "Drie"] {
+        let mut reporter = player(&addr, name).await?;
+        reporter.join(PLEIN_ID).await?;
+        reporter
+            .send(&ClientMsg::Report {
+                avatar: target,
+                reason: ReportReason::Bullying,
+            })
+            .await?;
+        notice(&mut reporter).await?;
+    }
+    let text = auto_muted(&mut pestkop).await?;
+    assert!(text.contains("gemeld"), "{text}");
+    expect_muted(&mut pestkop).await?;
+    let log = db.moderation_log(10).await.expect("log");
+    assert_eq!(log.first().map(|l| l.reason.as_str()), Some("meldingen"));
+    Ok(())
+}
