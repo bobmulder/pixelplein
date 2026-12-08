@@ -45,6 +45,8 @@ Maat van een idee: **S** is een middag, **M** is een mijlpaal van gewone grootte
 | ✅ | Gebaren: zwaaien, dansen, zitten | M6 |
 | ✅ | Uiterlijk bewaard in het account (een nieuw account neemt het uiterlijk uit de editor mee) | M6, M8 |
 | ✅ | Beeldstijl "Grote koppen": pixelweergave, figuren, spul en muren uit blokken | PR #19 |
+| 🟡 | Avatar kijkt in acht richtingen: schuin over het raster zoals op het figuurbord, en recht naar voren, achteren, links en rechts met een vooraanzicht, achteraanzicht en zijaanzicht (ook bij lopen, zwaaien, dansen, met elk haar en hoofddeksel); wie binnenkomt kijkt de kant op die de server meegeeft | PR #? |
+| ⬜ | Echte zithouding op stoel, bank, kruk en wc, en een lighouding op bed (nu staat het poppetje bovenop het meubel) | gevraagd |
 
 ### Spul en plekken
 

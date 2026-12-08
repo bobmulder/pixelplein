@@ -269,6 +269,7 @@ fn show_room(
             z: avatar.z(),
             appearance: look.0,
             gesture: None,
+            dir: pixelplein_protocol::Direction::South,
         });
     }
 }
