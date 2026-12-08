@@ -83,6 +83,7 @@ Instellen gaat met omgevingsvariabelen: `PIXELPLEIN_ADDR` (standaard `0.0.0.0:80
 | Loadtest tegen een draaiende server (50 bots, 60 s) | `cargo run --release -p pixelplein-bot -- --users 50 --seconds 60` |
 | Alle tests | `cargo test --workspace` |
 | Alle controles (fmt, clippy, tests, wasm, trunk) | `scripts/check.sh` |
+| Browserclient comprimeren (.br en .gz naast de wasm, na `trunk build --release`) | `scripts/comprimeer.sh` |
 | Controles zonder de trage trunk-build | `SKIP_TRUNK=1 scripts/check.sh` |
 
 De loadtest eindigt met `geen fouten` als alles goed ging. GitHub Actions draait niet automatisch; de workflow is met de hand te starten via het tabblad Actions.
