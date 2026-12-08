@@ -405,6 +405,31 @@ fn pieces(key: &str, state: u8) -> Groups {
             }
             vec![p]
         }
+        "koelkast" if state != 0 => {
+            // The door stands open: the cold light inside, with spul on
+            // the shelves, and the door folded back along the side.
+            let c = |rgb: u32| Color::srgb_u8((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8);
+            let body = c(0xF4F2EE);
+            vec![
+                vec![
+                    b((0.12, 0.88), (0.12, 0.86), (0.0, 2.0), body),
+                    b((0.12, 0.16), (0.12, 0.86), (2.0, 64.0), body),
+                    b((0.84, 0.88), (0.12, 0.86), (2.0, 64.0), body),
+                    b((0.16, 0.84), (0.12, 0.2), (2.0, 64.0), body),
+                    b((0.16, 0.84), (0.2, 0.84), (2.0, 38.0), c(0xDDF4FF)),
+                    b((0.16, 0.84), (0.12, 0.86), (38.0, 64.0), body),
+                    b((0.14, 0.86), (0.86, 0.88), (40.0, 62.0), c(0xEAE7E4)),
+                    b((0.74, 0.8), (0.88, 0.91), (42.0, 52.0), c(0x3A3550)),
+                ],
+                vec![
+                    b((0.16, 0.84), (0.2, 0.84), (18.0, 19.0), c(0xB8D8E8)),
+                    b((0.24, 0.34), (0.5, 0.6), (19.0, 27.0), c(0xD83A3A)),
+                    b((0.44, 0.58), (0.45, 0.6), (19.0, 23.0), c(0xFFD84A)),
+                    b((0.64, 0.74), (0.5, 0.62), (2.0, 10.0), c(0x4AC07A)),
+                    b((0.86, 0.9), (0.86, 1.0), (2.0, 38.0), c(0xEAE7E4)),
+                ],
+            ]
+        }
         "parasol" if state != 0 => {
             // Folded: the cloth hangs down along the pole.
             let cloth = Color::srgb_u8(0xD8, 0x5A, 0x40);
@@ -1109,6 +1134,8 @@ mod tests {
                 .fold(0.0f32, f32::max)
         };
         assert!(top(0) > 0.9, "open, the cloth is wide");
+        let fridge = |state| format!("{:?}", pieces("koelkast", state));
+        assert_ne!(fridge(0), fridge(1), "an open fridge shows its inside");
         assert!(top(1) < 0.35, "folded, it is narrow");
     }
 

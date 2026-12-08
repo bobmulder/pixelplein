@@ -168,6 +168,8 @@ impl LocalRoom {
         let state = self.states.get(&id).copied().unwrap_or(0);
         let next = match def.interaction {
             Interaction::None => return Ok(SpulChange::Refused(Tekst::DitSpulNietsDoen.tekst())),
+            // Without a server the fridge only opens and shuts.
+            Interaction::Fridge => u8::from(state == 0),
             Interaction::Toggle | Interaction::Cycle(_) | Interaction::Play(_) => {
                 def.interaction.next_state(state)
             }
