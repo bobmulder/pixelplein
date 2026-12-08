@@ -866,14 +866,14 @@ def rocket(cv, o, x, y, V):
 def telescope(cv, o, x, y, V):
     """Telescoop op een driepoot, schuin omhoog naar de sterren."""
     L = _L(cv); k = hx('#2E2A3A'); c = V['violet']
-    for (a, b) in ((0.2, 0.25), (0.72, 0.25), (0.46, 0.74)):
-        cube(L, o, x+a, x+a+0.06, y+b, y+b+0.06, 0, 34, k, V)
-    cube(L, o, x+0.4, x+0.6, y+0.4, y+0.6, 34, 38, k, V)
+    for (a, b) in ((0.22, 0.3), (0.72, 0.3), (0.47, 0.74)):
+        cube(L, o, x+a, x+a+0.06, y+b, y+b+0.06, 0, 32, k, V)
+    cube(L, o, x+0.36, x+0.64, y+0.36, y+0.64, 30, 34, k, V)
     finish(cv, L, V); T = _L(cv)
-    for i in range(5):
-        cube(T, o, x+0.42, x+0.58, y+0.7-i*0.1, y+0.8-i*0.1, 34+i*6, 44+i*6, c, V)
-    cube(T, o, x+0.4, x+0.6, y+0.28, y+0.34, 62, 68, light(c, 0.2), V)
-    cube(T, o, x+0.46, x+0.54, y+0.8, y+0.86, 34, 38, k, V)
+    cube(T, o, x+0.46, x+0.54, y+0.62, y+0.7, 32, 38, k, V)
+    for i in range(6):
+        cube(T, o, x+0.42, x+0.58, y+0.52-i*0.07, y+0.64-i*0.07, 34+i*5, 42+i*5, c, V)
+    cube(T, o, x+0.4, x+0.6, y+0.12, y+0.22, 58, 66, light(c, 0.2), V)
     finish(cv, T, V)
 
 

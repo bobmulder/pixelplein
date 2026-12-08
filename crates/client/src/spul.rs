@@ -176,6 +176,70 @@ fn srgb(rgb: u32) -> Color {
     Color::srgb_u8(r, g, b)
 }
 
+/// A programme on a television: a sky, a hill and a sun.
+fn tv_picture() -> Vec<Piece> {
+    let v = (0.49, 0.495);
+    vec![
+        b((0.31, 1.69), v, (24.0, 43.0), srgb(0x8ADCF0)),
+        b((0.31, 1.2), (0.495, 0.5), (24.0, 31.0), srgb(0x4AC07A)),
+        b((1.3, 1.5), (0.495, 0.5), (36.0, 40.0), srgb(0xFFD84A)),
+    ]
+}
+
+/// Fish behind the front glass of an aquarium, swimming to another spot
+/// each time they are fed, with flakes floating on top.
+fn aquarium_fish(state: u8) -> Vec<Piece> {
+    let spots = [
+        [(0.4, 36.0), (1.3, 28.0)],
+        [(1.1, 38.0), (0.6, 30.0)],
+        [(0.8, 33.0), (1.5, 38.0)],
+    ];
+    let [a, c] = spots[usize::from(state.max(1) - 1) % spots.len()];
+    let mut p = vec![
+        b(
+            (a.0, a.0 + 0.16),
+            (0.76, 0.77),
+            (a.1, a.1 + 3.0),
+            srgb(0xF08A2A),
+        ),
+        b(
+            (c.0, c.0 + 0.12),
+            (0.76, 0.77),
+            (c.1, c.1 + 2.5),
+            srgb(0xFFD84A),
+        ),
+    ];
+    p.extend(
+        [(0.5, 0.4), (0.9, 0.6), (1.4, 0.45)]
+            .into_iter()
+            .map(|(u, v)| b((u, u + 0.05), (v, v + 0.05), (44.0, 44.5), srgb(0xD8A060))),
+    );
+    p
+}
+
+/// A painting on an easel, a new one for each turn: a sea, a flower, a
+/// house.
+fn painting(state: u8) -> Vec<Piece> {
+    let v = (0.645, 0.65);
+    match state % 3 {
+        1 => vec![
+            b((0.2, 0.8), v, (36.0, 48.0), srgb(0x8ED0F5)),
+            b((0.2, 0.8), v, (24.0, 34.0), srgb(0x3A8AE0)),
+            b((0.55, 0.7), (0.65, 0.655), (40.0, 45.0), srgb(0xFFD84A)),
+        ],
+        2 => vec![
+            b((0.47, 0.53), v, (24.0, 38.0), srgb(0x4AC07A)),
+            b((0.38, 0.62), v, (38.0, 46.0), srgb(0xFF6A8A)),
+            b((0.46, 0.54), (0.65, 0.655), (40.0, 44.0), srgb(0xFFD84A)),
+        ],
+        _ => vec![
+            b((0.3, 0.7), v, (24.0, 36.0), srgb(0xE8C890)),
+            b((0.26, 0.74), v, (36.0, 44.0), srgb(0xC8735A)),
+            b((0.44, 0.54), (0.65, 0.655), (24.0, 31.0), srgb(0x7A5232)),
+        ],
+    }
+}
+
 /// A burst of confetti in the air in front of a confetti cannon, a
 /// different burst for each shot.
 fn confetti(state: u8) -> Vec<Piece> {
@@ -231,6 +295,91 @@ fn on_extras(key: &str, state: u8) -> Option<Vec<Piece>> {
         "broodrooster" => Some(steam(0.42, 0.45, 50.0)),
         "vaatwasser" => Some(steam(0.3, 0.7, 30.0)),
         "confettikanon" => Some(confetti(state)),
+        "tv-meubel" => Some(tv_picture()),
+        "bad" => {
+            // Foam on the water and the tap running.
+            const FOAM: Color = Color::srgb(0.98, 0.98, 1.0);
+            const WATER: Color = Color::srgb(0.416, 0.784, 0.910);
+            let mut p: Vec<Piece> = [(0.3, 0.3), (0.6, 0.55), (0.9, 0.35), (1.2, 0.6), (1.4, 0.3)]
+                .into_iter()
+                .map(|(u, v)| b((u, u + 0.2), (v, v + 0.16), (20.0, 23.0), FOAM))
+                .collect();
+            p.push(b((1.64, 1.68), (0.47, 0.51), (20.0, 28.0), WATER));
+            Some(p)
+        }
+        "wastafel" => {
+            const WATER: Color = Color::srgb(0.416, 0.784, 0.910);
+            Some(vec![b((0.48, 0.52), (0.26, 0.3), (26.0, 30.0), WATER)])
+        }
+        "waterkoeler" => {
+            // Bubbles rising up the front of the bottle.
+            const BUBBLE: Color = Color::srgb(0.95, 0.98, 1.0);
+            Some(
+                [(0.4, 38.0), (0.55, 44.0), (0.45, 50.0)]
+                    .into_iter()
+                    .map(|(u, h)| b((u, u + 0.05), (0.67, 0.68), (h, h + 2.0), BUBBLE))
+                    .collect(),
+            )
+        }
+        "printer" => {
+            // A printed sheet coming out of the front.
+            const INKY: Color = Color::srgb(0.3, 0.28, 0.4);
+            Some(vec![
+                b((0.28, 0.72), (0.86, 1.0), (24.0, 24.5), Color::WHITE),
+                b((0.34, 0.6), (0.9, 0.92), (24.5, 24.8), INKY),
+                b((0.34, 0.66), (0.94, 0.96), (24.5, 24.8), INKY),
+            ])
+        }
+        "radiator" => {
+            // Warm air shimmering above.
+            const WARM: Color = Color::srgb(1.0, 0.71, 0.45);
+            Some(
+                [
+                    (0.3, 30.0),
+                    (0.7, 34.0),
+                    (1.1, 30.0),
+                    (1.4, 35.0),
+                    (0.5, 38.0),
+                    (1.25, 40.0),
+                ]
+                .into_iter()
+                .map(|(u, h)| b((u, u + 0.08), (0.1, 0.14), (h, h + 2.0), WARM))
+                .collect(),
+            )
+        }
+        "kerstboom" => {
+            // Fairy lights round the branches.
+            let lights = [
+                (0.12, 0.88, 20.0, 0xFFF4A8),
+                (0.86, 0.6, 24.0, 0xFF6A8A),
+                (0.24, 0.8, 33.0, 0x8ADCF0),
+                (0.78, 0.72, 37.0, 0xFFF4A8),
+                (0.3, 0.74, 47.0, 0xFF6A8A),
+                (0.68, 0.66, 52.0, 0x8ADCF0),
+                (0.42, 0.66, 60.0, 0xFFF4A8),
+            ];
+            let mut p: Vec<Piece> = lights
+                .into_iter()
+                .map(|(u, v, h, rgb): (f32, f32, f32, u32)| {
+                    b((u, u + 0.05), (v, v + 0.05), (h, h + 2.0), srgb(rgb))
+                })
+                .collect();
+            p.push(b((0.42, 0.58), (0.42, 0.58), (76.0, 78.0), srgb(0xFFF4A8)));
+            Some(p)
+        }
+        "speaker" => {
+            let mut p = note(0.2, 52.0).to_vec();
+            p.extend(note(0.62, 58.0));
+            Some(p)
+        }
+        "dj-tafel" => {
+            let mut p = note(0.4, 34.0).to_vec();
+            p.extend(note(1.3, 40.0));
+            p.extend(note(0.9, 46.0));
+            Some(p)
+        }
+        "aquarium" => Some(aquarium_fish(state)),
+        "schildersezel" => Some(painting(state)),
         "barbecue" => Some(steam(0.45, 0.5, 40.0)),
         "raket" => Some(steam(0.3, 0.55, 0.0)),
         "ufo" => {
@@ -393,9 +542,9 @@ fn ds_move(key: &str, state: u8, group: usize, p: spul_ds::DsPiece) -> spul_ds::
         // A telescope turned to another bit of sky.
         ("telescoop", _, 1) => {
             let (du, dv) = match state {
-                1 => (-0.12, 0.0),
-                2 => (0.12, 0.0),
-                _ => (0.0, -0.1),
+                1 => (-0.05, 0.0),
+                2 => (0.05, 0.0),
+                _ => (0.0, -0.05),
             };
             (u0 + du, u1 + du, v0 + dv, v1 + dv, h0, h1, rgb)
         }
@@ -496,6 +645,7 @@ fn ds_lift(key: &str, h0: f32) -> f32 {
         "broodrooster" if (33.0..35.0).contains(&h0) => 7.0,
         "pedaalemmer" if h0 >= 24.0 => 7.0,
         "lavalamp" if (10.0..21.0).contains(&h0) => 8.0,
+        "prullenbak" if h0 >= 16.0 => 6.0,
         "koelbox" if h0 >= 18.0 => 10.0,
         _ => 0.0,
     }
