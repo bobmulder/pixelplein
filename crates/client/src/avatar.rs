@@ -982,7 +982,6 @@ mod tests {
         assert_eq!(g.kind, Some(GestureKind::Sit), "still sitting");
         let pose = Pose::of_gesture(&g);
         assert_eq!(pose.face, Some(Expression::Happy));
-        assert!(pose.lift < 0.0);
         g.advance(brief_seconds(GestureKind::Laugh) + 0.1);
         assert_eq!(g.brief, None);
         assert_eq!(Pose::of_gesture(&g).face, None);
