@@ -565,6 +565,61 @@ pub fn item_shape(def: &ItemDef, rot: u8, state: u8) -> ShapeBuilder {
     shape
 }
 
+/// Where the drawing goes on a whiteboard, in item space: `u` across,
+/// `v` the plane just in front of the white face, `h` from top to bottom
+/// in pixels. Matches the white piece of `WHITEBOARD` in [`spul_ds`].
+const BOARD_FACE_U: (f32, f32) = (0.12, 1.88);
+const BOARD_FACE_V: f32 = 0.475;
+const BOARD_FACE_H: (f32, f32) = (56.0, 24.0);
+
+/// The drawing on a whiteboard of kind `def` turned to `rot`, as a mesh
+/// to draw just in front of the item. `None` when there is nothing to
+/// see: an empty drawing, another kind of spul, or a board turned with
+/// its back to us.
+pub fn drawing_shape(
+    def: &ItemDef,
+    rot: u8,
+    drawing: &pixelplein_protocol::tekening::Drawing,
+) -> Option<ShapeBuilder> {
+    use pixelplein_protocol::tekening::{COLOURS, HEIGHT, WIDTH};
+    if def.key != "whiteboard" || !matches!(rot, 0 | 6) || drawing.is_empty() {
+        return None;
+    }
+    let (w, l) = (f32::from(def.width), f32::from(def.length));
+    let du = (BOARD_FACE_U.1 - BOARD_FACE_U.0) / WIDTH as f32;
+    let dh = (BOARD_FACE_H.0 - BOARD_FACE_H.1) / HEIGHT as f32;
+    let at = |u: f32, h: f32| {
+        let (x, y) = turn(u, BOARD_FACE_V, w, l, rot);
+        point(x, y, h)
+    };
+    let mut shape = ShapeBuilder::new();
+    for py in 0..HEIGHT {
+        let mut px = 0;
+        while px < WIDTH {
+            let c = drawing.get(px, py);
+            // One quad for a run of the same colour.
+            let start = px;
+            while px < WIDTH && drawing.get(px, py) == c {
+                px += 1;
+            }
+            if c == 0 {
+                continue;
+            }
+            let (u0, u1) = (
+                BOARD_FACE_U.0 + start as f32 * du,
+                BOARD_FACE_U.0 + px as f32 * du,
+            );
+            let (h0, h1) = (
+                BOARD_FACE_H.0 - py as f32 * dh,
+                BOARD_FACE_H.0 - (py + 1) as f32 * dh,
+            );
+            let colour = palette::hex(COLOURS[usize::from(c)]);
+            shape.quad(at(u0, h1), at(u1, h1), at(u1, h0), at(u0, h0), colour);
+        }
+    }
+    Some(shape)
+}
+
 /// The mesh of a wall item: its pieces are drawn in wall space, `x` along
 /// the wall from its first tile, `y` out of the wall, and hung on the wall
 /// that rotation `rot` says (see [`Item::on_x_wall`]).

@@ -178,6 +178,7 @@ impl LocalRoom {
             Interaction::Teleport | Interaction::Doormat => {
                 return Ok(SpulChange::Refused(OFFLINE_TRAVEL.tekst()));
             }
+            Interaction::Draw => return Ok(SpulChange::Refused(Tekst::BordAlleenOnline.tekst())),
         };
         self.states.insert(id, next);
         self.item(id)

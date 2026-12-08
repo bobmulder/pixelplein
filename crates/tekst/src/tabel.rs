@@ -581,5 +581,6 @@ crate::teksten! {
     BordNietsTeMelden: "Er staat niets op het bord om te melden.",
     BordGemeld: "Bedankt. De tekening van {name} is naar de beheerders gestuurd.",
     BordWeggeveegd: "Een whiteboard is schoongeveegd na meldingen van spelers.",
+    BordAlleenOnline: "Op het whiteboard teken je alleen online.",
     BordMeldingRegel: "Gemeld: een tekening op een whiteboard, het laatst getekend door {name}.",
 }

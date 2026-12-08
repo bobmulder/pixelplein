@@ -7,7 +7,9 @@ use std::time::Duration;
 use pixelplein_bot::{Bot, BotError, post_json};
 use pixelplein_protocol::auth::{LOGIN_PATH, LoggedIn, REGISTER_PATH, Registration};
 use pixelplein_protocol::tekening::{Drawing, MAX_DOTS, PIXELS};
-use pixelplein_protocol::{ClientMsg, ErrorCode, ItemId, ItemState, RoomSummary, ServerMsg, TilePos};
+use pixelplein_protocol::{
+    ClientMsg, ErrorCode, ItemId, ItemState, RoomSummary, ServerMsg, TilePos,
+};
 use pixelplein_server::{AppState, Db, RoomTiming, ServerConfig, app_with_state};
 use tokio::net::TcpListener;
 

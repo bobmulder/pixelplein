@@ -115,7 +115,10 @@ fn client_samples() -> Vec<(&'static str, ClientMsg)> {
             },
         ),
         ("wipe_drawing", ClientMsg::WipeDrawing { id: ItemId(12) }),
-        ("report_drawing", ClientMsg::ReportDrawing { id: ItemId(12) }),
+        (
+            "report_drawing",
+            ClientMsg::ReportDrawing { id: ItemId(12) },
+        ),
         (
             "place_owned",
             ClientMsg::PlaceOwned {

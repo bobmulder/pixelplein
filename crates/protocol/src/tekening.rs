@@ -7,7 +7,6 @@
 //! board. Players change it with [`Dot`]s: everyone in the Plek sees the
 //! dots appear while someone draws.
 
-
 /// Pixels across a drawing.
 pub const WIDTH: usize = 42;
 /// Pixels from top to bottom.

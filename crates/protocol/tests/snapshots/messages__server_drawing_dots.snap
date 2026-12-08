@@ -1,0 +1,5 @@
+---
+source: crates/protocol/tests/messages.rs
+expression: encode(&msg)
+---
+{"t":"drawing_dots","id":12,"dots":[[43,6]],"by":"Noor"}
