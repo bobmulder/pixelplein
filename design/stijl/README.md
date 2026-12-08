@@ -12,3 +12,12 @@ Draaien vanuit deze map, met Pillow geïnstalleerd:
 ```
 python3 ds_render.py
 ```
+
+Ronde 2 (badkamer, keuken, kantoor, café, feest, buiten en decoratie):
+
+```
+python3 ds_render2.py
+```
+
+- `ds_obj2.py`: de 26 objecten van ronde 2.
+- `ds_render2.py`: hun vellen en het buitenplein.
