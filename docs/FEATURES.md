@@ -84,6 +84,7 @@ Maat van een idee: **S** is een middag, **M** is een mijlpaal van gewone grootte
 | | Feature | Waar |
 |---|---|---|
 | ✅ | Docker-image met server en browserclient, `docker compose up`, volume voor SQLite, healthcheck op `/health` | M16 |
+| ✅ | Online testserver op pixelplein.madebybob.dev (DigitalOcean), elke push naar `main` rolt automatisch uit | `deploy/` |
 | ✅ | Testbot en loadtest (`pixelplein-bot --users 50 --seconds 60`) | M3 |
 | ✅ | Controles in `scripts/check.sh`: fmt, clippy, tests, wasm-build, trunk | M0 |
 | ✅ | Snapshot- en roundtriptests voor elk protocolbericht | M2 |
