@@ -109,6 +109,12 @@ pub enum ErrorCode {
     NoRights,
     /// The item cannot go there, or is not known.
     BadPlacement,
+    /// That player is not your Buur, or there is no such request.
+    NotBuren,
+    /// You or they have as many Buren, or open requests, as allowed.
+    TooManyBuren,
+    /// The Buur is offline or in no Plek, or cannot receive more messages.
+    BuurAway,
     /// Too many messages in a short time.
     RateLimited,
     /// Something went wrong on the server.

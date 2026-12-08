@@ -12,6 +12,7 @@
 //! enter as guests or with an account ([`db`]).
 
 pub mod api;
+pub mod buren;
 pub mod db;
 pub mod knopen;
 pub mod limits;
@@ -72,6 +73,8 @@ pub const GUEST_ID_BASE: u64 = 1 << 40;
 pub struct AppState {
     pub registry: RoomRegistry,
     pub db: Db,
+    /// Players with an account who are online, for their Buren.
+    pub presence: buren::Presence,
     /// Names of everyone logged in, guests and accounts, lowercased.
     names: Arc<DashMap<String, ()>>,
     next_user: Arc<AtomicU64>,
@@ -84,6 +87,7 @@ impl AppState {
         Self {
             registry: RoomRegistry::new(config.timing),
             db,
+            presence: buren::Presence::default(),
             names: Arc::new(DashMap::new()),
             next_user: Arc::new(AtomicU64::new(GUEST_ID_BASE)),
             auth_limits: Arc::new(DashMap::new()),

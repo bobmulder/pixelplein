@@ -80,7 +80,7 @@ async fn audit(
 impl Db {
     /// A write transaction that takes the lock at once, so two of them
     /// never both read a balance and then both change it.
-    async fn write(&self) -> Result<Transaction<'static, Sqlite>, sqlx::Error> {
+    pub(crate) async fn write(&self) -> Result<Transaction<'static, Sqlite>, sqlx::Error> {
         self.pool.begin_with("BEGIN IMMEDIATE").await
     }
 

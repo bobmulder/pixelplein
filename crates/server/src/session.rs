@@ -1,23 +1,26 @@
 //! One task per WebSocket connection: reads [`ClientMsg`]s, checks them and
 //! passes them on to the Plek the player is in.
 
+use std::collections::HashSet;
 use std::sync::atomic::Ordering;
 use std::time::Instant;
 
 use axum::extract::ws::{Message, WebSocket};
 use dashmap::mapref::entry::Entry;
+use pixelplein_protocol::buren::{MAX_PRIVATE_CHARS, clean_private};
 use pixelplein_protocol::rooms::{
     DEFAULT_ROOM_USERS, MAX_LISTED_ROOMS, MAX_OWN_ROOMS, MAX_SEARCH_CHARS, layout,
     settings_problem, valid_room_name,
 };
 use pixelplein_protocol::{
-    Appearance, AvatarId, ChatMode, ClientMsg, DoorMode, ErrorCode, GestureKind, ItemId,
-    PROTOCOL_VERSION, RoomId, RoomSettings, RoomSummary, RoomTab, ServerMsg, TilePos, UserId,
-    UserInfo, check_version, decode, encode,
+    Appearance, AvatarId, BuurPlace, BuurRequest, ChatMode, ClientMsg, DoorMode, ErrorCode,
+    GestureKind, ItemId, PROTOCOL_VERSION, PrivateMessage, RoomId, RoomSettings, RoomSummary,
+    RoomTab, ServerMsg, TilePos, UserId, UserInfo, check_version, decode, encode,
 };
 use tokio::sync::mpsc;
 
 use crate::AppState;
+use crate::buren::{Asked, DIRECT_CAPACITY};
 use crate::knopen::{BuyError, today};
 use crate::limits::{RateLimit, clean_chat, valid_guest_name};
 use crate::plein::{BUILTIN_ROOMS, Entry as Door, builtin_room};
@@ -34,6 +37,7 @@ pub async fn run(mut socket: WebSocket, state: AppState) {
         let event = tokio::select! {
             frame = socket.recv() => Event::Frame(frame),
             msg = recv_from_room(&mut session.room) => Event::Room(msg),
+            msg = recv_direct(&mut session.direct) => Event::Direct(msg),
         };
         let reply = match event {
             Event::Frame(Some(Ok(Message::Text(text)))) => {
@@ -52,13 +56,25 @@ pub async fn run(mut socket: WebSocket, state: AppState) {
             // axum answers pings itself.
             Event::Frame(Some(Ok(Message::Ping(_) | Message::Pong(_)))) => Reply::none(),
             Event::Frame(Some(Ok(Message::Close(_)) | Err(_)) | None) => break,
-            Event::Room(Some(RoomEvent::Msg(msg))) => Reply::send(msg),
+            Event::Room(Some(RoomEvent::Msg(msg))) => {
+                session.watch_room(&msg);
+                Reply::send(msg)
+            }
+            Event::Direct(Some(msg)) => {
+                session.watch_direct(&msg);
+                Reply::send(msg)
+            }
+            Event::Direct(None) => {
+                session.direct = None;
+                Reply::none()
+            }
             Event::Room(Some(RoomEvent::MoveTo { room, arrive })) => {
                 session.move_to(room, arrive).await
             }
             Event::Room(None) => {
                 // The Plek dropped us because we could not keep up.
                 session.room = None;
+                session.set_place(None);
                 Reply {
                     msgs: vec![ServerMsg::Error {
                         code: ErrorCode::Internal,
@@ -89,11 +105,20 @@ pub async fn run(mut socket: WebSocket, state: AppState) {
         }
     }
     session.leave_room().await;
+    session.go_offline();
 }
 
 enum Event {
     Frame(Option<Result<Message, axum::Error>>),
     Room(Option<RoomEvent>),
+    Direct(Option<ServerMsg>),
+}
+
+async fn recv_direct(direct: &mut Option<mpsc::Receiver<ServerMsg>>) -> Option<ServerMsg> {
+    match direct {
+        Some(direct) => direct.recv().await,
+        None => std::future::pending().await,
+    }
 }
 
 async fn recv_from_room(room: &mut Option<InRoom>) -> Option<RoomEvent> {
@@ -133,6 +158,10 @@ struct Session {
     state: AppState,
     user: Option<LoggedIn>,
     room: Option<InRoom>,
+    /// Messages from other sessions, for players with an account.
+    direct: Option<mpsc::Receiver<ServerMsg>>,
+    /// Our Buren, to tell them when we come, go or move.
+    buren: HashSet<UserId>,
     chat_limit: RateLimit,
     walk_limit: RateLimit,
     look_limit: RateLimit,
@@ -159,6 +188,8 @@ impl Session {
             state,
             user: None,
             room: None,
+            direct: None,
+            buren: HashSet::new(),
             chat_limit: RateLimit::chat(),
             walk_limit: RateLimit::walk(),
             look_limit: RateLimit::appearance(),
@@ -183,6 +214,7 @@ impl Session {
             ClientMsg::JoinRoom { room_id, password } => self.join_room(room_id, password).await,
             ClientMsg::LeaveRoom => {
                 self.leave_room().await;
+                self.set_place(None);
                 Reply::none()
             }
             ClientMsg::WalkTo { pos } => self.walk_to(pos).await,
@@ -246,6 +278,11 @@ impl Session {
             }
             ClientMsg::Buy { def, key } => self.buy(&def, key).await,
             ClientMsg::ListRugzak => self.list_rugzak().await,
+            ClientMsg::AskBuur { name } => self.ask_buur(&name).await,
+            ClientMsg::AnswerBuur { user, accept } => self.answer_buur(user, accept).await,
+            ClientMsg::RemoveBuur { user } => self.remove_buur(user).await,
+            ClientMsg::FollowBuur { user } => self.follow_buur(user).await,
+            ClientMsg::SendPrivate { to, text } => self.send_private(to, &text).await,
         }
     }
 
@@ -366,7 +403,304 @@ impl Session {
             Ok(items) => reply.msgs.push(ServerMsg::Rugzak { items }),
             Err(err) => tracing::error!(%err, "rugzak opzoeken mislukt"),
         }
+        self.go_online(&info, &mut reply).await;
         reply
+    }
+
+    /// Comes online for our Buren: our list of Buren and requests, the
+    /// messages that waited for us, and the Buren hear that we are here.
+    async fn go_online(&mut self, info: &UserInfo, reply: &mut Reply) {
+        let (tx, rx) = mpsc::channel(DIRECT_CAPACITY);
+        self.state.presence.arrive(info.id, &info.name, tx);
+        self.direct = Some(rx);
+        let presence = &self.state.presence;
+        let buren = match self.state.db.buren(info.id).await {
+            Ok(buren) => buren,
+            Err(err) => {
+                tracing::error!(%err, "buren opzoeken mislukt");
+                Vec::new()
+            }
+        };
+        self.buren = buren.iter().map(|(id, _)| *id).collect();
+        let buren = buren
+            .into_iter()
+            .map(|(id, name)| presence.buur(id, name))
+            .collect();
+        let requests = match self.state.db.buur_requests(info.id).await {
+            Ok(requests) => requests,
+            Err(err) => {
+                tracing::error!(%err, "burenverzoeken opzoeken mislukt");
+                Vec::new()
+            }
+        };
+        reply.msgs.push(ServerMsg::Buren { buren, requests });
+        match self.state.db.take_waiting(info.id).await {
+            Ok(waiting) => reply
+                .msgs
+                .extend(waiting.into_iter().map(|msg| ServerMsg::PrivateMsg { msg })),
+            Err(err) => tracing::error!(%err, "wachtende berichten opzoeken mislukt"),
+        }
+        self.tell_buren();
+    }
+
+    /// Goes offline for our Buren.
+    fn go_offline(&mut self) {
+        if let Some(user) = self.account() {
+            self.state.presence.leave(user);
+            self.tell_buren();
+        }
+    }
+
+    /// Tells our Buren who are online how we are now: online or not, and
+    /// where.
+    fn tell_buren(&self) {
+        let Some(me) = self.user.as_ref().filter(|u| !u.info.guest) else {
+            return;
+        };
+        let presence = &self.state.presence;
+        let buur = presence.buur(me.info.id, me.info.name.clone());
+        for &other in &self.buren {
+            presence.send(other, ServerMsg::BuurChanged { buur: buur.clone() });
+        }
+    }
+
+    /// We are in another Plek now, or in none.
+    fn set_place(&mut self, place: Option<BuurPlace>) {
+        if let Some(user) = self.account()
+            && self.state.presence.set_place(user, place)
+        {
+            self.tell_buren();
+        }
+    }
+
+    /// Notices from the Plek's messages where we are.
+    fn watch_room(&mut self, msg: &ServerMsg) {
+        if let ServerMsg::RoomSnapshot { room, .. } | ServerMsg::RoomUpdated { room } = msg {
+            self.set_place(Some(BuurPlace {
+                id: room.id,
+                name: room.name.clone(),
+            }));
+        }
+    }
+
+    /// Keeps our list of Buren up to date with what other sessions tell.
+    fn watch_direct(&mut self, msg: &ServerMsg) {
+        match msg {
+            ServerMsg::BuurChanged { buur } => {
+                self.buren.insert(buur.user);
+            }
+            ServerMsg::BuurRemoved { user } => {
+                self.buren.remove(user);
+            }
+            _ => {}
+        }
+    }
+
+    /// Our name, for players with an account.
+    fn account_name(&self) -> Option<(UserId, String)> {
+        self.user
+            .as_ref()
+            .filter(|u| !u.info.guest)
+            .map(|u| (u.info.id, u.info.name.clone()))
+    }
+
+    /// We and `other` are Buren now: both sides hear it.
+    fn became_buren(&mut self, other: UserId, name: String) -> Reply {
+        let Some((me, my_name)) = self.account_name() else {
+            return Reply::none();
+        };
+        self.buren.insert(other);
+        let presence = &self.state.presence;
+        presence.send(
+            other,
+            ServerMsg::BuurChanged {
+                buur: presence.buur(me, my_name),
+            },
+        );
+        Reply::send(ServerMsg::BuurChanged {
+            buur: presence.buur(other, name),
+        })
+    }
+
+    async fn ask_buur(&mut self, name: &str) -> Reply {
+        let Some((me, my_name)) = self.account_name() else {
+            return needs_account();
+        };
+        if !self.list_limit.allow(Instant::now()) {
+            return too_fast();
+        }
+        let (other, name) = match self.state.db.user_by_name(name).await {
+            Ok(Some(found)) => found,
+            Ok(None) => {
+                return Reply::error(
+                    ErrorCode::UnknownPlayer,
+                    format!("Er is geen speler met een account die {name} heet."),
+                );
+            }
+            Err(err) => {
+                tracing::error!(%err, "speler opzoeken mislukt");
+                return internal();
+            }
+        };
+        if other == me {
+            return Reply::error(
+                ErrorCode::NotBuren,
+                "Je kunt niet je eigen Buur zijn.".to_owned(),
+            );
+        }
+        match self.state.db.ask_buur(me, other).await {
+            Ok(Asked::Waiting) => {
+                self.state.presence.send(
+                    other,
+                    ServerMsg::BuurRequested {
+                        request: BuurRequest {
+                            user: me,
+                            name: my_name,
+                        },
+                    },
+                );
+                Reply::send(ServerMsg::BuurAsked { name })
+            }
+            Ok(Asked::Buren | Asked::AlreadyBuren) => self.became_buren(other, name),
+            Ok(Asked::TooMany) => Reply::error(
+                ErrorCode::TooManyBuren,
+                format!("Jij of {name} heeft al zoveel Buren of verzoeken als mag."),
+            ),
+            Err(err) => {
+                tracing::error!(%err, "burenverzoek mislukt");
+                internal()
+            }
+        }
+    }
+
+    async fn answer_buur(&mut self, other: UserId, accept: bool) -> Reply {
+        let Some((me, _)) = self.account_name() else {
+            return needs_account();
+        };
+        if !self.list_limit.allow(Instant::now()) {
+            return too_fast();
+        }
+        let answered = match self.state.db.answer_buur(me, other, accept).await {
+            Ok(answered) => answered,
+            Err(err) => {
+                tracing::error!(%err, "burenverzoek beantwoorden mislukt");
+                return internal();
+            }
+        };
+        match answered {
+            None => Reply::error(
+                ErrorCode::NotBuren,
+                "Dat verzoek is er niet meer.".to_owned(),
+            ),
+            Some(true) => {
+                let name = match self.state.db.name_of(other).await {
+                    Ok(Some(name)) => name,
+                    Ok(None) => return Reply::none(),
+                    Err(err) => {
+                        tracing::error!(%err, "naam opzoeken mislukt");
+                        return internal();
+                    }
+                };
+                self.became_buren(other, name)
+            }
+            Some(false) if accept => Reply::error(
+                ErrorCode::TooManyBuren,
+                "Jij of de ander heeft al zoveel Buren als mag.".to_owned(),
+            ),
+            Some(false) => Reply::none(),
+        }
+    }
+
+    async fn remove_buur(&mut self, other: UserId) -> Reply {
+        let Some((me, _)) = self.account_name() else {
+            return needs_account();
+        };
+        if !self.list_limit.allow(Instant::now()) {
+            return too_fast();
+        }
+        match self.state.db.remove_buur(me, other).await {
+            Ok(true) => {
+                self.buren.remove(&other);
+                self.state
+                    .presence
+                    .send(other, ServerMsg::BuurRemoved { user: me });
+                Reply::send(ServerMsg::BuurRemoved { user: other })
+            }
+            Ok(false) => not_buren(),
+            Err(err) => {
+                tracing::error!(%err, "buur weghalen mislukt");
+                internal()
+            }
+        }
+    }
+
+    async fn follow_buur(&mut self, other: UserId) -> Reply {
+        if !self.buren.contains(&other) {
+            return not_buren();
+        }
+        let Some(place) = self.state.presence.place(other) else {
+            return Reply::error(
+                ErrorCode::BuurAway,
+                "Je Buur is nu niet in een plek.".to_owned(),
+            );
+        };
+        let Some(me) = self.account() else {
+            return needs_account();
+        };
+        if self.room.is_some()
+            && self
+                .state
+                .presence
+                .place(me)
+                .is_some_and(|p| p.id == place.id)
+        {
+            return Reply::none();
+        }
+        self.enter(place.id, None, None).await
+    }
+
+    async fn send_private(&mut self, to: UserId, text: &str) -> Reply {
+        let Some((me, _)) = self.account_name() else {
+            return needs_account();
+        };
+        if !self.buren.contains(&to) {
+            return not_buren();
+        }
+        let Some(text) = clean_private(text) else {
+            return Reply::error(
+                ErrorCode::BadChat,
+                format!("Een bericht is 1 tot {MAX_PRIVATE_CHARS} tekens lang."),
+            );
+        };
+        if !self.chat_limit.allow(Instant::now()) {
+            return too_fast();
+        }
+        let msg = PrivateMessage {
+            from: me,
+            to,
+            text,
+            sent_at: crate::db::unix_now(),
+        };
+        let delivered = self
+            .state
+            .presence
+            .send(to, ServerMsg::PrivateMsg { msg: msg.clone() });
+        match self.state.db.store_private(&msg, delivered).await {
+            Ok(true) => Reply::send(ServerMsg::PrivateMsg { msg }),
+            Ok(false) => Reply::error(
+                ErrorCode::BuurAway,
+                "Er wachten al te veel berichten op je Buur. Probeer het later nog eens."
+                    .to_owned(),
+            ),
+            Err(err) => {
+                tracing::error!(%err, "bericht bewaren mislukt");
+                if delivered {
+                    Reply::send(ServerMsg::PrivateMsg { msg })
+                } else {
+                    internal()
+                }
+            }
+        }
     }
 
     /// The account the player is logged in with; `None` for guests.
@@ -839,6 +1173,10 @@ fn needs_account() -> Reply {
         ErrorCode::NotLoggedIn,
         "Daarvoor heb je een account nodig: klik op Inloggen.".to_owned(),
     )
+}
+
+fn not_buren() -> Reply {
+    Reply::error(ErrorCode::NotBuren, "Dat is niet je Buur.".to_owned())
 }
 
 fn not_in_room() -> Reply {

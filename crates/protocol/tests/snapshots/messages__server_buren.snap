@@ -1,0 +1,5 @@
+---
+source: crates/protocol/tests/messages.rs
+expression: encode(&msg)
+---
+{"t":"buren","buren":[{"user":7,"name":"Mira","online":true,"place":{"id":1,"name":"Het Plein"}},{"user":8,"name":"Noor","online":false}],"requests":[{"user":9,"name":"Sem"}]}

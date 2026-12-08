@@ -20,6 +20,7 @@
 //! | [`account::AccountPlugin`] | Log in or make an account (online only). |
 //! | [`plekken::PlekkenPlugin`] | The Plattegrond and the settings of your own plek (online only). |
 //! | [`markt::MarktPlugin`] | The Markt: buy spul with Knopen (online only). |
+//! | [`buren::BurenPlugin`] | Buren, following them and private messages (online only). |
 //! | [`net::NetPlugin`] | The connection to the server, with reconnecting. |
 //! | [`offline::OfflinePlugin`] | The local room: route on click, tick every 500 ms. |
 
@@ -28,6 +29,7 @@ use bevy::prelude::*;
 pub mod account;
 pub mod avatar;
 pub mod build;
+pub mod buren;
 pub mod camera;
 pub mod chat;
 pub mod editor;
@@ -177,6 +179,7 @@ impl Plugin for PixelpleinPlugin {
                     account::AccountPlugin,
                     plekken::PlekkenPlugin,
                     markt::MarktPlugin,
+                    buren::BurenPlugin,
                 ));
             }
         }

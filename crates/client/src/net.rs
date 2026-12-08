@@ -251,7 +251,14 @@ fn handle_incoming(
             ServerMsg::RoomRights { names } => details.rights.clone_from(names),
             ServerMsg::RoomUpdated { .. }
             | ServerMsg::RoomList { .. }
-            | ServerMsg::RoomCreated { .. } => {}
+            | ServerMsg::RoomCreated { .. }
+            // The Buren panel handles these.
+            | ServerMsg::Buren { .. }
+            | ServerMsg::BuurChanged { .. }
+            | ServerMsg::BuurRemoved { .. }
+            | ServerMsg::BuurRequested { .. }
+            | ServerMsg::BuurAsked { .. }
+            | ServerMsg::PrivateMsg { .. } => {}
             ServerMsg::Error { code, message } => {
                 if *code == ErrorCode::BadToken
                     && session.user.is_none()
