@@ -33,6 +33,7 @@ use crate::limits::{RateLimit, Repeats, clean_chat};
 use crate::plein::{BUILTIN_ROOMS, Entry as Door, builtin_room};
 use crate::room::{OUTBOX_CAPACITY, RoomCmd, RoomEvent, RoomGone, RoomHandle, markt};
 use crate::ruil::{Ruil, Swap};
+use crate::store::StoredRoom;
 use pixelplein_tekst::{Tekst, tekst};
 
 /// Times a session tries to enter a Plek whose actor is just stopping.
@@ -411,6 +412,8 @@ impl Session {
             ClientMsg::SaveLayout { layout } => self.save_layout(&layout).await,
             ClientMsg::GiveRights { name } => self.set_rights(&name, true).await,
             ClientMsg::TakeRights { name } => self.set_rights(&name, false).await,
+            ClientMsg::AddGuest { name } => self.set_guest(&name, true).await,
+            ClientMsg::RemoveGuest { name } => self.set_guest(&name, false).await,
             ClientMsg::DeleteRoom { room_id } => self.delete_room(room_id).await,
             ClientMsg::RingBell { room_id } => self.ring_bell(room_id).await,
             ClientMsg::AnswerBell { user, open } => self.answer_bell(user, open).await,
@@ -1182,7 +1185,8 @@ impl Session {
         let reply = self.enter(room_id, None, arrive).await;
         match reply.msgs.first() {
             Some(&ServerMsg::Error {
-                code: code @ (ErrorCode::RoomLocked | ErrorCode::PasswordNeeded),
+                code:
+                    code @ (ErrorCode::RoomLocked | ErrorCode::RoomPrivate | ErrorCode::PasswordNeeded),
                 ..
             }) => Reply::error(code, Tekst::DeurAndereKantSlot.tekst().to_owned()),
             _ => reply,
@@ -1221,6 +1225,12 @@ impl Session {
                 return Reply::error(
                     ErrorCode::RoomLocked,
                     room_error_text(ErrorCode::RoomLocked),
+                );
+            }
+            Door::Private => {
+                return Reply::error(
+                    ErrorCode::RoomPrivate,
+                    room_error_text(ErrorCode::RoomPrivate),
                 );
             }
             Door::Password(hash) => {
@@ -1309,7 +1319,19 @@ impl Session {
                 db.rooms_by_ids(&busy).await
             }
             RoomTab::Mine => match self.user.as_ref() {
-                Some(user) => db.rooms_of(user.info.id, MAX_LISTED_ROOMS).await,
+                Some(user) => {
+                    let id = user.info.id;
+                    match db.rooms_of(id, MAX_LISTED_ROOMS).await {
+                        Ok(mut own) => {
+                            let room_left = MAX_LISTED_ROOMS.saturating_sub(own.len());
+                            db.rooms_welcome(id, room_left).await.map(|welcome| {
+                                own.extend(welcome);
+                                own
+                            })
+                        }
+                        Err(err) => Err(err),
+                    }
+                }
                 _ => Ok(Vec::new()),
             },
             RoomTab::Search { query } => {
@@ -1324,8 +1346,12 @@ impl Session {
                 return internal();
             }
         };
+        // A private Plek is only in the list of its owner and of who is
+        // welcome there.
+        let listed = |room: &&StoredRoom| tab == RoomTab::Mine || room.door != DoorMode::Private;
         let mut rooms: Vec<RoomSummary> = stored
             .iter()
+            .filter(listed)
             .map(|room| room.summary(registry.users(room.id)))
             .collect();
         if tab == RoomTab::Popular {
@@ -1444,25 +1470,45 @@ impl Session {
             .await
     }
 
-    async fn set_rights(&mut self, name: &str, give: bool) -> Reply {
+    /// The account with this name, for rights or the guest list.
+    async fn player_named(&mut self, name: &str) -> Result<(UserId, String), Reply> {
         if self.room.is_none() {
-            return not_in_room();
+            return Err(not_in_room());
         }
         if !self.list_limit.allow(Instant::now()) {
-            return too_fast();
+            return Err(too_fast());
         }
-        let (user, name) = match self.state.db.user_by_name(name.trim()).await {
-            Ok(Some(found)) => found,
-            Ok(None) => {
-                return Reply::error(
-                    ErrorCode::UnknownPlayer,
-                    tekst!(GeenSpelerAccountHeet, name = name.trim()),
-                );
-            }
+        match self.state.db.user_by_name(name.trim()).await {
+            Ok(Some(found)) => Ok(found),
+            Ok(None) => Err(Reply::error(
+                ErrorCode::UnknownPlayer,
+                tekst!(GeenSpelerAccountHeet, name = name.trim()),
+            )),
             Err(err) => {
                 tracing::error!(%err, "speler opzoeken mislukt");
-                return internal();
+                Err(internal())
             }
+        }
+    }
+
+    async fn set_guest(&mut self, name: &str, add: bool) -> Reply {
+        let (user, name) = match self.player_named(name).await {
+            Ok(found) => found,
+            Err(reply) => return reply,
+        };
+        self.send_to_room(|avatar| RoomCmd::SetGuest {
+            avatar,
+            user,
+            name,
+            add,
+        })
+        .await
+    }
+
+    async fn set_rights(&mut self, name: &str, give: bool) -> Reply {
+        let (user, name) = match self.player_named(name).await {
+            Ok(found) => found,
+            Err(reply) => return reply,
         };
         self.send_to_room(|avatar| RoomCmd::SetRights {
             avatar,
@@ -1724,6 +1770,7 @@ fn room_error_text(code: ErrorCode) -> String {
         ErrorCode::RoomNotFound => Tekst::PlekBestaat.tekst(),
         ErrorCode::RoomFull => Tekst::DezePlekVol.tekst(),
         ErrorCode::RoomLocked => Tekst::DezePlekSlot.tekst(),
+        ErrorCode::RoomPrivate => Tekst::DezePlekPrive.tekst(),
         ErrorCode::PasswordNeeded => Tekst::DezePlekHeeftWachtwoord.tekst(),
         _ => Tekst::GingIetsMisServer.tekst(),
     }

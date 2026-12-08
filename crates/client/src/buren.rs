@@ -19,7 +19,7 @@ use crate::net::{Incoming, Outgoing, Session};
 use crate::palette;
 use crate::plekken::Plekken;
 use crate::room::{self, CurrentRoom, KeyboardTaken, StatusLine};
-use crate::ui_hit::{ButtonClicked, ClickButton, PointerOnUi, Solid, UiHitPlugin};
+use crate::ui_hit::{ButtonClicked, ClickButton, Solid, UiHitPlugin};
 use pixelplein_tekst::{Tekst, tekst};
 
 /// Buren shown in the list at once.
@@ -293,11 +293,7 @@ enum Label {
     Message,
 }
 
-const BUTTON: Color = Color::srgb(0.27, 0.33, 0.45);
-const BUTTON_HOVER: Color = Color::srgb(0.36, 0.43, 0.57);
-const BUTTON_ACTIVE: Color = Color::srgb(0.96, 0.55, 0.22);
-const FIELD: Color = Color::srgb(0.20, 0.25, 0.35);
-const ONLINE: Color = Color::srgb(0.60, 0.92, 0.66);
+const ONLINE: Color = crate::uikit::colour::GREEN.dark;
 
 /// The Buren panel. Online only.
 pub struct BurenPlugin;
@@ -350,7 +346,7 @@ fn button(label: &str, action: BurenButton, width: f32) -> impl Bundle {
             border_radius: BorderRadius::all(Val::Px(8.0)),
             ..default()
         },
-        BackgroundColor(BUTTON),
+        crate::uikit::Look::Button,
         children![text(label, 13.0, palette::PANEL_TEXT)],
     )
 }
@@ -367,7 +363,7 @@ fn labelled_button(action: BurenButton, label: Label, width: f32) -> impl Bundle
             border_radius: BorderRadius::all(Val::Px(8.0)),
             ..default()
         },
-        BackgroundColor(BUTTON),
+        crate::uikit::Look::Button,
         children![(label, text("", 13.0, palette::PANEL_TEXT))],
     )
 }
@@ -385,7 +381,7 @@ fn field(action: BurenButton, label: Label, width: f32) -> impl Bundle {
             border_radius: BorderRadius::all(Val::Px(6.0)),
             ..default()
         },
-        BackgroundColor(FIELD),
+        crate::uikit::Look::Field,
         children![(
             label,
             text("", 13.0, palette::PANEL_TEXT),
@@ -431,7 +427,7 @@ fn spawn_panel(mut commands: Commands) {
                 border_radius: BorderRadius::all(Val::Px(14.0)),
                 ..default()
             },
-            BackgroundColor(palette::PANEL),
+            crate::uikit::Look::Panel,
         ))
         .with_children(|panel| {
             panel.spawn((
@@ -832,35 +828,14 @@ fn show_panel(
     }
 }
 
-fn colour_buttons(
-    pointer: Res<PointerOnUi>,
-    ui: Res<BurenUi>,
-    mut buttons: Query<(Entity, &BurenButton, &mut BackgroundColor)>,
-) {
-    for (entity, action, mut background) in &mut buttons {
-        let base = match action {
-            BurenButton::FocusName | BurenButton::FocusLine => FIELD,
-            _ => BUTTON,
-        };
+fn colour_buttons(ui: Res<BurenUi>, mut buttons: Query<(&BurenButton, &mut crate::uikit::On)>) {
+    for (action, mut on) in &mut buttons {
         let active = match action {
             BurenButton::Toggle => ui.open,
             BurenButton::FocusName => ui.focus == Focus::Name,
             _ => false,
         };
-        let colour = if active || pointer.pressed == Some(entity) {
-            if base == FIELD {
-                palette::darker(FIELD, 0.3)
-            } else {
-                BUTTON_ACTIVE
-            }
-        } else if pointer.button == Some(entity) && base == BUTTON {
-            BUTTON_HOVER
-        } else {
-            base
-        };
-        if background.0 != colour {
-            background.0 = colour;
-        }
+        on.set_if_neq(crate::uikit::On(active));
     }
 }
 

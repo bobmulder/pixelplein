@@ -184,6 +184,18 @@ fn client_samples() -> Vec<(&'static str, ClientMsg)> {
             },
         ),
         (
+            "add_guest",
+            ClientMsg::AddGuest {
+                name: "Noor".into(),
+            },
+        ),
+        (
+            "remove_guest",
+            ClientMsg::RemoveGuest {
+                name: "Noor".into(),
+            },
+        ),
+        (
             "delete_room",
             ClientMsg::DeleteRoom {
                 room_id: RoomId(101),
@@ -396,6 +408,20 @@ fn server_samples() -> Vec<(&'static str, ServerMsg)> {
             },
         ),
         (
+            "avatar_holds",
+            ServerMsg::AvatarHolds {
+                id: AvatarId(1),
+                snack: Some(Snack::Ijsje),
+            },
+        ),
+        (
+            "avatar_holds_nothing",
+            ServerMsg::AvatarHolds {
+                id: AvatarId(1),
+                snack: None,
+            },
+        ),
+        (
             "avatar_gesture_end",
             ServerMsg::AvatarGesture {
                 id: AvatarId(1),
@@ -575,6 +601,12 @@ fn server_samples() -> Vec<(&'static str, ServerMsg)> {
             "room_rights",
             ServerMsg::RoomRights {
                 names: vec!["Tegelfan".into(), "Mira".into()],
+            },
+        ),
+        (
+            "room_guests",
+            ServerMsg::RoomGuests {
+                names: vec!["Noor".into()],
             },
         ),
         (
@@ -821,6 +853,8 @@ fn client_kind(msg: &ClientMsg) -> &'static str {
         ClientMsg::SaveLayout { .. } => "save_layout",
         ClientMsg::GiveRights { .. } => "give_rights",
         ClientMsg::TakeRights { .. } => "take_rights",
+        ClientMsg::AddGuest { .. } => "add_guest",
+        ClientMsg::RemoveGuest { .. } => "remove_guest",
         ClientMsg::DeleteRoom { .. } => "delete_room",
         ClientMsg::RingBell { .. } => "ring_bell",
         ClientMsg::AnswerBell { .. } => "answer_bell",
@@ -903,6 +937,7 @@ fn server_kind(msg: &ServerMsg) -> &'static str {
         ServerMsg::AvatarLeft { .. } => "avatar_left",
         ServerMsg::AvatarMoves { .. } => "avatar_moves",
         ServerMsg::AvatarGesture { .. } => "avatar_gesture",
+        ServerMsg::AvatarHolds { .. } => "avatar_holds",
         ServerMsg::AvatarAppearance { .. } => "avatar_appearance",
         ServerMsg::ChatMessage { .. } => "chat_message",
         ServerMsg::ItemPlaced { .. } => "item_placed",
@@ -917,6 +952,7 @@ fn server_kind(msg: &ServerMsg) -> &'static str {
         ServerMsg::RoomCreated { .. } => "room_created",
         ServerMsg::RoomUpdated { .. } => "room_updated",
         ServerMsg::RoomRights { .. } => "room_rights",
+        ServerMsg::RoomGuests { .. } => "room_guests",
         ServerMsg::RoomDeleted { .. } => "room_deleted",
         ServerMsg::Doorbell { .. } => "doorbell",
         ServerMsg::DoorbellDone { .. } => "doorbell_done",
@@ -948,6 +984,7 @@ const SERVER_KINDS: &[&str] = &[
     "avatar_left",
     "avatar_moves",
     "avatar_gesture",
+    "avatar_holds",
     "avatar_appearance",
     "chat_message",
     "item_placed",
