@@ -13,7 +13,8 @@ use pixelplein_protocol::{
     RoomSummary, ServerMsg, TilePos,
 };
 use pixelplein_server::plein::{
-    BUILTIN_TELEPORT, PLEIN_ID, PLEIN_TELEPORT_AT, PROEFPLEK_ID, PROEFPLEK_TELEPORT_AT,
+    BUILTIN_TELEPORT, CAFE_ID, PLEIN_ID, PLEIN_TELEPORT_AT, PROEFPLEK_ID, PROEFPLEK_TELEPORT_AT,
+    PUBLIC_PLEKKEN,
 };
 use pixelplein_server::{AppState, Db, RoomTiming, ServerConfig, app_with_state};
 use tokio::net::TcpListener;
@@ -295,6 +296,44 @@ async fn a_deurmat_takes_you_where_it_points() -> TestResult {
     visitor.send(&ClientMsg::WalkTo { pos: mat.pos }).await?;
     let joined = visitor.arrival().await?;
     assert_eq!(joined.id, PLEIN_ID);
+    Ok(())
+}
+
+#[tokio::test]
+async fn the_pleinplekken_are_furnished_and_their_mats_lead_to_the_plein() -> TestResult {
+    let addr = server().await;
+    let mut bot = guest(&addr, "Wandelaar").await?;
+    for plek in &PUBLIC_PLEKKEN {
+        let joined = bot.join(plek.id).await?;
+        assert_eq!(joined.info.name, plek.name);
+        assert!(!joined.may_build, "nobody builds in {}", plek.name);
+        assert_eq!(
+            joined.items.len(),
+            plek.spul.len() + plek.mats.len(),
+            "all spul of {} is there",
+            plek.name
+        );
+    }
+
+    // From the Plein, the deurmat to the café; from the café, back.
+    let plein = bot.join(PLEIN_ID).await?;
+    let to_cafe = plein
+        .items
+        .iter()
+        .find(|i| i.def == "deurmat" && i.target == Some(CAFE_ID))
+        .expect("a mat to the café")
+        .pos;
+    bot.send(&ClientMsg::WalkTo { pos: to_cafe }).await?;
+    let cafe = bot.arrival().await?;
+    assert_eq!(cafe.id, CAFE_ID);
+    let home = cafe
+        .items
+        .iter()
+        .find(|i| i.def == "deurmat" && i.target == Some(PLEIN_ID))
+        .expect("a mat to the Plein")
+        .pos;
+    bot.send(&ClientMsg::WalkTo { pos: home }).await?;
+    assert_eq!(bot.arrival().await?.id, PLEIN_ID);
     Ok(())
 }
 

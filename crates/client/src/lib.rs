@@ -53,6 +53,7 @@ pub mod room;
 pub mod ruil;
 pub mod shape;
 pub mod spul;
+pub mod spul_ds;
 pub mod storage;
 pub mod ui_hit;
 
