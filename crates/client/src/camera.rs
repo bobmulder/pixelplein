@@ -1,13 +1,26 @@
 //! The 2D camera: starts centred on the room, pans when dragged with the
 //! left mouse button and zooms with the scroll wheel.
+//!
+//! Pixel style (design 2.2): the world camera does not draw to the window
+//! but to a canvas image of one pixel per logical screen pixel, without
+//! anti-aliasing. A second camera, the [`ScreenCamera`], shows that canvas
+//! in the window with nearest-neighbour sampling, together with the UI. On
+//! a high-DPI screen every pixel of the world is a crisp 2 by 2 block. The
+//! world camera keeps its usual meaning (one world unit per logical pixel
+//! at zoom 1), so picking and panning work as before.
 
+use bevy::camera::visibility::RenderLayers;
+use bevy::camera::{ClearColorConfig, RenderTarget};
+use bevy::image::ImageSampler;
 use bevy::input::mouse::{AccumulatedMouseScroll, MouseScrollUnit};
 use bevy::prelude::*;
+use bevy::render::render_resource::TextureFormat;
 use bevy::window::PrimaryWindow;
 use pixelplein_world::{RoomLayout, tile_to_screen};
 
 use crate::input::{CLICK_SLOP, PressStart};
 use crate::iso::screen_to_world;
+use crate::palette::BACKGROUND;
 use crate::room::{self, CurrentRoom};
 
 /// Closest zoom (smaller scale is larger on screen).
@@ -29,7 +42,12 @@ impl Plugin for CameraPlugin {
             .add_systems(Startup, spawn_camera)
             .add_systems(
                 Update,
-                (centre_on_room.in_set(room::RoomSystems::Views), pan, zoom),
+                (
+                    centre_on_room.in_set(room::RoomSystems::Views),
+                    pan,
+                    zoom,
+                    fit_canvas,
+                ),
             );
     }
 }
@@ -54,12 +72,128 @@ pub fn room_centre(layout: &RoomLayout) -> Vec2 {
     bounds.map_or(Vec2::ZERO, |rect| rect.center())
 }
 
-fn spawn_camera(mut commands: Commands) {
-    commands.spawn(Camera2d);
+/// The camera that shows the pixel canvas and the UI in the window. Every
+/// other `Camera2d` is the world camera.
+#[derive(Component)]
+pub struct ScreenCamera;
+
+/// Query filter for the world camera.
+pub type WorldCamera = (With<Camera2d>, Without<ScreenCamera>);
+
+/// The sprite that shows the world camera's canvas.
+#[derive(Component)]
+struct PixelCanvas;
+
+/// The image the world camera draws into.
+#[derive(Resource)]
+struct CanvasImage(Handle<Image>);
+
+/// Layer of the canvas sprite, seen only by the [`ScreenCamera`]. The
+/// world lives on the default layer 0.
+const SCREEN_LAYER: usize = 1;
+
+/// Size of the canvas for a window: one pixel per logical screen pixel.
+pub fn canvas_size(window_size: Vec2) -> UVec2 {
+    window_size.ceil().max(Vec2::ONE).as_uvec2()
+}
+
+/// Where the canvas sprite goes, so its pixels line up with the screen's
+/// even when the window is an odd number of pixels wide or high.
+fn canvas_offset(size: UVec2) -> Vec3 {
+    let half = |n: u32| if n % 2 == 1 { 0.5 } else { 0.0 };
+    Vec3::new(half(size.x), -half(size.y), 0.0)
+}
+
+fn spawn_camera(
+    mut commands: Commands,
+    images: Option<ResMut<Assets<Image>>>,
+    windows: Query<&Window, With<PrimaryWindow>>,
+) {
+    // Headless (tests): no images, so draw straight to the window.
+    let Some(mut images) = images else {
+        commands.spawn(Camera2d);
+        return;
+    };
+    let size = canvas_size(
+        windows
+            .single()
+            .map_or(Vec2::new(1280.0, 720.0), Window::size),
+    );
+    let handle = images.add(new_canvas(size));
+    commands.insert_resource(CanvasImage(handle.clone()));
+
+    commands.spawn((
+        Camera2d,
+        Camera {
+            // Draw the world before the screen camera shows it.
+            order: -1,
+            clear_color: ClearColorConfig::Custom(BACKGROUND),
+            ..default()
+        },
+        RenderTarget::Image(handle.clone().into()),
+        Msaa::Off,
+    ));
+    commands.spawn((
+        PixelCanvas,
+        Sprite {
+            image: handle,
+            custom_size: Some(size.as_vec2()),
+            ..default()
+        },
+        Transform::from_translation(canvas_offset(size)),
+        RenderLayers::layer(SCREEN_LAYER),
+    ));
+    commands.spawn((
+        Camera2d,
+        Msaa::Off,
+        ScreenCamera,
+        IsDefaultUiCamera,
+        RenderLayers::layer(SCREEN_LAYER),
+    ));
+}
+
+/// A fresh canvas image of `size`.
+fn new_canvas(size: UVec2) -> Image {
+    let mut canvas = Image::new_target_texture(size.x, size.y, TextureFormat::Rgba8UnormSrgb, None);
+    canvas.sampler = ImageSampler::nearest();
+    canvas
+}
+
+/// Keeps the canvas as large as the window: a new image for the world
+/// camera and the canvas sprite whenever the window's size changes.
+fn fit_canvas(
+    windows: Query<&Window, With<PrimaryWindow>>,
+    canvas: Option<ResMut<CanvasImage>>,
+    images: Option<ResMut<Assets<Image>>>,
+    mut targets: Query<&mut RenderTarget, (With<Camera2d>, Without<ScreenCamera>)>,
+    mut sprites: Query<(&mut Sprite, &mut Transform), With<PixelCanvas>>,
+) {
+    let (Some(mut canvas), Some(mut images), Ok(window)) = (canvas, images, windows.single())
+    else {
+        return;
+    };
+    let size = canvas_size(window.size());
+    if images
+        .get(&canvas.0)
+        .is_some_and(|image| image.size() == size)
+    {
+        return;
+    }
+    let handle = images.add(new_canvas(size));
+    images.remove(&canvas.0);
+    canvas.0 = handle.clone();
+    for mut target in &mut targets {
+        *target = RenderTarget::Image(handle.clone().into());
+    }
+    for (mut sprite, mut transform) in &mut sprites {
+        sprite.image = handle.clone();
+        sprite.custom_size = Some(size.as_vec2());
+        transform.translation = canvas_offset(size);
+    }
 }
 
 /// Centres the camera on a plek when it appears.
-fn centre_on_room(current: Res<CurrentRoom>, mut cameras: Query<&mut Transform, With<Camera2d>>) {
+fn centre_on_room(current: Res<CurrentRoom>, mut cameras: Query<&mut Transform, WorldCamera>) {
     if !current.is_changed() {
         return;
     }
@@ -78,7 +212,7 @@ fn pan(
     windows: Query<&Window, With<PrimaryWindow>>,
     press: Res<PressStart>,
     mut dragging: ResMut<Dragging>,
-    mut cameras: Query<(&mut Transform, &Projection), With<Camera2d>>,
+    mut cameras: Query<(&mut Transform, &Projection), WorldCamera>,
 ) {
     let cursor = windows.single().ok().and_then(Window::cursor_position);
     if !buttons.pressed(MouseButton::Left) {
@@ -108,10 +242,7 @@ fn pan(
     }
 }
 
-fn zoom(
-    scroll: Res<AccumulatedMouseScroll>,
-    mut projections: Query<&mut Projection, With<Camera2d>>,
-) {
+fn zoom(scroll: Res<AccumulatedMouseScroll>, mut projections: Query<&mut Projection, WorldCamera>) {
     let lines = match scroll.unit {
         MouseScrollUnit::Line => scroll.delta.y,
         MouseScrollUnit::Pixel => scroll.delta.y / PIXELS_PER_LINE,
@@ -123,5 +254,22 @@ fn zoom(
         if let Projection::Orthographic(ortho) = projection.as_mut() {
             ortho.scale = (ortho.scale * ZOOM_STEP.powf(-lines)).clamp(MIN_SCALE, MAX_SCALE);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_canvas_covers_the_window() {
+        assert_eq!(canvas_size(Vec2::new(800.0, 600.0)), UVec2::new(800, 600));
+        assert_eq!(canvas_size(Vec2::new(800.5, 599.2)), UVec2::new(801, 600));
+        assert_eq!(canvas_size(Vec2::ZERO), UVec2::ONE);
+        assert_eq!(canvas_offset(UVec2::new(800, 600)), Vec3::ZERO);
+        assert_eq!(
+            canvas_offset(UVec2::new(801, 601)),
+            Vec3::new(0.5, -0.5, 0.0)
+        );
     }
 }
