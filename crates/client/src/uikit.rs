@@ -1005,6 +1005,7 @@ fn tool_tips(
 
 /// On a phone the werkbalk gets smaller tools, so that it stays in one
 /// row under the chat bar; on a very narrow screen it may still wrap.
+#[allow(clippy::type_complexity)]
 fn fit_toolbars(
     windows: Query<&Window, Changed<Window>>,
     compact: Option<Res<crate::mobiel::Compact>>,

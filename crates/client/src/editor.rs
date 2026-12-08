@@ -395,6 +395,7 @@ fn press_buttons(
 }
 
 /// The tool of the open panel lights up.
+#[allow(clippy::type_complexity)]
 fn colour_tools(
     panels: Query<(&Node, Has<ActionsPanel>), Or<(With<EditorPanel>, With<ActionsPanel>)>>,
     mut tools: Query<(&EditorButton, &mut crate::uikit::On)>,
