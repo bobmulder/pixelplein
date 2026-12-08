@@ -17,6 +17,7 @@ pub mod api;
 pub mod buren;
 pub mod db;
 pub mod filter;
+pub mod ip;
 pub mod kleurvlak;
 pub mod knopen;
 pub mod limits;
@@ -122,7 +123,11 @@ pub struct AppState {
     /// Names of every account logged in, lowercased.
     names: Arc<DashMap<String, ()>>,
     /// Register and login tries per lowercased name.
-    auth_limits: Arc<DashMap<String, limits::RateLimit>>,
+    auth_limits: Arc<limits::KeyedLimits<String>>,
+    /// Tries on the account endpoints per address.
+    auth_ip_limits: Arc<limits::KeyedLimits<std::net::IpAddr>>,
+    /// New accounts per address.
+    register_ip_limits: Arc<limits::KeyedLimits<std::net::IpAddr>>,
     /// New accounts on the whole server.
     register_limit: Arc<Mutex<limits::RateLimit>>,
     /// Words players may not use.
@@ -138,7 +143,21 @@ impl AppState {
             presence: buren::Presence::default(),
             ruilen: ruil::Ruilen::default(),
             names: Arc::new(DashMap::new()),
-            auth_limits: Arc::new(DashMap::new()),
+            auth_limits: Arc::new(limits::KeyedLimits::new(
+                limits::AUTH_LIMIT,
+                limits::AUTH_WINDOW,
+                limits::MAX_LIMITED_KEYS,
+            )),
+            auth_ip_limits: Arc::new(limits::KeyedLimits::new(
+                limits::AUTH_IP_LIMIT,
+                limits::AUTH_IP_WINDOW,
+                limits::MAX_LIMITED_KEYS,
+            )),
+            register_ip_limits: Arc::new(limits::KeyedLimits::new(
+                limits::REGISTER_IP_LIMIT,
+                limits::REGISTER_IP_WINDOW,
+                limits::MAX_LIMITED_KEYS,
+            )),
             register_limit: Arc::new(Mutex::new(limits::RateLimit::new(
                 config.new_accounts,
                 limits::REGISTER_WINDOW,
@@ -239,11 +258,15 @@ pub fn db_url() -> String {
 
 /// Serves `router` on `listener` until ctrl-c is pressed or the process is
 /// asked to stop (SIGTERM, as `docker stop` does). For tests that build
-/// their own router.
+/// their own router. Handlers learn the address of each connection, for
+/// the limits per visitor (see [`ip`]).
 pub async fn serve_router(listener: TcpListener, router: Router) -> std::io::Result<()> {
-    axum::serve(listener, router)
-        .with_graceful_shutdown(stop_signal())
-        .await
+    axum::serve(
+        listener,
+        router.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown(stop_signal())
+    .await
 }
 
 /// Waits for ctrl-c or SIGTERM. If a signal handler cannot be installed,

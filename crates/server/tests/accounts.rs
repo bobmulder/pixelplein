@@ -372,3 +372,97 @@ async fn welcome_says_who_you_are() -> TestResult {
     assert_eq!(user.name, "Tegelfan");
     Ok(())
 }
+
+/// Starts a server that knows where connections come from, as on the
+/// testserver behind Caddy; returns its address.
+async fn start_behind_proxy(db: Db) -> String {
+    let state = AppState::new(config(), db);
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let addr: SocketAddr = listener.local_addr().expect("local addr");
+    tokio::spawn(pixelplein_server::serve_router(
+        listener,
+        app_with_state(state),
+    ));
+    addr.to_string()
+}
+
+/// Posts `body` as if Caddy passed it on from `visitor`.
+async fn post_from(addr: &str, path: &str, visitor: &str, body: &Registration) -> u16 {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let body = serde_json::to_string(body).expect("json");
+    let mut stream = tokio::net::TcpStream::connect(addr).await.expect("connect");
+    let request = format!(
+        "POST {path} HTTP/1.1\r\nHost: {addr}\r\nContent-Type: application/json\r\n\
+         X-Forwarded-For: {visitor}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    stream.write_all(request.as_bytes()).await.expect("write");
+    let mut response = String::new();
+    stream.read_to_string(&mut response).await.expect("read");
+    response
+        .split_whitespace()
+        .nth(1)
+        .and_then(|s| s.parse().ok())
+        .expect("status")
+}
+
+#[tokio::test]
+async fn one_visitor_cannot_make_heaps_of_accounts() {
+    let addr = start_behind_proxy(memory().await).await;
+    for i in 0..3 {
+        let status = post_from(
+            &addr,
+            REGISTER_PATH,
+            "203.0.113.7",
+            &creds(&format!("Speler{i}"), "geheimpje"),
+        )
+        .await;
+        assert_eq!(status, 200);
+    }
+    let status = post_from(
+        &addr,
+        REGISTER_PATH,
+        "203.0.113.7",
+        &creds("Speler3", "geheimpje"),
+    )
+    .await;
+    assert_eq!(status, 429, "a fourth account from the same visitor");
+    // Someone else can still sign up.
+    let status = post_from(
+        &addr,
+        REGISTER_PATH,
+        "198.51.100.1",
+        &creds("Anders", "geheimpje"),
+    )
+    .await;
+    assert_eq!(status, 200);
+}
+
+#[tokio::test]
+async fn one_visitor_cannot_guess_for_many_names() {
+    let addr = start_behind_proxy(memory().await).await;
+    let mut refused = 0;
+    for i in 0..40 {
+        let status = post_from(
+            &addr,
+            LOGIN_PATH,
+            "203.0.113.8",
+            &creds(&format!("naam{i}"), "geheimpje"),
+        )
+        .await;
+        if status == 429 {
+            refused += 1;
+        } else {
+            assert_eq!(status, 401);
+        }
+    }
+    assert_eq!(refused, 10, "30 tries a minute per visitor");
+    let status = post_from(
+        &addr,
+        LOGIN_PATH,
+        "198.51.100.2",
+        &creds("naam0", "geheimpje"),
+    )
+    .await;
+    assert_eq!(status, 401);
+}

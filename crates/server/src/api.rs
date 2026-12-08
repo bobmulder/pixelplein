@@ -12,15 +12,13 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use pixelplein_protocol::auth::{
     AccountDetails, AccountQuery, AuthError, AuthErrorCode, ChangeEmail, ChangePassword,
-    Credentials, DeleteAccount, LoggedIn, Logout, Registration, normalize_email,
+    Credentials, DeleteAccount, LoggedIn, Logout, Registration, normalize_email, valid_email,
+    valid_name, valid_password,
 };
 
 use crate::AppState;
 use crate::db::{DbError, NewSession};
-use crate::limits::{AUTH_LIMIT, AUTH_WINDOW, RateLimit};
-
-/// Names whose tries are remembered, before the oldest are forgotten.
-const MAX_REMEMBERED_NAMES: usize = 10_000;
+use crate::ip::ClientIp;
 
 fn status(code: AuthErrorCode) -> StatusCode {
     match code {
@@ -62,20 +60,32 @@ fn answer(result: Result<NewSession, DbError>) -> Response {
     }
 }
 
-/// Whether another try for `name` is allowed now.
-fn allow(state: &AppState, name: &str) -> bool {
-    if state.auth_limits.len() > MAX_REMEMBERED_NAMES {
-        state.auth_limits.clear();
-    }
-    state
-        .auth_limits
-        .entry(name.to_ascii_lowercase())
-        .or_insert_with(|| RateLimit::new(AUTH_LIMIT, AUTH_WINDOW))
-        .allow(Instant::now())
+/// Longest key remembered for a name or token: more says nothing new.
+const MAX_KEY_CHARS: usize = 64;
+
+/// Whether another try from `ip` is allowed now, whatever it is for.
+fn allow_ip(state: &AppState, ip: ClientIp) -> bool {
+    ip.0.is_none_or(|ip| state.auth_ip_limits.allow(&ip, Instant::now()))
 }
 
-pub async fn register(State(state): State<AppState>, Json(body): Json<Registration>) -> Response {
-    if !allow(&state, &body.name) || !allow(&state, &normalize_email(&body.email)) {
+/// Whether another try for `name` (or e-mailadres), from `ip`, is allowed
+/// now.
+fn allow(state: &AppState, ip: ClientIp, name: &str) -> bool {
+    if !allow_ip(state, ip) {
+        return false;
+    }
+    let key: String = name.chars().take(MAX_KEY_CHARS).collect();
+    state
+        .auth_limits
+        .allow(&key.to_ascii_lowercase(), Instant::now())
+}
+
+pub async fn register(
+    State(state): State<AppState>,
+    ip: ClientIp,
+    Json(body): Json<Registration>,
+) -> Response {
+    if !allow(&state, ip, &body.name) {
         return refuse(AuthErrorCode::RateLimited);
     }
     if !body.age_confirmed {
@@ -83,6 +93,21 @@ pub async fn register(State(state): State<AppState>, Json(body): Json<Registrati
     }
     if state.filter.catches_name(&body.name) {
         return refuse(AuthErrorCode::BadName);
+    }
+    // A typo in the form does not use up a new account.
+    if !valid_name(&body.name) {
+        return refuse(AuthErrorCode::BadName);
+    }
+    if !valid_email(&normalize_email(&body.email)) {
+        return refuse(AuthErrorCode::BadEmail);
+    }
+    if !valid_password(&body.password) {
+        return refuse(AuthErrorCode::BadPassword);
+    }
+    let allowed_here =
+        ip.0.is_none_or(|ip| state.register_ip_limits.allow(&ip, Instant::now()));
+    if !allowed_here {
+        return refuse(AuthErrorCode::RateLimited);
     }
     let allowed = state
         .register_limit
@@ -102,14 +127,18 @@ pub async fn register(State(state): State<AppState>, Json(body): Json<Registrati
     answer(result)
 }
 
-pub async fn login(State(state): State<AppState>, Json(body): Json<Credentials>) -> Response {
+pub async fn login(
+    State(state): State<AppState>,
+    ip: ClientIp,
+    Json(body): Json<Credentials>,
+) -> Response {
     let login = body.login.trim();
     let key = if login.contains('@') {
         normalize_email(login)
     } else {
         login.to_owned()
     };
-    if !allow(&state, &key) {
+    if !allow(&state, ip, &key) {
         return refuse(AuthErrorCode::RateLimited);
     }
     answer(state.db.login(login, &body.password).await)
@@ -129,9 +158,10 @@ pub async fn account(State(state): State<AppState>, Json(body): Json<AccountQuer
 
 pub async fn change_email(
     State(state): State<AppState>,
+    ip: ClientIp,
     Json(body): Json<ChangeEmail>,
 ) -> Response {
-    if !allow_token(&state, &body.token) {
+    if !allow_token(&state, ip, &body.token) {
         return refuse(AuthErrorCode::RateLimited);
     }
     match state
@@ -158,16 +188,17 @@ pub async fn logout(State(state): State<AppState>, Json(body): Json<Logout>) -> 
 }
 
 /// Tries per session token, for the endpoints that ask a password again.
-fn allow_token(state: &AppState, token: &str) -> bool {
-    let key: String = token.chars().take(64).collect();
-    allow(state, &format!("token:{key}"))
+fn allow_token(state: &AppState, ip: ClientIp, token: &str) -> bool {
+    let key: String = token.chars().take(MAX_KEY_CHARS).collect();
+    allow(state, ip, &format!("token:{key}"))
 }
 
 pub async fn change_password(
     State(state): State<AppState>,
+    ip: ClientIp,
     Json(body): Json<ChangePassword>,
 ) -> Response {
-    if !allow_token(&state, &body.token) {
+    if !allow_token(&state, ip, &body.token) {
         return refuse(AuthErrorCode::RateLimited);
     }
     match state
@@ -185,9 +216,10 @@ pub async fn change_password(
 
 pub async fn delete_account(
     State(state): State<AppState>,
+    ip: ClientIp,
     Json(body): Json<DeleteAccount>,
 ) -> Response {
-    if !allow_token(&state, &body.token) {
+    if !allow_token(&state, ip, &body.token) {
         return refuse(AuthErrorCode::RateLimited);
     }
     match state.db.delete_account(&body.token, &body.password).await {
