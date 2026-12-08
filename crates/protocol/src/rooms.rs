@@ -4,7 +4,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::ids::RoomId;
-use pixelplein_tekst::Tekst;
+use pixelplein_tekst::{Tekst, tekst};
+use pixelplein_world::{LayoutError, RoomLayout};
 
 /// A floor plan a new Plek can be made from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -17,7 +18,8 @@ pub struct LayoutDef {
     pub text: &'static str,
 }
 
-/// The six floor plans of Pixelplein's own design.
+/// The floor plans of Pixelplein's own design. The last one is a small
+/// start to draw your own plan from.
 pub const LAYOUTS: &[LayoutDef] = &[
     LayoutDef {
         key: "kamertje",
@@ -107,11 +109,56 @@ x0000000000x
 xxxxxxxxxxxx
 ",
     },
+    LayoutDef {
+        key: "tekenvel",
+        name: Tekst::ZelfTekenen,
+        text: "\
+xxxxxx
+x0000x
+d0000x
+x0000x
+xxxxxx
+",
+    },
 ];
 
 /// The floor plan with this key.
 pub fn layout(key: &str) -> Option<&'static LayoutDef> {
     LAYOUTS.iter().find(|l| l.key == key)
+}
+
+/// Largest width and depth of a floor plan an owner draws, in tiles.
+pub const MAX_DRAWN_SIZE: usize = 24;
+
+/// Fewest floor tiles (the door included) of a floor plan an owner draws.
+pub const MIN_DRAWN_TILES: usize = 4;
+
+/// Checks a floor plan an owner drew (the text format of
+/// `pixelplein-world`): at most [`MAX_DRAWN_SIZE`] by [`MAX_DRAWN_SIZE`]
+/// tiles, at least [`MIN_DRAWN_TILES`] of them, one door, every tile
+/// reachable from the door. Gives the plan, or why not in words for the
+/// player.
+pub fn check_drawn_layout(text: &str) -> Result<RoomLayout, String> {
+    // Longer than the largest plan with line ends of two bytes: refused
+    // before it is read.
+    if text.len() > (MAX_DRAWN_SIZE + 2) * MAX_DRAWN_SIZE {
+        return Err(tekst!(PlattegrondHoogstens, max = MAX_DRAWN_SIZE));
+    }
+    let layout = RoomLayout::parse(text).map_err(|err| match err {
+        LayoutError::Empty | LayoutError::NoDoor => Tekst::PlattegrondZonderDeur.tekst().to_owned(),
+        LayoutError::MultipleDoors { .. } => Tekst::PlattegrondEenDeur.tekst().to_owned(),
+        LayoutError::TooLarge { .. } => tekst!(PlattegrondHoogstens, max = MAX_DRAWN_SIZE),
+        LayoutError::Unreachable { .. } => Tekst::PlattegrondOnbereikbaar.tekst().to_owned(),
+        LayoutError::InvalidChar { .. } => Tekst::PlattegrondKanNiet.tekst().to_owned(),
+    })?;
+    let too_large = |n: i16| usize::try_from(n).map_or(true, |n| n > MAX_DRAWN_SIZE);
+    if too_large(layout.width()) || too_large(layout.depth()) {
+        return Err(tekst!(PlattegrondHoogstens, max = MAX_DRAWN_SIZE));
+    }
+    if layout.tiles().count() < MIN_DRAWN_TILES {
+        return Err(tekst!(PlattegrondMinstens, min = MIN_DRAWN_TILES));
+    }
+    Ok(layout)
 }
 
 /// Shortest and longest name of a Plek, in characters.
@@ -278,18 +325,67 @@ fn is_open(door: &DoorMode) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pixelplein_world::RoomLayout;
 
     #[test]
     fn every_layout_is_valid_and_has_a_unique_key() {
-        assert_eq!(LAYOUTS.len(), 6);
+        assert_eq!(LAYOUTS.len(), 7);
         for (i, def) in LAYOUTS.iter().enumerate() {
-            let parsed = RoomLayout::parse(def.text).unwrap_or_else(|e| panic!("{}: {e}", def.key));
-            assert!(parsed.tiles().count() >= 30, "{} is too small", def.key);
+            let parsed =
+                check_drawn_layout(def.text).unwrap_or_else(|e| panic!("{}: {e}", def.key));
+            let small = def.key == "tekenvel";
+            assert!(
+                small || parsed.tiles().count() >= 30,
+                "{} is too small",
+                def.key
+            );
             assert!(LAYOUTS[..i].iter().all(|o| o.key != def.key));
             assert_eq!(layout(def.key).map(|l| l.name), Some(def.name));
         }
         assert!(layout("kasteel").is_none());
+    }
+
+    #[test]
+    fn drawn_layouts_are_checked() {
+        assert!(check_drawn_layout("d000\n0000").is_ok());
+        let refused = |text: &str| check_drawn_layout(text).err();
+        assert_eq!(
+            refused("0000\n0000").as_deref(),
+            Some(Tekst::PlattegrondZonderDeur.tekst())
+        );
+        assert_eq!(
+            refused("").as_deref(),
+            Some(Tekst::PlattegrondZonderDeur.tekst())
+        );
+        assert_eq!(
+            refused("d00d").as_deref(),
+            Some(Tekst::PlattegrondEenDeur.tekst())
+        );
+        assert_eq!(
+            refused("d02").as_deref(),
+            Some(Tekst::PlattegrondOnbereikbaar.tekst())
+        );
+        assert_eq!(
+            refused("d0x0").as_deref(),
+            Some(Tekst::PlattegrondOnbereikbaar.tekst())
+        );
+        assert_eq!(
+            refused("d0?0").as_deref(),
+            Some(Tekst::PlattegrondKanNiet.tekst())
+        );
+        assert_eq!(
+            refused("d00").as_deref(),
+            Some(tekst!(PlattegrondMinstens, min = MIN_DRAWN_TILES).as_str())
+        );
+        let wide = format!("d{}", "0".repeat(MAX_DRAWN_SIZE));
+        let deep = format!("d\n{}", "0\n".repeat(MAX_DRAWN_SIZE));
+        let huge = "d".to_owned() + &"0".repeat(100_000);
+        let too_large = tekst!(PlattegrondHoogstens, max = MAX_DRAWN_SIZE);
+        for text in [wide, deep, huge] {
+            assert_eq!(refused(&text).as_deref(), Some(too_large.as_str()));
+        }
+        let full = format!("d{}\n", "0".repeat(MAX_DRAWN_SIZE - 1))
+            + &format!("{}\r\n", "0".repeat(MAX_DRAWN_SIZE)).repeat(MAX_DRAWN_SIZE - 1);
+        assert!(check_drawn_layout(&full).is_ok(), "the largest plan fits");
     }
 
     #[test]

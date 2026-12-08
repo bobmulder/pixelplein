@@ -222,6 +222,32 @@ impl<K: Copy + Ord> Room<K> {
         }
     }
 
+    /// The same room on another floor plan. Spul goes back down lowest
+    /// first, at the same place and turn; what no longer fits (its tiles
+    /// are gone, it would cover the new door, or what it stood on is gone
+    /// and the floor below is uneven) is left out, and its ids are
+    /// returned. Avatars stay where they stood if they can still stand
+    /// there, otherwise they go to the door; all of them stop walking.
+    pub fn with_layout(&self, layout: RoomLayout) -> (Self, Vec<u64>) {
+        let mut room = Self::new(layout);
+        let mut items: Vec<(u64, Item)> = self.furniture.iter().map(|(id, &i)| (id, i)).collect();
+        items.sort_by_key(|&(id, item)| (item.z, id));
+        let mut removed = Vec::new();
+        for (id, item) in items {
+            match room.place_item(id, item.shape, item.pos, item.rot) {
+                Ok(_) => {}
+                Err(_) => removed.push(id),
+            }
+        }
+        for (&id, avatar) in &self.avatars {
+            if room.add_avatar(id).is_ok() {
+                // Not floor any more, or something stands there: the door.
+                let _ = room.place_avatar(id, avatar.pos);
+            }
+        }
+        (room, removed)
+    }
+
     pub fn avatar(&self, id: K) -> Option<&Avatar> {
         self.avatars.get(&id)
     }
@@ -417,6 +443,51 @@ mod tests {
 
     fn pos(r: &Room<u32>, id: u32) -> Option<TilePos> {
         r.avatar(id).map(Avatar::pos)
+    }
+
+    #[test]
+    fn with_layout_keeps_what_fits() -> Result<(), RoomError> {
+        let table = ItemShape {
+            width: 1,
+            length: 1,
+            height: 2,
+            sittable: false,
+            walkable: false,
+            stackable: true,
+        };
+        let lamp = ItemShape {
+            stackable: false,
+            ..table
+        };
+        let mut r = room("d000\n0000");
+        let placed = [
+            r.place_item(1, table, p(1, 0), 0),
+            r.place_item(2, lamp, p(1, 0), 0),
+            r.place_item(3, table, p(3, 1), 0),
+            r.place_item(4, table, p(2, 1), 0),
+        ];
+        assert!(placed.iter().all(Result::is_ok));
+        r.add_avatar(7)?;
+        r.add_avatar(8)?;
+        r.place_avatar(7, p(3, 0))?;
+        r.place_avatar(8, p(1, 1))?;
+        r.walk_to(8, p(0, 1))?;
+
+        // Column 3 is gone, the door moved onto (2, 1), and (1, 1) is
+        // raised.
+        let layout = RoomLayout::parse("000\n01d").map_err(|_| RoomError::NoRoute)?;
+        let (new, removed) = r.with_layout(layout);
+        assert_eq!(removed, vec![3, 4], "off the floor, and on the door");
+        assert_eq!(
+            new.furniture().get(2).map(|i| i.z),
+            Some(2),
+            "still on the table"
+        );
+        assert_eq!(pos(&new, 7), Some(p(2, 1)), "its tile is gone: the door");
+        assert_eq!(pos(&new, 8), Some(p(1, 1)));
+        assert_eq!(new.avatar(8).map(Avatar::z), Some(2));
+        assert!(new.avatars().all(|(_, a)| !a.is_walking()));
+        Ok(())
     }
 
     #[test]
