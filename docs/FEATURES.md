@@ -1,6 +1,8 @@
 # Pixelplein — featurelijst
 
-*Bijgewerkt 8 december 2026 · gecontroleerd tegen `main` op commit `97cc6d7`*
+*Bijgewerkt 8 december 2026 · gecontroleerd tegen `main` op commit `4d6d33c`*
+
+Wat je kunt testen, wat in aanbouw is en wat gewenst is, staat ook op de [overzichtspagina](https://claude.ai/artifact/C4a7VYvW59DFqw68AmPjum), die bij elke merge wordt bijgewerkt.
 
 Dit is de lijst van wat Pixelplein kan en wat het nog niet kan. Het ontwerp en de mijlpalen M0 t/m M16 staan in [ONTWERP.md](ONTWERP.md); die zijn allemaal gebouwd. Deze lijst kijkt verder: wat ontbreekt er nog aan wat er staat, en welke nieuwe features passen bij het spel.
 
@@ -35,10 +37,12 @@ Maat van een idee: **S** is een middag, **M** is een mijlpaal van gewone grootte
 | | Feature | Waar |
 |---|---|---|
 | ✅ | Chat in ballonnen boven de avatar, roepen met `!` | M3, M5 |
+| ✅ | Fluisteren met `@naam tekst` in de chatbalk of de knop **Fluister** in **Mensen**; de naam blijft staan voor de volgende regel, en de ballon zegt tegen wie | M3, PR #21 |
 | ✅ | Naamlabels boven avatars | M5 |
 | ✅ | Avatar aanpassen: huid, kleur, patroon, hoofddeksel, ogen; anderen zien het meteen | M6 |
 | ✅ | Gebaren: zwaaien, dansen, zitten | M6 |
 | ✅ | Uiterlijk bewaard in de browser (gast) of in het account | M6, M8 |
+| ✅ | Beeldstijl "Grote koppen": pixelweergave, figuren, spul en muren uit blokken | PR #19 |
 
 ### Spul en plekken
 
@@ -102,16 +106,29 @@ Dingen die het ontwerp noemt of die bij een gebouwde feature horen, maar die nog
 
 | | Gat | Toelichting | Maat |
 |---|---|---|---|
-| 🟡 | Nieuwe beeldstijl "Zondagmiddag" | Pixelweergave, palet, kamers, spul en avatars staan in PR #19 (draft). De UI-panelen in die stijl (pixelpanelen, lettertype, iconen) nog niet. Loopt in een aparte thread. | M |
-| 🟡 | Fluisteren | Server en protocol kunnen het (`ChatMode::Whisper`) en de client toont het, maar je kunt het in de client nog niet sturen. Bijvoorbeeld met `@naam tekst` of een knop in **Mensen**. | S |
-| ⬜ | Teksten in één tabel, Engels | Het ontwerp (2.1) wil alle teksten in één tabel zodat Engels kan. Nu staan ze verspreid in de code. | M |
-| ⬜ | Geluid | Ontwerp 2.2 noemt zelfgemaakte synthgeluiden als optie. Er is nog geen geluid. | M |
-| ⬜ | Bediening op telefoon en tablet | Niet gebouwd en niet getest: tikken, knijpen om te zoomen, toetsenbord op het scherm, panelen op een klein scherm. | M |
+| 🟡 | Teksten in één tabel, Engels | Wordt gebouwd. Het ontwerp (2.1) wil alle teksten in één tabel zodat Engels kan. Nu staan ze verspreid in de code. | M |
+| 🟡 | Geluid | Wordt gebouwd. Ontwerp 2.2 noemt zelfgemaakte synthgeluiden als optie. Er is nog geen geluid. | M |
+| 🟡 | Bediening op telefoon en tablet | Wordt gebouwd: tikken, knijpen om te zoomen, toetsenbord op het scherm, panelen op een klein scherm. | M |
 | ⬜ | Nieuw spul op de Markt | De 49 objecten uit het design system staan in de catalogus en in de Pleinplekken, maar nog niet in `assets/data/markt.ron`. Kiezen welke te koop zijn en voor hoeveel. | S |
 | ⬜ | Knopengeschiedenis in beeld | De server houdt elke mutatie bij (`transactions`), de speler ziet die niet. | S |
 | ⬜ | Postgres | Het ontwerp houdt Postgres open voor later; nu alleen SQLite. Nodig zodra één server niet meer genoeg is. | M |
 | ⬜ | CI die vanzelf draait | De workflow start alleen met de hand, om minuten te sparen. Een lichte variant (fmt, clippy, tests zonder trunk) op elke PR zou fouten vroeger vangen. | S |
 | ⬜ | Binaire codering | Het protocol is JSON. `postcard` achter dezelfde types scheelt bandbreedte bij drukke plekken. | M |
+
+---
+
+## 2b. Wensen van Bob
+
+Verzoeken die Bob zelf deed, met hun stand. Een wens die gebouwd is, gaat naar *Gebouwd*.
+
+| | Wens | Stand |
+|---|---|---|
+| ✅ | Eigen visuele stijl | Gebouwd: stijl Grote koppen (PR #19) |
+| ✅ | Featurelijst met bouwstatus | Gebouwd: dit document (PR #20) |
+| 🟡 | Online testen op een kleine DigitalOcean-server, met automatische uitrol | Uitrol gemerged (PR #23), server wordt ingericht |
+| 🟡 | Markt mooier, met plaatjes van het spul zelf | Wordt gebouwd |
+| ✅ | Meer meubels | Gebouwd: alle 55 objecten uit de stijlgids staan in het spel (PR #PR); op de Markt nog niet |
+| ✅ | Standaard ingerichte publieke kamers | Gebouwd: de vijf Pleinplekken (PR #PR) |
 
 ---
 
@@ -199,8 +216,8 @@ Gegroepeerd per thema. Elk idee heeft een maat en de mijlpalen waar het op leunt
 
 Een volgorde die eerst de gaten dicht en daarna spelers langer laat blijven:
 
-1. **Beeldstijl afmaken** (PR #19 en de UI-panelen): loopt al.
-2. **Kleine gaten**: fluisteren in de client. (Plek verwijderen, wachtwoord wijzigen, account verwijderen en aanbellen zijn klaar, PR #22.)
+1. **Beeldstijl afmaken**: Grote koppen staat (PR #19) en alle meubels staan in het spel; de UI-panelen in die stijl volgen.
+2. **Kleine gaten**: klaar. Fluisteren in de client (PR #21); plek verwijderen, wachtwoord wijzigen, account verwijderen en aanbellen (PR #22).
 3. **Visitekaartje, uitnodigen en meer gebaren**: maakt het samen zijn rijker zonder nieuwe systemen.
 4. **Dagopdrachten en een spulreeks**: een reden om terug te komen en iets om Knopen aan uit te geven.
 5. **Telefoon en tablet**: veel spelers in het genre spelen op een telefoon.
