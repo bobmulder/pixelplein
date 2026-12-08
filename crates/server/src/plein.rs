@@ -91,6 +91,8 @@ pub struct Access {
     pub password_hash: Option<String>,
     /// Everyone may build here (the Proefplek).
     pub everyone_builds: bool,
+    /// Players the owner keeps out, with their names.
+    pub banned: BTreeMap<UserId, String>,
 }
 
 /// What it takes for one player to get through the door.
@@ -98,6 +100,8 @@ pub struct Access {
 pub enum Entry {
     Free,
     Locked,
+    /// The owner banned this player.
+    Banned,
     /// The password must match this hash; `None` if no password was ever
     /// set, so nobody gets in by guessing.
     Password(Option<String>),
@@ -114,6 +118,9 @@ impl Access {
 
     /// The owner and those with rights always get in.
     pub fn entry(&self, user: UserId) -> Entry {
+        if self.banned.contains_key(&user) {
+            return Entry::Banned;
+        }
         if self.is_owner(user) || self.rights.contains_key(&user) {
             return Entry::Free;
         }
@@ -247,6 +254,7 @@ pub fn stored_room(loaded: LoadedRoom) -> Option<RoomDef> {
     let LoadedRoom {
         room,
         rights,
+        bans,
         items,
     } = loaded;
     let layout = pixelplein_protocol::rooms::layout(&room.layout)?;
@@ -269,6 +277,7 @@ pub fn stored_room(loaded: LoadedRoom) -> Option<RoomDef> {
             door: room.door,
             password_hash: room.password_hash,
             everyone_builds: false,
+            banned: bans,
         },
         spul: items
             .into_iter()
@@ -357,6 +366,7 @@ mod tests {
             door: DoorMode::Locked,
             password_hash: Some("hash".to_owned()),
             everyone_builds: false,
+            banned: BTreeMap::new(),
         };
         assert_eq!(access.entry(owner), Entry::Free);
         assert_eq!(access.entry(helper), Entry::Free);
@@ -368,6 +378,9 @@ mod tests {
         );
         access.door = DoorMode::Open;
         assert_eq!(access.entry(visitor), Entry::Free);
+        access.banned.insert(visitor, "Bezoeker".to_owned());
+        assert_eq!(access.entry(visitor), Entry::Banned);
+        access.banned.clear();
         assert!(access.may_build(owner) && access.may_build(helper));
         assert!(!access.may_build(visitor));
         assert!(access.is_owner(owner) && !access.is_owner(helper));

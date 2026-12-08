@@ -58,6 +58,8 @@ pub struct LoadedRoom {
     pub room: StoredRoom,
     /// Who may build, with their names.
     pub rights: BTreeMap<UserId, String>,
+    /// Who the owner keeps out, with their names.
+    pub bans: BTreeMap<UserId, String>,
     /// Lowest first, so stacked spul goes back on top of what it stood on.
     pub items: Vec<StoredItem>,
 }
@@ -180,9 +182,11 @@ impl Db {
             })
         })
         .collect::<Result<_, DbError>>()?;
+        let bans = self.room_bans(id).await?;
         Ok(Some(LoadedRoom {
             room,
             rights,
+            bans,
             items,
         }))
     }

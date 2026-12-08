@@ -85,6 +85,8 @@ pub enum AuthErrorCode {
     WrongPassword,
     /// Too many tries in a short time.
     RateLimited,
+    /// A beheerder banned this account.
+    Banned,
     /// Something went wrong on the server.
     Internal,
 }
@@ -101,6 +103,7 @@ impl AuthError {
             ),
             AuthErrorCode::WrongPassword => "Naam of wachtwoord klopt niet.".to_owned(),
             AuthErrorCode::RateLimited => "Te veel pogingen. Wacht even.".to_owned(),
+            AuthErrorCode::Banned => "Dit account is verbannen door een beheerder.".to_owned(),
             AuthErrorCode::Internal => "Er ging iets mis op de server.".to_owned(),
         };
         Self { code, message }
@@ -131,6 +134,7 @@ mod tests {
             AuthErrorCode::BadPassword,
             AuthErrorCode::WrongPassword,
             AuthErrorCode::RateLimited,
+            AuthErrorCode::Banned,
             AuthErrorCode::Internal,
         ] {
             let err = AuthError::new(code);

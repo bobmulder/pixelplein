@@ -6,6 +6,7 @@ use crate::buren::{Buur, BuurRequest, PrivateMessage};
 use crate::ids::{AvatarId, ItemId, RoomId, UserId};
 use crate::kleurvlak::{ColouredTile, KleurvlakState};
 use crate::markt::RugzakItem;
+use crate::moderatie::{ModAction, Report, ReportReason};
 use crate::rooms::{RoomSettings, RoomSummary, RoomTab};
 use crate::ruil::RuilView;
 use crate::types::{
@@ -113,6 +114,24 @@ pub enum ClientMsg {
     RuilStop,
     /// Start a game of Kleurvlak in the Kleurvlak plek.
     KleurvlakStart,
+    /// Mute, send away or ban a visitor of the Plek you are in. Needs to
+    /// be the owner of the Plek, or a beheerder.
+    Moderate { avatar: AvatarId, action: ModAction },
+    /// Let a banned player into your Plek again.
+    LiftBan { name: String },
+    /// Report a player in the same Plek to the beheerders.
+    Report {
+        avatar: AvatarId,
+        reason: ReportReason,
+    },
+    /// Beheerders only: keep an account out of all of Pixelplein for
+    /// `days` days (0 lifts the ban). A guest is sent away.
+    GlobalBan { user: UserId, days: u16 },
+    /// Beheerders only: ask for the open reports; the server answers
+    /// [`ServerMsg::Reports`].
+    ListReports,
+    /// Beheerders only: mark a report as handled.
+    HandleReport { id: u64 },
     /// Keep-alive and latency check; the server answers [`ServerMsg::Pong`].
     Ping { nonce: u32 },
 }
@@ -122,7 +141,13 @@ pub enum ClientMsg {
 #[serde(tag = "t", rename_all = "snake_case")]
 pub enum ServerMsg {
     /// Answer to an accepted [`ClientMsg::Hello`].
-    Welcome { user: UserInfo, protocol: u32 },
+    Welcome {
+        user: UserInfo,
+        protocol: u32,
+        /// The player is a beheerder (from M15).
+        #[serde(default, skip_serializing_if = "is_false")]
+        admin: bool,
+    },
     /// Everything about a Plek the client just entered.
     RoomSnapshot {
         room: RoomInfo,
@@ -228,10 +253,21 @@ pub enum ServerMsg {
     /// Tiles that took a team's colour this tick. Sent with all coloured
     /// tiles on entering during a game. A new game starts uncoloured.
     TilesColoured { tiles: Vec<ColouredTile> },
+    /// Something the player should know, such as that a report was sent
+    /// or that the owner muted them.
+    Notice { text: String },
+    /// The players banned from your Plek; only sent to the owner.
+    RoomBans { names: Vec<String> },
+    /// The open reports, newest first; only sent to beheerders.
+    Reports { reports: Vec<Report> },
     /// A request was refused or failed. `message` is shown to the player.
     Error { code: ErrorCode, message: String },
     /// Answer to [`ClientMsg::Ping`] with the same nonce.
     Pong { nonce: u32 },
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
 }
 
 fn is_zero(n: &u32) -> bool {

@@ -21,6 +21,7 @@ fn status(code: AuthErrorCode) -> StatusCode {
     match code {
         AuthErrorCode::WrongPassword => StatusCode::UNAUTHORIZED,
         AuthErrorCode::RateLimited => StatusCode::TOO_MANY_REQUESTS,
+        AuthErrorCode::Banned => StatusCode::FORBIDDEN,
         AuthErrorCode::Internal => StatusCode::INTERNAL_SERVER_ERROR,
         AuthErrorCode::NameTaken => StatusCode::CONFLICT,
         AuthErrorCode::BadName | AuthErrorCode::BadPassword => StatusCode::BAD_REQUEST,
@@ -61,6 +62,17 @@ fn allow(state: &AppState, name: &str) -> bool {
 
 pub async fn register(State(state): State<AppState>, Json(body): Json<Credentials>) -> Response {
     if !allow(&state, &body.name) {
+        return refuse(AuthErrorCode::RateLimited);
+    }
+    if state.filter.catches_name(&body.name) {
+        return refuse(AuthErrorCode::BadName);
+    }
+    let allowed = state
+        .register_limit
+        .lock()
+        .is_ok_and(|mut limit| limit.allow(Instant::now()));
+    if !allowed {
+        tracing::warn!("te veel nieuwe accounts tegelijk");
         return refuse(AuthErrorCode::RateLimited);
     }
     let result = state.db.register(&body.name, &body.password).await;

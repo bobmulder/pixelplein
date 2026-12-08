@@ -5,7 +5,9 @@
 //! tick (500 ms) it moves walking avatars and sends all steps in one
 //! [`ServerMsg::AvatarMoves`].
 
-use std::collections::BTreeMap;
+mod moderatie;
+
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::atomic::{AtomicU16, Ordering};
 use std::sync::{Arc, OnceLock, RwLock};
 use std::time::Duration;
@@ -13,8 +15,8 @@ use std::time::Duration;
 use pixelplein_protocol::kleurvlak::REWARD;
 use pixelplein_protocol::{
     Appearance, AvatarId, AvatarState, AvatarStep, Catalogue, ChatMode, DICE_ROLLING, Direction,
-    DoorMode, ErrorCode, GestureKind, Interaction, ItemId, ItemState, Markt, RoomId, RoomInfo,
-    RoomSettings, RugzakItem, ServerMsg, TilePos, UserId, UserInfo,
+    DoorMode, ErrorCode, GestureKind, Interaction, ItemId, ItemState, Markt, ModAction,
+    ReportReason, RoomId, RoomInfo, RoomSettings, RugzakItem, ServerMsg, TilePos, UserId, UserInfo,
 };
 use pixelplein_world::{PlaceError, Room, RoomLayout, Step};
 use tokio::sync::{mpsc, oneshot};
@@ -175,6 +177,32 @@ pub enum RoomCmd {
     KleurvlakStart {
         avatar: AvatarId,
     },
+    /// Mute, send away or ban a visitor. `admin` says the avatar's player
+    /// is a beheerder, who may do this in every Plek.
+    Moderate {
+        avatar: AvatarId,
+        target: AvatarId,
+        action: ModAction,
+        admin: bool,
+    },
+    /// The owner lets a banned player in again.
+    LiftBan {
+        avatar: AvatarId,
+        user: UserId,
+    },
+    /// Report a visitor to the beheerders.
+    Report {
+        avatar: AvatarId,
+        target: AvatarId,
+        reason: ReportReason,
+    },
+    /// A beheerder banned this player from Pixelplein: close their
+    /// connection if they are here. Answers with their name and whether
+    /// they are a guest.
+    SendAway {
+        user: UserId,
+        reply: oneshot::Sender<Option<(String, bool)>>,
+    },
 }
 
 /// The Plek actor stopped; look it up in the registry again.
@@ -278,6 +306,8 @@ pub fn spawn(
         rolling: BTreeMap::new(),
         db,
         game: def.game.then(Kleurvlak::default),
+        muted: BTreeMap::new(),
+        chat_log: VecDeque::new(),
     };
     for item in def.spul {
         let id = item.id.unwrap_or_else(|| actor.local_id());
@@ -340,6 +370,10 @@ struct RoomActor {
     db: Db,
     /// The game of the Kleurvlak plek.
     game: Option<Kleurvlak>,
+    /// Players who may not chat here, until when.
+    muted: BTreeMap<UserId, Instant>,
+    /// The last lines of chat, for reports.
+    chat_log: VecDeque<String>,
 }
 
 impl RoomActor {
@@ -443,6 +477,21 @@ impl RoomActor {
                 self.set_item_target(avatar, id.0, target).await;
             }
             RoomCmd::KleurvlakStart { avatar } => self.start_game(avatar),
+            RoomCmd::Moderate {
+                avatar,
+                target,
+                action,
+                admin,
+            } => self.moderate(avatar, target, action, admin).await,
+            RoomCmd::LiftBan { avatar, user } => self.lift_ban(avatar, user).await,
+            RoomCmd::Report {
+                avatar,
+                target,
+                reason,
+            } => self.report(avatar, target, reason).await,
+            RoomCmd::SendAway { user, reply } => {
+                let _ = reply.send(self.send_away(user));
+            }
         }
     }
 
@@ -809,6 +858,8 @@ impl RoomActor {
         if self.access().is_owner(user_id) {
             let names = self.rights_names();
             self.send_to(id, ServerMsg::RoomRights { names });
+            let names = self.ban_names();
+            self.send_to(id, ServerMsg::RoomBans { names });
         }
         if let Some(game) = &self.game {
             let (state, tiles) = (game.state(), game.tiles());
@@ -980,9 +1031,18 @@ impl RoomActor {
     }
 
     fn chat(&mut self, from: AvatarId, text: String, mode: ChatMode) {
-        if !self.members.contains_key(&from) {
+        let Some(member) = self.members.get(&from) else {
+            return;
+        };
+        if let Some(minutes) = self.muted_minutes(member.user.id) {
+            self.send_error(
+                from,
+                ErrorCode::Muted,
+                format!("Je bent gedempt in deze plek. Over {minutes} min mag je weer praten."),
+            );
             return;
         }
+        self.remember_chat(from, &text, mode);
         let msg = ServerMsg::ChatMessage { from, text, mode };
         match mode {
             ChatMode::Say | ChatMode::Shout => self.broadcast(&msg),

@@ -236,6 +236,35 @@ fn client_samples() -> Vec<(&'static str, ClientMsg)> {
         ("ruil_agree", ClientMsg::RuilAgree),
         ("ruil_stop", ClientMsg::RuilStop),
         ("kleurvlak_start", ClientMsg::KleurvlakStart),
+        (
+            "moderate",
+            ClientMsg::Moderate {
+                avatar: AvatarId(4),
+                action: ModAction::Mute,
+            },
+        ),
+        (
+            "lift_ban",
+            ClientMsg::LiftBan {
+                name: "Pestkop".into(),
+            },
+        ),
+        (
+            "report",
+            ClientMsg::Report {
+                avatar: AvatarId(4),
+                reason: ReportReason::Language,
+            },
+        ),
+        (
+            "global_ban",
+            ClientMsg::GlobalBan {
+                user: UserId(12),
+                days: 7,
+            },
+        ),
+        ("list_reports", ClientMsg::ListReports),
+        ("handle_report", ClientMsg::HandleReport { id: 3 }),
     ]
 }
 
@@ -253,6 +282,19 @@ fn server_samples() -> Vec<(&'static str, ServerMsg)> {
                     guest: true,
                 },
                 protocol: PROTOCOL_VERSION,
+                admin: false,
+            },
+        ),
+        (
+            "welcome_admin",
+            ServerMsg::Welcome {
+                user: UserInfo {
+                    id: UserId(1),
+                    name: "Beheer".into(),
+                    guest: false,
+                },
+                protocol: PROTOCOL_VERSION,
+                admin: true,
             },
         ),
         (
@@ -656,6 +698,34 @@ fn server_samples() -> Vec<(&'static str, ServerMsg)> {
             },
         ),
         (
+            "notice",
+            ServerMsg::Notice {
+                text: "Je melding is verstuurd.".into(),
+            },
+        ),
+        (
+            "room_bans",
+            ServerMsg::RoomBans {
+                names: vec!["Pestkop".into()],
+            },
+        ),
+        (
+            "reports",
+            ServerMsg::Reports {
+                reports: vec![Report {
+                    id: 3,
+                    reporter: "Mira".into(),
+                    target: "Pestkop".into(),
+                    target_user: UserId(12),
+                    target_guest: false,
+                    room: "Het Plein".into(),
+                    reason: ReportReason::Bullying,
+                    chat: vec!["Pestkop: ga weg".into()],
+                    at: 1_700_000_000,
+                }],
+            },
+        ),
+        (
             "ruil_done",
             ServerMsg::RuilDone {
                 gave: vec![ItemId(40)],
@@ -704,6 +774,12 @@ fn client_kind(msg: &ClientMsg) -> &'static str {
         ClientMsg::RuilAgree => "ruil_agree",
         ClientMsg::RuilStop => "ruil_stop",
         ClientMsg::KleurvlakStart => "kleurvlak_start",
+        ClientMsg::Moderate { .. } => "moderate",
+        ClientMsg::LiftBan { .. } => "lift_ban",
+        ClientMsg::Report { .. } => "report",
+        ClientMsg::GlobalBan { .. } => "global_ban",
+        ClientMsg::ListReports => "list_reports",
+        ClientMsg::HandleReport { .. } => "handle_report",
         ClientMsg::Ping { .. } => "ping",
     }
 }
@@ -740,6 +816,12 @@ const CLIENT_KINDS: &[&str] = &[
     "ruil_agree",
     "ruil_stop",
     "kleurvlak_start",
+    "moderate",
+    "lift_ban",
+    "report",
+    "global_ban",
+    "list_reports",
+    "handle_report",
     "ping",
 ];
 
@@ -777,6 +859,9 @@ fn server_kind(msg: &ServerMsg) -> &'static str {
         ServerMsg::RuilDone { .. } => "ruil_done",
         ServerMsg::Kleurvlak { .. } => "kleurvlak",
         ServerMsg::TilesColoured { .. } => "tiles_coloured",
+        ServerMsg::Notice { .. } => "notice",
+        ServerMsg::RoomBans { .. } => "room_bans",
+        ServerMsg::Reports { .. } => "reports",
         ServerMsg::Error { .. } => "error",
         ServerMsg::Pong { .. } => "pong",
     }
@@ -814,6 +899,9 @@ const SERVER_KINDS: &[&str] = &[
     "ruil_done",
     "kleurvlak",
     "tiles_coloured",
+    "notice",
+    "room_bans",
+    "reports",
     "error",
     "pong",
 ];

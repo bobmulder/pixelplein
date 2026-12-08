@@ -19,6 +19,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         };
     }
 
+    // `pixelplein-server beheerder NAAM` makes an account a beheerder,
+    // `pixelplein-server beheerder NAAM weg` a player again.
+    if std::env::args().nth(1).as_deref() == Some("beheerder") {
+        return set_admin().await;
+    }
+
     tracing_subscriber::fmt()
         .with_env_filter(
             EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")),
@@ -50,10 +56,36 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Ok(n) => tracing::info!("{n} verlopen sessies opgeruimd"),
         Err(err) => tracing::warn!(%err, "verlopen sessies opruimen mislukt"),
     }
-    let state =
-        pixelplein_server::AppState::new(pixelplein_server::ServerConfig::default(), db.clone());
+    let filter = pixelplein_server::filter::WordFilter::from_env()?;
+    tracing::info!("woordfilter met {} woorden", filter.len());
+    let config = pixelplein_server::ServerConfig::from_env();
+    if !config.guests {
+        tracing::info!("gasten kunnen niet binnen; alleen accounts");
+    }
+    let state = pixelplein_server::AppState::new(config, db.clone()).with_filter(filter);
     pixelplein_server::serve(listener, state, &web_dir).await?;
     db.close().await;
     tracing::info!("Pixelplein-server gestopt");
+    Ok(())
+}
+
+async fn set_admin() -> Result<(), Box<dyn std::error::Error>> {
+    let mut args = std::env::args().skip(2);
+    let Some(name) = args.next() else {
+        eprintln!("gebruik: pixelplein-server beheerder NAAM [weg]");
+        std::process::exit(2);
+    };
+    let admin = args.next().as_deref() != Some("weg");
+    let db = pixelplein_server::Db::open(&pixelplein_server::db_url()).await?;
+    let found = db.set_admin(&name, admin).await?;
+    db.close().await;
+    match (found, admin) {
+        (Some(_), true) => println!("{name} is nu beheerder."),
+        (Some(_), false) => println!("{name} is geen beheerder meer."),
+        (None, _) => {
+            eprintln!("Er is geen account dat {name} heet.");
+            std::process::exit(1);
+        }
+    }
     Ok(())
 }

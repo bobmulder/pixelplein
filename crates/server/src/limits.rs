@@ -38,6 +38,21 @@ pub const AUTH_LIMIT: usize = 5;
 /// Window of the login limit.
 pub const AUTH_WINDOW: Duration = Duration::from_secs(60);
 
+/// New accounts on the whole server per [`REGISTER_WINDOW`], so one
+/// visitor cannot make heaps of accounts under different names.
+pub const REGISTER_LIMIT: usize = 20;
+/// Window of the register limit.
+pub const REGISTER_WINDOW: Duration = Duration::from_secs(600);
+/// Reports one player may send per [`REPORT_WINDOW`].
+pub const REPORT_LIMIT: usize = 3;
+/// Window of the report limit.
+pub const REPORT_WINDOW: Duration = Duration::from_secs(60);
+/// The same chat message is allowed this many times per
+/// [`REPEAT_WINDOW`]; more is spam.
+pub const REPEAT_LIMIT: usize = 2;
+/// Window of the repeat limit.
+pub const REPEAT_WINDOW: Duration = Duration::from_secs(30);
+
 /// Checks a guest name: 3 to 16 characters from `A-Z a-z 0-9 _ -`, the
 /// same rules as for accounts.
 pub fn valid_guest_name(name: &str) -> bool {
@@ -102,6 +117,11 @@ impl RateLimit {
         Self::new(SLOW_LIMIT, SLOW_WINDOW)
     }
 
+    /// The limit on reports: 3 per minute.
+    pub fn report() -> Self {
+        Self::new(REPORT_LIMIT, REPORT_WINDOW)
+    }
+
     /// Records a hit at `now` if the limit allows it. A refused hit is not
     /// counted, so a player who keeps trying is not locked out longer.
     pub fn allow(&mut self, now: Instant) -> bool {
@@ -118,6 +138,32 @@ impl RateLimit {
         } else {
             false
         }
+    }
+}
+
+/// Refuses a chat message said more than [`REPEAT_LIMIT`] times in
+/// [`REPEAT_WINDOW`], ignoring case and spaces at the ends.
+#[derive(Debug, Clone, Default)]
+pub struct Repeats {
+    said: VecDeque<(Instant, String)>,
+}
+
+impl Repeats {
+    /// Records `text` at `now` if it is not one time too many.
+    pub fn allow(&mut self, now: Instant, text: &str) -> bool {
+        while let Some((at, _)) = self.said.front() {
+            if now.saturating_duration_since(*at) >= REPEAT_WINDOW {
+                self.said.pop_front();
+            } else {
+                break;
+            }
+        }
+        let text = text.trim().to_lowercase();
+        if self.said.iter().filter(|(_, t)| *t == text).count() >= REPEAT_LIMIT {
+            return false;
+        }
+        self.said.push_back((now, text));
+        true
     }
 }
 
@@ -166,5 +212,16 @@ mod tests {
         assert_eq!((0..10).filter(|_| chat.allow(now)).count(), 5);
         let mut walk = RateLimit::walk();
         assert_eq!((0..20).filter(|_| walk.allow(now)).count(), 10);
+    }
+
+    #[test]
+    fn saying_the_same_thing_three_times_is_spam() {
+        let mut repeats = Repeats::default();
+        let start = Instant::now();
+        assert!(repeats.allow(start, "Koop nu!"));
+        assert!(repeats.allow(start, "iets anders"));
+        assert!(repeats.allow(start, "koop nu! "));
+        assert!(!repeats.allow(start, "KOOP NU!"));
+        assert!(repeats.allow(start + REPEAT_WINDOW, "koop nu!"));
     }
 }
