@@ -154,14 +154,18 @@ impl Plugin for KleurvlakPlugin {
 
 fn spawn_board(mut commands: Commands) {
     commands
-        .spawn(Node {
-            position_type: PositionType::Absolute,
-            left: Val::Px(0.0),
-            right: Val::Px(0.0),
-            bottom: Val::Px(66.0),
-            justify_content: JustifyContent::Center,
-            ..default()
-        })
+        .spawn((
+            // On a phone the bottom is full: under the buttons at the top.
+            crate::mobiel::Verschuif::top(84.0),
+            Node {
+                position_type: PositionType::Absolute,
+                left: Val::Px(0.0),
+                right: Val::Px(0.0),
+                bottom: Val::Px(66.0),
+                justify_content: JustifyContent::Center,
+                ..default()
+            },
+        ))
         .with_children(|centre| {
             centre
                 .spawn((

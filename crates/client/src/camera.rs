@@ -1,5 +1,6 @@
 //! The 2D camera: starts centred on the room, pans when dragged with the
-//! left mouse button and zooms with the scroll wheel.
+//! left mouse button or a finger and zooms with the scroll wheel (pinching
+//! on a touch screen is in [`crate::touch`]).
 //!
 //! Pixel style (design 2.2): the world camera does not draw to the window
 //! but to a canvas image of one pixel per logical screen pixel, without
@@ -61,6 +62,11 @@ struct Dragging {
 
 /// Centre of the room's floor in world space.
 pub fn room_centre(layout: &RoomLayout) -> Vec2 {
+    room_bounds(layout).center()
+}
+
+/// The tile centres of the room's floor in world space.
+pub fn room_bounds(layout: &RoomLayout) -> Rect {
     let mut bounds: Option<Rect> = None;
     for (pos, z) in layout.tiles() {
         let p = screen_to_world(tile_to_screen(pos, z));
@@ -69,7 +75,25 @@ pub fn room_centre(layout: &RoomLayout) -> Vec2 {
             None => Rect::from_center_size(p, Vec2::ZERO),
         });
     }
-    bounds.map_or(Vec2::ZERO, |rect| rect.center())
+    bounds.unwrap_or_default()
+}
+
+/// Room around the floor that should stay in view as well: walls above,
+/// half a tile at the sides.
+const ROOM_MARGIN: Vec2 = Vec2::new(96.0, 200.0);
+/// A room that does not fit is zoomed out up to this scale, so tiles stay
+/// large enough to tap; pinch or scroll for the rest.
+pub const FIT_MAX_SCALE: f32 = MAX_SCALE;
+
+/// The scale at which a room with floor `bounds` fits in a window of
+/// `window` logical pixels: 1 when it fits already, at most
+/// [`FIT_MAX_SCALE`].
+pub fn fit_scale(bounds: Vec2, window: Vec2) -> f32 {
+    if window.x <= 0.0 || window.y <= 0.0 {
+        return 1.0;
+    }
+    let need = (bounds + ROOM_MARGIN) / window;
+    need.max_element().clamp(1.0, FIT_MAX_SCALE)
 }
 
 /// The camera that shows the pixel canvas and the UI in the window. Every
@@ -193,7 +217,12 @@ fn fit_canvas(
 }
 
 /// Centres the camera on a plek when it appears.
-fn centre_on_room(current: Res<CurrentRoom>, mut cameras: Query<&mut Transform, WorldCamera>) {
+/// On a small screen it also zooms out until the plek fits.
+fn centre_on_room(
+    current: Res<CurrentRoom>,
+    windows: Query<&Window, With<PrimaryWindow>>,
+    mut cameras: Query<(&mut Transform, &mut Projection), WorldCamera>,
+) {
     if !current.is_changed() {
         return;
     }
@@ -201,20 +230,34 @@ fn centre_on_room(current: Res<CurrentRoom>, mut cameras: Query<&mut Transform, 
         return;
     };
     // A little above the floor's centre, so the walls fit as well.
-    let centre = room_centre(layout) + Vec2::new(0.0, 24.0);
-    for mut transform in &mut cameras {
+    let bounds = room_bounds(layout);
+    let centre = bounds.center() + Vec2::new(0.0, 24.0);
+    let scale = windows
+        .single()
+        .map_or(1.0, |w| fit_scale(bounds.size(), w.size()));
+    for (mut transform, mut projection) in &mut cameras {
         transform.translation = centre.extend(transform.translation.z);
+        // A plek that fits keeps the zoom the player chose.
+        if scale > 1.0
+            && let Projection::Orthographic(ortho) = projection.as_mut()
+        {
+            ortho.scale = scale;
+        }
     }
 }
 
 fn pan(
     buttons: Res<ButtonInput<MouseButton>>,
     windows: Query<&Window, With<PrimaryWindow>>,
+    touch: Option<Res<crate::touch::TouchPointer>>,
     press: Res<PressStart>,
     mut dragging: ResMut<Dragging>,
     mut cameras: Query<(&mut Transform, &Projection), WorldCamera>,
 ) {
-    let cursor = windows.single().ok().and_then(Window::cursor_position);
+    let cursor = windows
+        .single()
+        .ok()
+        .and_then(|w| crate::touch::pointer(w, touch.as_deref()));
     if !buttons.pressed(MouseButton::Left) {
         *dragging = Dragging::default();
         return;
@@ -260,6 +303,19 @@ fn zoom(scroll: Res<AccumulatedMouseScroll>, mut projections: Query<&mut Project
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_room_that_does_not_fit_is_zoomed_out() {
+        let room = Vec2::new(600.0, 300.0);
+        // A laptop: fits as it is.
+        assert_eq!(fit_scale(room, Vec2::new(1280.0, 800.0)), 1.0);
+        // A phone held upright: zoom out until the width fits.
+        let phone = Vec2::new(390.0, 700.0);
+        assert!((fit_scale(room, phone) - 696.0 / 390.0).abs() < 1e-5);
+        // A huge room stops at the limit; no window, no zoom.
+        assert_eq!(fit_scale(room * 10.0, phone), FIT_MAX_SCALE);
+        assert_eq!(fit_scale(room, Vec2::ZERO), 1.0);
+    }
 
     #[test]
     fn the_canvas_covers_the_window() {

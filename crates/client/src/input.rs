@@ -1,4 +1,5 @@
 //! Pointer input: which tile is under the cursor, and clicks on tiles.
+//! On a touch screen a finger is the cursor (see [`crate::touch`]).
 //!
 //! A press and release of the left button that stays within
 //! [`CLICK_SLOP`] pixels is a click; a longer drag pans the camera instead
@@ -21,6 +22,7 @@ use crate::avatar::{AvatarView, HEAD_TOP};
 use crate::camera::WorldCamera;
 use crate::iso::world_to_screen;
 use crate::room::{self, BuildRequest, CurrentRoom, RoomSpul};
+use crate::touch::{TouchPointer, pointer};
 use crate::ui_hit::PointerOnUi;
 
 /// How far, in logical pixels, the pointer may move between press and
@@ -148,9 +150,13 @@ pub fn cursor_to_world(cursor: Vec2, window_size: Vec2, camera: Vec2, scale: f32
     camera + from_centre * scale
 }
 
-/// The cursor in world space, if it is over the window.
-fn cursor_world(window: &Window, camera: (&GlobalTransform, &Projection)) -> Option<Vec2> {
-    let cursor = window.cursor_position()?;
+/// The pointer (cursor or finger) in world space, if it is over the window.
+fn cursor_world(
+    window: &Window,
+    touch: Option<&TouchPointer>,
+    camera: (&GlobalTransform, &Projection),
+) -> Option<Vec2> {
+    let cursor = pointer(window, touch)?;
     let (transform, projection) = camera;
     let scale = match projection {
         Projection::Orthographic(ortho) => ortho.scale,
@@ -167,6 +173,7 @@ fn cursor_world(window: &Window, camera: (&GlobalTransform, &Projection)) -> Opt
 fn hover_tile(
     windows: Query<&Window, With<PrimaryWindow>>,
     cameras: Query<(&GlobalTransform, &Projection), WorldCamera>,
+    touch: Option<Res<TouchPointer>>,
     current: Res<CurrentRoom>,
     mut hovered: ResMut<HoveredTile>,
 ) {
@@ -174,7 +181,7 @@ fn hover_tile(
         .single()
         .ok()
         .zip(cameras.single().ok())
-        .and_then(|(window, camera)| cursor_world(window, camera))
+        .and_then(|(window, camera)| cursor_world(window, touch.as_deref(), camera))
         .and_then(|world| current.layout.as_ref()?.pick(world_to_screen(world)));
     hovered.set_if_neq(HoveredTile(tile));
 }
@@ -182,15 +189,21 @@ fn hover_tile(
 /// The avatars on screen and where their feet are.
 type AvatarSpots<'w, 's> = Query<'w, 's, (&'static AvatarView, &'static Transform)>;
 
+/// What [`click_tile`] needs to find a clicked avatar.
+type AvatarClicking<'w, 's> = (
+    Query<'w, 's, (&'static GlobalTransform, &'static Projection), WorldCamera>,
+    Option<Res<'w, AvatarsClickable>>,
+    AvatarSpots<'w, 's>,
+    MessageWriter<'w, AvatarClicked>,
+);
+
 #[allow(clippy::too_many_arguments)]
 fn click_tile(
     ui: Option<Res<PointerOnUi>>,
     buttons: Res<ButtonInput<MouseButton>>,
     windows: Query<&Window, With<PrimaryWindow>>,
-    cameras: Query<(&GlobalTransform, &Projection), WorldCamera>,
-    clickable: Option<Res<AvatarsClickable>>,
-    avatars: AvatarSpots,
-    mut avatar_clicks: MessageWriter<AvatarClicked>,
+    (cameras, clickable, avatars, mut avatar_clicks): AvatarClicking,
+    touch: Option<Res<TouchPointer>>,
     hovered: Res<HoveredTile>,
     mut press: ResMut<PressStart>,
     building: Option<Res<crate::build::Building>>,
@@ -201,7 +214,10 @@ fn click_tile(
     mut build_clicks: MessageWriter<BuildClicked>,
     mut uses: MessageWriter<BuildRequest>,
 ) {
-    let cursor = windows.single().ok().and_then(Window::cursor_position);
+    let cursor = windows
+        .single()
+        .ok()
+        .and_then(|w| pointer(w, touch.as_deref()));
     if buttons.just_pressed(MouseButton::Left) {
         press.0 = cursor;
     }
@@ -224,7 +240,7 @@ fn click_tile(
                 .single()
                 .ok()
                 .zip(cameras.single().ok())
-                .and_then(|(window, camera)| cursor_world(window, camera))
+                .and_then(|(window, camera)| cursor_world(window, touch.as_deref(), camera))
             && let Some(id) = avatar_at(
                 world,
                 avatars.iter().map(|(view, at)| (view.id, at.translation)),
