@@ -377,22 +377,13 @@ async fn invalid_messages_get_errors() -> TestResult {
         })
         .ok_or(BotError::Timeout)?;
 
-    // The same account a second time.
+    // The same account a second time: the newest login wins and the old
+    // connection is sent away, so a reloaded page gets straight back in.
     let mut other = Bot::connect(&url).await?;
-    other
-        .hello(&token)
-        .await
-        .err()
-        .filter(|e| {
-            matches!(
-                e,
-                BotError::Server {
-                    code: ErrorCode::BadName,
-                    ..
-                }
-            )
-        })
-        .ok_or(BotError::Timeout)?;
+    other.hello(&token).await?;
+    bot.expect_error(ErrorCode::BadName).await?;
+    assert!(matches!(bot.recv().await, Err(BotError::Closed)));
+    let mut bot = other;
 
     bot.send(&ClientMsg::Chat {
         text: "hoi".into(),

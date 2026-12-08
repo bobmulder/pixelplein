@@ -5,7 +5,9 @@
 //! the update only takes Knopen that are there, and the table refuses a
 //! negative balance as well.
 
-use pixelplein_protocol::markt::{DAY_BONUS, MAX_KNOPEN, MAX_RUGZAK, START_KNOPEN};
+use pixelplein_protocol::markt::{
+    DAY_BONUS, MAX_KNOPEN, MAX_RUGZAK, PAY, PAYS_PER_DAY, START_KNOPEN,
+};
 use pixelplein_protocol::{ItemId, RoomId, RugzakItem, TilePos, UserId};
 use sqlx::{Sqlite, Transaction};
 
@@ -134,6 +136,39 @@ impl Db {
             .await?;
         tx.commit().await?;
         Ok((knopen(balance), if given { DAY_BONUS } else { 0 }))
+    }
+
+    /// Pays `user` [`PAY`] Knopen for time spent in a plek, unless they had
+    /// [`PAYS_PER_DAY`] of those on `day` already. Returns the balance, or
+    /// `None` when today's pay is used up.
+    pub async fn pay(&self, user: UserId, day: i64) -> Result<Option<u32>, DbError> {
+        let mut tx = self.write().await?;
+        let id = user_db_id(user);
+        let (paid,): (i64,) = sqlx::query_as(
+            "SELECT COUNT(*) FROM transactions \
+             WHERE user_id = ? AND reason = 'aanwezig' AND created_at >= ? AND created_at < ?",
+        )
+        .bind(id)
+        .bind(day * DAY)
+        .bind((day + 1) * DAY)
+        .fetch_one(&mut *tx)
+        .await?;
+        if paid >= i64::from(PAYS_PER_DAY) {
+            return Ok(None);
+        }
+        sqlx::query("UPDATE users SET knopen = MIN(knopen + ?, ?) WHERE id = ?")
+            .bind(i64::from(PAY))
+            .bind(i64::from(MAX_KNOPEN))
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        audit(&mut tx, id, i64::from(PAY), "aanwezig", None, None).await?;
+        let (balance,): (i64,) = sqlx::query_as("SELECT knopen FROM users WHERE id = ?")
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(Some(knopen(balance)))
     }
 
     /// Gives `user` `amount` Knopen for `reason`, up to the most one
@@ -340,6 +375,32 @@ mod tests {
             .expect("account")
             .account
             .id
+    }
+
+    #[tokio::test]
+    async fn time_in_a_plek_pays_a_few_times_a_day() {
+        let db = Db::memory().await.expect("db");
+        let user = account(&db, "Blijver").await;
+        let day = today();
+        for n in 1..=PAYS_PER_DAY {
+            assert_eq!(
+                db.pay(user, day).await.expect("pay"),
+                Some(START_KNOPEN + PAY * n)
+            );
+        }
+        assert_eq!(
+            db.pay(user, day).await.expect("pay"),
+            None,
+            "enough for today"
+        );
+        assert_eq!(
+            db.knopen(user).await.expect("knopen"),
+            START_KNOPEN + PAY * PAYS_PER_DAY
+        );
+        assert!(
+            db.pay(user, day + 1).await.expect("pay").is_some(),
+            "tomorrow again"
+        );
     }
 
     #[tokio::test]

@@ -14,6 +14,7 @@ use bevy::prelude::*;
 use bevy::sprite_render::AlphaMode2d;
 use pixelplein_world::{Item, TilePos, footprint};
 
+use crate::icoon::{IconPlugin, ItemIcon};
 use crate::input::{BuildClicked, HoveredTile};
 use crate::iso::{layer, tile_translation};
 use crate::palette;
@@ -22,7 +23,7 @@ use crate::room::{
     self, BuildRequest, CurrentRoom, DestinationWanted, MyRugzak, PlekDetails, RoomSpul,
 };
 use crate::spul::{catalogue, spawn_item};
-use crate::ui_hit::{ButtonClicked, ClickButton, PointerOnUi, Solid, UiHitPlugin};
+use crate::ui_hit::{ButtonClicked, ClickButton, PointerOnUi, ScrollList, Solid, UiHitPlugin};
 use pixelplein_tekst::{Tekst, tekst};
 
 /// What the player is doing with the spul.
@@ -109,12 +110,32 @@ struct SelectionName;
 #[derive(Component)]
 struct DestinationRow;
 
-/// The label of the rugzak button for this kind of spul.
+/// The count on a rugzak picture, and the badge it sits in.
 #[derive(Component)]
 struct PickLabel(String);
 
 #[derive(Component)]
+struct PickBadge(String);
+
+#[derive(Component)]
 struct EmptyHint;
+
+/// The title of the panel: "Rugzak", or that the spul here is only to try.
+#[derive(Component)]
+struct PanelTitle;
+
+/// Under the spul where it is free: that it does not stay.
+#[derive(Component)]
+struct TryHint;
+
+/// The title of the building panel.
+pub fn panel_title(from_rugzak: bool) -> &'static str {
+    if from_rugzak {
+        Tekst::Rugzak.tekst()
+    } else {
+        Tekst::ProberenGratis.tekst()
+    }
+}
 
 const EMPTY_RUGZAK: Tekst = Tekst::RugzakLeegKoopSpul;
 
@@ -124,26 +145,79 @@ pub fn from_rugzak(details: &PlekDetails) -> bool {
     details.info.owner.is_some()
 }
 
-fn pick_button(def: &str, name: &str) -> impl Bundle {
-    (
+/// Size of a picture in the rugzak.
+const ICON: u32 = 64;
+/// The light square behind a picture, like a bit of floor.
+const ICON_BACK: Color = Color::srgb(0.965, 0.922, 0.847);
+
+fn spawn_pick(grid: &mut ChildSpawnerCommands, def: &str, name: &str) {
+    grid.spawn((
         ClickButton,
         BuildButton::Pick(def.to_owned()),
         Node {
-            width: Val::Px(127.0),
-            height: Val::Px(28.0),
-            justify_content: JustifyContent::Center,
+            width: Val::Px(86.0),
+            flex_direction: FlexDirection::Column,
             align_items: AlignItems::Center,
+            row_gap: Val::Px(3.0),
+            padding: UiRect::all(Val::Px(4.0)),
+            overflow: Overflow::clip(),
             border_radius: BorderRadius::all(Val::Px(8.0)),
             ..default()
         },
         BackgroundColor(BUTTON),
-        children![(
-            PickLabel(def.to_owned()),
-            Text::new(name),
-            TextFont::from_font_size(14.0),
-            TextColor(palette::PANEL_TEXT),
-        )],
-    )
+    ))
+    .with_children(|card| {
+        card.spawn((
+            Node {
+                width: Val::Px(ICON as f32 + 4.0),
+                height: Val::Px(ICON as f32 + 4.0),
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                border_radius: BorderRadius::all(Val::Px(6.0)),
+                ..default()
+            },
+            BackgroundColor(ICON_BACK),
+        ))
+        .with_children(|frame| {
+            frame.spawn((
+                ItemIcon::new(Some(def), ICON),
+                Node {
+                    width: Val::Px(ICON as f32),
+                    height: Val::Px(ICON as f32),
+                    ..default()
+                },
+            ));
+            frame
+                .spawn((
+                    PickBadge(def.to_owned()),
+                    Node {
+                        display: Display::None,
+                        position_type: PositionType::Absolute,
+                        top: Val::Px(2.0),
+                        right: Val::Px(2.0),
+                        padding: UiRect::axes(Val::Px(4.0), Val::Px(1.0)),
+                        border_radius: BorderRadius::all(Val::Px(5.0)),
+                        ..default()
+                    },
+                    BackgroundColor(BUTTON_ACTIVE),
+                ))
+                .with_children(|badge| {
+                    badge.spawn((
+                        PickLabel(def.to_owned()),
+                        label("", 11.0, palette::PANEL_TEXT),
+                    ));
+                });
+        });
+        card.spawn((
+            label(name, 11.0, palette::PANEL_TEXT),
+            TextLayout::justify(Justify::Center),
+        ));
+    });
+}
+
+/// The badge on a rugzak picture: how many you have, in your own plek.
+pub fn count_text(owned: bool, count: usize) -> Option<String> {
+    (owned && count > 0).then(|| tekst!(AantalKeer, n = count))
 }
 
 #[derive(Component)]
@@ -171,6 +245,9 @@ impl Plugin for BuildPlugin {
         room::register(app);
         if !app.is_plugin_added::<UiHitPlugin>() {
             app.add_plugins(UiHitPlugin);
+        }
+        if !app.is_plugin_added::<IconPlugin>() {
+            app.add_plugins(IconPlugin);
         }
         app.init_resource::<Building>()
             .add_message::<BuildClicked>()
@@ -253,26 +330,47 @@ fn spawn_panel(mut commands: Commands) {
                         flex_direction: FlexDirection::Column,
                         row_gap: Val::Px(8.0),
                         padding: UiRect::all(Val::Px(12.0)),
-                        width: Val::Px(284.0),
+                        width: Val::Px(296.0),
                         border_radius: BorderRadius::all(Val::Px(14.0)),
                         ..default()
                     },
                     BackgroundColor(palette::PANEL),
                 ))
                 .with_children(|panel| {
-                    panel.spawn(label(Tekst::Rugzak.tekst(), 15.0, palette::PANEL_TEXT));
+                    panel.spawn((
+                        PanelTitle,
+                        label(Tekst::Rugzak.tekst(), 15.0, palette::PANEL_TEXT),
+                    ));
                     panel
-                        .spawn(Node {
-                            flex_wrap: FlexWrap::Wrap,
-                            column_gap: Val::Px(6.0),
-                            row_gap: Val::Px(6.0),
-                            ..default()
-                        })
+                        .spawn((
+                            ScrollList,
+                            Node {
+                                flex_wrap: FlexWrap::Wrap,
+                                column_gap: Val::Px(6.0),
+                                row_gap: Val::Px(6.0),
+                                max_height: Val::Vh(55.0),
+                                overflow: Overflow::scroll_y(),
+                                ..default()
+                            },
+                        ))
                         .with_children(|grid| {
                             for def in catalogue().iter() {
-                                grid.spawn(pick_button(&def.key, &def.name));
+                                spawn_pick(grid, &def.key, &def.name);
                             }
                         });
+                    panel.spawn((
+                        TryHint,
+                        label(
+                            Tekst::ProberenGratisUitleg.tekst(),
+                            12.0,
+                            palette::PANEL_HINT,
+                        ),
+                        Node {
+                            display: Display::None,
+                            max_width: Val::Px(260.0),
+                            ..default()
+                        },
+                    ));
                     panel.spawn((
                         EmptyHint,
                         label(EMPTY_RUGZAK.tekst(), 13.0, palette::PANEL_HINT),
@@ -555,12 +653,15 @@ fn show_panel(
         Query<&mut Node, With<DestinationRow>>,
         Query<(&mut Node, &BuildButton)>,
         Query<&mut Node, With<EmptyHint>>,
+        Query<&mut Node, With<TryHint>>,
+        Query<(&mut Node, &PickBadge)>,
     )>,
     mut texts: ParamSet<(
         Query<&mut Text, With<SelectionName>>,
         Query<&mut Text, With<ToolHint>>,
         Query<&mut Text, With<ToggleLabel>>,
         Query<(&mut Text, &PickLabel)>,
+        Query<&mut Text, With<PanelTitle>>,
     )>,
 ) {
     if !building.is_changed()
@@ -589,17 +690,29 @@ fn show_panel(
             Display::None
         };
     }
+    for mut node in &mut nodes.p6() {
+        node.display = if owned { Display::None } else { Display::Flex };
+    }
+    for mut text in &mut texts.p4() {
+        let title = panel_title(owned);
+        if text.0 != title {
+            title.clone_into(&mut text.0);
+        }
+    }
     for (mut text, PickLabel(def)) in &mut texts.p3() {
-        let name = catalogue()
-            .get(def)
-            .map_or(def.as_str(), |d| d.name.as_str());
-        let wanted = if owned {
-            format!("{name} ({})", rugzak.count(def))
-        } else {
-            name.to_owned()
-        };
+        let wanted = count_text(owned, rugzak.count(def)).unwrap_or_default();
         if text.0 != wanted {
             text.0 = wanted;
+        }
+    }
+    for (mut node, PickBadge(def)) in &mut nodes.p7() {
+        let display = if count_text(owned, rugzak.count(def)).is_some() {
+            Display::Flex
+        } else {
+            Display::None
+        };
+        if node.display != display {
+            node.display = display;
         }
     }
     let show = |on: bool| if on { Display::Flex } else { Display::None };
@@ -746,6 +859,13 @@ fn draw_ghost(
 mod tests {
     use super::*;
     use pixelplein_protocol::{ItemId, ItemState};
+
+    #[test]
+    fn the_free_proefplek_spul_does_not_look_like_a_rugzak() {
+        assert_eq!(panel_title(true), "Rugzak");
+        assert_eq!(panel_title(false), "Proberen (gratis)");
+        assert!(Tekst::ProberenGratisUitleg.tekst().contains("Markt"));
+    }
 
     fn spul_with_table() -> RoomSpul {
         RoomSpul::from_items(&[ItemState {

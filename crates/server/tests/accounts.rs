@@ -194,15 +194,12 @@ async fn nobody_comes_in_without_an_account_and_accounts_play_once() -> TestResu
         .await?;
     old.expect_error(ErrorCode::NotLoggedIn).await?;
 
-    let _first = Bot::login_token(&ws(&addr), &session.token).await?;
-    let mut second = Bot::connect(&ws(&addr)).await?;
-    second
-        .send(&ClientMsg::Hello {
-            version: pixelplein_protocol::PROTOCOL_VERSION,
-            token: Some(session.token),
-        })
-        .await?;
-    second.expect_error(ErrorCode::BadName).await?;
+    // Logging in again sends the old connection away (a reloaded page or a
+    // second tab): the newest login wins.
+    let mut first = Bot::login_token(&ws(&addr), &session.token).await?;
+    let _second = Bot::login_token(&ws(&addr), &session.token).await?;
+    first.expect_error(ErrorCode::BadName).await?;
+    assert!(matches!(first.recv().await, Err(BotError::Closed)));
     Ok(())
 }
 
