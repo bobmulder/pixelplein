@@ -79,6 +79,10 @@ CAT = [
     ('taart', ds_obj3.cake, 1, 1), ('confettikanon', ds_obj3.confetti_cannon, 1, 1),
     ('ballonnen', ds_obj3.balloons, 1, 1), ('buffettafel', ds_obj3.buffet, 2, 1),
     ('pinata', ds_obj3.pinata, 1, 1), ('springkussen', ds_obj3.bouncy_castle, 2, 2),
+    # Ronde 3: tuin.
+    ('barbecue', ds_obj3.barbecue, 1, 1), ('sproeier', ds_obj3.sprinkler, 1, 1),
+    ('vijver', ds_obj3.pond, 2, 2), ('vogelhuisje', ds_obj3.birdhouse, 1, 1),
+    ('kruiwagen', ds_obj3.wheelbarrow, 1, 1), ('tuinkabouter', ds_obj3.gnome, 1, 1),
 ]
 
 

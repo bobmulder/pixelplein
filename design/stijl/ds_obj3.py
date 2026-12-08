@@ -660,3 +660,90 @@ def bouncy_castle(cv, o, x, y, V):
     finish(cv, L, V); F = _L(cv)
     cube(F, o, x+0.3, x+1.7, y+0.3, y+1.95, 8, 10, light(e, 0.1), V)
     finish(cv, F, V)
+
+
+# ---- tuin
+def barbecue(cv, o, x, y, V):
+    """Barbecue op drie poten; aan gloeien de kolen en liggen er worstjes op."""
+    L = _L(cv); k = hx('#2E2A3A'); m = V['metal']
+    for (a, b) in ((0.24, 0.3), (0.7, 0.3), (0.47, 0.72)):
+        cube(L, o, x+a, x+a+0.06, y+b, y+b+0.06, 0, 22, m, V)
+    cube(L, o, x+0.2, x+0.8, y+0.22, y+0.8, 22, 32, k, V)
+    cube(L, o, x+0.24, x+0.76, y+0.26, y+0.76, 32, 33, hx('#F0A030'), V)
+    cube(L, o, x+0.22, x+0.78, y+0.24, y+0.78, 33, 33.5, m, V)
+    cube(L, o, x+0.8, x+0.94, y+0.47, y+0.53, 30, 32, V['wood'], V)
+    finish(cv, L, V); W = _L(cv)
+    for b in (0.34, 0.48, 0.62):
+        cube(W, o, x+0.3, x+0.66, y+b, y+b+0.08, 33.5, 36, hx('#B85A3A'), V)
+    finish(cv, W, V)
+
+
+def sprinkler(cv, o, x, y, V):
+    """Tuinsproeier op een pin, met een slang; aan spuit hij water rond."""
+    L = _L(cv); c = V['geel']; g = V['groen']
+    for i in range(4):
+        cube(L, o, x+0.05+i*0.1, x+0.15+i*0.1, y+0.78-i*0.06, y+0.86-i*0.06, 0, 2, g, V)
+    cube(L, o, x+0.42, x+0.58, y+0.42, y+0.58, 0, 4, c, V)
+    cube(L, o, x+0.47, x+0.53, y+0.47, y+0.53, 4, 14, V['metal'], V)
+    cube(L, o, x+0.3, x+0.7, y+0.46, y+0.54, 14, 16, c, V)
+    finish(cv, L, V)
+
+
+def pond(cv, o, x, y, V):
+    """Vijver, 2 bij 2, met stenen rand, een waterlelie en vissen."""
+    L = _L(cv); s = hx('#9A94A8'); w = hx('#5AB8E0')
+    cube(L, o, x+0.15, x+1.85, y+0.15, y+1.85, 0, 2, w, V)
+    for (a0, a1, b0, b1) in ((0.05, 1.95, 0.05, 0.2), (0.05, 1.95, 1.8, 1.95), (0.05, 0.2, 0.2, 1.8), (1.8, 1.95, 0.2, 1.8)):
+        cube(L, o, x+a0, x+a1, y+b0, y+b1, 0, 5, s, V)
+    cube(L, o, x+1.2, x+1.5, y+0.4, y+0.7, 2, 2.5, V['groen'], V)
+    cube(L, o, x+1.3, x+1.4, y+0.5, y+0.6, 2.5, 4, V['roze'], V)
+    finish(cv, L, V); F = _L(cv)
+    for (a, b) in ((0.5, 0.6), (0.9, 1.3), (1.4, 1.2)):
+        cube(F, o, x+a, x+a+0.2, y+b, y+b+0.08, 1, 2.2, hx('#FF8A3D'), V)
+    finish(cv, F, V)
+
+
+def birdhouse(cv, o, x, y, V):
+    """Vogelhuisje op een paal; soms zit het vogeltje voor het gat."""
+    L = _L(cv); w = V['wood']; r = V['terra']
+    cube(L, o, x+0.44, x+0.56, y+0.44, y+0.56, 0, 50, shade(w, 0.1), V)
+    cube(L, o, x+0.3, x+0.7, y+0.32, y+0.68, 50, 66, w, V)
+    cube(L, o, x+0.44, x+0.56, y+0.68, y+0.69, 56, 62, hx('#2E2A3A'), V)
+    cube(L, o, x+0.46, x+0.54, y+0.68, y+0.76, 53, 54, shade(w, 0.1), V)
+    cube(L, o, x+0.24, x+0.76, y+0.26, y+0.74, 66, 68, r, V)
+    cube(L, o, x+0.32, x+0.68, y+0.34, y+0.66, 68, 71, r, V)
+    finish(cv, L, V); B = _L(cv)
+    cube(B, o, x+0.44, x+0.56, y+0.7, y+0.8, 54, 60, hx('#3A8AE0'), V)
+    cube(B, o, x+0.47, x+0.53, y+0.8, y+0.83, 57, 58, V['geel'], V)
+    finish(cv, B, V)
+
+
+def wheelbarrow(cv, o, x, y, V):
+    """Kruiwagen vol aarde, met een plantje erin."""
+    L = _L(cv); c = V['groen']; k = hx('#2E2A3A')
+    cube(L, o, x+0.44, x+0.56, y+0.08, y+0.24, 0, 10, k, V)
+    for a in (0.3, 0.64):
+        cube(L, o, x+a, x+a+0.06, y+0.7, y+0.76, 0, 10, V['metal'], V)
+        cube(L, o, x+a, x+a+0.06, y+0.78, y+0.96, 12, 14, V['wood'], V)
+    cube(L, o, x+0.28, x+0.72, y+0.2, y+0.78, 8, 20, c, V)
+    cube(L, o, x+0.32, x+0.68, y+0.24, y+0.74, 20, 20.5, hx('#6A4A32'), V)
+    finish(cv, L, V); I = _L(cv)
+    cube(I, o, x+0.42, x+0.58, y+0.4, y+0.56, 20.5, 28, V['groen'], V)
+    cube(I, o, x+0.46, x+0.54, y+0.44, y+0.52, 28, 31, V['roze'], V)
+    finish(cv, I, V)
+
+
+def gnome(cv, o, x, y, V):
+    """Tuinkabouter met een puntmuts; dubbelklik en hij zwaait."""
+    L = _L(cv); r = hx('#E04040'); b = hx('#3A8AE0')
+    cube(L, o, x+0.36, x+0.64, y+0.36, y+0.64, 0, 4, V['wood'], V)
+    cube(L, o, x+0.38, x+0.62, y+0.38, y+0.62, 4, 18, b, V)
+    cube(L, o, x+0.4, x+0.6, y+0.4, y+0.6, 18, 22, hx('#5A3A2A'), V)
+    cube(L, o, x+0.4, x+0.6, y+0.6, y+0.64, 10, 22, WHITE, V)
+    cube(L, o, x+0.41, x+0.59, y+0.41, y+0.59, 22, 28, hx('#F4C8A0'), V)
+    cube(L, o, x+0.39, x+0.61, y+0.39, y+0.61, 28, 32, r, V)
+    cube(L, o, x+0.43, x+0.57, y+0.43, y+0.57, 32, 37, r, V)
+    cube(L, o, x+0.47, x+0.53, y+0.47, y+0.53, 37, 41, r, V)
+    finish(cv, L, V); A = _L(cv)
+    cube(A, o, x+0.62, x+0.68, y+0.47, y+0.53, 12, 20, hx('#F4C8A0'), V)
+    finish(cv, A, V)

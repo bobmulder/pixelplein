@@ -152,4 +152,12 @@
         (def: "pinata", price: 15),
         (def: "springkussen", price: 40),
     ]),
+    (name: "Tuin", offers: [
+        (def: "barbecue", price: 20),
+        (def: "sproeier", price: 8),
+        (def: "vijver", price: 30),
+        (def: "vogelhuisje", price: 12),
+        (def: "kruiwagen", price: 14),
+        (def: "tuinkabouter", price: 9),
+    ]),
 ]

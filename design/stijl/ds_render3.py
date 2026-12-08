@@ -22,6 +22,8 @@ KAMP = dict(V, floor=(H('#8CC070'), H('#80B464')), cellbg=H('#F0F6E6'))
 
 FEEST = dict(V, floor=(H('#F4D8E4'), H('#ECCCDA')), cellbg=H('#FFF4F8'))
 
+TUIN = dict(V, floor=(H('#9AD07A'), H('#8CC46C')), cellbg=H('#F0F8E8'))
+
 SPEEL = dict(V, floor=(H('#9AD07A'), H('#8CC46C')), cellbg=H('#F3F8E8'))
 
 cat = [
@@ -46,6 +48,9 @@ cat = [
     ('taart', cake, 1, 1, FEEST), ('confettikanon', confetti_cannon, 1, 1, FEEST),
     ('ballonnen', balloons, 1, 1, FEEST), ('buffettafel', buffet, 2, 1, FEEST),
     ('pinata', pinata, 1, 1, FEEST), ('springkussen', bouncy_castle, 2, 2, FEEST),
+    ('barbecue', barbecue, 1, 1, TUIN), ('sproeier', sprinkler, 1, 1, TUIN),
+    ('vijver', pond, 2, 2, TUIN), ('vogelhuisje', birdhouse, 1, 1, TUIN),
+    ('kruiwagen', wheelbarrow, 1, 1, TUIN), ('tuinkabouter', gnome, 1, 1, TUIN),
 ]
 
 os.makedirs('ds', exist_ok=True)

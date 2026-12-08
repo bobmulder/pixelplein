@@ -124,6 +124,7 @@ fn ds_off_colour(key: &str, rgb: u32) -> u32 {
         ("lavalamp", 0xB89AF0) => 0x7A5AC0,
         ("lavalamp", 0xFF8A3D) => 0xB06A40,
         ("tent", 0xFFE9A8) => 0x2E2A3A,
+        ("barbecue", 0xF0A030) => 0x4A4560,
         ("campinglamp", 0xFFE9A8) => OFF_LIGHT,
         _ => rgb,
     }
@@ -131,13 +132,16 @@ fn ds_off_colour(key: &str, rgb: u32) -> u32 {
 
 /// Whether a block of the design system only shows while the item is on:
 /// the jet of the fountain, the flag on a sandcastle, the strip of photos
-/// out of a photo booth, the flames of a campfire and of birthday candles.
-fn ds_only_when_on(key: &str, (u0, _, _, _, h0, _, rgb): spul_ds::DsPiece) -> bool {
+/// out of a photo booth, the flames of a campfire and of birthday candles,
+/// sausages on a barbecue, the bird at its house.
+fn ds_only_when_on(key: &str, (u0, _, v0, _, h0, _, rgb): spul_ds::DsPiece) -> bool {
     match key {
         "fontein" | "zandkasteel" => h0 >= 34.0,
         "fotohokje" => u0 >= 0.935,
         "kampvuur" => matches!(rgb, 0xF0A030 | 0xFFD84A | 0xFFF4D0),
         "taart" => rgb == 0xFFC040,
+        "barbecue" => rgb == 0xB85A3A,
+        "vogelhuisje" => v0 >= 0.7 && h0 >= 54.0,
         _ => false,
     }
 }
@@ -215,6 +219,33 @@ fn on_extras(key: &str, state: u8) -> Option<Vec<Piece>> {
         "broodrooster" => Some(steam(0.42, 0.45, 50.0)),
         "vaatwasser" => Some(steam(0.3, 0.7, 30.0)),
         "confettikanon" => Some(confetti(state)),
+        "barbecue" => Some(steam(0.45, 0.5, 40.0)),
+        "sproeier" => {
+            // Drops of water flung round in a ring.
+            const WATER: Color = Color::srgb(0.416, 0.784, 0.910);
+            Some(
+                [
+                    (0.1, 0.5, 14.0),
+                    (0.2, 0.2, 20.0),
+                    (0.5, 0.08, 24.0),
+                    (0.8, 0.2, 20.0),
+                    (0.9, 0.5, 14.0),
+                    (0.8, 0.8, 18.0),
+                    (0.5, 0.9, 22.0),
+                    (0.2, 0.8, 18.0),
+                ]
+                .into_iter()
+                .map(|(u, v, h)| b((u, u + 0.05), (v, v + 0.05), (h, h + 3.0), WATER))
+                .collect(),
+            )
+        }
+        "vogelhuisje" => {
+            // The bird sings.
+            Some(vec![
+                b((0.6, 0.66), (0.8, 0.86), (66.0, 68.0), palette::ACCENT),
+                b((0.64, 0.66), (0.8, 0.82), (68.0, 74.0), palette::ACCENT),
+            ])
+        }
         "pinata" if state == 3 => {
             // It burst: sweets all over the floor.
             let sweets = [
@@ -312,6 +343,21 @@ fn ds_move(key: &str, state: u8, group: usize, p: spul_ds::DsPiece) -> spul_ds::
                 h1,
                 BALLS[(i + usize::from(state)) % BALLS.len()],
             )
+        }
+        // Fish swimming round the pond.
+        ("vijver", _, 1) => {
+            let turn = f32::from(state) * 0.35;
+            let (du, dv) = ((turn * 1.7).sin() * 0.25, (turn * 2.3).cos() * 0.2);
+            (u0 + du, u1 + du, v0 + dv, v1 + dv, h0, h1, rgb)
+        }
+        // A garden gnome waving: the arm up, then up and out.
+        ("tuinkabouter", _, 1) => {
+            let (du, dh) = if state % 2 == 1 {
+                (0.0, 12.0)
+            } else {
+                (0.05, 14.0)
+            };
+            (u0 + du, u1 + du, v0, v1, h0 + dh, h1 + dh, rgb)
         }
         // Balloons bobbing in a draught, a pinata swinging after a hit.
         ("ballonnen", _, 1) => {
@@ -1493,6 +1539,15 @@ mod tests {
         assert_ne!(look("pinata", 1), look("pinata", 2), "the pinata swings");
         assert_ne!(look("pinata", 2), look("pinata", 3), "and bursts");
         assert_ne!(look("ballonnen", 1), look("ballonnen", 2), "balloons bob");
+        let fish: Vec<String> = (0..=3).map(|s| look("vijver", s)).collect();
+        for (i, a) in fish.iter().enumerate() {
+            assert!(!fish[i + 1..].contains(a), "the fish swim on after {i}");
+        }
+        assert_ne!(
+            look("tuinkabouter", 1),
+            look("tuinkabouter", 2),
+            "the gnome waves"
+        );
         assert_ne!(
             look("springkussen", 1),
             look("springkussen", 2),
