@@ -1,5 +1,5 @@
-//! Remembers the player's look between visits: in the browser in
-//! `localStorage`, natively not at all (yet).
+//! Remembers the player's look and session token between visits: in the
+//! browser in `localStorage`, natively not at all (yet).
 
 use pixelplein_protocol::Appearance;
 
@@ -21,6 +21,33 @@ pub fn save_look(look: &Appearance) {
         write(LOOK_KEY, &text);
     }
 }
+
+/// Key under which the session token is stored in the browser.
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+const TOKEN_KEY: &str = "pixelplein.sessie";
+
+/// The saved session token of an account, if any.
+pub fn load_token() -> Option<String> {
+    read(TOKEN_KEY).filter(|t| !t.is_empty())
+}
+
+/// Saves the session token, or forgets it with `None`.
+pub fn save_token(token: Option<&str>) {
+    match token {
+        Some(token) => write(TOKEN_KEY, token),
+        None => remove(TOKEN_KEY),
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+fn remove(key: &str) {
+    if let Some(storage) = storage() {
+        let _ = storage.remove_item(key);
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn remove(_key: &str) {}
 
 #[cfg(target_arch = "wasm32")]
 fn storage() -> Option<web_sys::Storage> {

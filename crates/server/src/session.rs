@@ -154,7 +154,7 @@ impl Session {
                 version,
                 token,
                 guest_name,
-            } => self.hello(version, token, guest_name),
+            } => self.hello(version, token, guest_name).await,
             ClientMsg::Ping { nonce } => Reply::send(ServerMsg::Pong { nonce }),
             _ if self.user.is_none() => Reply::error(
                 ErrorCode::NotLoggedIn,
@@ -210,7 +210,12 @@ impl Session {
         self.send_to_room(cmd).await
     }
 
-    fn hello(&mut self, version: u32, token: Option<String>, guest_name: Option<String>) -> Reply {
+    async fn hello(
+        &mut self,
+        version: u32,
+        token: Option<String>,
+        guest_name: Option<String>,
+    ) -> Reply {
         if let Err(mismatch) = check_version(version) {
             return Reply {
                 msg: Some(mismatch.into()),
@@ -223,11 +228,8 @@ impl Session {
                 "Je bent al binnen; hello mag maar één keer.".to_owned(),
             );
         }
-        if token.is_some() {
-            return Reply::error(
-                ErrorCode::BadToken,
-                "Inloggen met een account kan nog niet. Speel als gast.".to_owned(),
-            );
+        if let Some(token) = token {
+            return self.hello_account(&token).await;
         }
         let Some(name) = guest_name.filter(|n| valid_guest_name(n)) else {
             return Reply::error(
@@ -235,6 +237,19 @@ impl Session {
                 "Kies een naam van 3 tot 16 tekens: letters, cijfers, _ of -.".to_owned(),
             );
         };
+        match self.state.db.name_taken(&name).await {
+            Ok(false) => {}
+            Ok(true) => {
+                return Reply::error(
+                    ErrorCode::BadName,
+                    format!("De naam {name} hoort bij een account. Kies een andere."),
+                );
+            }
+            Err(err) => {
+                tracing::error!(%err, "namen opzoeken mislukt");
+                return internal();
+            }
+        }
         let Some(guard) = NameGuard::reserve(&self.state, &name) else {
             return Reply::error(
                 ErrorCode::BadName,
@@ -250,6 +265,42 @@ impl Session {
         self.user = Some(LoggedIn {
             info: info.clone(),
             appearance: Appearance::from_seed(info.id.0),
+            _name: guard,
+        });
+        Reply::send(ServerMsg::Welcome {
+            user: info,
+            protocol: PROTOCOL_VERSION,
+        })
+    }
+
+    /// Logs in with the session token of an account.
+    async fn hello_account(&mut self, token: &str) -> Reply {
+        let account = match self.state.db.account_for_token(token).await {
+            Ok(Some(account)) => account,
+            Ok(None) => {
+                return Reply::error(
+                    ErrorCode::BadToken,
+                    "Je sessie is verlopen. Log opnieuw in.".to_owned(),
+                );
+            }
+            Err(err) => {
+                tracing::error!(%err, "token opzoeken mislukt");
+                return internal();
+            }
+        };
+        let Some(guard) = NameGuard::reserve(&self.state, &account.name) else {
+            return Reply::error(
+                ErrorCode::BadName,
+                "Je bent al ergens anders ingelogd.".to_owned(),
+            );
+        };
+        let info = account.info();
+        tracing::info!(user = %info.id, name = %info.name, "speler binnen");
+        self.user = Some(LoggedIn {
+            info: info.clone(),
+            appearance: account
+                .appearance
+                .unwrap_or_else(|| Appearance::from_seed(info.id.0)),
             _name: guard,
         });
         Reply::send(ServerMsg::Welcome {
@@ -342,6 +393,16 @@ impl Session {
         }
         if let Some(user) = self.user.as_mut() {
             user.appearance = appearance;
+            if !user.info.guest {
+                // Kept for the next visit; the game does not wait for it.
+                let db = self.state.db.clone();
+                let id = user.info.id;
+                tokio::spawn(async move {
+                    if let Err(err) = db.save_appearance(id, &appearance).await {
+                        tracing::warn!(%err, "uiterlijk opslaan mislukt");
+                    }
+                });
+            }
         }
         if self.room.is_none() {
             // Kept for the next plek.
@@ -361,6 +422,13 @@ impl Session {
         }
         Reply::none()
     }
+}
+
+fn internal() -> Reply {
+    Reply::error(
+        ErrorCode::Internal,
+        "Er ging iets mis op de server. Probeer het later opnieuw.".to_owned(),
+    )
 }
 
 fn not_in_room() -> Reply {

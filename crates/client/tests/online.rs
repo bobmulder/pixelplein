@@ -331,12 +331,14 @@ fn editor_choices_become_messages() {
 
 fn start_server(rt: &tokio::runtime::Runtime) -> String {
     rt.block_on(async {
-        let state = AppState::new(ServerConfig {
+        let state = AppState::in_memory(ServerConfig {
             timing: RoomTiming {
                 tick: Duration::from_millis(50),
                 idle_timeout: Duration::from_secs(60),
             },
-        });
+        })
+        .await
+        .expect("database");
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
             .expect("bind");
@@ -377,6 +379,7 @@ fn client_and_bot_see_each_other_walk_and_talk() {
             url: url.clone(),
             // Taken by the bot: the client must pick another name itself.
             guest_name: "robot".to_owned(),
+            token: None,
         })
         .add_plugins((NetPlugin, AvatarPlugin, ChatPlugin));
 
@@ -579,4 +582,68 @@ fn spul_arrives_moves_and_goes_and_building_becomes_messages() {
         room_id: PLEIN_ID,
         password: None
     }));
+}
+
+#[test]
+fn registering_in_the_form_reconnects_as_the_account() {
+    use pixelplein_client::account::{AccountButton, AccountForm, AccountPlugin};
+    use pixelplein_client::net::Session;
+    use pixelplein_client::ui_hit::ButtonClicked;
+
+    let rt = tokio::runtime::Runtime::new().expect("runtime");
+    let url = start_server(&rt);
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .insert_resource(NetConfig {
+            url,
+            guest_name: "Gastje".to_owned(),
+            token: None,
+        })
+        .add_plugins((NetPlugin, AccountPlugin, AvatarPlugin, ChatPlugin));
+    let user = |app: &App| app.world().resource::<Session>().user.clone();
+    run_until(&mut app, "entering as a guest", |app| {
+        user(app).is_some_and(|u| u.guest) && app.world().resource::<CurrentRoom>().own.is_some()
+    });
+
+    {
+        let mut form = app.world_mut().resource_mut::<AccountForm>();
+        form.open = true;
+        form.name = "Formfan".to_owned();
+        form.password = "geheimpje".to_owned();
+    }
+    let register = app
+        .world_mut()
+        .query::<(Entity, &AccountButton)>()
+        .iter(app.world())
+        .find(|(_, b)| **b == AccountButton::Register)
+        .map(|(e, _)| e)
+        .expect("register button");
+    app.world_mut().write_message(ButtonClicked(register));
+    run_until(&mut app, "playing as the new account", |app| {
+        user(app).is_some_and(|u| !u.guest && u.name == "Formfan")
+            && app.world().resource::<CurrentRoom>().own.is_some()
+    });
+    let config = app.world().resource::<NetConfig>();
+    assert!(config.token.as_ref().is_some_and(|t| t.len() == 64));
+    assert!(!app.world().resource::<AccountForm>().open);
+
+    // A wrong password shows why.
+    let login = app
+        .world_mut()
+        .query::<(Entity, &AccountButton)>()
+        .iter(app.world())
+        .find(|(_, b)| **b == AccountButton::LogIn)
+        .map(|(e, _)| e)
+        .expect("login button");
+    {
+        let mut form = app.world_mut().resource_mut::<AccountForm>();
+        form.password = "verkeerd!!".to_owned();
+    }
+    app.world_mut().write_message(ButtonClicked(login));
+    run_until(&mut app, "the refusal", |app| {
+        app.world()
+            .resource::<AccountForm>()
+            .message
+            .contains("klopt niet")
+    });
 }

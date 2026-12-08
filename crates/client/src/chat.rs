@@ -124,9 +124,14 @@ pub fn apply_key(input: &mut String, key: &Key, text: Option<&str>) -> Option<St
 
 fn type_chat(
     mut keys: MessageReader<KeyboardInput>,
+    taken: Res<crate::room::KeyboardTaken>,
     mut input: ResMut<ChatInput>,
     mut typed: MessageWriter<ChatTyped>,
 ) {
+    if taken.0 {
+        keys.clear();
+        return;
+    }
     for key in keys.read() {
         if key.state != ButtonState::Pressed {
             continue;

@@ -26,7 +26,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             web_dir.display()
         );
     }
-    pixelplein_server::serve(listener, &web_dir).await?;
+    let db_url = pixelplein_server::db_url();
+    let db = pixelplein_server::Db::open(&db_url).await?;
+    tracing::info!("database {db_url}");
+    match db.forget_expired().await {
+        Ok(0) => {}
+        Ok(n) => tracing::info!("{n} verlopen sessies opgeruimd"),
+        Err(err) => tracing::warn!(%err, "verlopen sessies opruimen mislukt"),
+    }
+    let state =
+        pixelplein_server::AppState::new(pixelplein_server::ServerConfig::default(), db.clone());
+    pixelplein_server::serve(listener, state, &web_dir).await?;
+    db.close().await;
     tracing::info!("Pixelplein-server gestopt");
     Ok(())
 }

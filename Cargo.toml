@@ -16,9 +16,12 @@ pixelplein-protocol = { path = "crates/protocol" }
 pixelplein-server = { path = "crates/server" }
 pixelplein-world = { path = "crates/world" }
 
+argon2 = "0.6"
 axum = "0.8"
 dashmap = "6"
+ehttp = { version = "0.8", default-features = false, features = ["rustls-ring"] }
 ewebsock = "0.8"
+getrandom = "0.4"
 js-sys = "0.3"
 ron = "0.12"
 tower-http = { version = "0.7", features = ["fs"] }
@@ -28,6 +31,7 @@ insta = "1"
 bevy = { version = "0.20", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sqlx = { version = "0.9", default-features = false, features = ["sqlite", "runtime-tokio", "migrate", "macros"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "signal", "sync", "time"] }
 tokio-tungstenite = "0.30"
 tracing = "0.1"
