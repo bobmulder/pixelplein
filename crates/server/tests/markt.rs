@@ -308,3 +308,31 @@ async fn spul_goes_from_the_rugzak_into_a_plek_and_back() -> TestResult {
     helper.expect_error(ErrorCode::NotForSale).await?;
     Ok(())
 }
+
+#[tokio::test]
+async fn spul_comes_in_colours_for_the_same_price() -> TestResult {
+    let addr = server().await;
+    let (mut owner, (start, _), _) = player(&addr, "Kleurtje", REGISTER_PATH).await?;
+    buy(&mut owner, "stoel#2", 1).await?;
+    let chair = bought(&mut owner, 1).await?;
+    assert_eq!(chair.def, "stoel#2");
+    assert_eq!(wallet(&mut owner).await?.0, start - 10, "as a stoel costs");
+    // Colours an item does not come in are not for sale.
+    buy(&mut owner, "stoel#9", 2).await?;
+    owner.expect_error(ErrorCode::NotForSale).await?;
+    buy(&mut owner, "stoel#x", 3).await?;
+    owner.expect_error(ErrorCode::NotForSale).await?;
+
+    let room = create(&mut owner, "Kleurkamer").await?;
+    owner.join(room.id).await?;
+    owner
+        .send(&ClientMsg::PlaceOwned {
+            id: chair.id,
+            pos: TilePos::new(3, 3),
+            rot: 0,
+        })
+        .await?;
+    let item = placed(&mut owner, chair.id).await?;
+    assert_eq!(item.def, "stoel#2", "it keeps its colour in the plek");
+    Ok(())
+}

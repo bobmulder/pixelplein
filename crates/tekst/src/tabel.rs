@@ -144,6 +144,10 @@ crate::teksten! {
     GeluidAan: "Geluid aan" / "Sound on",
     GeluidUit: "Geluid uit" / "Sound off",
 
+    // ── Stijl van de knoppen en vensters
+    HoekenHoekig: "Hoekig" / "Square",
+    HoekenTip: "Ronde of hoekige vensters en knoppen" / "Round or square windows and buttons",
+
     // ── Kleurvlak
     JijBent: "Jij bent {team}.",
     KleurvlakKleurTeamZoveel: "Kleurvlak: kleur met je team zoveel mogelijk tegels in 90 seconden.",
@@ -170,7 +174,7 @@ crate::teksten! {
     LogInVoorKnopen: "Log in voor Knopen",
     GekochtVoorZitRugzak: "{name} gekocht voor {price} Knopen! Het zit in je rugzak.",
     NogKnopenTeWeinig: "Daarvoor heb je nog {missing} Knopen te weinig. Kom morgen terug of blijf wat langer: dan verdien je er meer.",
-    MeerKnopenVerdienen: "Meer Knopen: {day} per dag dat je langskomt, {pay} per {minutes} minuten in een plek (tot {most} per dag) en {win} als je team Kleurvlak wint.",
+    MeerKnopenVerdienen: "Meer Knopen: {day} per dag dat je langskomt, {pay} per {minutes} minuten in een plek (tot {most} per dag) en {win} als je team Kleurvlak wint (tot {wins} keer per dag).",
     SaldoKnopen: "{knopen} Knopen",
     EenKnoop: "1 Knoop",
     BedanktBezoekKnopenErbij: "Bedankt voor je bezoek: {pay} Knopen erbij! Je hebt er nu {knopen}.",
@@ -299,6 +303,21 @@ crate::teksten! {
     Bezoekers: "Bezoekers",
     WieBouwen: "Wie mag er bouwen?",
     GeefRechten: "Geef rechten",
+    WieBinnen: "Wie mag er binnen?",
+    DeurOpen: "Open",
+    DeurOpSlot: "Op slot",
+    DeurPrive: "Privé",
+    Prive: "privé",
+    DeurUitlegOpen: "Iedereen mag binnenkomen.",
+    DeurUitlegSlot: "Anderen bellen aan; wie binnen is en mag bouwen, doet open. Je vaste gasten mogen altijd binnen.",
+    DeurUitlegWachtwoord: "Wie het wachtwoord weet, mag binnen. Je vaste gasten hebben het niet nodig.",
+    DeurUitlegPrive: "Je plek staat niet op de Plattegrond. Alleen jij, wie mag bouwen en je vaste gasten komen binnen.",
+    VasteGastenEnBouwers: "Vaste gasten en bouwers",
+    MagAltijdBinnen: "Altijd binnen",
+    MagBouwen: "Mag bouwen",
+    NaamIsGast: "{name} (vaste gast)",
+    NaamBouwt: "{name} (bouwt)",
+    EnNogMeer: "En nog {n} meer.",
     DoeOpen: "Doe open",
     NietNu: "Niet nu",
     BeltAan: "{name} belt aan.",
@@ -311,6 +330,7 @@ crate::teksten! {
     KlikPlekWaarDeurmat: "Klik op de plek waar de deurmat heen gaat.",
     NuNiemandPlekkenSpelers: "Er is nu niemand in de plekken van spelers.",
     HebtGeenEigenPlek: "Je hebt nog geen eigen plek.",
+    PlekGemaaktUitleg: "Je plek is klaar! Met Plek aanpassen (rechtsboven) kies je wie er binnen mag: open, op slot, met wachtwoord of privé.",
     GeenPlekkenGevonden: "Geen plekken gevonden.",
     Bewaard: "Bewaard.",
     Bewaren: "Bewaren...",
@@ -373,6 +393,7 @@ crate::teksten! {
     SpulBestaat: "Dat spul bestaat niet.",
     AlleenAanMuur: "Dat hangt alleen aan een muur.",
     DaarHangtAl: "Daar hangt al iets.",
+    Kleur: "Kleur:",
 
     // ── Redenen om te melden
     Schelden: "Schelden",
@@ -396,6 +417,7 @@ crate::teksten! {
     ZijnMinstensTweeSpelers: "Er zijn minstens twee spelers nodig.",
     SpelAlBegonnen: "Het spel is al begonnen.",
     WachtEvenVolgendeSpel: "Wacht even, het volgende spel kan zo beginnen.",
+    KleurvlakGenoegVandaag: "Gewonnen! Je kreeg vandaag al {most} keer Knopen voor Kleurvlak; morgen weer.",
 
     // ── Weggooien (server)
     PlekBestaatMeer: "Die plek bestaat niet (meer).",
@@ -419,6 +441,10 @@ crate::teksten! {
     AlleenEigenaarGeeftRechten: "Alleen de eigenaar geeft rechten in deze plek.",
     HebtZelfAlAlle: "Je hebt zelf al alle rechten.",
     RechtenKondenBewaardWorden: "De rechten konden niet bewaard worden.",
+    AlleenEigenaarKiestGasten: "Alleen de eigenaar kiest wie er altijd binnen mag.",
+    JijMagAltijdBinnen: "Jij mag als eigenaar altijd al binnen.",
+    GastenlijstVol: "Er staan al {MAX_ROOM_GUESTS} vaste gasten op de lijst. Meer kan niet.",
+    GastenlijstKonNietBewaard: "De gastenlijst kon niet bewaard worden.",
     BentGedemptDezePlek: "Je bent gedempt in deze plek. Over {minutes} min mag je weer praten.",
     SpelerDezePlek: "Die speler is niet in deze plek.",
     HierGeenSpel: "Hier is geen spel.",
@@ -510,9 +536,11 @@ crate::teksten! {
     PlekBestaat: "Die plek bestaat niet.",
     DezePlekVol: "Deze plek is vol.",
     DezePlekSlot: "Deze plek is op slot.",
+    DezePlekPrive: "Deze plek is privé. Alleen vaste gasten van de eigenaar mogen binnen.",
 
     // ── Aanbellen (server)
     BentAlBinnen: "Je bent al binnen.",
+    PriveAanbellenKanNiet: "Deze plek is privé; aanbellen kan niet. Alleen vaste gasten mogen binnen.",
     AanbellenNietBijWachtwoord: "Deze plek heeft een wachtwoord; aanbellen kan alleen bij een deur op slot.",
     BeltEvenWachtenTot: "Je belt aan bij {name}. Even wachten tot iemand opendoet.",
     NiemandBinnenDeurOpendoen: "Er is niemand binnen die de deur kan opendoen. Probeer het later nog eens.",

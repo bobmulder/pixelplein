@@ -285,9 +285,6 @@ pub fn from_rugzak(details: &PlekDetails) -> bool {
 
 /// Size of a picture in the rugzak.
 const ICON: u32 = 64;
-/// The light square behind a picture, like a bit of floor.
-const ICON_BACK: Color = Color::srgb(0.965, 0.922, 0.847);
-
 fn spawn_pick(grid: &mut ChildSpawnerCommands, def: &str, name: &str) {
     grid.spawn((
         ClickButton,
@@ -302,7 +299,7 @@ fn spawn_pick(grid: &mut ChildSpawnerCommands, def: &str, name: &str) {
             border_radius: BorderRadius::all(Val::Px(8.0)),
             ..default()
         },
-        BackgroundColor(BUTTON),
+        crate::uikit::Look::Button,
     ))
     .with_children(|card| {
         card.spawn((
@@ -314,7 +311,7 @@ fn spawn_pick(grid: &mut ChildSpawnerCommands, def: &str, name: &str) {
                 border_radius: BorderRadius::all(Val::Px(6.0)),
                 ..default()
             },
-            BackgroundColor(ICON_BACK),
+            crate::uikit::Look::Picture,
         ))
         .with_children(|frame| {
             frame.spawn((
@@ -337,7 +334,7 @@ fn spawn_pick(grid: &mut ChildSpawnerCommands, def: &str, name: &str) {
                         border_radius: BorderRadius::all(Val::Px(5.0)),
                         ..default()
                     },
-                    BackgroundColor(BUTTON_ACTIVE),
+                    crate::uikit::Look::Badge,
                 ))
                 .with_children(|badge| {
                     badge.spawn((
@@ -411,10 +408,6 @@ impl Plugin for BuildPlugin {
     }
 }
 
-const BUTTON: Color = Color::srgb(0.27, 0.33, 0.45);
-const BUTTON_HOVER: Color = Color::srgb(0.36, 0.43, 0.57);
-const BUTTON_ACTIVE: Color = Color::srgb(0.96, 0.55, 0.22);
-
 fn button(label: &str, action: BuildButton, width: f32) -> impl Bundle {
     (
         ClickButton,
@@ -427,7 +420,7 @@ fn button(label: &str, action: BuildButton, width: f32) -> impl Bundle {
             border_radius: BorderRadius::all(Val::Px(8.0)),
             ..default()
         },
-        BackgroundColor(BUTTON),
+        crate::uikit::Look::Button,
         children![(
             Text::new(label),
             TextFont::from_font_size(14.0),
@@ -473,7 +466,7 @@ fn spawn_panel(mut commands: Commands) {
                         border_radius: BorderRadius::all(Val::Px(14.0)),
                         ..default()
                     },
-                    BackgroundColor(palette::PANEL),
+                    crate::uikit::Look::Panel,
                 ))
                 .with_children(|panel| {
                     panel.spawn((
@@ -493,7 +486,7 @@ fn spawn_panel(mut commands: Commands) {
                             },
                         ))
                         .with_children(|grid| {
-                            for def in catalogue().iter() {
+                            for def in catalogue().iter_all() {
                                 spawn_pick(grid, &def.key, &def.name);
                             }
                         });
@@ -952,7 +945,8 @@ fn show_panel(
     let owned = from_rugzak(&details);
     for (mut node, action) in &mut nodes.p4() {
         if let BuildButton::Pick(def) = action {
-            let display = if !owned || rugzak.count(def) > 0 {
+            // Pixelplein's own Plekken use each kind in its own colours.
+            let display = if owned && rugzak.count(def) > 0 || !owned && !def.contains('#') {
                 Display::Flex
             } else {
                 Display::None
@@ -1032,11 +1026,10 @@ fn show_panel(
 }
 
 fn colour_buttons(
-    pointer: Res<PointerOnUi>,
     building: Res<Building>,
-    mut buttons: Query<(Entity, &BuildButton, &mut BackgroundColor)>,
+    mut buttons: Query<(&BuildButton, &mut crate::uikit::On)>,
 ) {
-    for (entity, action, mut background) in &mut buttons {
+    for (action, mut on) in &mut buttons {
         let active = match (action, &building.tool) {
             (BuildButton::Pick(key), Tool::Place { def, .. }) => key == def,
             (BuildButton::Move, Tool::Move { .. }) => true,
@@ -1044,16 +1037,7 @@ fn colour_buttons(
             (BuildButton::PickupAll, _) => building.confirm_all,
             _ => false,
         };
-        let colour = if active || pointer.pressed == Some(entity) {
-            BUTTON_ACTIVE
-        } else if pointer.button == Some(entity) {
-            BUTTON_HOVER
-        } else {
-            BUTTON
-        };
-        if background.0 != colour {
-            background.0 = colour;
-        }
+        on.set_if_neq(crate::uikit::On(active));
     }
 }
 

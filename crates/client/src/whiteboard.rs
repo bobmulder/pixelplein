@@ -24,7 +24,8 @@ use crate::palette;
 use crate::room::{self, BuildRequest, CurrentRoom, RoomSpul};
 use crate::spul::{catalogue, drawing_shape, item_translation};
 use crate::touch::{TouchPointer, physical_pointer};
-use crate::ui_hit::{ButtonClicked, ClickButton, PointerOnUi, Solid, UiHitPlugin};
+use crate::ui_hit::{ButtonClicked, ClickButton, PointerOnUi, UiHitPlugin};
+use crate::uikit::{self, Look, On};
 use pixelplein_tekst::{Tekst, tekst};
 
 /// The drawing on one whiteboard, and who drew on it last.
@@ -217,9 +218,6 @@ pub fn cell_size(width: f32) -> f32 {
     ((width - 60.0) / WIDTH as f32).floor().clamp(6.0, 12.0)
 }
 
-const BUTTON: Color = Color::srgb(0.27, 0.33, 0.45);
-const BUTTON_HOVER: Color = Color::srgb(0.36, 0.43, 0.57);
-
 fn text(label: &str, size: f32, color: Color) -> impl Bundle {
     (
         Text::new(label),
@@ -228,23 +226,8 @@ fn text(label: &str, size: f32, color: Color) -> impl Bundle {
     )
 }
 
-fn button(parent: &mut ChildSpawnerCommands, label: &str, action: BordButton, width: f32) {
-    parent
-        .spawn((
-            ClickButton,
-            action,
-            Node {
-                width: Val::Px(width),
-                height: Val::Px(28.0),
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                ..default()
-            },
-            BackgroundColor(BUTTON),
-        ))
-        .with_children(|b| {
-            b.spawn(text(label, 13.0, palette::PANEL_TEXT));
-        });
+fn button(parent: &mut ChildSpawnerCommands, look: Look, label: &str, action: BordButton) {
+    parent.spawn((uikit::button(look, label, None), action, On(false)));
 }
 
 fn blank_image() -> Image {
@@ -302,18 +285,16 @@ fn spawn_sheet(mut commands: Commands, images: Option<ResMut<Assets<Image>>>) {
             centre
                 .spawn((
                     SheetPanel,
-                    Solid,
-                    Node {
+                    uikit::panel(Node {
                         display: Display::None,
                         flex_direction: FlexDirection::Column,
                         row_gap: Val::Px(8.0),
-                        padding: UiRect::all(Val::Px(14.0)),
+                        padding: UiRect::all(Val::Px(uikit::WINDOW_PADDING)),
                         ..default()
-                    },
-                    BackgroundColor(palette::PANEL),
+                    }),
                 ))
                 .with_children(|panel| {
-                    panel.spawn((Title, text("", 16.0, palette::PANEL_TEXT)));
+                    panel.spawn((Title, uikit::heading("", 18.0)));
                     panel
                         .spawn(Node {
                             column_gap: Val::Px(4.0),
@@ -338,9 +319,9 @@ fn spawn_sheet(mut commands: Commands, images: Option<ResMut<Assets<Image>>>) {
                                     BackgroundColor(palette::hex(COLOURS[usize::from(c)])),
                                 ));
                             }
-                            button(row, Tekst::BordGum.tekst(), BordButton::Gum, 52.0);
-                            button(row, Tekst::BordFijn.tekst(), BordButton::Fine, 52.0);
-                            button(row, Tekst::BordDik.tekst(), BordButton::Thick, 52.0);
+                            button(row, Look::Tab, Tekst::BordGum.tekst(), BordButton::Gum);
+                            button(row, Look::Tab, Tekst::BordFijn.tekst(), BordButton::Fine);
+                            button(row, Look::Tab, Tekst::BordDik.tekst(), BordButton::Thick);
                         });
                     let mut canvas = panel.spawn((
                         ClickButton,
@@ -371,9 +352,14 @@ fn spawn_sheet(mut commands: Commands, images: Option<ResMut<Assets<Image>>>) {
                             ..default()
                         })
                         .with_children(|r| {
-                            button(r, Tekst::BordSchoonvegen.tekst(), BordButton::Wipe, 150.0);
-                            button(r, Tekst::Meld.tekst(), BordButton::Report, 64.0);
-                            button(r, Tekst::Sluit.tekst(), BordButton::Close, 64.0);
+                            button(
+                                r,
+                                Look::Danger,
+                                Tekst::BordSchoonvegen.tekst(),
+                                BordButton::Wipe,
+                            );
+                            button(r, Look::Button, Tekst::Meld.tekst(), BordButton::Report);
+                            button(r, Look::Button, Tekst::Sluit.tekst(), BordButton::Close);
                         });
                 });
         });
@@ -507,12 +493,14 @@ fn press_buttons(
 }
 
 /// Drawing with the mouse or a finger on the canvas.
+#[allow(clippy::too_many_arguments)]
 fn paint(
     mouse: Option<Res<ButtonInput<MouseButton>>>,
     pointer: Res<PointerOnUi>,
     windows: Query<&Window, With<PrimaryWindow>>,
     touch: Option<Res<TouchPointer>>,
     canvas: Query<(Entity, &ComputedNode, &UiGlobalTransform), With<Canvas>>,
+    session: Option<Res<Session>>,
     mut borden: ResMut<Borden>,
     mut board: ResMut<Whiteboard>,
 ) {
@@ -556,7 +544,12 @@ fn paint(
     let before = drawing.clone();
     board.stroke_to(&mut drawing, x, y);
     if drawing != before {
-        borden.0.entry(id).or_default().drawing = drawing;
+        let bord = borden.0.entry(id).or_default();
+        bord.drawing = drawing;
+        // We drew on it last now.
+        if let Some(user) = session.as_ref().and_then(|s| s.user.as_ref()) {
+            bord.by = Some(user.name.clone());
+        }
         board.message.clear();
     }
 }
@@ -674,18 +667,17 @@ fn show(
     }
 }
 
-#[allow(clippy::type_complexity)]
 fn colour_buttons(
     pointer: Res<PointerOnUi>,
     board: Res<Whiteboard>,
     mut buttons: Query<(
         Entity,
         &BordButton,
-        Option<&mut BackgroundColor>,
+        Option<&mut On>,
         Option<&mut BorderColor>,
     )>,
 ) {
-    for (entity, action, background, border) in &mut buttons {
+    for (entity, action, on, border) in &mut buttons {
         let chosen = match action {
             BordButton::Colour(c) => *c == board.colour,
             BordButton::Gum => board.colour == 0,
@@ -699,7 +691,7 @@ fn colour_buttons(
                 let wanted = if chosen {
                     BorderColor::all(palette::ACCENT)
                 } else if pointer.button == Some(entity) {
-                    BorderColor::all(palette::PANEL_TEXT)
+                    BorderColor::all(uikit::MUTED)
                 } else {
                     BorderColor::all(palette::INK)
                 };
@@ -707,15 +699,8 @@ fn colour_buttons(
             }
             continue;
         }
-        let wanted = if chosen || pointer.pressed == Some(entity) {
-            palette::ACCENT
-        } else if pointer.button == Some(entity) {
-            BUTTON_HOVER
-        } else {
-            BUTTON
-        };
-        if let Some(mut background) = background {
-            background.set_if_neq(BackgroundColor(wanted));
+        if let Some(mut on) = on {
+            on.set_if_neq(On(chosen));
         }
     }
 }

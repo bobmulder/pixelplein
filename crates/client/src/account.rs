@@ -28,7 +28,7 @@ use pixelplein_protocol::auth::{
 use crate::net::{NetConfig, Reconnect, Session, log_in_first};
 use crate::palette;
 use crate::room::{self, KeyboardTaken, StatusLine};
-use crate::ui_hit::{ButtonClicked, ClickButton, PointerOnUi, Solid, UiHitPlugin};
+use crate::ui_hit::{ButtonClicked, ClickButton, Solid, UiHitPlugin};
 use pixelplein_tekst::{Tekst, tekst};
 
 /// Which field of the form gets the keys.
@@ -429,11 +429,6 @@ impl Plugin for AccountPlugin {
     }
 }
 
-const BUTTON: Color = Color::srgb(0.27, 0.33, 0.45);
-const BUTTON_HOVER: Color = Color::srgb(0.36, 0.43, 0.57);
-const BUTTON_ACTIVE: Color = Color::srgb(0.96, 0.55, 0.22);
-const FIELD: Color = Color::srgb(0.20, 0.25, 0.35);
-
 fn button(label: &str, action: AccountButton, width: f32) -> impl Bundle {
     (
         ClickButton,
@@ -446,7 +441,7 @@ fn button(label: &str, action: AccountButton, width: f32) -> impl Bundle {
             border_radius: BorderRadius::all(Val::Px(8.0)),
             ..default()
         },
-        BackgroundColor(BUTTON),
+        crate::uikit::Look::Button,
         children![(
             Text::new(label),
             TextFont::from_font_size(14.0),
@@ -499,7 +494,7 @@ fn labelled_field(parent: &mut ChildSpawnerCommands, label: &str, field: Field) 
                 border_radius: BorderRadius::all(Val::Px(8.0)),
                 ..default()
             },
-            BackgroundColor(FIELD),
+            crate::uikit::Look::Field,
         ))
         .with_children(|f| {
             f.spawn((FieldText(field), text("", 15.0, palette::PANEL_TEXT)));
@@ -549,7 +544,7 @@ fn spawn_form(mut commands: Commands) {
                     border_radius: BorderRadius::all(Val::Px(14.0)),
                     ..default()
                 },
-                BackgroundColor(palette::PANEL),
+                crate::uikit::Look::Panel,
             ))
             .with_children(|panel| {
                 panel.spawn(mode_part(Mode::LogIn)).with_children(|part| {
@@ -596,7 +591,7 @@ fn spawn_form(mut commands: Commands) {
                                     border_radius: BorderRadius::all(Val::Px(4.0)),
                                     ..default()
                                 },
-                                BackgroundColor(FIELD),
+                                crate::uikit::Look::Field,
                             ))
                             .with_children(|tick| {
                                 tick.spawn((AgeBox, text("", 14.0, palette::PANEL_TEXT)));
@@ -1142,24 +1137,16 @@ fn show_form(
 }
 
 fn colour_buttons(
-    pointer: Res<PointerOnUi>,
     form: Res<AccountForm>,
-    mut buttons: Query<(Entity, &AccountButton, &mut BackgroundColor)>,
+    mut buttons: Query<(&AccountButton, &mut crate::uikit::On)>,
 ) {
-    for (entity, action, mut background) in &mut buttons {
-        let colour = match action {
-            AccountButton::Focus(field) if *field == form.focus => palette::darker(FIELD, 0.3),
-            AccountButton::Focus(_) => FIELD,
-            _ if pointer.pressed == Some(entity) => BUTTON_ACTIVE,
-            _ if pointer.button == Some(entity) => BUTTON_HOVER,
-            AccountButton::Toggle if form.open => BUTTON_ACTIVE,
-            // The row of the age box is plain text with a box in it.
-            AccountButton::ConfirmAge => Color::NONE,
-            _ => BUTTON,
+    for (action, mut on) in &mut buttons {
+        let active = match action {
+            AccountButton::Focus(field) => *field == form.focus,
+            AccountButton::Toggle => form.open,
+            _ => false,
         };
-        if background.0 != colour {
-            background.0 = colour;
-        }
+        on.set_if_neq(crate::uikit::On(active));
     }
 }
 

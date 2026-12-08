@@ -178,6 +178,9 @@ pub const MAX_ROOM_USERS: u16 = 50;
 /// Visitors a new Plek allows.
 pub const DEFAULT_ROOM_USERS: u16 = 25;
 
+/// Most guests one Plek can have: players who may always come in.
+pub const MAX_ROOM_GUESTS: usize = 50;
+
 /// Most Plekken one account can own.
 pub const MAX_OWN_ROOMS: usize = 10;
 
@@ -223,15 +226,22 @@ pub enum DoorMode {
     Locked,
     /// Whoever knows the password, and the owner and those with rights.
     Password,
+    /// Only the owner, those with rights and the guests. Nobody can ring,
+    /// and the Plek is not in the lists of the Plattegrond.
+    Private,
 }
 
 impl DoorMode {
+    /// Every mode, in the order the settings show them.
+    pub const ALL: [DoorMode; 4] = [Self::Open, Self::Locked, Self::Password, Self::Private];
+
     /// The name in the database.
     pub fn key(self) -> &'static str {
         match self {
             Self::Open => "open",
             Self::Locked => "locked",
             Self::Password => "password",
+            Self::Private => "private",
         }
     }
 
@@ -241,6 +251,7 @@ impl DoorMode {
             "open" => Some(Self::Open),
             "locked" => Some(Self::Locked),
             "password" => Some(Self::Password),
+            "private" => Some(Self::Private),
             _ => None,
         }
     }
@@ -297,7 +308,8 @@ pub enum RoomTab {
     Plein,
     /// Players' Plekken with the most visitors right now.
     Popular,
-    /// The player's own Plekken.
+    /// The player's own Plekken, then the Plekken where they are a guest
+    /// or may build.
     Mine,
     /// Players' Plekken whose name contains `query`.
     Search { query: String },
@@ -427,7 +439,7 @@ mod tests {
 
     #[test]
     fn door_modes_have_stable_keys() {
-        for door in [DoorMode::Open, DoorMode::Locked, DoorMode::Password] {
+        for door in DoorMode::ALL {
             assert_eq!(DoorMode::from_key(door.key()), Some(door));
         }
         assert_eq!(DoorMode::from_key("dicht"), None);

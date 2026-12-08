@@ -13,7 +13,7 @@ use crate::ruil::RuilView;
 use crate::tekening::Dot;
 use crate::types::{
     Appearance, AvatarState, AvatarStep, ChatMode, ErrorCode, GestureKind, ItemState, RoomInfo,
-    TilePos, UserInfo,
+    Snack, TilePos, UserInfo,
 };
 
 /// A message from a client to the server.
@@ -110,6 +110,12 @@ pub enum ClientMsg {
     GiveRights { name: String },
     /// Take building rights away again.
     TakeRights { name: String },
+    /// Put a player on the guest list of the Plek you are in and own:
+    /// they may always come in, whatever the door. The server answers
+    /// [`ServerMsg::RoomGuests`].
+    AddGuest { name: String },
+    /// Take a player off the guest list again.
+    RemoveGuest { name: String },
     /// Throw away a Plek of your own for good. Everyone in it goes to Het
     /// Plein and all spul in it goes back into its owner's rugzak. The
     /// server answers [`ServerMsg::RoomDeleted`].
@@ -208,6 +214,13 @@ pub enum ServerMsg {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         kind: Option<GestureKind>,
     },
+    /// An avatar took something from a fridge, or ate it up (`None`).
+    /// Sent to a newcomer for everyone who holds something.
+    AvatarHolds {
+        id: AvatarId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        snack: Option<Snack>,
+    },
     /// An avatar changed how it looks.
     AvatarAppearance {
         id: AvatarId,
@@ -271,6 +284,9 @@ pub enum ServerMsg {
     /// Who may build in your Plek; sent to its owner on entering and on
     /// every change.
     RoomRights { names: Vec<String> },
+    /// Who may always come in to your Plek; sent to its owner on entering
+    /// and on every change.
+    RoomGuests { names: Vec<String> },
     /// Your Plek is gone for good.
     RoomDeleted { room_id: RoomId, name: String },
     /// `name` rings the bell at the door of the Plek you are in. Sent to

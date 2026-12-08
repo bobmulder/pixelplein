@@ -130,3 +130,18 @@ fn a_pinch_zooms_and_does_not_walk() {
     app.update();
     assert_eq!(goal(&app), None, "a pinch is not a tap");
 }
+
+#[test]
+fn a_tap_the_page_passed_on_walks_too() {
+    // While a form is open, the page's text field catches taps and passes
+    // them on.
+    let (mut app, window) = headless_app();
+    let tile = TilePos::new(2, 4);
+    let at = screen_pos(&app, tile);
+    let mut id = pixelplein_client::toetsenbord::FIRST_TAP_ID;
+    for message in pixelplein_client::toetsenbord::tap_messages(&[at], window, &mut id) {
+        app.world_mut().write_message(message);
+    }
+    app.update();
+    assert_eq!(goal(&app), Some(tile));
+}

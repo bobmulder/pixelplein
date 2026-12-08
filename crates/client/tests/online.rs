@@ -155,6 +155,36 @@ fn snapshot_draws_the_plek_and_its_avatars() {
 }
 
 #[test]
+fn a_teleport_within_the_plek_keeps_the_avatar() {
+    let mut app = logic_app();
+    enter_room(&mut app);
+    // Two plates in one Plek: the server takes Noor away and puts her
+    // back on the other plate, in the same tick.
+    receive(&mut app, ServerMsg::AvatarLeft { id: AvatarId(2) });
+    receive(
+        &mut app,
+        ServerMsg::AvatarJoined {
+            avatar: avatar(2, 11, "Noor", TilePos::new(4, 1), 0),
+        },
+    );
+    app.update();
+    assert_eq!(avatar_ids(&mut app), vec![1, 2]);
+    let there = standing_translation(TilePos::new(4, 1), 0);
+    assert_eq!(motion_of(&mut app, 2).map(|m| m.translation()), Some(there));
+
+    // Who comes in and goes again before we look is not drawn.
+    receive(
+        &mut app,
+        ServerMsg::AvatarJoined {
+            avatar: avatar(3, 12, "Sem", TilePos::new(0, 2), 0),
+        },
+    );
+    receive(&mut app, ServerMsg::AvatarLeft { id: AvatarId(3) });
+    app.update();
+    assert_eq!(avatar_ids(&mut app), vec![1, 2]);
+}
+
+#[test]
 fn avatar_moves_glide_from_tile_to_tile() {
     let mut app = logic_app();
     enter_room(&mut app);
@@ -881,10 +911,30 @@ fn the_plattegrond_and_the_plek_settings_become_messages() {
         app.world().resource::<Plekken>().settings_message,
         "Bewaard."
     );
-    click(&mut app, PlekButton::TakeRights(0));
+    click(&mut app, PlekButton::RemovePerson(0));
     assert!(sent(&mut app).contains(&ClientMsg::TakeRights {
         name: "Noor".to_owned()
     }));
+
+    // Guests come after the builders; Weg on their line takes them off.
+    receive(
+        &mut app,
+        ServerMsg::RoomGuests {
+            names: vec!["Sam".to_owned()],
+        },
+    );
+    app.update();
+    click(&mut app, PlekButton::RemovePerson(1));
+    assert!(sent(&mut app).contains(&ClientMsg::RemoveGuest {
+        name: "Sam".to_owned()
+    }));
+
+    // The door is four buttons: a click chooses one.
+    click(&mut app, PlekButton::Door(DoorMode::Private));
+    assert_eq!(
+        app.world().resource::<Plekken>().draft.door,
+        DoorMode::Private
+    );
 }
 
 #[test]
