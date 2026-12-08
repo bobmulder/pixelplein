@@ -5,6 +5,8 @@
 //! puts the visitor's address last in `X-Forwarded-For`. That header is
 //! believed only from loopback: anyone else could write anything in it.
 //! IPv6 addresses count per /64, the block one visitor usually has.
+//! A connection from loopback without that header is someone on the
+//! machine itself, such as a local loadtest: no limits per address.
 
 use std::convert::Infallible;
 use std::net::{IpAddr, Ipv6Addr, SocketAddr};
@@ -34,15 +36,16 @@ impl<S: Send + Sync> FromRequestParts<S> for ClientIp {
 /// `X-Forwarded-For`, as the key for its limits.
 pub fn client_ip(peer: Option<IpAddr>, forwarded: Option<&HeaderValue>) -> Option<IpAddr> {
     let peer = peer?;
-    let ip = if peer.is_loopback() {
-        forwarded
-            .and_then(|v| v.to_str().ok())
-            .and_then(|v| v.rsplit(',').next())
-            .and_then(|last| last.trim().parse().ok())
-            .unwrap_or(peer)
-    } else {
-        peer
-    };
+    if !peer.is_loopback() {
+        return Some(block(peer));
+    }
+    let forwarded = forwarded?;
+    let ip = forwarded
+        .to_str()
+        .ok()
+        .and_then(|v| v.rsplit(',').next())
+        .and_then(|last| last.trim().parse().ok())
+        .unwrap_or(peer);
     Some(block(ip))
 }
 
@@ -79,10 +82,7 @@ mod tests {
             client_ip(Some(ip("9.9.9.9")), Some(&header)),
             Some(ip("9.9.9.9"))
         );
-        assert_eq!(
-            client_ip(Some(ip("127.0.0.1")), None),
-            Some(ip("127.0.0.1"))
-        );
+        assert_eq!(client_ip(Some(ip("127.0.0.1")), None), None);
         let junk = HeaderValue::from_static("onzin");
         assert_eq!(client_ip(Some(ip("::1")), Some(&junk)), Some(ip("::")));
         assert_eq!(client_ip(None, Some(&header)), None);
