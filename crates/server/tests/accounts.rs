@@ -190,9 +190,9 @@ async fn nobody_comes_in_without_an_account_and_accounts_play_once() -> TestResu
     assert!(matches!(stranger.recv().await, Err(BotError::Closed)));
     // An old client that still sends a guest name gets the same answer.
     let mut old = Bot::connect(&ws(&addr)).await?;
-    let version = pixelplein_protocol::PROTOCOL_VERSION;
     old.send_raw(&format!(
-        r#"{{"t":"hello","version":{version},"guest_name":"Gastje"}}"#
+        r#"{{"t":"hello","version":{},"guest_name":"Gastje"}}"#,
+        pixelplein_protocol::PROTOCOL_VERSION
     ))
     .await?;
     old.expect_error(ErrorCode::NotLoggedIn).await?;

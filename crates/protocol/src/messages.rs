@@ -57,6 +57,10 @@ pub enum ClientMsg {
     RotateItem { id: ItemId },
     /// Pick a placed item up, back into the rugzak.
     PickupItem { id: ItemId },
+    /// Pick up all spul in the Plek at once, back into the rugzakken of
+    /// their owners. Only the owner of the Plek, or anyone where everyone
+    /// builds.
+    PickupAll,
     /// Use an item: switch a lamp, roll a dice, take a teleport plate
     /// (walking onto it first). See [`Interaction`](crate::Interaction).
     UseItem { id: ItemId },

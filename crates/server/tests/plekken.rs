@@ -535,6 +535,60 @@ async fn plekken_and_their_spul_survive_a_restart() -> TestResult {
 }
 
 #[tokio::test]
+async fn the_owner_picks_everything_up_at_once() -> TestResult {
+    let addr = server().await;
+    let mut owner = player(&addr, "Opruimer").await?;
+    let mut helper = player(&addr, "Helper").await?;
+    let room = create(&mut owner, "Rommelplek", "woonkamer").await?;
+    owner.join(room.id).await?;
+    assert!(rights(&mut owner).await?.is_empty());
+    helper.join(room.id).await?;
+    owner
+        .send(&ClientMsg::GiveRights {
+            name: "Helper".into(),
+        })
+        .await?;
+    assert_eq!(rights(&mut owner).await?, ["Helper"]);
+    let table = place(&mut owner, "tafel", TilePos::new(2, 2)).await?;
+    let plant = place(&mut owner, "plant", TilePos::new(2, 2)).await?;
+    assert!(plant.z > 0, "the plant stands on the table");
+    assert!(updated(&mut helper).await?.may_build);
+    let chair = place(&mut helper, "stoel", TilePos::new(5, 5)).await?;
+
+    // Helpers pick up one by one, not all at once.
+    helper.send(&ClientMsg::PickupAll).await?;
+    helper.expect_error(ErrorCode::NoRights).await?;
+
+    owner.send(&ClientMsg::PickupAll).await?;
+    let mut gone = Vec::new();
+    while gone.len() < 3 {
+        let id = owner
+            .expect(WAIT, |msg| match msg {
+                ServerMsg::ItemRemoved { id } => Some(*id),
+                _ => None,
+            })
+            .await?;
+        gone.push(id);
+    }
+    // The top of the stack first.
+    assert_eq!(gone.iter().position(|&id| id == plant.id), Some(0));
+    gone.sort();
+    let mut all = vec![table.id, plant.id, chair.id];
+    all.sort();
+    assert_eq!(gone, all);
+    // The chair goes back to the helper who put it there.
+    helper
+        .expect(WAIT, |msg| match msg {
+            ServerMsg::RugzakAdded { item } if item.id == chair.id => Some(()),
+            _ => None,
+        })
+        .await?;
+    let joined = owner.join(room.id).await?;
+    assert!(joined.items.is_empty());
+    Ok(())
+}
+
+#[tokio::test]
 async fn the_owner_draws_the_floor_plan() -> TestResult {
     let addr = server().await;
     let mut owner = player(&addr, "Tekenaar").await?;

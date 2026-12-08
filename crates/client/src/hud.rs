@@ -1,11 +1,13 @@
 //! The status line at the top of the screen: the connection, the plek and
-//! how many are there.
+//! how many are there. Next to it, for an account, how many Knopen you
+//! have; for a few seconds after a change it also shows what came in or
+//! went out ("+5", "-10").
 
 use bevy::prelude::*;
 
 use crate::avatar::AvatarView;
 use crate::palette;
-use crate::room::{self, CurrentRoom, StatusLine};
+use crate::room::{self, CurrentRoom, MyKnopen, StatusLine};
 use pixelplein_tekst::{Tekst, tekst};
 
 /// Shows [`StatusLine`] with the plek's name and the number of avatars.
@@ -14,13 +16,46 @@ pub struct HudPlugin;
 impl Plugin for HudPlugin {
     fn build(&self, app: &mut App) {
         room::register(app);
-        app.add_systems(Startup, spawn_status)
-            .add_systems(Update, show_status);
+        app.init_resource::<KnopenChange>()
+            .add_systems(Startup, spawn_status)
+            .add_systems(Update, (show_status, track_knopen, show_knopen).chain());
     }
 }
 
 #[derive(Component)]
 struct StatusText;
+
+#[derive(Component)]
+struct KnopenPill;
+
+#[derive(Component)]
+struct KnopenText;
+
+/// Seconds a change of the balance stays in view.
+const CHANGE_SECONDS: f32 = 4.0;
+
+/// The last balance seen and its latest change, for the "+5" next to it.
+#[derive(Resource, Default, Debug, Clone, PartialEq)]
+struct KnopenChange {
+    last: Option<u32>,
+    delta: i64,
+    /// Time (in seconds since start) until which the change shows.
+    until: f32,
+}
+
+/// The text of the Knopen pill: the balance, and a recent change if any.
+pub fn knopen_text(knopen: u32, delta: i64) -> String {
+    let balance = if knopen == 1 {
+        Tekst::EenKnoop.tekst().to_owned()
+    } else {
+        tekst!(SaldoKnopen, knopen)
+    };
+    match delta {
+        0 => balance,
+        d if d > 0 => format!("{balance}  +{d}"),
+        d => format!("{balance}  {d}"),
+    }
+}
 
 /// The text of the status line.
 pub fn status_text(status: &str, room: &str, present: usize) -> String {
@@ -38,6 +73,14 @@ pub fn status_text(status: &str, room: &str, present: usize) -> String {
     parts.join("  |  ")
 }
 
+fn pill() -> Node {
+    Node {
+        padding: UiRect::axes(Val::Px(12.0), Val::Px(6.0)),
+        border_radius: BorderRadius::all(Val::Px(12.0)),
+        ..default()
+    }
+}
+
 fn spawn_status(mut commands: Commands) {
     commands
         .spawn((
@@ -53,20 +96,86 @@ fn spawn_status(mut commands: Commands) {
                 left: Val::Px(12.0),
                 // On a phone the line wraps instead of running off screen.
                 max_width: Val::Percent(94.0),
-                padding: UiRect::axes(Val::Px(12.0), Val::Px(6.0)),
-                border_radius: BorderRadius::all(Val::Px(12.0)),
+                flex_wrap: FlexWrap::Wrap,
+                column_gap: Val::Px(8.0),
+                row_gap: Val::Px(6.0),
                 ..default()
             },
-            BackgroundColor(palette::PANEL),
         ))
-        .with_children(|panel| {
-            panel.spawn((
-                StatusText,
-                Text::new(""),
-                TextFont::from_font_size(14.0),
-                TextColor(palette::PANEL_TEXT),
-            ));
+        .with_children(|row| {
+            row.spawn((pill(), BackgroundColor(palette::PANEL)))
+                .with_children(|panel| {
+                    panel.spawn((
+                        StatusText,
+                        Text::new(""),
+                        TextFont::from_font_size(14.0),
+                        TextColor(palette::PANEL_TEXT),
+                    ));
+                });
+            row.spawn((
+                KnopenPill,
+                Node {
+                    display: Display::None,
+                    ..pill()
+                },
+                BackgroundColor(palette::GOLD),
+            ))
+            .with_children(|panel| {
+                panel.spawn((
+                    KnopenText,
+                    Text::new(""),
+                    TextFont::from_font_size(14.0),
+                    TextColor(palette::INK),
+                ));
+            });
         });
+}
+
+fn track_knopen(knopen: Res<MyKnopen>, time: Res<Time>, mut change: ResMut<KnopenChange>) {
+    if !knopen.is_changed() || knopen.0 == change.last {
+        return;
+    }
+    match (change.last, knopen.0) {
+        (Some(before), Some(now)) => {
+            change.delta = i64::from(now) - i64::from(before);
+            change.until = time.elapsed_secs() + CHANGE_SECONDS;
+        }
+        _ => change.delta = 0,
+    }
+    change.last = knopen.0;
+}
+
+fn show_knopen(
+    knopen: Res<MyKnopen>,
+    time: Res<Time>,
+    change: Res<KnopenChange>,
+    mut pills: Query<&mut Node, With<KnopenPill>>,
+    mut texts: Query<&mut Text, With<KnopenText>>,
+) {
+    for mut node in &mut pills {
+        let display = if knopen.0.is_some() {
+            Display::Flex
+        } else {
+            Display::None
+        };
+        if node.display != display {
+            node.display = display;
+        }
+    }
+    let Some(k) = knopen.0 else {
+        return;
+    };
+    let delta = if time.elapsed_secs() < change.until {
+        change.delta
+    } else {
+        0
+    };
+    let line = knopen_text(k, delta);
+    for mut text in &mut texts {
+        if text.0 != line {
+            text.0.clone_from(&line);
+        }
+    }
 }
 
 fn show_status(
@@ -95,5 +204,33 @@ mod tests {
             "Je bent binnen als Mira  |  Het Plein  |  3 aanwezig"
         );
         assert_eq!(status_text("", "Proefplek", 1), "Proefplek  |  1 aanwezig");
+    }
+
+    #[test]
+    fn knopen_pill_shows_the_balance_and_its_change() {
+        assert_eq!(knopen_text(200, 0), "200 Knopen");
+        assert_eq!(knopen_text(1, 0), "1 Knoop");
+        assert_eq!(knopen_text(205, 5), "205 Knopen  +5");
+        assert_eq!(knopen_text(190, -10), "190 Knopen  -10");
+    }
+
+    #[test]
+    fn a_purchase_shows_what_it_cost() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .init_resource::<MyKnopen>()
+            .init_resource::<KnopenChange>()
+            .add_systems(Update, track_knopen);
+        app.world_mut().resource_mut::<MyKnopen>().0 = Some(200);
+        app.update();
+        assert_eq!(
+            app.world().resource::<KnopenChange>().delta,
+            0,
+            "the first balance"
+        );
+        app.world_mut().resource_mut::<MyKnopen>().0 = Some(190);
+        app.update();
+        let change = app.world().resource::<KnopenChange>();
+        assert_eq!((change.last, change.delta), (Some(190), -10));
     }
 }

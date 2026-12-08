@@ -62,6 +62,8 @@ crate::teksten! {
     // ── Bouwen en rugzak
     RugzakLeegKoopSpul: "Je rugzak is leeg. Koop spul in de Markt (knop Markt bovenaan).",
     Rugzak: "Rugzak",
+    ProberenGratis: "Proberen (gratis)",
+    ProberenGratisUitleg: "Hier is alles gratis om te proberen, en het verdwijnt weer. Eigen spul voor je eigen plek koop je met Knopen in de Markt.",
     Draai: "Draai",
     Verplaats: "Verplaats",
     PakOp: "Pak op",
@@ -70,7 +72,10 @@ crate::teksten! {
     Spul: "Spul",
     GaatPlek: "{name}, gaat naar plek {room}",
     KiesIetsRugzakKlik: "Kies iets uit je rugzak, of klik op spul in de plek.",
-    KlikVloerNeerZetten: "Klik op de vloer om {name} neer te zetten. Rechts klikken draait, Esc stopt.",
+    KlikVloerNeerZetten: "Klik op de vloer om {name} neer te zetten, Shift voor een rij. Rechts draait, Esc stopt.",
+    Ongedaan: "Ongedaan",
+    AllesOppakken: "Alles oppakken",
+    AllesOppakkenZeker: "Klik nog eens op Alles oppakken: al het spul gaat terug naar de rugzak.",
     KlikWaarHeenMoet: "Klik waar {name} heen moet. Rechts klikken draait, Esc stopt.",
     RechtsKlikkenDraaitOok: "Rechts klikken draait ook.",
     Het: "het",
@@ -163,6 +168,12 @@ crate::teksten! {
     LogKnopInloggenKnopen: "Log in (knop Inloggen) om met Knopen te kopen.",
     HebtKnopen: "Je hebt {k} Knopen.",
     LogInVoorKnopen: "Log in voor Knopen",
+    GekochtVoorZitRugzak: "{name} gekocht voor {price} Knopen! Het zit in je rugzak.",
+    NogKnopenTeWeinig: "Daarvoor heb je nog {missing} Knopen te weinig. Kom morgen terug of blijf wat langer: dan verdien je er meer.",
+    MeerKnopenVerdienen: "Meer Knopen: {day} per dag dat je langskomt, {pay} per {minutes} minuten in een plek (tot {most} per dag) en {win} als je team Kleurvlak wint.",
+    SaldoKnopen: "{knopen} Knopen",
+    EenKnoop: "1 Knoop",
+    BedanktBezoekKnopenErbij: "Bedankt voor je bezoek: {pay} Knopen erbij! Je hebt er nu {knopen}.",
 
     // ── Mensen en meldingen
     GeenOpenMeldingen: "Geen open meldingen.",
@@ -357,6 +368,7 @@ crate::teksten! {
 
     // ── In een plek (server)
     DezePlekGeenSpul: "Je mag in deze plek geen spul neerzetten.",
+    AllesOppakkenEigenaar: "Alleen de eigenaar kan alles tegelijk oppakken.",
     MeerDanSpullenPlek: "Er kan niet meer dan {MAX_ITEMS} spullen in een plek.",
     KoopSpulMarktZet: "Koop spul in de Markt en zet het neer vanuit je rugzak.",
     HierZetSpulRugzak: "Hier zet je spul uit je rugzak niet neer.",

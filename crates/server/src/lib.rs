@@ -87,6 +87,9 @@ pub struct ServerConfig {
     /// New accounts allowed on the whole server per
     /// [`limits::REGISTER_WINDOW`].
     pub new_accounts: usize,
+    /// How long an account stays in a plek for one
+    /// [`markt::PAY`](pixelplein_protocol::markt::PAY).
+    pub pay_interval: Duration,
     /// Game connections open at once from one address.
     pub connections_per_ip: usize,
 }
@@ -97,6 +100,7 @@ impl Default for ServerConfig {
             timing: RoomTiming::default(),
             hello_timeout: HELLO_TIMEOUT,
             new_accounts: limits::REGISTER_LIMIT,
+            pay_interval: Duration::from_secs(pixelplein_protocol::markt::PAY_INTERVAL_SECS),
             connections_per_ip: limits::MAX_CONNECTIONS_PER_IP,
         }
     }
