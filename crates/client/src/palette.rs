@@ -1,55 +1,44 @@
-//! The Pixelplein colours: warm cream, pastel floors, dark blue ink and one
-//! orange accent (design 2.2). Every shape in the client takes its colour
-//! from here.
+//! The Pixelplein colours, style "Zondagmiddag" (design 2.2): warm cream,
+//! pastel floors and walls, deep plum ink and one orange accent. Light comes
+//! from the top left. Every base colour has a fixed ladder of shades:
+//! [`lighter`] shifts towards warm yellow, [`darker`] towards a deep tone of
+//! the colour's own family (never grey or black), and [`outline`] gives the
+//! one-pixel coloured rim around every piece. Every shape in the client
+//! takes its colour from here.
 
-use bevy::color::{Color, Mix};
+use bevy::color::{Color, Hsla, Mix, Srgba};
 
 /// Warm cream background.
-pub const BACKGROUND: Color = Color::srgb(0.98, 0.95, 0.89);
+pub const BACKGROUND: Color = Color::srgb(0.984, 0.953, 0.894);
 
-/// Dark blue, for text and small details such as eyes.
-pub const INK: Color = Color::srgb(0.14, 0.19, 0.29);
+/// Deep plum ink, for text and small details such as eyes.
+pub const INK: Color = Color::srgb(0.169, 0.137, 0.251);
 
 /// The one accent colour, used for the hover marker.
-pub const ACCENT: Color = Color::srgb(0.96, 0.55, 0.22);
+pub const ACCENT: Color = Color::srgb(1.0, 0.541, 0.239);
 
 /// Pastel mint floor, top face.
-pub const FLOOR: Color = Color::srgb(0.80, 0.91, 0.84);
+pub const FLOOR: Color = Color::srgb(0.765, 0.902, 0.796);
 
-/// The thin grid line around each floor tile.
-pub const FLOOR_GRID: Color = Color::srgb(0.72, 0.85, 0.77);
-
-/// Side of a floor slab facing the bottom left.
-pub const FLOOR_SIDE_LEFT: Color = Color::srgb(0.60, 0.75, 0.66);
-
-/// Side of a floor slab facing the bottom right.
-pub const FLOOR_SIDE_RIGHT: Color = Color::srgb(0.51, 0.66, 0.58);
-
-/// Wall along the top-left edge of the room.
-pub const WALL_LEFT: Color = Color::srgb(0.98, 0.82, 0.71);
-
-/// Wall along the top-right edge of the room (a shade darker).
-pub const WALL_RIGHT: Color = Color::srgb(0.93, 0.74, 0.62);
-
-/// The lighter band along the top of every wall.
-pub const WALL_TOP: Color = Color::srgb(1.0, 0.90, 0.82);
+/// Peach wall, the left (lit) face.
+pub const WALL_LEFT: Color = Color::srgb(0.973, 0.788, 0.651);
 
 /// The opening of the door.
-pub const DOOR: Color = Color::srgb(0.36, 0.30, 0.40);
+pub const DOOR: Color = Color::srgb(0.353, 0.290, 0.471);
 
 /// The avatar's body.
 /// Body colours players pick from, by `Appearance::body`.
 pub const BODY_COLOURS: [Color; pixelplein_protocol::BODY_COLOURS as usize] = [
-    Color::srgb(0.33, 0.56, 0.86),
-    Color::srgb(0.90, 0.45, 0.50),
-    Color::srgb(0.45, 0.72, 0.48),
-    Color::srgb(0.66, 0.50, 0.84),
-    Color::srgb(0.95, 0.70, 0.30),
-    Color::srgb(0.30, 0.70, 0.75),
-    Color::srgb(0.85, 0.30, 0.28),
-    Color::srgb(0.96, 0.86, 0.38),
-    Color::srgb(0.55, 0.58, 0.64),
-    Color::srgb(0.58, 0.42, 0.32),
+    Color::srgb(0.310, 0.561, 0.878),
+    Color::srgb(0.933, 0.478, 0.576),
+    Color::srgb(0.384, 0.722, 0.408),
+    Color::srgb(0.612, 0.482, 0.878),
+    Color::srgb(0.961, 0.639, 0.231),
+    Color::srgb(0.247, 0.702, 0.722),
+    Color::srgb(0.878, 0.314, 0.290),
+    Color::srgb(0.969, 0.835, 0.306),
+    Color::srgb(0.553, 0.580, 0.639),
+    Color::srgb(0.604, 0.416, 0.306),
 ];
 /// Dutch names of the body colours, for the editor.
 pub const BODY_NAMES: [&str; pixelplein_protocol::BODY_COLOURS as usize] = [
@@ -57,47 +46,99 @@ pub const BODY_NAMES: [&str; pixelplein_protocol::BODY_COLOURS as usize] = [
 ];
 /// Skin tones players pick from, by `Appearance::skin`.
 pub const SKIN_TONES: [Color; pixelplein_protocol::SKIN_TONES as usize] = [
-    Color::srgb(0.98, 0.86, 0.74),
-    Color::srgb(0.95, 0.78, 0.62),
-    Color::srgb(0.85, 0.66, 0.48),
-    Color::srgb(0.70, 0.50, 0.34),
-    Color::srgb(0.52, 0.36, 0.24),
-    Color::srgb(0.36, 0.25, 0.18),
+    Color::srgb(0.988, 0.878, 0.769),
+    Color::srgb(0.957, 0.773, 0.612),
+    Color::srgb(0.867, 0.635, 0.447),
+    Color::srgb(0.706, 0.478, 0.314),
+    Color::srgb(0.525, 0.337, 0.212),
+    Color::srgb(0.361, 0.227, 0.149),
 ];
 /// The crown.
-pub const GOLD: Color = Color::srgb(0.98, 0.78, 0.25);
-/// Darker and lighter shades for patterns, hats and balloons.
-pub fn darker(color: Color, amount: f32) -> Color {
-    color.mix(&INK, amount)
+pub const GOLD: Color = Color::srgb(1.0, 0.788, 0.235);
+
+/// Moves hue `from` (degrees) part of the way towards `to`, the short way
+/// round the colour wheel.
+fn hue_towards(from: f32, to: f32, amount: f32) -> f32 {
+    let d = (to - from + 540.0).rem_euclid(360.0) - 180.0;
+    (from + d * amount).rem_euclid(360.0)
 }
+
+/// A shade of `color`: mixed `amount` of the way towards a deep tone of its
+/// own family (hue nudged towards blue violet, lightness 16%), so shadows
+/// stay coloured instead of turning grey.
+pub fn darker(color: Color, amount: f32) -> Color {
+    let base: Srgba = color.into();
+    let hsl: Hsla = base.into();
+    let target = Hsla::new(
+        hue_towards(hsl.hue, 259.0, 0.35),
+        hsl.saturation.clamp(0.25, 0.5),
+        0.16,
+        base.alpha,
+    );
+    let target: Srgba = target.into();
+    Color::from(base.mix(&target, amount.clamp(0.0, 1.0)))
+}
+
+/// A highlight of `color`: lighter, a little warmer and a little less
+/// saturated, like afternoon sun.
 pub fn lighter(color: Color, amount: f32) -> Color {
-    color.mix(&Color::WHITE, amount)
+    let amount = amount.clamp(0.0, 1.0);
+    let base: Srgba = color.into();
+    let hsl: Hsla = base.into();
+    let light = Hsla::new(
+        hue_towards(hsl.hue, 47.0, amount * 0.35),
+        hsl.saturation * (1.0 - amount * 0.15),
+        hsl.lightness + (0.97 - hsl.lightness) * amount,
+        base.alpha,
+    );
+    Color::from(Srgba::from(light))
+}
+
+/// The one-pixel rim around a piece of this colour.
+pub fn outline(color: Color) -> Color {
+    darker(color, 0.62)
 }
 /// The player's own name label, and other things that are "yours".
-pub const ACCENT_DARK: Color = Color::srgb(0.78, 0.38, 0.10);
+pub const ACCENT_DARK: Color = Color::srgb(0.788, 0.333, 0.122);
 /// Panels on screen: the chat bar and the status line.
-pub const PANEL: Color = Color::srgba(0.14, 0.19, 0.29, 0.85);
-pub const PANEL_TEXT: Color = Color::srgb(0.98, 0.95, 0.89);
-pub const PANEL_HINT: Color = Color::srgb(0.70, 0.72, 0.78);
+pub const PANEL: Color = Color::srgba(0.169, 0.137, 0.251, 0.9);
+pub const PANEL_TEXT: Color = Color::srgb(0.984, 0.953, 0.894);
+pub const PANEL_HINT: Color = Color::srgb(0.75, 0.72, 0.80);
 
-/// The soft shadow under an avatar.
-pub const SHADOW: Color = Color::srgba(0.14, 0.19, 0.29, 0.22);
+/// The shadow under an avatar: plum, not grey.
+pub const SHADOW: Color = Color::srgba(0.231, 0.184, 0.361, 0.28);
 
-/// The colours of one floor a plek can have.
+/// The colours of one floor a plek can have, all from its top colour.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FloorColours {
     pub top: Color,
+    /// Every other square of the two by two per tile, a touch darker.
+    pub checker: Color,
+    /// Not drawn in the style "Grote koppen"; kept for older callers.
     pub grid: Color,
+    /// Not drawn in the style "Grote koppen"; kept for older callers.
+    pub highlight: Color,
     pub side_left: Color,
     pub side_right: Color,
+    /// The line along the bottom of the slab.
+    pub edge: Color,
 }
 
-/// The colours of one kind of wall a plek can have.
+/// The colours of one kind of wall a plek can have, all from its left face.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct WallColours {
     pub left: Color,
     pub right: Color,
+    /// The light cap along the top of the left side.
     pub top: Color,
+    /// The cap along the top of the right side, a shade darker.
+    pub edge: Color,
+    /// The baseboard along the floor, per side.
+    pub plinth_left: Color,
+    pub plinth_right: Color,
+    /// The flat panel on every tile of wall, per side.
+    pub seam_left: Color,
+    pub seam_right: Color,
 }
 
 const ROOM_COLOURS: usize = pixelplein_protocol::ROOM_COLOURS as usize;
@@ -106,11 +147,11 @@ const ROOM_COLOURS: usize = pixelplein_protocol::ROOM_COLOURS as usize;
 /// Plein.
 const FLOOR_TOPS: [Color; ROOM_COLOURS] = [
     FLOOR,
-    Color::srgb(0.93, 0.86, 0.72),
-    Color::srgb(0.86, 0.82, 0.93),
-    Color::srgb(0.78, 0.88, 0.95),
-    Color::srgb(0.90, 0.74, 0.64),
-    Color::srgb(0.72, 0.76, 0.82),
+    Color::srgb(0.941, 0.867, 0.706),
+    Color::srgb(0.851, 0.816, 0.941),
+    Color::srgb(0.749, 0.878, 0.961),
+    Color::srgb(0.929, 0.749, 0.639),
+    Color::srgb(0.725, 0.761, 0.827),
 ];
 
 /// Names of the floors, in the plek settings.
@@ -121,11 +162,11 @@ pub const FLOOR_NAMES: [&str; ROOM_COLOURS] =
 /// Plein.
 const WALL_FACES: [Color; ROOM_COLOURS] = [
     WALL_LEFT,
-    Color::srgb(0.97, 0.94, 0.86),
-    Color::srgb(0.80, 0.87, 0.76),
-    Color::srgb(0.85, 0.80, 0.92),
-    Color::srgb(0.66, 0.80, 0.86),
-    Color::srgb(0.84, 0.56, 0.48),
+    Color::srgb(0.965, 0.929, 0.839),
+    Color::srgb(0.784, 0.867, 0.725),
+    Color::srgb(0.847, 0.784, 0.933),
+    Color::srgb(0.624, 0.796, 0.855),
+    Color::srgb(0.851, 0.518, 0.431),
 ];
 
 /// Names of the walls, in the plek settings.
@@ -133,48 +174,80 @@ pub const WALL_NAMES: [&str; ROOM_COLOURS] = ["perzik", "room", "salie", "lila",
 
 /// Floor colour `index`; out of range gives the first.
 pub fn floor_colours(index: u8) -> FloorColours {
-    if index == 0 {
-        return FloorColours {
-            top: FLOOR,
-            grid: FLOOR_GRID,
-            side_left: FLOOR_SIDE_LEFT,
-            side_right: FLOOR_SIDE_RIGHT,
-        };
-    }
     let top = FLOOR_TOPS.get(usize::from(index)).copied().unwrap_or(FLOOR);
     FloorColours {
         top,
-        grid: darker(top, 0.07),
-        side_left: darker(top, 0.22),
-        side_right: darker(top, 0.32),
+        checker: darker(top, 0.06),
+        grid: darker(top, 0.16),
+        highlight: lighter(top, 0.55),
+        side_left: crate::blok::shade(top, 0.25),
+        side_right: crate::blok::shade(top, 0.42),
+        edge: crate::blok::shade(top, 0.65),
     }
 }
 
 /// Wall colour `index`; out of range gives the first.
 pub fn wall_colours(index: u8) -> WallColours {
-    if index == 0 {
-        return WallColours {
-            left: WALL_LEFT,
-            right: WALL_RIGHT,
-            top: WALL_TOP,
-        };
-    }
     let left = WALL_FACES
         .get(usize::from(index))
         .copied()
         .unwrap_or(WALL_LEFT);
+    let shade = crate::blok::shade;
+    let right = shade(left, 0.12);
+    let top = crate::blok::light(left, 0.35);
+    let plinth = shade(left, 0.35);
     WallColours {
         left,
-        right: darker(left, 0.08),
-        top: lighter(left, 0.45),
+        right,
+        top,
+        edge: shade(top, 0.12),
+        plinth_left: plinth,
+        plinth_right: shade(plinth, 0.12),
+        seam_left: shade(left, 0.07),
+        seam_right: shade(right, 0.07),
     }
 }
 
 /// The team colours of Kleurvlak, in the order of
 /// [`TEAM_NAMES`](pixelplein_protocol::kleurvlak::TEAM_NAMES).
 pub const TEAM_COLOURS: [Color; 4] = [
-    Color::srgb(0.96, 0.58, 0.26),
-    Color::srgb(0.36, 0.58, 0.92),
-    Color::srgb(0.38, 0.76, 0.44),
-    Color::srgb(0.66, 0.46, 0.86),
+    Color::srgb(1.0, 0.541, 0.239),
+    Color::srgb(0.310, 0.561, 0.878),
+    Color::srgb(0.384, 0.722, 0.408),
+    Color::srgb(0.612, 0.482, 0.878),
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn lightness(color: Color) -> f32 {
+        Hsla::from(Srgba::from(color)).lightness
+    }
+
+    #[test]
+    fn shades_get_darker_and_highlights_lighter() {
+        for base in FLOOR_TOPS.iter().chain(&WALL_FACES).chain(&BODY_COLOURS) {
+            let l = lightness(*base);
+            assert!(lightness(darker(*base, 0.2)) < l);
+            assert!(lightness(darker(*base, 0.4)) < lightness(darker(*base, 0.2)));
+            assert!(lightness(outline(*base)) < lightness(darker(*base, 0.4)));
+            assert!(lightness(lighter(*base, 0.5)) > l);
+        }
+    }
+
+    #[test]
+    fn shadows_keep_their_colour() {
+        // Mint shades stay green-blue instead of going grey.
+        let shade = Hsla::from(Srgba::from(darker(FLOOR, 0.4)));
+        assert!(shade.saturation > 0.15, "{shade:?}");
+        assert!((120.0..220.0).contains(&shade.hue), "{shade:?}");
+    }
+
+    #[test]
+    fn hue_takes_the_short_way() {
+        assert!((hue_towards(350.0, 10.0, 0.5) - 0.0).abs() < 1e-3);
+        assert!((hue_towards(10.0, 350.0, 0.5) - 0.0).abs() < 1e-3);
+        assert!((hue_towards(100.0, 200.0, 0.25) - 125.0).abs() < 1e-3);
+    }
+}

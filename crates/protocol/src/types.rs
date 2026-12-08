@@ -127,6 +127,10 @@ pub enum ErrorCode {
     BannedEverywhere,
     /// Only the owner of the Plek or a beheerder may do that.
     NotModerator,
+    /// Nobody inside can open the door.
+    NoAnswer,
+    /// The account was deleted; the server closes the connection.
+    AccountDeleted,
     /// Too many messages in a short time.
     RateLimited,
     /// Something went wrong on the server.

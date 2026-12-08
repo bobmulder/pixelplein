@@ -2,8 +2,9 @@
 //!
 //! - `GET /health` answers `ok`, for monitoring.
 //! - `GET /ws` upgrades to a WebSocket that speaks `pixelplein-protocol`.
-//! - `POST /api/register`, `/api/login` and `/api/logout` handle accounts
-//!   (see [`pixelplein_protocol::auth`] and [`api`]).
+//! - `POST /api/register`, `/api/login`, `/api/logout`, `/api/password`
+//!   and `/api/account/delete` handle accounts (see
+//!   [`pixelplein_protocol::auth`] and [`api`]).
 //! - Every other path serves the browser client from the web folder
 //!   (`dist/` from `trunk build`, or `PIXELPLEIN_WEB_DIR`).
 //!
@@ -19,6 +20,7 @@ pub mod kleurvlak;
 pub mod knopen;
 pub mod limits;
 pub mod moderatie;
+pub mod opruimen;
 pub mod plein;
 pub mod registry;
 pub mod room;
@@ -187,13 +189,17 @@ impl AppState {
 
 /// Builds the HTTP router around the server state.
 pub fn app_with_state(state: AppState) -> Router {
-    use pixelplein_protocol::auth::{LOGIN_PATH, LOGOUT_PATH, REGISTER_PATH};
+    use pixelplein_protocol::auth::{
+        DELETE_ACCOUNT_PATH, LOGIN_PATH, LOGOUT_PATH, PASSWORD_PATH, REGISTER_PATH,
+    };
     Router::new()
         .route("/health", get(health))
         .route("/ws", get(ws))
         .route(REGISTER_PATH, post(api::register))
         .route(LOGIN_PATH, post(api::login))
         .route(LOGOUT_PATH, post(api::logout))
+        .route(PASSWORD_PATH, post(api::change_password))
+        .route(DELETE_ACCOUNT_PATH, post(api::delete_account))
         .with_state(state)
 }
 

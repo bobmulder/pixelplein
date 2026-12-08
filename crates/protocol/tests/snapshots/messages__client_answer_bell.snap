@@ -1,0 +1,5 @@
+---
+source: crates/protocol/tests/messages.rs
+expression: encode(&msg)
+---
+{"t":"answer_bell","user":7,"open":true}

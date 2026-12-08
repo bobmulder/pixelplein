@@ -8,7 +8,10 @@
 //!   floor plans.
 //! - "Plek aanpassen" shows up in your own plek: name, description, the
 //!   door (open, on slot, with a password), how many visitors fit, the
-//!   colours of wall and floor, and who else may build.
+//!   colours of wall and floor, and who else may build. At the bottom you
+//!   throw the plek away (a second click makes sure).
+//! - A locked door offers "Aanbellen": whoever is inside and may build
+//!   there gets a question at the top of the screen and opens, or not.
 //!
 //! Online only: the server keeps the Plekken (see `pixelplein_protocol::rooms`).
 
@@ -21,7 +24,7 @@ use pixelplein_protocol::rooms::{
 };
 use pixelplein_protocol::{
     ClientMsg, DoorMode, ErrorCode, ItemId, LAYOUTS, ROOM_COLOURS, RoomId, RoomInfo, RoomSettings,
-    RoomSummary, RoomTab, ServerMsg,
+    RoomSummary, RoomTab, ServerMsg, UserId,
 };
 
 use crate::net::{Incoming, Outgoing, Session};
@@ -225,6 +228,10 @@ pub struct Plekken {
     pub joining: Option<(RoomId, String)>,
     /// Its door wants a password.
     pub asks_password: bool,
+    /// The plek whose locked door we stand at: we may ring.
+    pub locked: Option<(RoomId, String)>,
+    /// We rang there and wait for an answer.
+    pub ringing: bool,
     pub door_password: String,
     pub map_message: String,
     /// Picking where this deurmat goes: a click on a plek points the mat
@@ -235,6 +242,11 @@ pub struct Plekken {
     pub draft: Draft,
     pub rights_name: String,
     pub settings_message: String,
+    /// "Plek weggooien" was clicked once; the next click throws it away.
+    pub confirm_delete: bool,
+
+    /// Who rings at the door of the plek we are in, oldest first.
+    pub bells: Vec<(UserId, String)>,
 
     pub focus: Option<Field>,
 }
@@ -346,6 +358,12 @@ pub enum PlekButton {
     GiveRights,
     /// Take the rights of the name on this line.
     TakeRights(usize),
+    /// Throw the plek away; asks once more first.
+    Delete,
+    /// Ring the bell at the locked door.
+    Ring,
+    /// Open the door for whoever rang first, or not.
+    AnswerBell(bool),
 }
 
 /// Parts of the panels that come and go.
@@ -359,6 +377,8 @@ enum Part {
     Create,
     CreateForm,
     NewPassword,
+    BellRow,
+    Doorbell,
 }
 
 #[derive(Component)]
@@ -378,6 +398,9 @@ struct MapMessage;
 
 #[derive(Component)]
 struct SettingsMessage;
+
+#[derive(Component)]
+struct DoorbellText;
 
 #[derive(Component)]
 struct RightsRow(usize);
@@ -548,6 +571,7 @@ fn spawn_panels(mut commands: Commands) {
                 ))
                 .with_children(spawn_settings);
         });
+    spawn_doorbell(&mut commands);
 }
 
 fn spawn_map(panel: &mut ChildSpawnerCommands) {
@@ -597,6 +621,9 @@ fn spawn_map(panel: &mut ChildSpawnerCommands) {
                 button(r, "Naar binnen", PlekButton::EnterWithPassword, 120.0);
             });
         });
+    panel
+        .spawn((Part::BellRow, row(6.0)))
+        .with_children(|r| button(r, "Aanbellen", PlekButton::Ring, 120.0));
     panel
         .spawn((Part::Create, column(6.0)))
         .with_children(|part| {
@@ -698,7 +725,51 @@ fn spawn_settings(panel: &mut ChildSpawnerCommands) {
     panel.spawn(row(8.0)).with_children(|r| {
         button(r, "Bewaar", PlekButton::Save, 90.0);
         button(r, "Sluit", PlekButton::CloseSettings, 74.0);
+        button(r, "", PlekButton::Delete, 170.0);
     });
+}
+
+/// The question for who may open: someone rings at the door.
+fn spawn_doorbell(commands: &mut Commands) {
+    commands
+        .spawn(Node {
+            position_type: PositionType::Absolute,
+            left: Val::Px(0.0),
+            right: Val::Px(0.0),
+            top: Val::Px(54.0),
+            justify_content: JustifyContent::Center,
+            ..default()
+        })
+        .with_children(|centre| {
+            centre
+                .spawn((
+                    Part::Doorbell,
+                    Solid,
+                    Node {
+                        display: Display::None,
+                        column_gap: Val::Px(10.0),
+                        align_items: AlignItems::Center,
+                        padding: UiRect::axes(Val::Px(14.0), Val::Px(8.0)),
+                        border_radius: BorderRadius::all(Val::Px(12.0)),
+                        ..default()
+                    },
+                    BackgroundColor(palette::PANEL),
+                ))
+                .with_children(|panel| {
+                    panel.spawn((DoorbellText, text("", 14.0, palette::PANEL_TEXT)));
+                    button(panel, "Doe open", PlekButton::AnswerBell(true), 96.0);
+                    button(panel, "Niet nu", PlekButton::AnswerBell(false), 80.0);
+                });
+        });
+}
+
+/// What the doorbell question says.
+pub fn doorbell_text(bells: &[(UserId, String)]) -> String {
+    match bells {
+        [] => String::new(),
+        [(_, name)] => format!("{name} belt aan."),
+        [(_, name), rest @ ..] => format!("{name} belt aan (en nog {} meer).", rest.len()),
+    }
 }
 
 fn is_member(session: Option<&Session>) -> bool {
@@ -728,6 +799,8 @@ fn go_to(
     }
     plekken.joining = Some((room.id, room.name.clone()));
     plekken.asks_password = false;
+    plekken.locked = None;
+    plekken.ringing = false;
     plekken.door_password.clear();
     plekken.map_message = format!("Op weg naar {}...", room.name);
     outgoing.write(Outgoing(ClientMsg::JoinRoom {
@@ -844,8 +917,12 @@ fn receive(
                 // Arrived: the map has done its job.
                 plekken.map_open = false;
                 plekken.settings_open = false;
+                plekken.confirm_delete = false;
                 plekken.joining = None;
                 plekken.asks_password = false;
+                plekken.locked = None;
+                plekken.ringing = false;
+                plekken.bells.clear();
                 plekken.focus = None;
                 plekken.picking = None;
                 plekken.map_message.clear();
@@ -857,6 +934,30 @@ fn receive(
                     plekken.draft = Draft::of(room);
                 }
             }
+            ServerMsg::RoomDeleted { name, .. } => {
+                plekken.settings_open = false;
+                plekken.confirm_delete = false;
+                plekken.focus = None;
+                plekken.map_message = format!("{name} is weggegooid.");
+                if plekken.map_open && plekken.tab == Tab::Mine {
+                    ask_list(&mut plekken, &mut outgoing);
+                    plekken.map_message = format!("{name} is weggegooid.");
+                }
+            }
+            ServerMsg::Doorbell { user, name } => {
+                if !plekken.bells.iter().any(|(u, _)| u == user) {
+                    plekken.bells.push((*user, name.clone()));
+                }
+            }
+            ServerMsg::DoorbellDone { user } => plekken.bells.retain(|(u, _)| u != user),
+            ServerMsg::BellAnswer { open: false, .. } => {
+                plekken.ringing = false;
+                plekken.map_open = true;
+                plekken.map_message = match &plekken.locked {
+                    Some((_, name)) => format!("Bij {name} werd niet opengedaan."),
+                    None => "Er werd niet opengedaan.".to_owned(),
+                };
+            }
             ServerMsg::Error { code, message } => match code {
                 ErrorCode::PasswordNeeded if plekken.joining.is_some() => {
                     plekken.map_open = true;
@@ -867,10 +968,30 @@ fn receive(
                 ErrorCode::RoomLocked | ErrorCode::RoomFull | ErrorCode::RoomNotFound
                     if plekken.joining.is_some() || plekken.map_open =>
                 {
-                    plekken.joining = None;
+                    let joining = plekken.joining.take();
+                    plekken.locked = joining.filter(|_| *code == ErrorCode::RoomLocked);
+                    plekken.ringing = false;
                     plekken.asks_password = false;
                     plekken.map_open = true;
+                    plekken.map_message = if plekken.locked.is_some() {
+                        format!("{message} Bel aan: wie binnen is en er mag bouwen, kan opendoen.")
+                    } else {
+                        message.clone()
+                    };
+                }
+                ErrorCode::NoAnswer
+                | ErrorCode::Banned
+                | ErrorCode::PasswordNeeded
+                | ErrorCode::BadTarget
+                    if plekken.ringing =>
+                {
+                    plekken.ringing = false;
+                    plekken.map_open = true;
                     plekken.map_message.clone_from(message);
+                }
+                ErrorCode::RoomNotFound | ErrorCode::NoRights if plekken.confirm_delete => {
+                    plekken.confirm_delete = false;
+                    plekken.show_message(message);
                 }
                 ErrorCode::BadSettings
                 | ErrorCode::TooManyRooms
@@ -917,6 +1038,7 @@ fn press_buttons(
             }
             PlekButton::ToggleSettings => {
                 p.settings_open = !p.settings_open && details.info.is_owner;
+                p.confirm_delete = false;
                 p.map_open = false;
                 p.focus = None;
                 p.settings_message.clear();
@@ -931,6 +1053,7 @@ fn press_buttons(
             }
             PlekButton::CloseSettings => {
                 p.settings_open = false;
+                p.confirm_delete = false;
                 p.focus = None;
             }
             PlekButton::Tab(tab) => {
@@ -980,6 +1103,35 @@ fn press_buttons(
             PlekButton::TakeRights(i) => {
                 if let Some(name) = details.rights.get(i) {
                     outgoing.write(Outgoing(ClientMsg::TakeRights { name: name.clone() }));
+                }
+            }
+            PlekButton::Delete => {
+                if p.confirm_delete {
+                    p.settings_message = "Weggooien...".to_owned();
+                    outgoing.write(Outgoing(ClientMsg::DeleteRoom {
+                        room_id: details.info.id,
+                    }));
+                } else {
+                    p.confirm_delete = true;
+                    p.settings_message = "Weggooien kan niet ongedaan worden. Iedereen gaat naar \
+                        Het Plein en het spul gaat terug naar de rugzak van wie het neerzette. \
+                        Klik nog een keer om het zeker te weten."
+                        .to_owned();
+                }
+            }
+            PlekButton::Ring => {
+                if let Some((room_id, name)) = p.locked.clone()
+                    && !p.ringing
+                {
+                    p.ringing = true;
+                    p.map_message = format!("Je belt aan bij {name}...");
+                    outgoing.write(Outgoing(ClientMsg::RingBell { room_id }));
+                }
+            }
+            PlekButton::AnswerBell(open) => {
+                if !p.bells.is_empty() {
+                    let (user, _) = p.bells.remove(0);
+                    outgoing.write(Outgoing(ClientMsg::AnswerBell { user, open }));
                 }
             }
         }
@@ -1050,6 +1202,8 @@ fn show_panels(plekken: Res<Plekken>, details: Res<PlekDetails>, mut nodes: Quer
                 Part::Create => plekken.tab == Tab::Mine,
                 Part::CreateForm => plekken.creating,
                 Part::NewPassword => plekken.draft.door == DoorMode::Password,
+                Part::BellRow => plekken.locked.is_some() && !plekken.ringing,
+                Part::Doorbell => !plekken.bells.is_empty(),
             },
             (None, Some(PlekButton::Row(i)), _) => *i < plekken.rooms.len(),
             (None, _, Some(line)) => line.0 < details.rights.len(),
@@ -1074,6 +1228,7 @@ fn show_texts(
         Query<(&mut Text, &RightsText)>,
         Query<&mut Text, With<PasswordLabel>>,
         Query<&mut Text, With<UsersCount>>,
+        Query<&mut Text, With<DoorbellText>>,
     )>,
 ) {
     if !plekken.is_changed() && !details.is_changed() {
@@ -1088,6 +1243,14 @@ fn show_texts(
                 "Muur: {}",
                 palette::WALL_NAMES[usize::from(draft.wall) % palette::WALL_NAMES.len()]
             )),
+            PlekButton::Delete => Some(
+                if plekken.confirm_delete {
+                    "Ja, gooi weg"
+                } else {
+                    "Plek weggooien"
+                }
+                .to_owned(),
+            ),
             PlekButton::Floor => Some(format!(
                 "Vloer: {}",
                 palette::FLOOR_NAMES[usize::from(draft.floor) % palette::FLOOR_NAMES.len()]
@@ -1126,6 +1289,9 @@ fn show_texts(
     for mut text in &mut texts.p6() {
         text.0 = draft.max_users.to_string();
     }
+    for mut text in &mut texts.p7() {
+        text.0 = doorbell_text(&plekken.bells);
+    }
     for mut text in &mut texts.p5() {
         text.0 = match &plekken.joining {
             Some((_, name)) => format!("Wachtwoord voor {name}"),
@@ -1148,6 +1314,7 @@ fn colour_buttons(
             PlekButton::ToggleMap => (BUTTON, plekken.map_open),
             PlekButton::ToggleSettings => (BUTTON, plekken.settings_open),
             PlekButton::NewPlek => (BUTTON, plekken.creating),
+            PlekButton::Delete => (BUTTON, plekken.confirm_delete),
             _ => (BUTTON, false),
         };
         let colour = if matches!(action, PlekButton::Focus(_)) && active {
@@ -1194,6 +1361,15 @@ mod tests {
             row_text(&summary(DoorMode::Password, None)),
             "Kelderbar | 3/25 | wachtwoord"
         );
+    }
+
+    #[test]
+    fn the_doorbell_says_who_rings() {
+        assert_eq!(doorbell_text(&[]), "");
+        let mira = (UserId(1), "Mira".to_owned());
+        assert_eq!(doorbell_text(std::slice::from_ref(&mira)), "Mira belt aan.");
+        let both = [mira, (UserId(2), "Noor".to_owned())];
+        assert_eq!(doorbell_text(&both), "Mira belt aan (en nog 1 meer).");
     }
 
     #[test]

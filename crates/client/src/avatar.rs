@@ -1,44 +1,36 @@
-//! The avatars: round "marble" figures (design 2.2) with an egg-shaped
-//! body, a round head, two eyes, short arms and a name label. Skin, body
-//! colour, pattern, hat and eyes come from each avatar's
-//! [`Appearance`]. They appear on [`AvatarAppeared`], glide from tile to
-//! tile in [`TICK_SECONDS`] on [`AvatarStepped`] and bob once per step;
-//! gestures (wave, dance, sit) move the whole figure. There is no frame
-//! animation.
+//! The avatars (design 2.2, style "Grote koppen"): block figures with a
+//! big head, drawn by [`crate::figuur`] from each avatar's [`Appearance`].
+//! They appear on [`AvatarAppeared`], glide from tile to tile in
+//! [`TICK_SECONDS`] on [`AvatarStepped`], turn to where they walk and
+//! put one leg in front of the other on the way. Gestures change the
+//! frame: a raised arm to wave, both arms up and a hop to dance, lower to
+//! sit. Figures move in whole pixels, so the pixel grid stays still.
 
+use std::collections::HashMap;
 use std::f32::consts::PI;
 
 use bevy::prelude::*;
-use pixelplein_protocol::{Appearance, Eyes, GestureKind, Hat, Pattern};
+use pixelplein_protocol::{Appearance, GestureKind};
 use pixelplein_world::TilePos;
 
+use crate::figuur::{self, Frame, Outfit};
 use crate::iso::{layer, tile_translation};
 use crate::palette;
 use crate::room::{
     self, AvatarAppeared, AvatarGestured, AvatarGone, AvatarRestyled, AvatarStepped, CurrentRoom,
     TICK_SECONDS,
 };
-use crate::shape::ShapeBuilder;
 
 /// How high the avatar bobs during a step, in pixels.
-const BOB_HEIGHT: f32 = 4.0;
-/// How far the eyes move sideways to look where the avatar walks.
-const LOOK_OFFSET: f32 = 3.0;
-/// Height of the name label's baseline above the avatar's feet.
-pub const LABEL_HEIGHT: f32 = 58.0;
+const BOB_HEIGHT: f32 = 2.0;
 /// Height of the top of the head (with a hat) above the avatar's feet.
-pub const HEAD_TOP: f32 = 53.0;
+pub const HEAD_TOP: f32 = figuur::HAIR_TOP + 8.0;
+/// Height of the name label's baseline above the avatar's feet.
+pub const LABEL_HEIGHT: f32 = HEAD_TOP + 5.0;
 /// How long a wave lasts, in seconds.
 pub const WAVE_SECONDS: f32 = 2.0;
 /// How much lower a sitting avatar is drawn.
 const SIT_DROP: f32 = 8.0;
-
-const BODY_CENTRE: Vec2 = Vec2::new(0.0, 17.0);
-const BODY_RADII: Vec2 = Vec2::new(12.0, 15.0);
-const HEAD_CENTRE: Vec2 = Vec2::new(0.0, 37.0);
-const HEAD_RADIUS: f32 = 10.0;
-const EYE_HEIGHT: f32 = 38.0;
-const SHOULDER: Vec2 = Vec2::new(10.0, 21.0);
 
 /// An avatar on screen, for the avatar with this id in the room.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
@@ -106,21 +98,20 @@ impl AvatarMotion {
 pub struct Pose {
     /// Extra height of the figure (negative is lower).
     pub lift: f32,
-    /// Tilt of the figure, in radians.
-    pub tilt: f32,
-    /// Vertical scale of the figure.
-    pub squash: f32,
-    /// Rotation of the left and right arm around the shoulder; 0 hangs
-    /// straight down, positive turns away from the body.
-    pub arms: [f32; 2],
+    /// The right arm up.
+    pub wave: bool,
+    /// Both arms up.
+    pub arms_up: bool,
+    /// Dancing steps from one foot to the other: -1, 0 or 1.
+    pub step: i8,
 }
 
 impl Pose {
     pub const STANDING: Self = Self {
         lift: 0.0,
-        tilt: 0.0,
-        squash: 1.0,
-        arms: [0.45, 0.45],
+        wave: false,
+        arms_up: false,
+        step: 0,
     };
 
     /// The pose for `kind` after `time` seconds.
@@ -128,25 +119,52 @@ impl Pose {
         match kind {
             None => Self::STANDING,
             Some(GestureKind::Wave) => Self {
-                arms: [0.45, 2.5 + (time * 12.0).sin() * 0.35],
+                wave: true,
                 ..Self::STANDING
             },
             Some(GestureKind::Dance) => {
                 let beat = (time * 7.0).sin();
                 Self {
-                    lift: beat.abs() * 3.0,
-                    tilt: beat * 0.18,
-                    squash: 1.0,
-                    arms: [1.3 + beat * 0.5, 1.3 - beat * 0.5],
+                    lift: (beat.abs() * 3.0).round(),
+                    wave: false,
+                    arms_up: (time * 3.5).sin() > 0.0,
+                    step: if beat > 0.0 { 1 } else { -1 },
                 }
             }
             Some(GestureKind::Sit) => Self {
                 lift: -SIT_DROP,
-                tilt: 0.0,
-                squash: 0.92,
-                arms: [0.9, 0.9],
+                ..Self::STANDING
             },
         }
+    }
+}
+
+/// Which way the avatar looks, from its last step.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Facing {
+    /// Walking away from the viewer.
+    pub back: bool,
+    /// Walking to the right (front) or the left (back).
+    pub mirror: bool,
+}
+
+impl Facing {
+    /// The facing after a step on screen by `delta` (world units, `y` up),
+    /// keeping what a step straight along one screen axis does not say.
+    pub fn after(self, delta: Vec2) -> Self {
+        let back = if delta.y.abs() < 0.5 {
+            self.back
+        } else {
+            delta.y > 0.0
+        };
+        let mirror = if delta.x.abs() < 0.5 {
+            self.mirror
+        } else if back {
+            delta.x < 0.0
+        } else {
+            delta.x > 0.0
+        };
+        Self { back, mirror }
     }
 }
 
@@ -154,16 +172,6 @@ impl Pose {
 /// and the label).
 #[derive(Component)]
 pub struct Figure;
-
-/// One arm; `side` is -1 for the left, 1 for the right.
-#[derive(Component)]
-struct Arm {
-    side: f32,
-}
-
-/// The eyes, which look where the avatar walks.
-#[derive(Component)]
-struct EyePair;
 
 /// The name label above an avatar.
 #[derive(Component)]
@@ -174,6 +182,8 @@ pub struct NameLabel;
 #[derive(Resource)]
 struct AvatarAssets {
     white: Handle<ColorMaterial>,
+    /// Every figure drawn so far, by look and frame.
+    figures: HashMap<(Appearance, Frame), Handle<Mesh>>,
     shadow: Handle<ColorMaterial>,
     shadow_mesh: Handle<Mesh>,
 }
@@ -212,169 +222,6 @@ pub fn body_colour(appearance: &Appearance) -> Color {
     palette::BODY_COLOURS[usize::from(appearance.body) % palette::BODY_COLOURS.len()]
 }
 
-fn skin_colour(appearance: &Appearance) -> Color {
-    palette::SKIN_TONES[usize::from(appearance.skin) % palette::SKIN_TONES.len()]
-}
-
-/// Body, pattern, head and hat in one mesh.
-pub fn figure_shape(appearance: &Appearance) -> ShapeBuilder {
-    let body = body_colour(appearance);
-    let skin = skin_colour(appearance);
-    let mut shape = ShapeBuilder::new();
-    shape.ellipse(BODY_CENTRE, BODY_RADII.x, BODY_RADII.y, body);
-    let shade = palette::darker(body, 0.25);
-    match appearance.pattern {
-        Pattern::Plain => {}
-        Pattern::Stripes => {
-            for dy in [-6.0, 0.0, 6.0] {
-                // Half the body's width at this height, a little inside.
-                let half = BODY_RADII.x * (1.0 - (dy / BODY_RADII.y) * (dy / BODY_RADII.y)).sqrt();
-                shape.ellipse(BODY_CENTRE + Vec2::new(0.0, dy), half - 0.6, 1.4, shade);
-            }
-        }
-        Pattern::Dots => {
-            for (x, y) in [
-                (-5.0, 4.0),
-                (4.0, 7.0),
-                (-2.0, -3.0),
-                (6.0, -4.0),
-                (-6.0, -8.0),
-            ] {
-                shape.ellipse(BODY_CENTRE + Vec2::new(x, y), 2.0, 2.0, shade);
-            }
-        }
-    }
-    shape.ellipse(HEAD_CENTRE, HEAD_RADIUS, HEAD_RADIUS, skin);
-    hat_shape(&mut shape, appearance.hat, body);
-    shape
-}
-
-fn hat_shape(shape: &mut ShapeBuilder, hat: Hat, body: Color) {
-    let top = HEAD_CENTRE.y + HEAD_RADIUS;
-    match hat {
-        Hat::None => {}
-        Hat::Cap => {
-            let colour = palette::darker(body, 0.35);
-            let base = HEAD_CENTRE + Vec2::new(0.0, 3.0);
-            shape.ellipse_part(base, 10.6, 8.5, 0.0, PI, colour);
-            // The peak sticks out to the front right.
-            shape.ellipse(
-                base + Vec2::new(7.0, 0.5),
-                7.5,
-                2.2,
-                palette::darker(colour, 0.2),
-            );
-        }
-        Hat::Beanie => {
-            let colour = palette::lighter(body, 0.35);
-            let base = HEAD_CENTRE + Vec2::new(0.0, 2.0);
-            shape.ellipse_part(base, 10.8, 10.0, 0.0, PI, colour);
-            shape.quad(
-                base + Vec2::new(-11.2, -1.5),
-                base + Vec2::new(11.2, -1.5),
-                base + Vec2::new(11.2, 2.0),
-                base + Vec2::new(-11.2, 2.0),
-                palette::darker(colour, 0.15),
-            );
-            shape.ellipse(Vec2::new(0.0, base.y + 11.0), 3.2, 3.2, palette::ACCENT);
-        }
-        Hat::Crown => {
-            let base = top - 3.0;
-            shape.quad(
-                Vec2::new(-7.0, base),
-                Vec2::new(7.0, base),
-                Vec2::new(7.0, base + 3.5),
-                Vec2::new(-7.0, base + 3.5),
-                palette::GOLD,
-            );
-            for x in [-7.0, -2.0, 3.0] {
-                shape.polygon(
-                    &[
-                        Vec2::new(x, base + 3.5),
-                        Vec2::new(x + 4.0, base + 3.5),
-                        Vec2::new(x + 2.0, base + 8.5),
-                    ],
-                    palette::GOLD,
-                );
-            }
-            shape.ellipse(
-                Vec2::new(0.0, base + 1.8),
-                1.2,
-                1.2,
-                palette::BODY_COLOURS[6],
-            );
-        }
-        Hat::Headphones => {
-            let dark = palette::INK;
-            shape.arc_band(
-                HEAD_CENTRE,
-                Vec2::splat(HEAD_RADIUS + 0.5),
-                Vec2::splat(HEAD_RADIUS + 2.5),
-                0.15,
-                PI - 0.15,
-                dark,
-            );
-            for side in [-1.0, 1.0] {
-                shape.ellipse(
-                    HEAD_CENTRE + Vec2::new(side * (HEAD_RADIUS + 0.5), -1.0),
-                    3.2,
-                    4.6,
-                    palette::darker(body, 0.3),
-                );
-            }
-        }
-    }
-}
-
-/// Both eyes in one mesh, centred on the face.
-pub fn eyes_shape(eyes: Eyes) -> ShapeBuilder {
-    let mut shape = ShapeBuilder::new();
-    for side in [-1.0, 1.0] {
-        let at = Vec2::new(side * 3.5, 0.0);
-        match eyes {
-            Eyes::Dots => {
-                shape.ellipse(at, 1.6, 2.4, palette::INK);
-            }
-            Eyes::Round => {
-                shape.ellipse(at, 2.8, 2.8, Color::WHITE);
-                shape.ellipse(at + Vec2::new(0.4, -0.3), 1.5, 1.5, palette::INK);
-            }
-            Eyes::Sleepy => {
-                shape.quad(
-                    at + Vec2::new(-2.2, -0.6),
-                    at + Vec2::new(2.2, -0.6),
-                    at + Vec2::new(2.2, 0.6),
-                    at + Vec2::new(-2.2, 0.6),
-                    palette::INK,
-                );
-            }
-            Eyes::Happy => {
-                // An upside-down V: two short slanted strokes.
-                for dir in [-1.0, 1.0] {
-                    let outer = at + Vec2::new(dir * 2.2, -1.0);
-                    let peak = at + Vec2::new(0.0, 1.2);
-                    let w = Vec2::new(0.0, 0.9);
-                    shape.quad(
-                        outer - w,
-                        peak - w,
-                        peak + w * 0.2,
-                        outer + w * 0.2,
-                        palette::INK,
-                    );
-                }
-            }
-        }
-    }
-    shape
-}
-
-/// One arm, hanging down from the shoulder (the origin).
-pub fn arm_shape(skin: Color) -> ShapeBuilder {
-    let mut shape = ShapeBuilder::new();
-    shape.ellipse(Vec2::new(0.0, -5.0), 3.3, 6.0, skin);
-    shape
-}
-
 fn load_assets(
     mut commands: Commands,
     meshes: Option<ResMut<Assets<Mesh>>>,
@@ -385,6 +232,7 @@ fn load_assets(
     };
     commands.insert_resource(AvatarAssets {
         white: materials.add(ColorMaterial::from(Color::WHITE)),
+        figures: HashMap::new(),
         shadow: materials.add(ColorMaterial {
             color: palette::SHADOW,
             alpha_mode: bevy::sprite_render::AlphaMode2d::Blend,
@@ -433,6 +281,7 @@ fn spawn_avatars(
                 time: 0.0,
             },
             AvatarMotion::idle(at),
+            Facing::default(),
             Transform::from_translation(at),
             Visibility::default(),
         ));
@@ -449,7 +298,12 @@ fn spawn_avatars(
                 bevy::sprite::Anchor::BOTTOM_CENTER,
                 Transform::from_xyz(0.0, LABEL_HEIGHT, 0.06),
             ));
-            root.spawn((Figure, Transform::default(), Visibility::default()));
+            root.spawn((
+                Figure,
+                FigureFrame(None),
+                Transform::from_xyz(0.0, 0.0, 0.03),
+                Visibility::default(),
+            ));
             if let Some(assets) = &assets {
                 root.spawn((
                     Mesh2d(assets.shadow_mesh.clone()),
@@ -504,65 +358,35 @@ fn gestures(
     }
 }
 
-/// (Re)builds the figure of every avatar whose look is new or changed.
-fn draw_figures(
-    mut commands: Commands,
-    assets: Option<Res<AvatarAssets>>,
-    mut meshes: Option<ResMut<Assets<Mesh>>>,
-    avatars: Query<(&Look, &Children), Changed<Look>>,
-    figures: Query<Entity, With<Figure>>,
-) {
-    let (Some(assets), Some(meshes)) = (assets, meshes.as_mut()) else {
-        return;
-    };
-    for (look, children) in &avatars {
-        let Some(figure) = children.iter().find(|&c| figures.contains(c)) else {
-            continue;
-        };
-        let appearance = look.0;
-        let skin = skin_colour(&appearance);
-        let body = meshes.add(figure_shape(&appearance).build());
-        let eyes = meshes.add(eyes_shape(appearance.eyes).build());
-        let arm = meshes.add(arm_shape(skin).build());
-        let white = assets.white.clone();
-        commands
-            .entity(figure)
-            .despawn_children()
-            .with_children(|parts| {
-                for side in [-1.0, 1.0] {
-                    parts.spawn((
-                        Arm { side },
-                        Mesh2d(arm.clone()),
-                        MeshMaterial2d(white.clone()),
-                        Transform::from_xyz(side * SHOULDER.x, SHOULDER.y, 0.02),
-                    ));
-                }
-                parts.spawn((
-                    Mesh2d(body),
-                    MeshMaterial2d(white.clone()),
-                    Transform::from_xyz(0.0, 0.0, 0.03),
-                ));
-                parts.spawn((
-                    EyePair,
-                    Mesh2d(eyes),
-                    MeshMaterial2d(white),
-                    Transform::from_xyz(0.0, EYE_HEIGHT, 0.05),
-                ));
-            });
+/// The look and frame a figure shows now, so it is only redrawn when one
+/// of them changes.
+#[derive(Component, Debug, Clone, Copy, PartialEq)]
+struct FigureFrame(Option<(Appearance, Frame)>);
+
+/// Redraws a figure when its look changes.
+fn draw_figures(avatars: Query<&Children, Changed<Look>>, mut frames: Query<&mut FigureFrame>) {
+    for children in &avatars {
+        for &child in children {
+            if let Ok(mut frame) = frames.get_mut(child) {
+                frame.0 = None;
+            }
+        }
     }
 }
 
 fn start_steps(
     mut stepped: MessageReader<AvatarStepped>,
-    mut avatars: Query<(&AvatarView, &mut AvatarMotion)>,
+    mut avatars: Query<(&AvatarView, &mut AvatarMotion, &mut Facing)>,
 ) {
     for step in stepped.read() {
-        for (view, mut motion) in &mut avatars {
+        for (view, mut motion, mut facing) in &mut avatars {
             if view.id == step.id {
                 let from = motion.translation();
+                let to = standing_translation(step.to, step.z);
+                *facing = facing.after((to - from).truncate());
                 *motion = AvatarMotion {
                     from,
-                    to: standing_translation(step.to, step.z),
+                    to,
                     progress: 0.0,
                 };
             }
@@ -577,6 +401,8 @@ type Avatars<'w, 's> = Query<
         &'static mut AvatarMotion,
         &'static mut Gesture,
         &'static mut Transform,
+        &'static Facing,
+        &'static Look,
         &'static Children,
     ),
     Without<Figure>,
@@ -584,25 +410,44 @@ type Avatars<'w, 's> = Query<
 type Figures<'w, 's> = Query<
     'w,
     's,
-    (&'static mut Transform, &'static Children),
     (
-        With<Figure>,
-        Without<AvatarMotion>,
-        Without<Arm>,
-        Without<EyePair>,
+        Entity,
+        &'static mut Transform,
+        &'static mut FigureFrame,
+        Option<&'static Mesh2d>,
     ),
->;
-type Parts<'w, 's> = Query<
-    'w,
-    's,
-    (&'static mut Transform, Option<&'static Arm>, Has<EyePair>),
-    (Without<Figure>, Without<AvatarMotion>),
+    (With<Figure>, Without<AvatarMotion>),
 >;
 
-fn animate(time: Res<Time>, mut avatars: Avatars, mut figures: Figures, mut parts: Parts) {
+/// The frame of a figure facing `facing`, `progress` into a step, posed
+/// as `pose`.
+pub fn frame_for(facing: Facing, walking: bool, progress: f32, pose: &Pose) -> Frame {
+    let step = if walking {
+        if progress < 0.5 { 1 } else { -1 }
+    } else {
+        pose.step
+    };
+    Frame {
+        back: facing.back,
+        mirror: facing.mirror,
+        step,
+        wave: pose.wave,
+        arms_up: pose.arms_up,
+    }
+}
+
+fn animate(
+    mut commands: Commands,
+    time: Res<Time>,
+    assets: Option<ResMut<AvatarAssets>>,
+    mut meshes: Option<ResMut<Assets<Mesh>>>,
+    mut avatars: Avatars,
+    mut figures: Figures,
+) {
     let dt = time.delta_secs();
     let advance = dt / TICK_SECONDS;
-    for (mut motion, mut gesture, mut transform, children) in &mut avatars {
+    let mut assets = assets;
+    for (mut motion, mut gesture, mut transform, facing, look, children) in &mut avatars {
         if motion.progress < 1.0 {
             motion.progress = (motion.progress + advance).min(1.0);
         }
@@ -610,32 +455,36 @@ fn animate(time: Res<Time>, mut avatars: Avatars, mut figures: Figures, mut part
         if gesture.kind == Some(GestureKind::Wave) && gesture.time >= WAVE_SECONDS {
             gesture.kind = None;
         }
-        transform.translation = motion.translation();
-        let dx = motion.to.x - motion.from.x;
-        let look = if dx.abs() < 0.5 { 0.0 } else { dx.signum() };
+        // Whole pixels only, so the pixel grid does not shimmer while
+        // walking.
+        let at = motion.translation();
+        transform.translation = Vec3::new(at.x.round(), at.y.round(), at.z);
         let pose = Pose::of(gesture.kind, gesture.time);
+        let walking = motion.progress < 1.0 && motion.from != motion.to;
+        let frame = frame_for(*facing, walking, motion.progress, &pose);
         for &child in children {
-            let Ok((mut figure, figure_parts)) = figures.get_mut(child) else {
+            let Ok((entity, mut figure, mut shown, mesh)) = figures.get_mut(child) else {
                 continue;
             };
-            figure.translation.y = motion.bob() + pose.lift;
-            figure.rotation = Quat::from_rotation_z(pose.tilt);
-            figure.scale.y = pose.squash;
-            for &part in figure_parts {
-                let Ok((mut part_transform, arm, is_eyes)) = parts.get_mut(part) else {
-                    continue;
-                };
-                if let Some(arm) = arm {
-                    let angle = if arm.side < 0.0 {
-                        pose.arms[0]
-                    } else {
-                        pose.arms[1]
-                    };
-                    part_transform.rotation = Quat::from_rotation_z(arm.side * angle);
-                } else if is_eyes {
-                    part_transform.translation.x = look * LOOK_OFFSET;
-                }
+            figure.translation.y = (motion.bob() + pose.lift).round();
+            let key = (look.0, frame);
+            if shown.0 == Some(key) && mesh.is_some() {
+                continue;
             }
+            let (Some(assets), Some(meshes)) = (assets.as_mut(), meshes.as_mut()) else {
+                continue;
+            };
+            let handle = assets
+                .figures
+                .entry(key)
+                .or_insert_with(|| {
+                    meshes.add(figuur::figure_shape(&Outfit::of(&look.0), frame).build())
+                })
+                .clone();
+            commands
+                .entity(entity)
+                .insert((Mesh2d(handle), MeshMaterial2d(assets.white.clone())));
+            shown.0 = Some(key);
         }
     }
 }
@@ -664,24 +513,49 @@ mod tests {
     }
 
     #[test]
-    fn every_look_draws() {
-        let plain = figure_shape(&Appearance::default()).triangle_count();
-        assert!(plain > 0);
-        for hat in Hat::ALL {
-            for pattern in Pattern::ALL {
-                let look = Appearance {
-                    hat,
-                    pattern,
-                    ..Appearance::default()
-                };
-                let count = figure_shape(&look).triangle_count();
-                let plainer = hat == Hat::None && pattern == Pattern::Plain;
-                assert_eq!(count == plain, plainer, "{hat:?} {pattern:?}");
+    fn figures_turn_to_where_they_walk() {
+        let start = Facing::default();
+        // Down and to the left on screen: the front view as drawn.
+        assert_eq!(
+            start.after(Vec2::new(-32.0, -16.0)),
+            Facing {
+                back: false,
+                mirror: false
             }
-        }
-        for eyes in Eyes::ALL {
-            assert!(eyes_shape(eyes).triangle_count() >= 2, "{eyes:?}");
-        }
+        );
+        assert_eq!(
+            start.after(Vec2::new(32.0, -16.0)),
+            Facing {
+                back: false,
+                mirror: true
+            }
+        );
+        assert_eq!(
+            start.after(Vec2::new(32.0, 16.0)),
+            Facing {
+                back: true,
+                mirror: false
+            }
+        );
+        assert_eq!(
+            start.after(Vec2::new(-32.0, 16.0)),
+            Facing {
+                back: true,
+                mirror: true
+            }
+        );
+        // A step straight up keeps looking the same way sideways.
+        let right = start.after(Vec2::new(32.0, -16.0));
+        assert!(right.after(Vec2::new(0.0, 32.0)).back);
+    }
+
+    #[test]
+    fn walking_alternates_the_legs() {
+        let pose = Pose::STANDING;
+        let a = frame_for(Facing::default(), true, 0.2, &pose);
+        let b = frame_for(Facing::default(), true, 0.7, &pose);
+        assert_ne!(a.step, b.step);
+        assert_eq!(frame_for(Facing::default(), false, 1.0, &pose).step, 0);
     }
 
     #[test]
@@ -699,14 +573,11 @@ mod tests {
     #[test]
     fn poses_for_gestures() {
         assert_eq!(Pose::of(None, 3.0), Pose::STANDING);
-        // Waving lifts the right arm above the shoulder.
-        assert!(Pose::of(Some(GestureKind::Wave), 0.3).arms[1] > PI / 2.0);
-        assert_eq!(Pose::of(Some(GestureKind::Wave), 0.3).arms[0], 0.45);
-        // Sitting is lower, dancing sways.
+        assert!(Pose::of(Some(GestureKind::Wave), 0.3).wave);
         assert!(Pose::of(Some(GestureKind::Sit), 1.0).lift < 0.0);
-        let sway: Vec<f32> = (0..20)
-            .map(|i| Pose::of(Some(GestureKind::Dance), i as f32 * 0.1).tilt)
+        let steps: Vec<i8> = (0..20)
+            .map(|i| Pose::of(Some(GestureKind::Dance), i as f32 * 0.1).step)
             .collect();
-        assert!(sway.iter().any(|t| *t > 0.1) && sway.iter().any(|t| *t < -0.1));
+        assert!(steps.contains(&1) && steps.contains(&-1));
     }
 }

@@ -1,6 +1,7 @@
 //! One task per WebSocket connection: reads [`ClientMsg`]s, checks them and
 //! passes them on to the Plek the player is in.
 
+mod deur;
 mod moderatie;
 
 use std::collections::HashSet;
@@ -44,6 +45,7 @@ pub async fn run(mut socket: WebSocket, state: AppState) {
             frame = socket.recv() => Event::Frame(frame),
             msg = recv_from_room(&mut session.room) => Event::Room(msg),
             msg = recv_direct(&mut session.direct) => Event::Direct(msg),
+            msg = recv_bell(&mut session.ringing) => Event::Bell(msg),
             () = tokio::time::sleep_until(hello_deadline), if waiting_for_hello => {
                 Event::HelloTimeout
             }
@@ -84,6 +86,8 @@ pub async fn run(mut socket: WebSocket, state: AppState) {
                 session.direct = None;
                 Reply::none()
             }
+            Event::Bell(Some(msg)) => session.bell_answered(msg).await,
+            Event::Bell(None) => session.bell_gone(),
             Event::Room(Some(RoomEvent::MoveTo { room, arrive })) => {
                 session.move_to(room, arrive).await
             }
@@ -120,6 +124,7 @@ pub async fn run(mut socket: WebSocket, state: AppState) {
             break;
         }
     }
+    session.stop_ringing().await;
     session.leave_room().await;
     session.go_offline().await;
 }
@@ -129,11 +134,19 @@ enum Event {
     Frame(Option<Result<Message, axum::Error>>),
     Room(Option<RoomEvent>),
     Direct(Option<ServerMsg>),
+    Bell(Option<ServerMsg>),
 }
 
 async fn recv_direct(direct: &mut Option<mpsc::Receiver<ServerMsg>>) -> Option<ServerMsg> {
     match direct {
         Some(direct) => direct.recv().await,
+        None => std::future::pending().await,
+    }
+}
+
+async fn recv_bell(ringing: &mut Option<deur::Ringing>) -> Option<ServerMsg> {
+    match ringing {
+        Some(ringing) => ringing.answers.recv().await,
         None => std::future::pending().await,
     }
 }
@@ -171,12 +184,12 @@ impl Reply {
     }
 
     /// Passes a message on, and closes the connection after it if it says
-    /// a beheerder banned the player.
+    /// a beheerder banned the player or the account is gone.
     fn send_or_close(msg: ServerMsg) -> Self {
         let close = matches!(
             msg,
             ServerMsg::Error {
-                code: ErrorCode::BannedEverywhere,
+                code: ErrorCode::BannedEverywhere | ErrorCode::AccountDeleted,
                 ..
             }
         );
@@ -193,6 +206,8 @@ struct Session {
     room: Option<InRoom>,
     /// Messages from other sessions, for players with an account.
     direct: Option<mpsc::Receiver<ServerMsg>>,
+    /// The door we rang at, while we wait for it to open.
+    ringing: Option<deur::Ringing>,
     /// Our Buren, to tell them when we come, go or move.
     buren: HashSet<UserId>,
     chat_limit: RateLimit,
@@ -226,6 +241,7 @@ impl Session {
             user: None,
             room: None,
             direct: None,
+            ringing: None,
             buren: HashSet::new(),
             chat_limit: RateLimit::chat(),
             walk_limit: RateLimit::walk(),
@@ -250,7 +266,11 @@ impl Session {
                 ErrorCode::NotLoggedIn,
                 "Stuur eerst een hello-bericht.".to_owned(),
             ),
-            ClientMsg::JoinRoom { room_id, password } => self.join_room(room_id, password).await,
+            ClientMsg::JoinRoom { room_id, password } => {
+                // Going somewhere else: stop waiting at a door.
+                self.stop_ringing().await;
+                self.join_room(room_id, password).await
+            }
             ClientMsg::LeaveRoom => {
                 self.leave_room().await;
                 self.set_place(None);
@@ -291,6 +311,9 @@ impl Session {
             ClientMsg::UpdateRoom { settings } => self.update_room(settings).await,
             ClientMsg::GiveRights { name } => self.set_rights(&name, true).await,
             ClientMsg::TakeRights { name } => self.set_rights(&name, false).await,
+            ClientMsg::DeleteRoom { room_id } => self.delete_room(room_id).await,
+            ClientMsg::RingBell { room_id } => self.ring_bell(room_id).await,
+            ClientMsg::AnswerBell { user, open } => self.answer_bell(user, open).await,
             ClientMsg::UseItem { id } => {
                 if self.room.is_none() {
                     return not_in_room();

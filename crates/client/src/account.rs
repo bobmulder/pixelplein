@@ -2,6 +2,9 @@
 //! right opens a small form: log in with a name and password, or make a new
 //! account. Without one you keep playing as a guest.
 //!
+//! Logged in, the same button ("Account") offers logging out, a new
+//! password (the old one is asked again) and deleting the account for good.
+//!
 //! The form talks to the server's account endpoints over HTTP
 //! ([`pixelplein_protocol::auth`]). On success the token is saved (in the
 //! browser) and the connection starts again, so the next hello carries it.
@@ -12,8 +15,9 @@ use bevy::input::ButtonState;
 use bevy::input::keyboard::{Key, KeyboardInput};
 use bevy::prelude::*;
 use pixelplein_protocol::auth::{
-    AuthError, AuthErrorCode, Credentials, LOGIN_PATH, LOGOUT_PATH, LoggedIn, Logout,
-    MAX_NAME_CHARS, MAX_PASSWORD_CHARS, REGISTER_PATH, valid_name, valid_password,
+    AuthError, AuthErrorCode, ChangePassword, Credentials, DELETE_ACCOUNT_PATH, DeleteAccount,
+    LOGIN_PATH, LOGOUT_PATH, LoggedIn, Logout, MAX_NAME_CHARS, MAX_PASSWORD_CHARS, PASSWORD_PATH,
+    REGISTER_PATH, valid_name, valid_password,
 };
 
 use crate::net::{NetConfig, Reconnect, Session};
@@ -26,7 +30,22 @@ use crate::ui_hit::{ButtonClicked, ClickButton, PointerOnUi, Solid, UiHitPlugin}
 pub enum Field {
     #[default]
     Name,
+    /// The password: to log in, or the current one of an account.
     Password,
+    /// A new password for an account.
+    NewPassword,
+}
+
+/// What a logged-in player is doing in the form.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Mode {
+    /// The buttons: log out, new password, delete.
+    #[default]
+    Menu,
+    /// Choosing a new password.
+    Password,
+    /// About to delete the account.
+    Delete,
 }
 
 /// The login form.
@@ -35,7 +54,9 @@ pub struct AccountForm {
     pub open: bool,
     pub name: String,
     pub password: String,
+    pub new_password: String,
     pub focus: Field,
+    pub mode: Mode,
     /// Waiting for the server.
     pub busy: bool,
     /// A line under the fields: what went wrong, or a hint.
@@ -56,14 +77,17 @@ impl AccountForm {
         let (field, max) = match self.focus {
             Field::Name => (&mut self.name, MAX_NAME_CHARS),
             Field::Password => (&mut self.password, MAX_PASSWORD_CHARS),
+            Field::NewPassword => (&mut self.new_password, MAX_PASSWORD_CHARS),
         };
         match key {
             Key::Enter => return FormKey::Submit,
             Key::Escape => return FormKey::Close,
             Key::Tab => {
-                self.focus = match self.focus {
-                    Field::Name => Field::Password,
-                    Field::Password => Field::Name,
+                self.focus = match (self.mode, self.focus) {
+                    (Mode::Menu, Field::Name) => Field::Password,
+                    (Mode::Menu, _) => Field::Name,
+                    (Mode::Password, Field::Password) => Field::NewPassword,
+                    (_, _) => Field::Password,
                 };
             }
             Key::Backspace => {
@@ -99,6 +123,45 @@ impl AccountForm {
             password: self.password.clone(),
         })
     }
+
+    /// Checks the fields for a new password; the reason if wrong.
+    pub fn check_new_password(&self, token: &str) -> Result<ChangePassword, String> {
+        if self.password.is_empty() {
+            return Err("Typ eerst je huidige wachtwoord.".to_owned());
+        }
+        if !valid_password(&self.new_password) {
+            return Err(AuthError::new(AuthErrorCode::BadPassword).message);
+        }
+        if self.new_password == self.password {
+            return Err("Het nieuwe wachtwoord is hetzelfde als het oude.".to_owned());
+        }
+        Ok(ChangePassword {
+            token: token.to_owned(),
+            old_password: self.password.clone(),
+            new_password: self.new_password.clone(),
+        })
+    }
+
+    /// Switches what a logged-in player is doing, with empty fields.
+    pub fn switch(&mut self, mode: Mode) {
+        self.mode = mode;
+        self.password.clear();
+        self.new_password.clear();
+        self.focus = match mode {
+            Mode::Menu => Field::Name,
+            Mode::Password | Mode::Delete => Field::Password,
+        };
+        self.message = match mode {
+            Mode::Menu => String::new(),
+            Mode::Password => {
+                "Andere apparaten waar je bent ingelogd, worden uitgelogd.".to_owned()
+            }
+            Mode::Delete => "Je account gaat voor altijd weg, met je plekken, je spul, je \
+                Knopen, je Buren en je berichten. Spul van anderen in je plekken gaat terug naar \
+                hun rugzak. Dit kan niet ongedaan worden."
+                .to_owned(),
+        };
+    }
 }
 
 /// The HTTP address of the server behind a WebSocket address:
@@ -119,7 +182,20 @@ pub fn http_base(ws_url: &str) -> Option<String> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AuthOutcome {
     LoggedIn { session: LoggedIn, new: bool },
+    PasswordChanged,
+    AccountDeleted,
     Refused(String),
+}
+
+/// What was asked of the server, to read its answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Request {
+    /// Log in, or register (`new`).
+    LogIn {
+        new: bool,
+    },
+    Password,
+    Delete,
 }
 
 /// Where HTTP answers wait for the next frame.
@@ -142,11 +218,16 @@ impl AuthInbox {
 }
 
 /// Turns an HTTP answer into an outcome.
-pub fn outcome(status: u16, body: &[u8], new: bool) -> AuthOutcome {
-    if status == 200
-        && let Ok(session) = serde_json::from_slice::<LoggedIn>(body)
-    {
-        return AuthOutcome::LoggedIn { session, new };
+pub fn outcome(status: u16, body: &[u8], request: Request) -> AuthOutcome {
+    match (request, status) {
+        (Request::LogIn { new }, 200) => {
+            if let Ok(session) = serde_json::from_slice::<LoggedIn>(body) {
+                return AuthOutcome::LoggedIn { session, new };
+            }
+        }
+        (Request::Password, 204) => return AuthOutcome::PasswordChanged,
+        (Request::Delete, 204) => return AuthOutcome::AccountDeleted,
+        _ => {}
     }
     match serde_json::from_slice::<AuthError>(body) {
         Ok(err) => AuthOutcome::Refused(err.message),
@@ -154,7 +235,7 @@ pub fn outcome(status: u16, body: &[u8], new: bool) -> AuthOutcome {
     }
 }
 
-fn post(url: String, body: Vec<u8>, inbox: AuthInbox, new: bool) {
+fn post(url: String, body: Vec<u8>, inbox: AuthInbox, kind: Request) {
     let mut request = ehttp::Request::post(url, body);
     // `post` says plain text; the server wants JSON.
     request.headers = ehttp::Headers::new(&[
@@ -163,7 +244,7 @@ fn post(url: String, body: Vec<u8>, inbox: AuthInbox, new: bool) {
     ]);
     ehttp::fetch(request, move |result| {
         let outcome = match result {
-            Ok(response) => outcome(response.status, &response.bytes, new),
+            Ok(response) => outcome(response.status, &response.bytes, kind),
             Err(err) => AuthOutcome::Refused(format!("Geen verbinding met de server ({err}).")),
         };
         inbox.push(outcome);
@@ -179,6 +260,10 @@ pub enum AccountButton {
     Register,
     LogOut,
     Close,
+    /// Switch to another [`Mode`].
+    Show(Mode),
+    SavePassword,
+    DeleteAccount,
 }
 
 #[derive(Component)]
@@ -189,6 +274,10 @@ struct GuestPart;
 
 #[derive(Component)]
 struct MemberPart;
+
+/// A part of the member form that shows in one [`Mode`].
+#[derive(Component)]
+struct ModePart(Mode);
 
 #[derive(Component)]
 struct FieldText(Field);
@@ -261,6 +350,42 @@ fn text(label: &str, size: f32, color: Color) -> impl Bundle {
     )
 }
 
+fn hrow(gap: f32) -> Node {
+    Node {
+        column_gap: Val::Px(gap),
+        ..default()
+    }
+}
+
+fn column(gap: f32) -> Node {
+    Node {
+        flex_direction: FlexDirection::Column,
+        row_gap: Val::Px(gap),
+        ..default()
+    }
+}
+
+/// A label with a text field under it.
+fn labelled_field(parent: &mut ChildSpawnerCommands, label: &str, field: Field) {
+    parent.spawn(text(label, 13.0, palette::PANEL_HINT));
+    parent
+        .spawn((
+            ClickButton,
+            AccountButton::Focus(field),
+            Node {
+                height: Val::Px(30.0),
+                padding: UiRect::horizontal(Val::Px(10.0)),
+                align_items: AlignItems::Center,
+                border_radius: BorderRadius::all(Val::Px(8.0)),
+                ..default()
+            },
+            BackgroundColor(FIELD),
+        ))
+        .with_children(|f| {
+            f.spawn((FieldText(field), text("", 15.0, palette::PANEL_TEXT)));
+        });
+}
+
 fn spawn_form(mut commands: Commands) {
     // The button, left of the plek switch in the top right corner.
     commands
@@ -318,26 +443,7 @@ fn spawn_form(mut commands: Commands) {
                         for (label, field) in
                             [("Naam", Field::Name), ("Wachtwoord", Field::Password)]
                         {
-                            guest.spawn(text(label, 13.0, palette::PANEL_HINT));
-                            guest
-                                .spawn((
-                                    ClickButton,
-                                    AccountButton::Focus(field),
-                                    Node {
-                                        height: Val::Px(30.0),
-                                        padding: UiRect::horizontal(Val::Px(10.0)),
-                                        align_items: AlignItems::Center,
-                                        border_radius: BorderRadius::all(Val::Px(8.0)),
-                                        ..default()
-                                    },
-                                    BackgroundColor(FIELD),
-                                ))
-                                .with_children(|f| {
-                                    f.spawn((
-                                        FieldText(field),
-                                        text("", 15.0, palette::PANEL_TEXT),
-                                    ));
-                                });
+                            labelled_field(guest, label, field);
                         }
                         guest
                             .spawn(Node {
@@ -368,13 +474,61 @@ fn spawn_form(mut commands: Commands) {
                     .with_children(|member| {
                         member.spawn((MemberText, text("", 14.0, palette::PANEL_TEXT)));
                         member
-                            .spawn(Node {
-                                column_gap: Val::Px(8.0),
-                                ..default()
-                            })
-                            .with_children(|buttons| {
-                                buttons.spawn(button("Uitloggen", AccountButton::LogOut, 100.0));
-                                buttons.spawn(button("Sluit", AccountButton::Close, 56.0));
+                            .spawn((ModePart(Mode::Menu), column(8.0)))
+                            .with_children(|menu| {
+                                menu.spawn(hrow(8.0)).with_children(|buttons| {
+                                    buttons.spawn(button(
+                                        "Uitloggen",
+                                        AccountButton::LogOut,
+                                        100.0,
+                                    ));
+                                    buttons.spawn(button("Sluit", AccountButton::Close, 56.0));
+                                });
+                                menu.spawn(button(
+                                    "Wachtwoord wijzigen",
+                                    AccountButton::Show(Mode::Password),
+                                    180.0,
+                                ));
+                                menu.spawn(button(
+                                    "Account verwijderen",
+                                    AccountButton::Show(Mode::Delete),
+                                    180.0,
+                                ));
+                            });
+                        member
+                            .spawn((ModePart(Mode::Password), column(8.0)))
+                            .with_children(|part| {
+                                labelled_field(part, "Huidig wachtwoord", Field::Password);
+                                labelled_field(part, "Nieuw wachtwoord", Field::NewPassword);
+                                part.spawn(hrow(8.0)).with_children(|buttons| {
+                                    buttons.spawn(button(
+                                        "Bewaar",
+                                        AccountButton::SavePassword,
+                                        90.0,
+                                    ));
+                                    buttons.spawn(button(
+                                        "Terug",
+                                        AccountButton::Show(Mode::Menu),
+                                        70.0,
+                                    ));
+                                });
+                            });
+                        member
+                            .spawn((ModePart(Mode::Delete), column(8.0)))
+                            .with_children(|part| {
+                                labelled_field(part, "Je wachtwoord", Field::Password);
+                                part.spawn(hrow(8.0)).with_children(|buttons| {
+                                    buttons.spawn(button(
+                                        "Verwijder account",
+                                        AccountButton::DeleteAccount,
+                                        170.0,
+                                    ));
+                                    buttons.spawn(button(
+                                        "Terug",
+                                        AccountButton::Show(Mode::Menu),
+                                        70.0,
+                                    ));
+                                });
                             });
                     });
                 panel.spawn((
@@ -389,6 +543,69 @@ fn spawn_form(mut commands: Commands) {
         });
 }
 
+/// Sends `body` to `path` on the server, saying "Even geduld" meanwhile.
+fn send(
+    form: &mut AccountForm,
+    config: &NetConfig,
+    inbox: &AuthInbox,
+    path: &str,
+    body: Result<Vec<u8>, serde_json::Error>,
+    request: Request,
+) {
+    let (Some(base), Ok(body)) = (http_base(&config.url), body) else {
+        form.message = "Dit spel heeft geen serveradres.".to_owned();
+        return;
+    };
+    form.busy = true;
+    form.message = "Even geduld...".to_owned();
+    post(format!("{base}{path}"), body, inbox.clone(), request);
+}
+
+/// Asks for a new password.
+fn save_password(form: &mut AccountForm, config: &NetConfig, inbox: &AuthInbox) {
+    if form.busy {
+        return;
+    }
+    let Some(token) = config.token.clone() else {
+        form.message = AuthError::new(AuthErrorCode::NotLoggedIn).message;
+        return;
+    };
+    match form.check_new_password(&token) {
+        Ok(change) => {
+            let body = serde_json::to_vec(&change);
+            send(form, config, inbox, PASSWORD_PATH, body, Request::Password);
+        }
+        Err(reason) => form.message = reason,
+    }
+}
+
+/// Deletes the account, with the password typed.
+fn delete_account(form: &mut AccountForm, config: &NetConfig, inbox: &AuthInbox) {
+    if form.busy {
+        return;
+    }
+    let Some(token) = config.token.clone() else {
+        form.message = AuthError::new(AuthErrorCode::NotLoggedIn).message;
+        return;
+    };
+    if form.password.is_empty() {
+        form.message = "Typ eerst je wachtwoord.".to_owned();
+        return;
+    }
+    let body = serde_json::to_vec(&DeleteAccount {
+        token,
+        password: form.password.clone(),
+    });
+    send(
+        form,
+        config,
+        inbox,
+        DELETE_ACCOUNT_PATH,
+        body,
+        Request::Delete,
+    );
+}
+
 /// Sends the form to `path`; `new` for a new account.
 fn submit(form: &mut AccountForm, config: &NetConfig, inbox: &AuthInbox, path: &str, new: bool) {
     if form.busy {
@@ -401,13 +618,8 @@ fn submit(form: &mut AccountForm, config: &NetConfig, inbox: &AuthInbox, path: &
             return;
         }
     };
-    let (Some(base), Ok(body)) = (http_base(&config.url), serde_json::to_vec(&credentials)) else {
-        form.message = "Dit spel heeft geen serveradres.".to_owned();
-        return;
-    };
-    form.busy = true;
-    form.message = "Even geduld...".to_owned();
-    post(format!("{base}{path}"), body, inbox.clone(), new);
+    let body = serde_json::to_vec(&credentials);
+    send(form, config, inbox, path, body, Request::LogIn { new });
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -432,8 +644,7 @@ fn press_buttons(
         match action {
             AccountButton::Toggle => {
                 form.open = !form.open;
-                form.message.clear();
-                form.password.clear();
+                form.switch(Mode::Menu);
                 if form.name.is_empty()
                     && let Some(user) = session.as_ref().and_then(|s| s.user.as_ref())
                     && user.guest
@@ -445,6 +656,9 @@ fn press_buttons(
             AccountButton::LogIn => submit(&mut form, &config, &inbox, LOGIN_PATH, false),
             AccountButton::Register => submit(&mut form, &config, &inbox, REGISTER_PATH, true),
             AccountButton::Close => form.open = false,
+            AccountButton::Show(mode) => form.switch(*mode),
+            AccountButton::SavePassword => save_password(&mut form, &config, &inbox),
+            AccountButton::DeleteAccount => delete_account(&mut form, &config, &inbox),
             AccountButton::LogOut => {
                 if let (Some(token), Some(base)) = (config.token.take(), http_base(&config.url))
                     && let Ok(body) = serde_json::to_vec(&Logout { token })
@@ -454,7 +668,7 @@ fn press_buttons(
                         format!("{base}{LOGOUT_PATH}"),
                         body,
                         AuthInbox::default(),
-                        false,
+                        Request::LogIn { new: false },
                     );
                 }
                 crate::storage::save_token(None);
@@ -478,7 +692,7 @@ fn type_in_form(
         .as_ref()
         .and_then(|s| s.user.as_ref())
         .is_none_or(|u| u.guest);
-    let typing = form.open && guest;
+    let typing = form.open && (guest || form.mode != Mode::Menu);
     if taken.account != typing {
         taken.account = typing;
     }
@@ -492,7 +706,12 @@ fn type_in_form(
         match form.key(&key.logical_key, key.text.as_deref()) {
             FormKey::Submit => {
                 if let Some(config) = config.as_ref() {
-                    submit(&mut form, config, &inbox, LOGIN_PATH, false);
+                    match (guest, form.mode) {
+                        (true, _) => submit(&mut form, config, &inbox, LOGIN_PATH, false),
+                        (false, Mode::Password) => save_password(&mut form, config, &inbox),
+                        // Deleting takes a click on purpose.
+                        (false, _) => {}
+                    }
                 }
             }
             FormKey::Close => form.open = false,
@@ -507,6 +726,7 @@ fn receive_answers(
     config: Option<ResMut<NetConfig>>,
     session: Option<ResMut<Session>>,
     mut reconnect: MessageWriter<Reconnect>,
+    mut status: ResMut<StatusLine>,
 ) {
     let (Some(mut config), Some(mut session)) = (config, session) else {
         return;
@@ -526,6 +746,20 @@ fn receive_answers(
                 form.message.clear();
                 reconnect.write(Reconnect);
             }
+            AuthOutcome::PasswordChanged => {
+                form.switch(Mode::Menu);
+                form.message =
+                    "Je wachtwoord is gewijzigd. Andere apparaten zijn uitgelogd.".to_owned();
+            }
+            AuthOutcome::AccountDeleted => {
+                crate::storage::save_token(None);
+                config.token = None;
+                form.switch(Mode::Menu);
+                form.open = false;
+                form.name.clear();
+                status.0 = "Je account is verwijderd. Je speelt nu als gast.".to_owned();
+                reconnect.write(Reconnect);
+            }
             AuthOutcome::Refused(reason) => {
                 form.message = reason;
             }
@@ -541,6 +775,7 @@ fn show_form(
         Query<&mut Node, With<FormPanel>>,
         Query<&mut Node, With<GuestPart>>,
         Query<&mut Node, With<MemberPart>>,
+        Query<(&mut Node, &ModePart)>,
     )>,
     mut texts: ParamSet<(
         Query<(&mut Text, &FieldText)>,
@@ -565,11 +800,17 @@ fn show_form(
     for mut node in &mut nodes.p2() {
         node.display = show(member);
     }
+    for (mut node, part) in &mut nodes.p3() {
+        node.display = show(part.0 == form.mode);
+    }
     for (mut text, field) in &mut texts.p0() {
         let cursor = if form.focus == field.0 { "|" } else { "" };
         text.0 = match field.0 {
             Field::Name => format!("{}{cursor}", form.name),
             Field::Password => format!("{}{cursor}", "*".repeat(form.password.chars().count())),
+            Field::NewPassword => {
+                format!("{}{cursor}", "*".repeat(form.new_password.chars().count()))
+            }
         };
     }
     for mut text in &mut texts.p1() {
@@ -635,6 +876,36 @@ mod tests {
     }
 
     #[test]
+    fn a_new_password_is_checked_before_it_goes() {
+        let mut form = AccountForm::default();
+        form.switch(Mode::Password);
+        assert_eq!(form.focus, Field::Password);
+        for c in "geheimpje".chars() {
+            let s = c.to_string();
+            form.key(&Key::Character(s.as_str().into()), Some(&s));
+        }
+        form.key(&Key::Tab, None);
+        assert_eq!(form.focus, Field::NewPassword);
+        assert!(form.check_new_password("abc").is_err(), "too short");
+        for c in "nieuwwachtwoord".chars() {
+            let s = c.to_string();
+            form.key(&Key::Character(s.as_str().into()), Some(&s));
+        }
+        let change = form.check_new_password("abc").expect("valid");
+        assert_eq!(change.old_password, "geheimpje");
+        assert_eq!(change.new_password, "nieuwwachtwoord");
+        form.new_password = "geheimpje".to_owned();
+        assert!(
+            form.check_new_password("abc").is_err(),
+            "the same as before"
+        );
+        // Switching clears what was typed.
+        form.switch(Mode::Delete);
+        assert!(form.password.is_empty() && form.new_password.is_empty());
+        assert!(form.message.contains("niet ongedaan"));
+    }
+
+    #[test]
     fn names_stop_at_the_limit() {
         let mut form = AccountForm::default();
         for _ in 0..30 {
@@ -660,15 +931,30 @@ mod tests {
     #[test]
     fn answers_become_outcomes() {
         let ok = br#"{"token":"abc","expires_at":5,"user":{"id":1,"name":"Mira","guest":false}}"#;
+        let login = Request::LogIn { new: true };
         assert!(matches!(
-            outcome(200, ok, true),
+            outcome(200, ok, login),
             AuthOutcome::LoggedIn { new: true, .. }
         ));
         let refused = br#"{"code":"wrong_password","message":"Naam of wachtwoord klopt niet."}"#;
         assert_eq!(
-            outcome(401, refused, false),
+            outcome(401, refused, Request::LogIn { new: false }),
             AuthOutcome::Refused("Naam of wachtwoord klopt niet.".to_owned())
         );
-        assert!(matches!(outcome(502, b"", false), AuthOutcome::Refused(m) if m.contains("502")));
+        assert!(matches!(outcome(502, b"", login), AuthOutcome::Refused(m) if m.contains("502")));
+        assert_eq!(
+            outcome(204, b"", Request::Password),
+            AuthOutcome::PasswordChanged
+        );
+        assert_eq!(
+            outcome(204, b"", Request::Delete),
+            AuthOutcome::AccountDeleted
+        );
+        assert_eq!(
+            outcome(401, refused, Request::Delete),
+            AuthOutcome::Refused("Naam of wachtwoord klopt niet.".to_owned())
+        );
+        // A login that answers 204 is not a login.
+        assert!(matches!(outcome(204, b"", login), AuthOutcome::Refused(_)));
     }
 }

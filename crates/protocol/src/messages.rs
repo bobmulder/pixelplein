@@ -89,6 +89,17 @@ pub enum ClientMsg {
     GiveRights { name: String },
     /// Take building rights away again.
     TakeRights { name: String },
+    /// Throw away a Plek of your own for good. Everyone in it goes to Het
+    /// Plein and all spul in it goes back into its owner's rugzak. The
+    /// server answers [`ServerMsg::RoomDeleted`].
+    DeleteRoom { room_id: RoomId },
+    /// Ring the bell at the locked door of a Plek. Whoever is inside and
+    /// may build there hears it ([`ServerMsg::Doorbell`]); the answer comes
+    /// as [`ServerMsg::BellAnswer`].
+    RingBell { room_id: RoomId },
+    /// Answer the bell of `user` at the Plek you are in: open lets them in
+    /// once. Needs building rights there.
+    AnswerBell { user: UserId, open: bool },
     /// Ask the player with this account name to be your Buur. If they
     /// asked you already, you are Buren at once. Needs an account.
     AskBuur { name: String },
@@ -216,6 +227,17 @@ pub enum ServerMsg {
     /// Who may build in your Plek; sent to its owner on entering and on
     /// every change.
     RoomRights { names: Vec<String> },
+    /// Your Plek is gone for good.
+    RoomDeleted { room_id: RoomId, name: String },
+    /// `name` rings the bell at the door of the Plek you are in. Sent to
+    /// everyone inside who may build there.
+    Doorbell { user: UserId, name: String },
+    /// The bell of `user` was answered, or they stopped waiting: take the
+    /// question away.
+    DoorbellDone { user: UserId },
+    /// Whether the door of `room_id` opened for you. If it did, you enter
+    /// straight away and a [`ServerMsg::RoomSnapshot`] follows.
+    BellAnswer { room_id: RoomId, open: bool },
     /// Your Buren and the open requests to you; sent after logging in with
     /// an account.
     Buren {

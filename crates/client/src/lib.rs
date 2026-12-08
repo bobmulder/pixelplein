@@ -31,11 +31,13 @@ use bevy::prelude::*;
 
 pub mod account;
 pub mod avatar;
+pub mod blok;
 pub mod build;
 pub mod buren;
 pub mod camera;
 pub mod chat;
 pub mod editor;
+pub mod figuur;
 pub mod hud;
 pub mod input;
 pub mod iso;

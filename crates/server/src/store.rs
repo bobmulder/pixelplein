@@ -3,7 +3,9 @@
 
 use std::collections::BTreeMap;
 
-use pixelplein_protocol::{DoorMode, RoomId, RoomSettings, RoomSummary, TilePos, UserId};
+use pixelplein_protocol::{
+    DoorMode, ItemId, RoomId, RoomSettings, RoomSummary, RugzakItem, TilePos, UserId,
+};
 use sqlx::Row;
 
 use crate::db::{Db, DbError, unix_now, user_db_id, user_id};
@@ -97,11 +99,11 @@ fn room_from_row(row: &sqlx::sqlite::SqliteRow) -> Result<StoredRoom, DbError> {
     })
 }
 
-fn room_id(id: i64) -> RoomId {
+pub(crate) fn room_id(id: i64) -> RoomId {
     RoomId(u64::try_from(id).unwrap_or(0))
 }
 
-fn room_db_id(id: RoomId) -> i64 {
+pub(crate) fn room_db_id(id: RoomId) -> i64 {
     i64::try_from(id.0).unwrap_or(-1)
 }
 
@@ -417,6 +419,41 @@ impl Db {
         Ok(row.map(|(room, item)| (room_id(room), u64::try_from(item).unwrap_or(0))))
     }
 
+    /// Throws a Plek away for good. Spul with an owner goes back into
+    /// that owner's rugzak; the rest goes with the Plek, and so do its
+    /// rights and bans. Returns the spul that went back, by owner.
+    pub async fn delete_room(&self, id: RoomId) -> Result<Vec<(UserId, RugzakItem)>, DbError> {
+        let mut tx = self.write().await?;
+        let back: Vec<(i64, String, i64)> = sqlx::query_as(
+            "SELECT id, def_key, owner_id FROM items \
+             WHERE room_id = ? AND owner_id IS NOT NULL ORDER BY id",
+        )
+        .bind(room_db_id(id))
+        .fetch_all(&mut *tx)
+        .await?;
+        sqlx::query("UPDATE items SET room_id = NULL WHERE room_id = ? AND owner_id IS NOT NULL")
+            .bind(room_db_id(id))
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("DELETE FROM rooms WHERE id = ?")
+            .bind(room_db_id(id))
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(back
+            .into_iter()
+            .map(|(item, def, owner)| {
+                (
+                    user_id(owner),
+                    RugzakItem {
+                        id: ItemId(u64::try_from(item).unwrap_or(0)),
+                        def,
+                    },
+                )
+            })
+            .collect())
+    }
+
     /// Forgets spul that was picked up. (From M10 it goes to the rugzak.)
     pub async fn delete_item(&self, id: u64) -> Result<(), DbError> {
         sqlx::query("DELETE FROM items WHERE id = ?")
@@ -593,6 +630,67 @@ mod tests {
         assert_eq!(loaded.items[0].state, 1);
         let loaded = db.load_room(b.id).await.expect("load").expect("room");
         assert_eq!(loaded.items[0].target, Some(RoomId(2)));
+    }
+
+    #[tokio::test]
+    async fn a_deleted_room_gives_its_spul_back() {
+        let (db, owner) = db_with_owner().await;
+        let friend = db.register("Vriendje", "geheimpje").await.expect("account");
+        let friend = friend.account.id;
+        let room = db
+            .create_room(owner, "Kelder", "kamertje", 25)
+            .await
+            .expect("room");
+        let other = db
+            .create_room(owner, "Zolder", "zolder", 25)
+            .await
+            .expect("room");
+        db.give_rights(room.id, friend).await.expect("rights");
+        db.ban_from_room(room.id, friend).await.expect("ban");
+        let mine = db
+            .insert_item(room.id, Some(owner), "tafel", TilePos::new(2, 2), 0, 0)
+            .await
+            .expect("item");
+        let theirs = db
+            .insert_item(room.id, Some(friend), "plant", TilePos::new(3, 2), 0, 0)
+            .await
+            .expect("item");
+        db.insert_item(room.id, None, "kruk", TilePos::new(1, 1), 0, 0)
+            .await
+            .expect("item");
+        let elsewhere = db
+            .insert_item(other.id, Some(owner), "lamp", TilePos::new(1, 1), 0, 0)
+            .await
+            .expect("item");
+
+        let back = db.delete_room(room.id).await.expect("delete");
+        let back: Vec<(UserId, u64)> = back.iter().map(|(u, i)| (*u, i.id.0)).collect();
+        assert_eq!(back, [(owner, mine), (friend, theirs)]);
+        assert!(db.room(room.id).await.expect("room").is_none());
+        assert_eq!(db.count_rooms(owner).await.expect("count"), 1);
+        let rugzak: Vec<u64> = db
+            .rugzak(owner)
+            .await
+            .expect("rugzak")
+            .iter()
+            .map(|i| i.id.0)
+            .collect();
+        assert_eq!(rugzak, [mine]);
+        let rugzak: Vec<u64> = db
+            .rugzak(friend)
+            .await
+            .expect("rugzak")
+            .iter()
+            .map(|i| i.id.0)
+            .collect();
+        assert_eq!(rugzak, [theirs]);
+        let left = db.load_room(other.id).await.expect("load").expect("room");
+        assert_eq!(
+            left.items.iter().map(|i| i.id).collect::<Vec<_>>(),
+            [elsewhere]
+        );
+        // Throwing away what is gone already changes nothing.
+        assert!(db.delete_room(room.id).await.expect("delete").is_empty());
     }
 
     #[tokio::test]
