@@ -1,6 +1,0 @@
----
-source: crates/protocol/tests/messages.rs
-assertion_line: 1020
-expression: encode(&msg)
----
-{"t":"welcome","user":{"id":1001,"name":"Tegelfan"},"protocol":13}
