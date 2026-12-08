@@ -116,6 +116,18 @@ impl ShapeBuilder {
         self
     }
 
+    /// Mirrors everything so far left to right around `x = 0`, keeping the
+    /// triangles facing the camera.
+    pub fn mirror_x(&mut self) -> &mut Self {
+        for p in &mut self.positions {
+            p[0] = -p[0];
+        }
+        for tri in self.indices.chunks_mut(3) {
+            tri.swap(1, 2);
+        }
+        self
+    }
+
     /// Number of triangles so far.
     pub fn triangle_count(&self) -> usize {
         self.indices.len() / 3
