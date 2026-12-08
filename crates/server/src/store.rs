@@ -63,6 +63,8 @@ pub struct LoadedRoom {
     pub room: StoredRoom,
     /// Who may build, with their names.
     pub rights: BTreeMap<UserId, String>,
+    /// Who may always come in, with their names.
+    pub guests: BTreeMap<UserId, String>,
     /// Who the owner keeps out, with their names.
     pub bans: BTreeMap<UserId, String>,
     /// Lowest first, so stacked spul goes back on top of what it stood on.
@@ -161,6 +163,7 @@ impl Db {
         .iter()
         .map(|row| Ok((user_id(row.try_get(0)?), row.try_get(1)?)))
         .collect::<Result<_, DbError>>()?;
+        let guests = self.room_guests(id).await?;
         let items = sqlx::query(
             "SELECT id, def_key, x, y, z, rot, state, target_room FROM items \
              WHERE room_id = ? ORDER BY z, id",
@@ -192,6 +195,7 @@ impl Db {
         Ok(Some(LoadedRoom {
             room,
             rights,
+            guests,
             bans,
             items,
         }))
@@ -212,6 +216,26 @@ impl Db {
             "WHERE rooms.owner_id = ? ORDER BY rooms.id DESC LIMIT ?"
         ))
         .bind(user_db_id(owner))
+        .bind(i64::try_from(limit).unwrap_or(i64::MAX))
+        .fetch_all(&self.pool)
+        .await?;
+        rows.iter().map(room_from_row).collect()
+    }
+
+    /// Plekken of others where `user` is a guest or may build, newest
+    /// first.
+    pub async fn rooms_welcome(
+        &self,
+        user: UserId,
+        limit: usize,
+    ) -> Result<Vec<StoredRoom>, DbError> {
+        let rows = sqlx::query(select_rooms!(
+            "WHERE rooms.owner_id != ?1 AND rooms.id IN ( \
+             SELECT room_id FROM room_guests WHERE user_id = ?1 \
+             UNION SELECT room_id FROM room_rights WHERE user_id = ?1) \
+             ORDER BY rooms.id DESC LIMIT ?2"
+        ))
+        .bind(user_db_id(user))
         .bind(i64::try_from(limit).unwrap_or(i64::MAX))
         .fetch_all(&self.pool)
         .await?;
@@ -360,6 +384,40 @@ impl Db {
     /// Takes building rights away.
     pub async fn take_rights(&self, room: RoomId, user: UserId) -> Result<(), DbError> {
         sqlx::query("DELETE FROM room_rights WHERE room_id = ? AND user_id = ?")
+            .bind(room_db_id(room))
+            .bind(user_db_id(user))
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    /// Who may always come in to a Plek, with their names.
+    pub async fn room_guests(&self, room: RoomId) -> Result<BTreeMap<UserId, String>, DbError> {
+        sqlx::query(
+            "SELECT users.id, users.name FROM room_guests \
+             JOIN users ON users.id = room_guests.user_id WHERE room_guests.room_id = ?",
+        )
+        .bind(room_db_id(room))
+        .fetch_all(&self.pool)
+        .await?
+        .iter()
+        .map(|row| Ok((user_id(row.try_get(0)?), row.try_get(1)?)))
+        .collect()
+    }
+
+    /// Puts `user` on the guest list of a Plek.
+    pub async fn add_guest(&self, room: RoomId, user: UserId) -> Result<(), DbError> {
+        sqlx::query("INSERT OR IGNORE INTO room_guests (room_id, user_id) VALUES (?, ?)")
+            .bind(room_db_id(room))
+            .bind(user_db_id(user))
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    /// Takes `user` off the guest list.
+    pub async fn remove_guest(&self, room: RoomId, user: UserId) -> Result<(), DbError> {
+        sqlx::query("DELETE FROM room_guests WHERE room_id = ? AND user_id = ?")
             .bind(room_db_id(room))
             .bind(user_db_id(user))
             .execute(&self.pool)
