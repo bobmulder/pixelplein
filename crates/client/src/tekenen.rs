@@ -39,7 +39,7 @@ pub enum Tool {
     Up,
     /// One level down.
     Down,
-    /// The door goes here.
+    /// The door goes here; the old doorway goes away.
     Door,
 }
 
@@ -144,6 +144,13 @@ impl Sheet {
             Tool::Down => self.levels[i] = self.levels[i].map(|l| l.saturating_sub(1)),
             Tool::Up => {}
             Tool::Door => {
+                // The old doorway goes with the door: a door sits on the
+                // edge, and a tile left there would stick out of the wall.
+                if let Some(old) = self.door.filter(|&d| d != pos)
+                    && let Some(j) = index(old)
+                {
+                    self.levels[j] = None;
+                }
                 self.door = Some(pos);
                 self.levels[i] = Some(0);
             }
@@ -342,6 +349,7 @@ const SHEET_PX: f32 = SIZE as f32 * (CELL + GAP) - GAP;
 const BUTTON: Color = Color::srgb(0.27, 0.33, 0.45);
 const BUTTON_HOVER: Color = Color::srgb(0.36, 0.43, 0.57);
 const EMPTY: Color = Color::srgb(0.22, 0.20, 0.31);
+const GRID: Color = Color::srgb(0.15, 0.13, 0.22);
 const UNREACHABLE: Color = Color::srgb(0.90, 0.33, 0.33);
 
 /// The colour of a tile at `level`: the floor of the plek, lighter going
@@ -419,14 +427,18 @@ fn spawn_sheet(mut commands: Commands) {
                                 button(tools, tool.label(), TekenButton::Tool(tool), 68.0);
                             }
                         });
+                    // Opaque, so the plek does not show between the tiles.
                     panel
-                        .spawn(Node {
-                            display: Display::Grid,
-                            grid_template_columns: RepeatedGridTrack::px(SIZE as u16, CELL),
-                            column_gap: Val::Px(GAP),
-                            row_gap: Val::Px(GAP),
-                            ..default()
-                        })
+                        .spawn((
+                            Node {
+                                display: Display::Grid,
+                                grid_template_columns: RepeatedGridTrack::px(SIZE as u16, CELL),
+                                column_gap: Val::Px(GAP),
+                                row_gap: Val::Px(GAP),
+                                ..default()
+                            },
+                            BackgroundColor(GRID),
+                        ))
                         .with_children(|grid| {
                             for y in 0..SIZE {
                                 for x in 0..SIZE {
@@ -505,10 +517,19 @@ fn open(
 fn press_buttons(
     mut clicked: MessageReader<ButtonClicked>,
     buttons: Query<&TekenButton>,
+    cells: Query<&Cell>,
     mut tekenen: ResMut<Tekenen>,
     mut outgoing: MessageWriter<Outgoing>,
 ) {
     for ButtonClicked(entity) in clicked.read() {
+        // A click too quick for `paint` to see the button held down, such
+        // as a tap: the tile is touched here. In a stroke it was already.
+        if let Ok(Cell(pos)) = cells.get(*entity) {
+            if tekenen.open && !tekenen.saving {
+                tekenen.touch(*pos);
+            }
+            continue;
+        }
         let Ok(action) = buttons.get(*entity) else {
             continue;
         };
@@ -676,7 +697,7 @@ mod tests {
         assert_eq!(s.level(p(1, 0)), None);
         assert!(s.apply(Tool::Door, p(2, 0), 0));
         assert_eq!(s.door(), Some(p(2, 0)));
-        assert_eq!(s.level(p(0, 0)), Some(0), "the old door is floor now");
+        assert_eq!(s.level(p(0, 0)), None, "the old doorway goes too");
         assert!(s.apply(Tool::Hole, p(2, 0), 0));
         assert_eq!(s.door(), None);
         assert!(!s.apply(Tool::Floor, p(-1, 0), 0));
