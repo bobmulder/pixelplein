@@ -493,7 +493,7 @@ fn spawn_panel(mut commands: Commands) {
                             },
                         ))
                         .with_children(|grid| {
-                            for def in catalogue().iter() {
+                            for def in catalogue().iter_all() {
                                 spawn_pick(grid, &def.key, &def.name);
                             }
                         });
@@ -952,7 +952,8 @@ fn show_panel(
     let owned = from_rugzak(&details);
     for (mut node, action) in &mut nodes.p4() {
         if let BuildButton::Pick(def) = action {
-            let display = if !owned || rugzak.count(def) > 0 {
+            // Pixelplein's own Plekken use each kind in its own colours.
+            let display = if owned && rugzak.count(def) > 0 || !owned && !def.contains('#') {
                 Display::Flex
             } else {
                 Display::None

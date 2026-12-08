@@ -197,6 +197,100 @@ fn ds_piece(key: &str, state: u8, (u0, u1, v0, v1, h0, h1, rgb): spul_ds::DsPiec
     )
 }
 
+/// Hues, in degrees, of the other colours spul comes in: colour 1 is
+/// pink, 2 green, 3 yellow and 4 purple.
+pub const COLOUR_HUES: [f32; 4] = [330.0, 135.0, 48.0, 268.0];
+
+/// The swatch for colour `n` in the Markt; colour 0 is the item's own.
+pub fn colour_swatch(n: u8) -> Color {
+    match COLOUR_HUES.get(usize::from(n).wrapping_sub(1)) {
+        Some(&hue) => Color::hsl(hue, 0.62, 0.6),
+        None => WOOD,
+    }
+}
+
+/// Whether a colour has a hue worth changing: not grey, black or white.
+fn has_hue(hsl: Hsla) -> bool {
+    hsl.saturation >= 0.3 && (0.12..=0.92).contains(&hsl.lightness)
+}
+
+/// How far apart two hues are, in degrees.
+fn hue_distance(a: f32, b: f32) -> f32 {
+    let d = (a - b).rem_euclid(360.0);
+    d.min(360.0 - d)
+}
+
+/// The hue that colour `n` gives a thing whose main hue is `accent`: the
+/// colour's own hue, unless that is too much like the accent already.
+fn target_hue(accent: f32, n: u8) -> Option<f32> {
+    let hue = *COLOUR_HUES.get(usize::from(n).checked_sub(1)?)?;
+    Some(if hue_distance(hue, accent) < 40.0 {
+        (hue + 180.0).rem_euclid(360.0)
+    } else {
+        hue
+    })
+}
+
+/// `color` with hues near `accent` turned towards `target`.
+fn shift_hue(color: Color, accent: f32, target: f32) -> Color {
+    let hsl = Hsla::from(color);
+    if !has_hue(hsl) || hue_distance(hsl.hue, accent) > 25.0 {
+        return color;
+    }
+    let hue = (target + hsl.hue - accent).rem_euclid(360.0);
+    Color::from(Hsla::new(
+        hue,
+        hsl.saturation.max(0.45),
+        hsl.lightness,
+        hsl.alpha,
+    ))
+}
+
+/// One colour, such as that of a rug, in colour `n`.
+fn tint(color: Color, n: u8) -> Color {
+    let accent = Hsla::from(color).hue;
+    target_hue(accent, n).map_or(color, |target| shift_hue(color, accent, target))
+}
+
+/// The main hue of a drawing: the hue that covers the most, among the
+/// colours that have one.
+fn accent_hue(groups: &Groups) -> Option<f32> {
+    let mut bins = [0.0f32; 12];
+    let mut best: Vec<(f32, f32)> = Vec::new();
+    for p in groups.iter().flatten() {
+        let hsl = Hsla::from(p.color);
+        if !has_hue(hsl) {
+            continue;
+        }
+        let size = (p.x.1 - p.x.0) * (p.y.1 - p.y.0) * (p.h.1 - p.h.0).max(1.0);
+        bins[(hsl.hue / 30.0) as usize % 12] += size;
+        best.push((hsl.hue, size));
+    }
+    let (bin, _) = bins
+        .iter()
+        .enumerate()
+        .max_by(|a, b| a.1.total_cmp(b.1))
+        .filter(|(_, size)| **size > 0.0)?;
+    best.into_iter()
+        .filter(|(hue, _)| (hue / 30.0) as usize % 12 == bin)
+        .max_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(hue, _)| hue)
+}
+
+/// The pieces of `def` showing `state`, in its colour.
+fn def_pieces(def: &ItemDef, state: u8) -> Groups {
+    let mut groups = pieces(def.base(), state);
+    let colour = def.colour();
+    if let Some((accent, target)) =
+        accent_hue(&groups).and_then(|a| Some((a, target_hue(a, colour)?)))
+    {
+        for p in groups.iter_mut().flatten() {
+            p.color = shift_hue(p.color, accent, target);
+        }
+    }
+    groups
+}
+
 /// The pieces of an item showing `state`, facing `+v` (rotation 0).
 fn pieces(key: &str, state: u8) -> Groups {
     let w = WOOD;
@@ -530,7 +624,7 @@ pub fn item_shape(def: &ItemDef, rot: u8, state: u8) -> ShapeBuilder {
     if def.wall {
         return wall_item_shape(def, rot, state);
     }
-    let mut groups = pieces(&def.key, state);
+    let mut groups = def_pieces(def, state);
     if groups.is_empty() {
         let top = f32::from(def.height.max(1)) * STEP;
         groups.push(vec![b((0.1, w - 0.1), (0.1, l - 0.1), (0.0, top), WOOD)]);
@@ -547,7 +641,7 @@ pub fn item_shape(def: &ItemDef, rot: u8, state: u8) -> ShapeBuilder {
             .collect();
         blok::draw(&mut shape, &turned);
     }
-    if def.key == "dobbelsteen" && state != DICE_ROLLING {
+    if def.base() == "dobbelsteen" && state != DICE_ROLLING {
         // Pips on the top face, two by one pixels each.
         let number = if (1..=6).contains(&state) { state } else { 1 };
         for &(du, dv) in pips(number) {
@@ -571,7 +665,7 @@ pub fn item_shape(def: &ItemDef, rot: u8, state: u8) -> ShapeBuilder {
 fn wall_item_shape(def: &ItemDef, rot: u8, state: u8) -> ShapeBuilder {
     let on_x_wall = rot.is_multiple_of(4);
     let mut shape = ShapeBuilder::new();
-    for group in &pieces(&def.key, state) {
+    for group in &def_pieces(def, state) {
         let hung: Vec<Blok> = group
             .iter()
             .map(|p| {
@@ -598,8 +692,9 @@ pub fn flat_tile_shape(def: &ItemDef, w: i16, l: i16, dx: i16, dy: i16) -> Shape
             point(a, b, up),
         ]
     };
-    if def.key == "kleed" {
-        shape.polygon(&corners(0.0), RUG);
+    let colour = def.colour();
+    if def.base() == "kleed" {
+        shape.polygon(&corners(0.0), tint(RUG, colour));
         // A border along the outer edges of the rug.
         let t = 0.14;
         let edges = [
@@ -615,17 +710,17 @@ pub fn flat_tile_shape(def: &ItemDef, w: i16, l: i16, dx: i16, dy: i16) -> Shape
                     point(x1, y0, up),
                     point(x1, y1, up),
                     point(x0, y1, up),
-                    RUG_EDGE,
+                    tint(RUG_EDGE, colour),
                 );
             }
         }
-    } else if def.key == "teleportplaat" {
+    } else if def.base() == "teleportplaat" {
         // Flat squares, one inside the other: no rings, no glow lines.
         shape.polygon(&corners(0.04), PLATE);
         shape.polygon(&corners(0.14), blok::shade(GLOW, 0.34));
         shape.polygon(&corners(0.22), GLOW);
         shape.polygon(&corners(0.34), blok::light(GLOW, 0.5));
-    } else if def.key == "deurmat" {
+    } else if def.base() == "deurmat" {
         shape.polygon(&corners(0.06), blok::shade(MAT, 0.34));
         shape.polygon(&corners(0.12), MAT);
         // Bristle stripes across the mat, a flat tone darker.
@@ -879,6 +974,50 @@ mod tests {
         }
         // Spul that does not switch ignores the state.
         assert_eq!(colours("piano", 0), colours("piano", 1));
+    }
+
+    #[test]
+    fn every_colour_looks_different() {
+        let look = |def: &ItemDef, state| -> Vec<String> {
+            if is_flat(def) {
+                let shape = flat_tile_shape(def, 2, 2, 0, 0);
+                vec![format!("{shape:?}")]
+            } else {
+                def_pieces(def, state)
+                    .into_iter()
+                    .flatten()
+                    .map(|p| format!("{:?}", p.color))
+                    .collect()
+            }
+        };
+        let mut checked = 0;
+        for def in catalogue().iter().filter(|d| d.colours > 0) {
+            for state in [0, 1] {
+                let mut seen = vec![look(def, state)];
+                for n in 1..=def.colours {
+                    let other = catalogue()
+                        .get(&pixelplein_protocol::colour_key(&def.key, n))
+                        .expect("the colour exists");
+                    let looks = look(other, state);
+                    assert!(
+                        !seen.contains(&looks),
+                        "{} colour {n} looks like another",
+                        def.key
+                    );
+                    seen.push(looks);
+                    checked += 1;
+                }
+            }
+        }
+        assert!(checked >= 8 * 4 * 2, "{checked}");
+        // A colour keeps the item's shape: the same blocks, other paint.
+        let chair = catalogue().get("stoel").expect("chair");
+        let pink = catalogue().get("stoel#1").expect("pink chair");
+        assert_eq!(
+            item_shape(chair, 0, 0).triangle_count(),
+            item_shape(pink, 0, 0).triangle_count()
+        );
+        assert_eq!(tint(WOOD, 0), WOOD, "colour 0 is the item's own");
     }
 
     #[test]

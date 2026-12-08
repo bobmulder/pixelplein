@@ -373,6 +373,7 @@ crate::teksten! {
     SpulBestaat: "Dat spul bestaat niet.",
     AlleenAanMuur: "Dat hangt alleen aan een muur.",
     DaarHangtAl: "Daar hangt al iets.",
+    Kleur: "Kleur:",
 
     // ── Redenen om te melden
     Schelden: "Schelden",
