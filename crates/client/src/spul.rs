@@ -119,14 +119,31 @@ fn ds_off_colour(key: &str, rgb: u32) -> u32 {
         ("openhaard", 0xF0A030 | 0xFFD84A | 0xFFF4D0) => 0x2E2A3A,
         ("magnetron", 0xFFE9A8 | 0x4AC07A) | ("vaatwasser", 0x4AC07A) => DARK,
         ("broodrooster", 0xF0A030) => DARK,
+        ("discobal", 0xFF6A8A | 0x8ADCF0 | 0xFFD84A) => 0xD8DCE4,
+        ("fotohokje", 0xFFF4D0) => OFF_LIGHT,
+        ("lavalamp", 0xB89AF0) => 0x7A5AC0,
+        ("lavalamp", 0xFF8A3D) => 0xB06A40,
+        ("tent", 0xFFE9A8) => 0x2E2A3A,
+        ("barbecue", 0xF0A030) => 0x4A4560,
+        ("campinglamp", 0xFFE9A8) => OFF_LIGHT,
         _ => rgb,
     }
 }
 
 /// Whether a block of the design system only shows while the item is on:
-/// the jet of the fountain.
-fn ds_only_when_on(key: &str, (_, _, _, _, h0, _, _): spul_ds::DsPiece) -> bool {
-    matches!(key, "fontein" | "zandkasteel") && h0 >= 34.0
+/// the jet of the fountain, the flag on a sandcastle, the strip of photos
+/// out of a photo booth, the flames of a campfire and of birthday candles,
+/// sausages on a barbecue, the bird at its house.
+fn ds_only_when_on(key: &str, (u0, _, v0, _, h0, _, rgb): spul_ds::DsPiece) -> bool {
+    match key {
+        "fontein" | "zandkasteel" => h0 >= 34.0,
+        "fotohokje" => u0 >= 0.935,
+        "kampvuur" => matches!(rgb, 0xF0A030 | 0xFFD84A | 0xFFF4D0),
+        "taart" => rgb == 0xFFC040,
+        "barbecue" => rgb == 0xB85A3A,
+        "vogelhuisje" => v0 >= 0.7 && h0 >= 54.0,
+        _ => false,
+    }
 }
 
 /// Steam: three small puffs rising from `(u, v)` at height `h`.
@@ -137,6 +154,29 @@ fn steam(u: f32, v: f32, h: f32) -> Vec<Piece> {
         .map(|(du, dv, dh)| {
             let (u, v) = (u + du, v + dv);
             b((u, u + 0.08), (v, v + 0.08), (h + dh, h + dh + 4.0), STEAM)
+        })
+        .collect()
+}
+
+/// A colour from a `0xRRGGBB` number.
+fn srgb(rgb: u32) -> Color {
+    let [_, r, g, b] = rgb.to_be_bytes();
+    Color::srgb_u8(r, g, b)
+}
+
+/// A burst of confetti in the air in front of a confetti cannon, a
+/// different burst for each shot.
+fn confetti(state: u8) -> Vec<Piece> {
+    const COLOURS: [u32; 5] = [0xFF6A8A, 0xFFD84A, 0x4AC07A, 0x3A8AE0, 0x8A6AF0];
+    let seed = u32::from(state) * 7;
+    (0..14u32)
+        .map(|i| {
+            let k = i * 5 + seed;
+            let u = 0.1 + ((k * 37) % 80) as f32 / 100.0;
+            let v = 0.55 + ((k * 53) % 45) as f32 / 100.0;
+            let h = 46.0 + ((k * 29) % 36) as f32;
+            let c = COLOURS[((i + u32::from(state)) % 5) as usize];
+            b((u, u + 0.05), (v, v + 0.03), (h, h + 2.0), srgb(c))
         })
         .collect()
 }
@@ -178,6 +218,88 @@ fn on_extras(key: &str, state: u8) -> Option<Vec<Piece>> {
         "fornuis" => Some(steam(0.28, 0.28, 37.0)),
         "broodrooster" => Some(steam(0.42, 0.45, 50.0)),
         "vaatwasser" => Some(steam(0.3, 0.7, 30.0)),
+        "confettikanon" => Some(confetti(state)),
+        "barbecue" => Some(steam(0.45, 0.5, 40.0)),
+        "sproeier" => {
+            // Drops of water flung round in a ring.
+            const WATER: Color = Color::srgb(0.416, 0.784, 0.910);
+            Some(
+                [
+                    (0.1, 0.5, 14.0),
+                    (0.2, 0.2, 20.0),
+                    (0.5, 0.08, 24.0),
+                    (0.8, 0.2, 20.0),
+                    (0.9, 0.5, 14.0),
+                    (0.8, 0.8, 18.0),
+                    (0.5, 0.9, 22.0),
+                    (0.2, 0.8, 18.0),
+                ]
+                .into_iter()
+                .map(|(u, v, h)| b((u, u + 0.05), (v, v + 0.05), (h, h + 3.0), WATER))
+                .collect(),
+            )
+        }
+        "vogelhuisje" => {
+            // The bird sings.
+            Some(vec![
+                b((0.6, 0.66), (0.8, 0.86), (66.0, 68.0), palette::ACCENT),
+                b((0.64, 0.66), (0.8, 0.82), (68.0, 74.0), palette::ACCENT),
+            ])
+        }
+        "pinata" if state == 3 => {
+            // It burst: sweets all over the floor.
+            let sweets = [
+                (0.2, 0.7, 0xFF6A8A),
+                (0.5, 0.8, 0xFFD84A),
+                (0.7, 0.62, 0x4AC07A),
+                (0.35, 0.55, 0x8A6AF0),
+                (0.8, 0.82, 0x3A8AE0),
+            ];
+            Some(
+                sweets
+                    .into_iter()
+                    .map(|(u, v, rgb): (f32, f32, u32)| {
+                        b((u, u + 0.08), (v, v + 0.06), (0.0, 2.5), srgb(rgb))
+                    })
+                    .collect(),
+            )
+        }
+        "kampvuur" => {
+            // Sparks above the flames, and a wisp of smoke.
+            const SPARK: Color = Color::srgb(1.0, 0.847, 0.290);
+            let mut p = steam(0.46, 0.5, 46.0);
+            p.extend(
+                [(0.36, 0.42, 38.0), (0.6, 0.5, 42.0), (0.5, 0.62, 36.0)]
+                    .into_iter()
+                    .map(|(u, v, h)| b((u, u + 0.04), (v, v + 0.04), (h, h + 2.0), SPARK)),
+            );
+            Some(p)
+        }
+        "discobal" => {
+            // Coloured spots of light on the floor around the ball.
+            let spots = [
+                (0.08, 0.2, 0xFF6A8A),
+                (0.7, 0.12, 0x8ADCF0),
+                (0.82, 0.62, 0xFFD84A),
+                (0.15, 0.78, 0x8ADCF0),
+                (0.5, 0.86, 0xFF6A8A),
+                (0.62, 0.36, 0xFFD84A),
+            ];
+            Some(
+                spots
+                    .into_iter()
+                    .map(|(u, v, rgb): (f32, f32, u32)| {
+                        let [_, r, g, bl] = rgb.to_be_bytes();
+                        b(
+                            (u, u + 0.08),
+                            (v, v + 0.08),
+                            (0.2, 0.6),
+                            Color::srgb_u8(r, g, bl),
+                        )
+                    })
+                    .collect(),
+            )
+        }
         "douche" => {
             const WATER: Color = Color::srgb(0.416, 0.784, 0.910);
             Some(
@@ -222,6 +344,44 @@ fn ds_move(key: &str, state: u8, group: usize, p: spul_ds::DsPiece) -> spul_ds::
                 BALLS[(i + usize::from(state)) % BALLS.len()],
             )
         }
+        // Fish swimming round the pond.
+        ("vijver", _, 1) => {
+            let turn = f32::from(state) * 0.35;
+            let (du, dv) = ((turn * 1.7).sin() * 0.25, (turn * 2.3).cos() * 0.2);
+            (u0 + du, u1 + du, v0 + dv, v1 + dv, h0, h1, rgb)
+        }
+        // A garden gnome waving: the arm up, then up and out.
+        ("tuinkabouter", _, 1) => {
+            let (du, dh) = if state % 2 == 1 {
+                (0.0, 12.0)
+            } else {
+                (0.05, 14.0)
+            };
+            (u0 + du, u1 + du, v0, v1, h0 + dh, h1 + dh, rgb)
+        }
+        // Balloons bobbing in a draught, a pinata swinging after a hit.
+        ("ballonnen", _, 1) => {
+            let (du, dh) = if state % 2 == 1 {
+                (0.05, 5.0)
+            } else {
+                (-0.04, 2.0)
+            };
+            (u0 + du, u1 + du, v0, v1, h0 + dh, h1 + dh, rgb)
+        }
+        ("pinata", 1 | 2, 1) => {
+            let du = if state == 1 { -0.08 } else { 0.08 };
+            (u0 + du, u1 + du, v0, v1, h0, h1, rgb)
+        }
+        // A bouncy castle: the floor bounces down and up.
+        ("springkussen", _, 1) => {
+            let dh = if state % 2 == 1 { -3.0 } else { 2.0 };
+            (u0, u1, v0, v1, h0 + dh, h1 + dh, rgb)
+        }
+        // The pendulum of a grandfather clock, swung one way, then the other.
+        ("staandeklok", _, 1) => {
+            let du = if state % 2 == 1 { -0.07 } else { 0.07 };
+            (u0 + du, u1 + du, v0, v1, h0, h1, rgb)
+        }
         ("trampoline", _, _) if h0 >= 12.0 => {
             let dh = if state % 2 == 1 { -4.0 } else { 3.0 };
             (u0, u1, v0, v1, h0 + dh, h1 + dh, rgb)
@@ -232,13 +392,16 @@ fn ds_move(key: &str, state: u8, group: usize, p: spul_ds::DsPiece) -> spul_ds::
 
 /// How far a block of the design system rises while the item is on: the
 /// hat of a snowman raised to greet, the lid of a present lifted off, the
-/// toast popped up, the lid of a pedal bin held open.
+/// toast popped up, the lid of a pedal bin held open, the wax of a lava
+/// lamp floating up, the lid of a cool box.
 fn ds_lift(key: &str, h0: f32) -> f32 {
     match key {
         "sneeuwpop" if h0 >= 50.0 => 8.0,
         "cadeautjes" if h0 >= 26.0 => 10.0,
         "broodrooster" if (33.0..35.0).contains(&h0) => 7.0,
         "pedaalemmer" if h0 >= 24.0 => 7.0,
+        "lavalamp" if (10.0..21.0).contains(&h0) => 8.0,
+        "koelbox" if h0 >= 18.0 => 10.0,
         _ => 0.0,
     }
 }
@@ -801,6 +964,59 @@ pub fn arcade_screen(def: &ItemDef, rot: u8, frame: u8) -> ShapeBuilder {
 
 /// The mesh of an item of kind `def` showing `state`, turned to `rot`,
 /// around the centre of its first tile at the height it stands on.
+/// Whether a piece of an item turned to `rot`, `w` by `l` tiles, rises
+/// above a seat and lies within one tile, wholly on its near side
+/// (towards the viewer) along `x` or `y`: there it covers an avatar
+/// sitting on its front tile, such as a backrest turned towards the
+/// viewer. Legs and other low pieces stay behind the sitter's legs.
+fn near_side(p: &Piece, w: f32, l: f32, rot: u8) -> bool {
+    const EDGE: f32 = 0.01;
+    /// Higher than the seats, in pixels above the floor.
+    const ABOVE_SEAT: f32 = 20.0;
+    if p.h.1 <= ABOVE_SEAT {
+        return false;
+    }
+    let (ax, ay) = turn(p.x.0, p.y.0, w, l, rot);
+    let (bx, by) = turn(p.x.1, p.y.1, w, l, rot);
+    // Only on the item's front tile: an avatar on the same row beside it
+    // stands a whole tile away, and one on any other tile of the row
+    // behind is drawn under the item anyway.
+    let (fw, fl) = if rot % 4 == 2 { (l, w) } else { (w, l) };
+    let near = |a: f32, b: f32, front: f32| {
+        let (lo, hi) = (a.min(b), a.max(b));
+        let centre = (lo + 0.5).floor();
+        let within = centre == front - 1.0 && hi <= centre + 0.5 + EDGE;
+        (within, within && lo > centre + EDGE)
+    };
+    let (x_within, x_near) = near(ax, bx, fw);
+    let (y_within, y_near) = near(ay, by, fl);
+    x_within && y_within && (x_near || y_near)
+}
+
+/// The mesh of an item on the floor in two parts: what lies behind an
+/// avatar on its tiles, and what lies in front of it ([`near_side`]).
+pub fn item_shape_split(def: &ItemDef, rot: u8, state: u8) -> (ShapeBuilder, ShapeBuilder) {
+    let (w, l) = (f32::from(def.width), f32::from(def.length));
+    if def.wall || def.base() == "dobbelsteen" {
+        return (item_shape(def, rot, state), ShapeBuilder::new());
+    }
+    let groups = def_pieces(def, state);
+    if groups.is_empty() {
+        return (item_shape(def, rot, state), ShapeBuilder::new());
+    }
+    let (mut back, mut front): (Groups, Groups) = (Vec::new(), Vec::new());
+    for group in groups {
+        let (near, far): (Vec<Piece>, Vec<Piece>) =
+            group.into_iter().partition(|p| near_side(p, w, l, rot));
+        back.push(far);
+        front.push(near);
+    }
+    (
+        turned_shape(&back, w, l, rot),
+        turned_shape(&front, w, l, rot),
+    )
+}
+
 pub fn item_shape(def: &ItemDef, rot: u8, state: u8) -> ShapeBuilder {
     let (w, l) = (f32::from(def.width), f32::from(def.length));
     if def.wall {
@@ -1037,11 +1253,22 @@ pub fn spawn_item(
             ));
         }
     } else {
-        let mesh = meshes.add(item_shape(def, item.rot, state).build());
+        let (back, front) = item_shape_split(def, item.rot, state);
+        let at = item_translation(item) + lift;
+        if front.triangle_count() > 0 {
+            // Over an avatar on the item's front row, under the next row.
+            let over = Vec3::new(0.0, 0.0, layer::AVATAR + 0.1 - layer::ITEM);
+            commands.spawn((
+                Mesh2d(meshes.add(front.build())),
+                MeshMaterial2d(material.clone()),
+                Transform::from_translation(at + over),
+                extra.clone(),
+            ));
+        }
         commands.spawn((
-            Mesh2d(mesh),
+            Mesh2d(meshes.add(back.build())),
             MeshMaterial2d(material.clone()),
-            Transform::from_translation(item_translation(item) + lift),
+            Transform::from_translation(at),
             extra,
         ));
     }
@@ -1299,6 +1526,38 @@ mod tests {
             "the mat bounces"
         );
         assert_ne!(look("wip", 0), look("wip", 1), "the seesaw tips over");
+        assert_ne!(
+            look("staandeklok", 1),
+            look("staandeklok", 2),
+            "the pendulum swings"
+        );
+        let shots: Vec<String> = (1..=3).map(|s| look("confettikanon", s)).collect();
+        assert!(
+            shots[0] != shots[1] && shots[1] != shots[2],
+            "every shot bursts differently"
+        );
+        assert_ne!(look("pinata", 1), look("pinata", 2), "the pinata swings");
+        assert_ne!(look("pinata", 2), look("pinata", 3), "and bursts");
+        assert_ne!(look("ballonnen", 1), look("ballonnen", 2), "balloons bob");
+        let fish: Vec<String> = (0..=3).map(|s| look("vijver", s)).collect();
+        for (i, a) in fish.iter().enumerate() {
+            assert!(!fish[i + 1..].contains(a), "the fish swim on after {i}");
+        }
+        assert_ne!(
+            look("tuinkabouter", 1),
+            look("tuinkabouter", 2),
+            "the gnome waves"
+        );
+        assert_ne!(
+            look("springkussen", 1),
+            look("springkussen", 2),
+            "the castle bounces"
+        );
+        assert_ne!(
+            look("koelbox", 0),
+            look("koelbox", 1),
+            "the lid of the cool box opens"
+        );
         let balls: Vec<String> = (0..=3).map(|s| look("strandbal", s)).collect();
         for (i, a) in balls.iter().enumerate() {
             assert!(
@@ -1361,6 +1620,56 @@ mod tests {
         // Rotation 2 looks towards -x, so the back is at large x.
         let (x, _) = turn(0.5, 0.18, 1.0, 1.0, 2);
         assert!(x > 0.0);
+    }
+
+    /// The depths at which `def`, turned to `rot` on tile (3, 3), is drawn.
+    fn piece_depths(key: &str, rot: u8) -> Vec<f32> {
+        let def = catalogue().get(key).expect("in the catalogue");
+        let item = Item {
+            shape: def.shape(),
+            pos: TilePos::new(3, 3),
+            rot,
+            z: 0,
+        };
+        let mut world = World::new();
+        world.init_resource::<Assets<Mesh>>();
+        let mut meshes = world.remove_resource::<Assets<Mesh>>().expect("meshes");
+        let mut queue = bevy::ecs::world::CommandQueue::default();
+        let mut commands = Commands::new(&mut queue, &world);
+        spawn_item(
+            &mut commands,
+            &mut meshes,
+            &Handle::default(),
+            def,
+            &item,
+            0,
+            0.0,
+            SpulPiece,
+        );
+        queue.apply(&mut world);
+        let mut query = world.query_filtered::<&Transform, With<SpulPiece>>();
+        query.iter(&world).map(|t| t.translation.z).collect()
+    }
+
+    #[test]
+    fn a_backrest_on_the_near_side_covers_who_sits_there() {
+        let sitter = tile_translation(TilePos::new(3, 3), 0, layer::AVATAR).z;
+        // Back towards the viewer: the backrest is drawn over the sitter.
+        for rot in [2, 4] {
+            let depths = piece_depths("stoel", rot);
+            assert!(
+                depths.iter().any(|&z| z > sitter),
+                "rot {rot}: {depths:?} all under {sitter}"
+            );
+        }
+        // Low spul, such as a kruk, stays under the sitter all round.
+        for rot in [0, 2, 4, 6] {
+            let depths = piece_depths("kruk", rot);
+            assert!(depths.iter().all(|&z| z < sitter), "rot {rot}: {depths:?}");
+        }
+        // Still under an avatar on the next row.
+        let next = tile_translation(TilePos::new(4, 3), 0, layer::AVATAR).z;
+        assert!(piece_depths("stoel", 4).iter().all(|&z| z < next));
     }
 
     #[test]

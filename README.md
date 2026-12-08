@@ -27,7 +27,7 @@ trunk build --release          # bouwt de browserclient naar dist/ (eerste keer 
 cargo run -p pixelplein-server # serveert dist/ en het spel op http://127.0.0.1:8080
 ```
 
-Open daarna <http://127.0.0.1:8080> in twee browsers (of een gewoon en een privévenster), maak in elk een account en je ziet elkaar op Het Plein. Klik op een tegel om te lopen, typ en druk op Enter om te praten (begin met `!` om te roepen, of met `@naam` om te fluisteren: alleen jij en die speler zien het), sleep om te schuiven en scroll om te zoomen. Op een telefoon of tablet tik je om te lopen, sleep je met één vinger en knijp je met twee om te zoomen; tik op de chatbalk om het toetsenbord te openen. Met de knop **Uiterlijk** linksonder kies je huid, kleur, patroon, hoofddeksel en ogen, en kun je zwaaien, dansen en zitten; de anderen zien het meteen, en de browser onthoudt je uiterlijk voor de volgende keer.
+Open daarna <http://127.0.0.1:8080> in twee browsers (of een gewoon en een privévenster), maak in elk een account en je ziet elkaar op Het Plein. Klik op een tegel om te lopen, typ en druk op Enter om te praten (begin met `!` om te roepen, of met `@naam` om te fluisteren: alleen jij en die speler zien het), sleep om te schuiven en scroll om te zoomen. Op een telefoon of tablet tik je om te lopen, sleep je met één vinger en knijp je met twee om te zoomen; tik op de chatbalk om het toetsenbord te openen. Met de knop **Uiterlijk** linksonder kies je huid, kleur, patroon, hoofddeksel en ogen; de anderen zien het meteen, en de browser onthoudt je uiterlijk voor de volgende keer. Met **Acties** ernaast zwaai, dans, zit, spring, klap, wijs, lach, knipoog of slaap je, of trek je een verbaasd, verdrietig of boos gezicht; in de chat kan het ook met `/zwaai`, `/dans`, `/lach` en zo verder. Wie twee minuten niets doet, valt in slaap.
 
 Met **Plattegrond** rechtsboven ga je naar een andere plek: de plekken van het Plein, de drukste plekken van spelers, je eigen plekken, of zoek op naam. Onder *Het Plein* staan ook de vijf Pleinplekken die Pixelplein zelf inricht: **Koffiehuis Het Kopje**, **Het Stadspark**, **De Lounge**, **De Speelhal** (met een deurmat naar Kleurvlak) en **De Leeszaal**. Je komt er ook lopend: op het terras achter op Het Plein ligt voor elk een deurmat, en in elke plek ligt naast de deur een mat terug. In de **Proefplek** mag iedereen spul neerzetten. Klik daar op **Bouwen** rechtsonder: kies iets uit je rugzak en klik op de vloer om het neer te zetten (rechts klikken draait het, Esc stopt; rood betekent dat het daar niet past). Klik tijdens het bouwen op spul om het te draaien, te verplaatsen of op te pakken. Loop je naar een stoel, bank of bed, dan ga je zitten. De Proefplek begint een minuut nadat de laatste vertrekt weer zoals nieuw.
 
@@ -42,6 +42,14 @@ Met een account maak je onder **Plattegrond → Mijn plekken → Nieuwe plek** j
 **Speeltuin**: schommel, glijbaan, wip, zandbak, ballenbak en trampoline, op de Markt onder Speeltuin. In de schommel, zandbak en ballenbak kun je zitten; dubbelklik laat de schommel schommelen, de wip kantelen, de ballen rollen en de trampoline veren.
 
 **Keukenhoek**: eettafel, kookeiland, broodrooster, magnetron, vaatwasser en pedaalemmer, op de Markt onder Keukenhoek. Op de eettafel en het kookeiland zet je ander spul; dubbelklik laat de boterhammen omhoog springen, de magnetron en vaatwasser draaien en het deksel van de pedaalemmer opengaan.
+
+**Gezellig**: discobal, fotohokje, hangmat, zitzak, lavalamp en staande klok, op de Markt onder Gezellig. In de hangmat en de zitzak kun je zitten; dubbelklik zet de discobal en de lavalamp aan, laat het fotohokje flitsen en de slinger van de klok bewegen.
+
+**Kamperen**: tent, kampvuur, klapstoel, koelbox, campinglamp en kano, op de Markt onder Kamperen. Dubbelklik steekt het kampvuur aan, doet het lampje in de tent en de campinglamp aan, en uit de koelbox pak je net als uit de koelkast iets lekkers.
+
+**Feest**: taart, confettikanon, ballonnen, buffettafel, pinata en springkussen, op de Markt onder Feest. Dubbelklik steekt de kaarsjes aan, schiet confetti, laat de ballonnen dobberen, het springkussen veren en de pinata slingeren tot hij openbarst.
+
+**Tuin**: barbecue, sproeier, vijver, vogelhuisje, kruiwagen en tuinkabouter, op de Markt onder Tuin. Dubbelklik steekt de barbecue aan, zet de sproeier aan, laat de vissen zwemmen, een vogeltje bij het huisje zingen en de kabouter zwaaien.
 
 **Kleuren**: veel spul koop je ook in roze, groen, geel of paars. Kies een kleurrondje boven de kaarten in de Markt; elke kleur kost hetzelfde.
 

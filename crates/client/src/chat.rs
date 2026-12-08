@@ -4,7 +4,9 @@
 //! Typing goes straight into the bar; Enter sends the line as
 //! [`ChatTyped`], Escape empties it. A line that starts with `@naam`
 //! whispers to that player; the `@naam ` stays in the bar afterwards, so
-//! the next line whispers too. Every [`ChatSaid`] becomes a balloon above
+//! the next line whispers too. A line such as `/zwaai` or `/dans` makes a
+//! gesture instead of saying something ([`gesture_command`]). Every
+//! [`ChatSaid`] becomes a balloon above
 //! the speaker. A new balloon pushes the older ones up, and each one
 //! fades out after [`BALLOON_SECONDS`].
 
@@ -14,7 +16,8 @@ use bevy::prelude::*;
 
 use crate::avatar::{AvatarName, AvatarView, HEAD_TOP, Look, body_colour};
 use crate::palette;
-use crate::room::{self, ChatSaid, ChatTyped};
+use crate::room::{self, ChatSaid, ChatTyped, GestureChosen, StatusLine};
+use pixelplein_protocol::GestureKind;
 use pixelplein_tekst::{Tekst, tekst};
 
 /// Most characters in one chat line, the same limit as the server's.
@@ -98,6 +101,57 @@ pub fn whisper_parts(line: &str) -> Option<(&str, &str)> {
     (!name.is_empty()).then_some((name, text.trim()))
 }
 
+/// The chat command for `kind`, as the actions menu shows it.
+pub fn command_of(kind: GestureKind) -> &'static str {
+    match kind {
+        GestureKind::Wave => "/zwaai",
+        GestureKind::Dance => "/dans",
+        GestureKind::Sit => "/zit",
+        GestureKind::Jump => "/spring",
+        GestureKind::Clap => "/klap",
+        GestureKind::Point => "/wijs",
+        GestureKind::Laugh => "/lach",
+        GestureKind::Wink => "/knipoog",
+        GestureKind::Surprised => "/verbaasd",
+        GestureKind::Sad => "/huil",
+        GestureKind::Angry => "/boos",
+        GestureKind::Sleep => "/slaap",
+    }
+}
+
+/// A line that starts with `/` is a gesture: `Some(Some(kind))` for a
+/// known one such as `/zwaai` (or the English `/wave`), `Some(None)` for
+/// an unknown one, and `None` for a line to say.
+pub fn gesture_command(line: &str) -> Option<Option<GestureKind>> {
+    let word = line.trim().strip_prefix('/')?;
+    let word = word.split_whitespace().next().unwrap_or("").to_lowercase();
+    let kind = match word.as_str() {
+        "zwaai" | "zwaaien" | "wave" | "hoi" => GestureKind::Wave,
+        "dans" | "dansen" | "dance" => GestureKind::Dance,
+        "zit" | "zitten" | "sit" => GestureKind::Sit,
+        "spring" | "springen" | "jump" | "hop" => GestureKind::Jump,
+        "klap" | "klappen" | "applaus" | "clap" => GestureKind::Clap,
+        "wijs" | "wijzen" | "point" => GestureKind::Point,
+        "lach" | "lachen" | "haha" | "laugh" => GestureKind::Laugh,
+        "knipoog" | "wink" => GestureKind::Wink,
+        "verbaasd" | "wow" | "oh" | "surprised" => GestureKind::Surprised,
+        "huil" | "huilen" | "verdrietig" | "sad" | "cry" => GestureKind::Sad,
+        "boos" | "angry" | "grr" => GestureKind::Angry,
+        "slaap" | "slapen" | "zzz" | "sleep" => GestureKind::Sleep,
+        _ => return Some(None),
+    };
+    Some(Some(kind))
+}
+
+/// Every chat command for a gesture, for a hint: `/zwaai, /dans, ...`.
+pub fn all_commands() -> String {
+    GestureKind::ALL
+        .iter()
+        .map(|&k| command_of(k))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 /// What the chat bar holds to whisper to `name`.
 pub fn whisper_start(name: &str) -> String {
     format!("@{name} ")
@@ -151,6 +205,8 @@ fn type_chat(
     taken: Res<crate::room::KeyboardTaken>,
     mut input: ResMut<ChatInput>,
     mut typed: MessageWriter<ChatTyped>,
+    mut gestures: MessageWriter<GestureChosen>,
+    mut status: ResMut<StatusLine>,
 ) {
     if taken.any() {
         keys.clear();
@@ -161,7 +217,15 @@ fn type_chat(
             continue;
         }
         if let Some(line) = apply_key(&mut input.0, &key.logical_key, key.text.as_deref()) {
-            typed.write(ChatTyped(line));
+            match gesture_command(&line) {
+                Some(Some(kind)) => {
+                    gestures.write(GestureChosen(kind));
+                }
+                Some(None) => status.0 = tekst!(OnbekendGebaar, list = all_commands()),
+                None => {
+                    typed.write(ChatTyped(line));
+                }
+            }
         }
     }
 }
@@ -322,6 +386,22 @@ fn show_input(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn slash_commands_are_gestures() {
+        assert_eq!(gesture_command("/zwaai"), Some(Some(GestureKind::Wave)));
+        assert_eq!(gesture_command(" /Dans "), Some(Some(GestureKind::Dance)));
+        assert_eq!(gesture_command("/wave"), Some(Some(GestureKind::Wave)));
+        assert_eq!(gesture_command("/zzz"), Some(Some(GestureKind::Sleep)));
+        assert_eq!(gesture_command("/salto"), Some(None));
+        assert_eq!(gesture_command("hoi /zwaai"), None);
+        assert_eq!(gesture_command("hoi"), None);
+        // Every gesture has a command that leads back to it.
+        for kind in GestureKind::ALL {
+            assert_eq!(gesture_command(command_of(kind)), Some(Some(kind)));
+        }
+        assert!(all_commands().is_ascii());
+    }
 
     #[test]
     fn typing_builds_a_line_and_enter_sends_it() {

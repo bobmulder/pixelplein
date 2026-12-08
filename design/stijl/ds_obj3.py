@@ -384,3 +384,366 @@ def pedal_bin(cv, o, x, y, V):
     cube(D, o, x+0.26, x+0.74, y+0.26, y+0.74, 24, 27, light(c, 0.15), V)
     cube(D, o, x+0.44, x+0.56, y+0.44, y+0.56, 27, 28.5, V['metal'], V)
     finish(cv, D, V)
+
+
+# ---- losse stukken
+STRIP = hx('#FFFDF6')
+
+
+def disco_ball(cv, o, x, y, V):
+    """Discobal aan een standaard; aan glimmen de spiegeltjes in kleur."""
+    L = _L(cv); m = V['metal']; k = hx('#2E2A3A')
+    cube(L, o, x+0.2, x+0.5, y+0.2, y+0.5, 0, 3, k, V)
+    cube(L, o, x+0.32, x+0.38, y+0.32, y+0.38, 3, 80, k, V)
+    cube(L, o, x+0.32, x+0.62, y+0.47, y+0.53, 78, 80, k, V)
+    cube(L, o, x+0.58, x+0.6, y+0.49, y+0.51, 68, 78, m, V)
+    finish(cv, L, V); B = _L(cv)
+    cube(B, o, x+0.44, x+0.76, y+0.34, y+0.66, 50, 68, hx('#D8DCE4'), V)
+    for (a, b, h, c) in ((0.44, 0.66, 62, '#FF6A8A'), (0.56, 0.66, 56, '#8ADCF0'), (0.68, 0.66, 60, '#FFD84A'),
+                         (0.76, 0.4, 54, '#FF6A8A'), (0.76, 0.52, 62, '#8ADCF0'), (0.48, 0.66, 52, '#FFD84A')):
+        cube(B, o, x+a, x+a+0.06 if b > 0.6 else x+a+0.01, y+b, y+b+(0.01 if b > 0.6 else 0.06), h, h+3, hx(c), V)
+    finish(cv, B, V)
+
+
+def photo_booth(cv, o, x, y, V):
+    """Fotohokje met een gordijn; aan flitst het en komt er een strookje uit."""
+    L = _L(cv); c = V['roze']; f = V['geel']
+    cube(L, o, x+0.08, x+0.92, y+0.08, y+0.9, 0, 84, CER, V)
+    cube(L, o, x+0.08, x+0.92, y+0.9, y+0.92, 74, 84, c, V)
+    cube(L, o, x+0.18, x+0.82, y+0.9, y+0.92, 8, 70, c, V)
+    for a in (0.3, 0.46, 0.62):
+        cube(L, o, x+a, x+a+0.04, y+0.92, y+0.93, 8, 70, shade(c, 0.12), V)
+    cube(L, o, x+0.92, x+0.94, y+0.3, y+0.7, 36, 40, hx('#2E2A3A'), V)
+    cube(L, o, x+0.2, x+0.8, y+0.3, y+0.7, 84, 92, f, V)
+    cube(L, o, x+0.44, x+0.56, y+0.7, y+0.72, 86, 90, hx('#FFF4D0'), V)
+    finish(cv, L, V); S = _L(cv)
+    cube(S, o, x+0.94, x+0.95, y+0.44, y+0.56, 22, 38, STRIP, V)
+    for h in (25, 30, 35):
+        cube(S, o, x+0.95, x+0.955, y+0.46, y+0.54, h, h+3, V['hemel'], V)
+    finish(cv, S, V)
+
+
+def hammock(cv, o, x, y, V):
+    """Hangmat, 2 bij 1, tussen twee palen; in het midden zak je erin."""
+    L = _L(cv); w = V['wood']; c = V['groen']
+    for a in (0.04, 1.86):
+        cube(L, o, x+a, x+a+0.1, y+0.44, y+0.56, 0, 40, w, V)
+    for (a0, a1, h) in ((0.14, 0.3, 30), (0.3, 0.5, 23), (0.5, 0.75, 17), (0.75, 1.25, 14),
+                        (1.25, 1.5, 17), (1.5, 1.7, 23), (1.7, 1.86, 30)):
+        cube(L, o, x+a0, x+a1, y+0.32, y+0.68, h, h+3, c, V)
+        cube(L, o, x+a0, x+a1, y+0.48, y+0.52, h+3, h+3.5, WHITE, V)
+    finish(cv, L, V)
+
+
+def beanbag(cv, o, x, y, V):
+    """Zitzak: een zachte hoop met een rug achterin."""
+    L = _L(cv); c = V['violet']
+    cube(L, o, x+0.14, x+0.86, y+0.14, y+0.86, 0, 8, c, V)
+    cube(L, o, x+0.18, x+0.82, y+0.2, y+0.82, 8, 13, light(c, 0.05), V)
+    cube(L, o, x+0.18, x+0.82, y+0.16, y+0.42, 13, 24, c, V)
+    cube(L, o, x+0.24, x+0.76, y+0.18, y+0.38, 24, 27, light(c, 0.08), V)
+    finish(cv, L, V)
+
+
+def lava_lamp(cv, o, x, y, V):
+    """Lavalamp; aan gloeit het glas en drijven de bellen omhoog."""
+    L = _L(cv); m = V['metal']
+    cube(L, o, x+0.34, x+0.66, y+0.34, y+0.66, 0, 8, m, V)
+    cube(L, o, x+0.38, x+0.62, y+0.38, y+0.62, 8, 36, hx('#B89AF0'), V)
+    cube(L, o, x+0.4, x+0.6, y+0.4, y+0.6, 36, 42, m, V)
+    finish(cv, L, V); I = _L(cv)
+    cube(I, o, x+0.42, x+0.54, y+0.62, y+0.63, 11, 16, hx('#FF8A3D'), V)
+    cube(I, o, x+0.48, x+0.58, y+0.62, y+0.63, 20.5, 24, hx('#FF8A3D'), V)
+    finish(cv, I, V)
+
+
+def grandfather_clock(cv, o, x, y, V):
+    """Staande klok met een slinger achter het glas."""
+    L = _L(cv); w = V['wood']; d = shade(w, 0.15)
+    cube(L, o, x+0.2, x+0.8, y+0.24, y+0.76, 0, 6, d, V)
+    cube(L, o, x+0.26, x+0.74, y+0.28, y+0.72, 6, 62, w, V)
+    cube(L, o, x+0.2, x+0.8, y+0.22, y+0.78, 62, 88, w, V)
+    cube(L, o, x+0.18, x+0.82, y+0.2, y+0.8, 88, 92, d, V)
+    cube(L, o, x+0.3, x+0.7, y+0.72, y+0.73, 12, 56, hx('#3A3550'), V)
+    cube(L, o, x+0.28, x+0.72, y+0.78, y+0.79, 66, 84, CER, V)
+    cube(L, o, x+0.49, x+0.51, y+0.79, y+0.8, 74, 82, INK, V)
+    cube(L, o, x+0.5, x+0.62, y+0.79, y+0.8, 74, 76, INK, V)
+    finish(cv, L, V); P_ = _L(cv)
+    cube(P_, o, x+0.485, x+0.515, y+0.73, y+0.74, 26, 54, hx('#D8B048'), V)
+    cube(P_, o, x+0.44, x+0.56, y+0.73, y+0.745, 18, 26, hx('#D8B048'), V)
+    finish(cv, P_, V)
+
+
+# ---- kamperen
+FLAME = (hx('#F0A030'), hx('#FFD84A'), hx('#FFF4D0'))
+LOG = hx('#7A5232')
+
+
+def tent(cv, o, x, y, V):
+    """Tent, 2 bij 2: een nok over twee schuine doeken; aan brandt binnen een lampje."""
+    L = _L(cv); c = V['groen']; d = shade(c, 0.12)
+    cube(L, o, x+0.1, x+1.9, y+0.1, y+1.9, 0, 2, shade(c, 0.3), V)
+    for i in range(8):
+        a = 0.15+i*0.1
+        h = 6+i*6
+        cube(L, o, x+a, x+a+0.1, y+0.15, y+1.78, 0, h, c, V)
+        cube(L, o, x+1.75-i*0.1, x+1.85-i*0.1, y+0.15, y+1.78, 0, h, d, V)
+    cube(L, o, x+0.95, x+1.05, y+0.15, y+1.78, 0, 52, c, V)
+    cube(L, o, x+0.65, x+1.35, y+1.78, y+1.8, 0, 26, hx('#FFE9A8'), V)
+    cube(L, o, x+0.8, x+1.2, y+1.78, y+1.8, 26, 38, hx('#FFE9A8'), V)
+    cube(L, o, x+0.96, x+1.04, y+1.78, y+1.95, 52, 60, V['wood'], V)
+    for a in (0.08, 1.84):
+        cube(L, o, x+a, x+a+0.08, y+1.86, y+1.94, 0, 4, V['metal'], V)
+    finish(cv, L, V)
+
+
+def campfire(cv, o, x, y, V):
+    """Kampvuur in een kring van stenen; aan laaien de vlammen op."""
+    L = _L(cv); s = hx('#9A94A8')
+    for (a, b) in ((0.15, 0.4), (0.4, 0.15), (0.65, 0.4), (0.4, 0.68), (0.2, 0.18), (0.62, 0.18), (0.2, 0.64), (0.62, 0.64)):
+        cube(L, o, x+a, x+a+0.18, y+b, y+b+0.16, 0, 6, s, V)
+    cube(L, o, x+0.3, x+0.7, y+0.44, y+0.56, 2, 7, LOG, V)
+    cube(L, o, x+0.44, x+0.56, y+0.3, y+0.7, 4, 9, shade(LOG, 0.1), V)
+    finish(cv, L, V); F = _L(cv)
+    cube(F, o, x+0.36, x+0.64, y+0.36, y+0.64, 9, 20, FLAME[0], V)
+    cube(F, o, x+0.42, x+0.58, y+0.42, y+0.58, 20, 30, FLAME[1], V)
+    cube(F, o, x+0.46, x+0.54, y+0.46, y+0.54, 30, 36, FLAME[2], V)
+    finish(cv, F, V)
+
+
+def camp_chair(cv, o, x, y, V):
+    """Klapstoel: een doek tussen gekruiste poten, met een bekerhouder."""
+    L = _L(cv); c = V['hemel']; m = V['metal']
+    for (a, b) in ((0.22, 0.25), (0.72, 0.25), (0.22, 0.72), (0.72, 0.72)):
+        cube(L, o, x+a, x+a+0.06, y+b, y+b+0.06, 0, 16, m, V)
+    cube(L, o, x+0.22, x+0.78, y+0.28, y+0.75, 13, 16, c, V)
+    cube(L, o, x+0.22, x+0.78, y+0.22, y+0.28, 16, 40, c, V)
+    for a in (0.18, 0.78):
+        cube(L, o, x+a, x+a+0.04, y+0.3, y+0.7, 24, 26, m, V)
+    cube(L, o, x+0.8, x+0.9, y+0.6, y+0.7, 22, 26, shade(c, 0.15), V)
+    finish(cv, L, V)
+
+
+def cool_box(cv, o, x, y, V):
+    """Koelbox met een hengsel; open het deksel en pak er iets uit."""
+    L = _L(cv); c = V['roze']
+    cube(L, o, x+0.18, x+0.82, y+0.26, y+0.74, 0, 18, c, V)
+    cube(L, o, x+0.2, x+0.8, y+0.74, y+0.75, 3, 15, WHITE, V)
+    finish(cv, L, V); D = _L(cv)
+    cube(D, o, x+0.16, x+0.84, y+0.24, y+0.76, 18, 22, WHITE, V)
+    cube(D, o, x+0.18, x+0.22, y+0.46, y+0.54, 22, 28, V['metal'], V)
+    cube(D, o, x+0.78, x+0.82, y+0.46, y+0.54, 22, 28, V['metal'], V)
+    cube(D, o, x+0.18, x+0.82, y+0.46, y+0.54, 28, 30, V['metal'], V)
+    finish(cv, D, V)
+
+
+def camp_lamp(cv, o, x, y, V):
+    """Campinglamp aan een haak op een stok in een boomstronk."""
+    L = _L(cv); m = V['metal']
+    cube(L, o, x+0.25, x+0.75, y+0.25, y+0.75, 0, 12, LOG, V)
+    cube(L, o, x+0.28, x+0.72, y+0.28, y+0.72, 12, 13, hx('#D8B888'), V)
+    cube(L, o, x+0.46, x+0.54, y+0.46, y+0.54, 13, 70, shade(LOG, 0.1), V)
+    cube(L, o, x+0.46, x+0.74, y+0.47, y+0.53, 66, 70, shade(LOG, 0.1), V)
+    finish(cv, L, V); I = _L(cv)
+    cube(I, o, x+0.68, x+0.7, y+0.49, y+0.51, 56, 66, m, V)
+    cube(I, o, x+0.6, x+0.78, y+0.41, y+0.59, 53, 56, hx('#2E2A3A'), V)
+    cube(I, o, x+0.62, x+0.76, y+0.43, y+0.57, 41, 53, hx('#FFE9A8'), V)
+    cube(I, o, x+0.6, x+0.78, y+0.41, y+0.59, 38, 41, hx('#2E2A3A'), V)
+    finish(cv, I, V)
+
+
+def canoe(cv, o, x, y, V):
+    """Kano, 1 bij 2, op de kant gelegd, met een peddel erin."""
+    L = _L(cv); c = V['terra']
+    for (b0, b1, a0, a1) in ((0.1, 0.3, 0.38, 0.62), (0.3, 0.55, 0.26, 0.74), (0.55, 1.45, 0.2, 0.8),
+                             (1.45, 1.7, 0.26, 0.74), (1.7, 1.9, 0.38, 0.62)):
+        cube(L, o, x+a0, x+a1, y+b0, y+b1, 0, 12, c, V)
+    cube(L, o, x+0.26, x+0.74, y+0.6, y+1.4, 10, 12.5, light(c, 0.25), V)
+    for b in (0.75, 1.2):
+        cube(L, o, x+0.22, x+0.78, y+b, y+b+0.08, 12, 13, V['wood'], V)
+    finish(cv, L, V); P_ = _L(cv)
+    cube(P_, o, x+0.46, x+0.52, y+0.4, y+1.5, 13, 14.5, V['wood'], V)
+    cube(P_, o, x+0.4, x+0.58, y+1.5, y+1.8, 13, 14.5, V['geel'], V)
+    finish(cv, P_, V)
+
+
+# ---- feest
+def cake(cv, o, x, y, V):
+    """Taart op een taartplateau, met kaarsjes; aan branden ze."""
+    L = _L(cv); c = V['roze']
+    cube(L, o, x+0.4, x+0.6, y+0.4, y+0.6, 0, 14, WHITE, V)
+    cube(L, o, x+0.18, x+0.82, y+0.18, y+0.82, 14, 16, WHITE, V)
+    cube(L, o, x+0.22, x+0.78, y+0.22, y+0.78, 16, 26, hx('#F4E0C0'), V)
+    cube(L, o, x+0.21, x+0.79, y+0.21, y+0.79, 22, 23, c, V)
+    cube(L, o, x+0.21, x+0.79, y+0.21, y+0.79, 26, 29, c, V)
+    for (a, b) in ((0.3, 0.3), (0.62, 0.3), (0.3, 0.62), (0.62, 0.62)):
+        cube(L, o, x+a+0.02, x+a+0.06, y+b+0.02, y+b+0.06, 29, 31, hx('#E04040'), V)
+    finish(cv, L, V); K = _L(cv)
+    for (a, b, k) in ((0.38, 0.38, '#8ADCF0'), (0.56, 0.38, '#FFD84A'), (0.38, 0.56, '#4AC07A'), (0.56, 0.56, '#8A6AF0')):
+        cube(K, o, x+a, x+a+0.05, y+b, y+b+0.05, 29, 37, hx(k), V)
+    finish(cv, K, V); F = _L(cv)
+    for (a, b) in ((0.38, 0.38), (0.56, 0.38), (0.38, 0.56), (0.56, 0.56)):
+        cube(F, o, x+a, x+a+0.05, y+b, y+b+0.05, 38, 41, hx('#FFC040'), V)
+    finish(cv, F, V)
+
+
+def confetti_cannon(cv, o, x, y, V):
+    """Confettikanon op een voet, schuin omhoog gericht."""
+    L = _L(cv); c = V['violet']; m = V['metal']
+    cube(L, o, x+0.25, x+0.75, y+0.25, y+0.75, 0, 6, hx('#2E2A3A'), V)
+    cube(L, o, x+0.44, x+0.56, y+0.44, y+0.56, 6, 14, m, V)
+    for i in range(5):
+        cube(L, o, x+0.38, x+0.62, y+0.34+i*0.08, y+0.46+i*0.08, 14+i*6, 22+i*6, c, V)
+    cube(L, o, x+0.36, x+0.64, y+0.7, y+0.8, 38, 46, V['geel'], V)
+    cube(L, o, x+0.4, x+0.6, y+0.74, y+0.8, 46, 47, hx('#2E2A3A'), V)
+    finish(cv, L, V)
+
+
+def balloons(cv, o, x, y, V):
+    """Een bos ballonnen aan touwtjes, vastgemaakt aan een gewichtje."""
+    L = _L(cv)
+    cube(L, o, x+0.4, x+0.6, y+0.4, y+0.6, 0, 6, V['metal'], V)
+    finish(cv, L, V); B = _L(cv)
+    for (a, b, h, k) in ((0.3, 0.42, 60, V['roze']), (0.56, 0.32, 66, V['geel']), (0.5, 0.6, 72, hx('#3A8AE0')),
+                         (0.22, 0.62, 52, V['groen'])):
+        cube(B, o, x+0.49, x+0.51, y+0.49, y+0.51, 6, 8, WHITE, V)
+        cube(B, o, x+a+0.09, x+a+0.11, y+b+0.09, y+b+0.11, 8, h, WHITE, V)
+        cube(B, o, x+a, x+a+0.2, y+b, y+b+0.2, h, h+14, k, V)
+        cube(B, o, x+a+0.04, x+a+0.16, y+b+0.04, y+b+0.16, h+14, h+16, k, V)
+    finish(cv, B, V)
+
+
+def buffet(cv, o, x, y, V):
+    """Buffettafel, 2 bij 1, met een kleed, een bowl en hapjes."""
+    L = _L(cv); c = V['hemel']
+    for (a, b) in ((0.1, 0.12), (1.82, 0.12), (0.1, 0.78), (1.82, 0.78)):
+        cube(L, o, x+a, x+a+0.08, y+b, y+b+0.08, 0, 22, V['metal'], V)
+    cube(L, o, x+0.04, x+1.96, y+0.06, y+0.92, 22, 25, c, V)
+    cube(L, o, x+0.04, x+1.96, y+0.9, y+0.92, 12, 22, c, V)
+    for i in range(6):
+        cube(L, o, x+0.12+i*0.31, x+0.26+i*0.31, y+0.92, y+0.93, 14, 20, WHITE, V)
+    finish(cv, L, V); I = _L(cv)
+    cube(I, o, x+0.25, x+0.65, y+0.25, y+0.65, 25, 33, light(c, 0.5), V)
+    cube(I, o, x+0.28, x+0.62, y+0.28, y+0.62, 33, 33.5, hx('#E04070'), V)
+    for (a, k) in ((1.0, '#E8A050'), (1.35, '#F4E0C0'), (1.65, '#4AC07A')):
+        cube(I, o, x+a, x+a+0.22, y+0.35, y+0.6, 25, 26, WHITE, V)
+        cube(I, o, x+a+0.04, x+a+0.18, y+0.4, y+0.55, 26, 29, hx(k), V)
+    finish(cv, I, V)
+
+
+def pinata(cv, o, x, y, V):
+    """Pinata in de vorm van een ezeltje aan een galg."""
+    L = _L(cv); w = V['wood']; c = V['geel']
+    cube(L, o, x+0.1, x+0.4, y+0.35, y+0.65, 0, 3, w, V)
+    cube(L, o, x+0.2, x+0.28, y+0.46, y+0.54, 3, 80, w, V)
+    cube(L, o, x+0.2, x+0.7, y+0.46, y+0.54, 76, 80, w, V)
+    finish(cv, L, V); P_ = _L(cv)
+    cube(P_, o, x+0.6, x+0.62, y+0.49, y+0.51, 58, 76, WHITE, V)
+    cube(P_, o, x+0.42, x+0.8, y+0.4, y+0.6, 42, 56, c, V)
+    cube(P_, o, x+0.42, x+0.8, y+0.4, y+0.6, 46, 48, V['roze'], V)
+    cube(P_, o, x+0.42, x+0.8, y+0.4, y+0.6, 51, 53, hx('#3A8AE0'), V)
+    cube(P_, o, x+0.74, x+0.88, y+0.44, y+0.56, 52, 62, c, V)
+    for a in (0.46, 0.72):
+        cube(P_, o, x+a, x+a+0.05, y+0.44, y+0.56, 34, 42, c, V)
+    finish(cv, P_, V)
+
+
+def bouncy_castle(cv, o, x, y, V):
+    """Springkussen, 2 bij 2: dikke wanden met torentjes en een zachte vloer."""
+    L = _L(cv); c = V['roze']; e = V['geel']
+    cube(L, o, x+0.05, x+1.95, y+0.05, y+1.95, 0, 8, e, V)
+    for (a0, a1, b0, b1) in ((0.05, 1.95, 0.05, 0.3), (0.05, 0.3, 0.3, 1.95), (1.7, 1.95, 0.3, 1.95)):
+        cube(L, o, x+a0, x+a1, y+b0, y+b1, 8, 30, c, V)
+    for (a, b) in ((0.05, 0.05), (1.65, 0.05), (0.05, 1.65), (1.65, 1.65)):
+        cube(L, o, x+a, x+a+0.3, y+b, y+b+0.3, 8, 42, hx('#3A8AE0'), V)
+        cube(L, o, x+a+0.05, x+a+0.25, y+b+0.05, y+b+0.25, 42, 48, V['geel'], V)
+    finish(cv, L, V); F = _L(cv)
+    cube(F, o, x+0.3, x+1.7, y+0.3, y+1.95, 8, 10, light(e, 0.1), V)
+    finish(cv, F, V)
+
+
+# ---- tuin
+def barbecue(cv, o, x, y, V):
+    """Barbecue op drie poten; aan gloeien de kolen en liggen er worstjes op."""
+    L = _L(cv); k = hx('#2E2A3A'); m = V['metal']
+    for (a, b) in ((0.24, 0.3), (0.7, 0.3), (0.47, 0.72)):
+        cube(L, o, x+a, x+a+0.06, y+b, y+b+0.06, 0, 22, m, V)
+    cube(L, o, x+0.2, x+0.8, y+0.22, y+0.8, 22, 32, k, V)
+    cube(L, o, x+0.24, x+0.76, y+0.26, y+0.76, 32, 33, hx('#F0A030'), V)
+    cube(L, o, x+0.22, x+0.78, y+0.24, y+0.78, 33, 33.5, m, V)
+    cube(L, o, x+0.8, x+0.94, y+0.47, y+0.53, 30, 32, V['wood'], V)
+    finish(cv, L, V); W = _L(cv)
+    for b in (0.34, 0.48, 0.62):
+        cube(W, o, x+0.3, x+0.66, y+b, y+b+0.08, 33.5, 36, hx('#B85A3A'), V)
+    finish(cv, W, V)
+
+
+def sprinkler(cv, o, x, y, V):
+    """Tuinsproeier op een pin, met een slang; aan spuit hij water rond."""
+    L = _L(cv); c = V['geel']; g = V['groen']
+    for i in range(4):
+        cube(L, o, x+0.05+i*0.1, x+0.15+i*0.1, y+0.78-i*0.06, y+0.86-i*0.06, 0, 2, g, V)
+    cube(L, o, x+0.42, x+0.58, y+0.42, y+0.58, 0, 4, c, V)
+    cube(L, o, x+0.47, x+0.53, y+0.47, y+0.53, 4, 14, V['metal'], V)
+    cube(L, o, x+0.3, x+0.7, y+0.46, y+0.54, 14, 16, c, V)
+    finish(cv, L, V)
+
+
+def pond(cv, o, x, y, V):
+    """Vijver, 2 bij 2, met stenen rand, een waterlelie en vissen."""
+    L = _L(cv); s = hx('#9A94A8'); w = hx('#5AB8E0')
+    cube(L, o, x+0.15, x+1.85, y+0.15, y+1.85, 0, 2, w, V)
+    for (a0, a1, b0, b1) in ((0.05, 1.95, 0.05, 0.2), (0.05, 1.95, 1.8, 1.95), (0.05, 0.2, 0.2, 1.8), (1.8, 1.95, 0.2, 1.8)):
+        cube(L, o, x+a0, x+a1, y+b0, y+b1, 0, 5, s, V)
+    cube(L, o, x+1.2, x+1.5, y+0.4, y+0.7, 2, 2.5, V['groen'], V)
+    cube(L, o, x+1.3, x+1.4, y+0.5, y+0.6, 2.5, 4, V['roze'], V)
+    finish(cv, L, V); F = _L(cv)
+    for (a, b) in ((0.5, 0.6), (0.9, 1.3), (1.4, 1.2)):
+        cube(F, o, x+a, x+a+0.2, y+b, y+b+0.08, 1, 2.2, hx('#FF8A3D'), V)
+    finish(cv, F, V)
+
+
+def birdhouse(cv, o, x, y, V):
+    """Vogelhuisje op een paal; soms zit het vogeltje voor het gat."""
+    L = _L(cv); w = V['wood']; r = V['terra']
+    cube(L, o, x+0.44, x+0.56, y+0.44, y+0.56, 0, 50, shade(w, 0.1), V)
+    cube(L, o, x+0.3, x+0.7, y+0.32, y+0.68, 50, 66, w, V)
+    cube(L, o, x+0.44, x+0.56, y+0.68, y+0.69, 56, 62, hx('#2E2A3A'), V)
+    cube(L, o, x+0.46, x+0.54, y+0.68, y+0.76, 53, 54, shade(w, 0.1), V)
+    cube(L, o, x+0.24, x+0.76, y+0.26, y+0.74, 66, 68, r, V)
+    cube(L, o, x+0.32, x+0.68, y+0.34, y+0.66, 68, 71, r, V)
+    finish(cv, L, V); B = _L(cv)
+    cube(B, o, x+0.44, x+0.56, y+0.7, y+0.8, 54, 60, hx('#3A8AE0'), V)
+    cube(B, o, x+0.47, x+0.53, y+0.8, y+0.83, 57, 58, V['geel'], V)
+    finish(cv, B, V)
+
+
+def wheelbarrow(cv, o, x, y, V):
+    """Kruiwagen vol aarde, met een plantje erin."""
+    L = _L(cv); c = V['groen']; k = hx('#2E2A3A')
+    cube(L, o, x+0.44, x+0.56, y+0.08, y+0.24, 0, 10, k, V)
+    for a in (0.3, 0.64):
+        cube(L, o, x+a, x+a+0.06, y+0.7, y+0.76, 0, 10, V['metal'], V)
+        cube(L, o, x+a, x+a+0.06, y+0.78, y+0.96, 12, 14, V['wood'], V)
+    cube(L, o, x+0.28, x+0.72, y+0.2, y+0.78, 8, 20, c, V)
+    cube(L, o, x+0.32, x+0.68, y+0.24, y+0.74, 20, 20.5, hx('#6A4A32'), V)
+    finish(cv, L, V); I = _L(cv)
+    cube(I, o, x+0.42, x+0.58, y+0.4, y+0.56, 20.5, 28, V['groen'], V)
+    cube(I, o, x+0.46, x+0.54, y+0.44, y+0.52, 28, 31, V['roze'], V)
+    finish(cv, I, V)
+
+
+def gnome(cv, o, x, y, V):
+    """Tuinkabouter met een puntmuts; dubbelklik en hij zwaait."""
+    L = _L(cv); r = hx('#E04040'); b = hx('#3A8AE0')
+    cube(L, o, x+0.36, x+0.64, y+0.36, y+0.64, 0, 4, V['wood'], V)
+    cube(L, o, x+0.38, x+0.62, y+0.38, y+0.62, 4, 18, b, V)
+    cube(L, o, x+0.4, x+0.6, y+0.4, y+0.6, 18, 22, hx('#5A3A2A'), V)
+    cube(L, o, x+0.4, x+0.6, y+0.6, y+0.64, 10, 22, WHITE, V)
+    cube(L, o, x+0.41, x+0.59, y+0.41, y+0.59, 22, 28, hx('#F4C8A0'), V)
+    cube(L, o, x+0.39, x+0.61, y+0.39, y+0.61, 28, 32, r, V)
+    cube(L, o, x+0.43, x+0.57, y+0.43, y+0.57, 32, 37, r, V)
+    cube(L, o, x+0.47, x+0.53, y+0.47, y+0.53, 37, 41, r, V)
+    finish(cv, L, V); A = _L(cv)
+    cube(A, o, x+0.62, x+0.68, y+0.47, y+0.53, 12, 20, hx('#F4C8A0'), V)
+    finish(cv, A, V)

@@ -67,6 +67,22 @@ CAT = [
     ('eettafel', ds_obj3.dining_table, 2, 1), ('kookeiland', ds_obj3.kitchen_island, 2, 1),
     ('broodrooster', ds_obj3.toaster, 1, 1), ('magnetron', ds_obj3.microwave, 1, 1),
     ('vaatwasser', ds_obj3.dishwasher, 1, 1), ('pedaalemmer', ds_obj3.pedal_bin, 1, 1),
+    # Ronde 3: losse stukken.
+    ('discobal', ds_obj3.disco_ball, 1, 1), ('fotohokje', ds_obj3.photo_booth, 1, 1),
+    ('hangmat', ds_obj3.hammock, 2, 1), ('zitzak', ds_obj3.beanbag, 1, 1),
+    ('lavalamp', ds_obj3.lava_lamp, 1, 1), ('staandeklok', ds_obj3.grandfather_clock, 1, 1),
+    # Ronde 3: kamperen.
+    ('tent', ds_obj3.tent, 2, 2), ('kampvuur', ds_obj3.campfire, 1, 1),
+    ('klapstoel', ds_obj3.camp_chair, 1, 1), ('koelbox', ds_obj3.cool_box, 1, 1),
+    ('campinglamp', ds_obj3.camp_lamp, 1, 1), ('kano', ds_obj3.canoe, 1, 2),
+    # Ronde 3: feest.
+    ('taart', ds_obj3.cake, 1, 1), ('confettikanon', ds_obj3.confetti_cannon, 1, 1),
+    ('ballonnen', ds_obj3.balloons, 1, 1), ('buffettafel', ds_obj3.buffet, 2, 1),
+    ('pinata', ds_obj3.pinata, 1, 1), ('springkussen', ds_obj3.bouncy_castle, 2, 2),
+    # Ronde 3: tuin.
+    ('barbecue', ds_obj3.barbecue, 1, 1), ('sproeier', ds_obj3.sprinkler, 1, 1),
+    ('vijver', ds_obj3.pond, 2, 2), ('vogelhuisje', ds_obj3.birdhouse, 1, 1),
+    ('kruiwagen', ds_obj3.wheelbarrow, 1, 1), ('tuinkabouter', ds_obj3.gnome, 1, 1),
 ]
 
 
