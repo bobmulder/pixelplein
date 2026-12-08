@@ -20,6 +20,7 @@ use crate::iso::{layer, tile_depth, tile_translation};
 use crate::palette;
 use crate::room::{self, CurrentRoom, RoomSpul};
 use crate::shape::ShapeBuilder;
+use crate::spul_ds;
 
 const HALF_W: f32 = (TILE_WIDTH / 2) as f32;
 const HALF_H: f32 = (TILE_HEIGHT / 2) as f32;
@@ -101,6 +102,17 @@ fn pips(number: u8) -> &'static [(f32, f32)] {
         6 => &[A, D, (-1.0, 0.0), (1.0, 0.0), E, B],
         _ => &[],
     }
+}
+
+/// A box from the generated tables of the design system.
+fn ds_piece((u0, u1, v0, v1, h0, h1, rgb): spul_ds::DsPiece) -> Piece {
+    let channel = |shift: u32| ((rgb >> shift) & 0xFF) as u8;
+    b(
+        (u0, u1),
+        (v0, v1),
+        (h0, h1),
+        Color::srgb_u8(channel(16), channel(8), channel(0)),
+    )
 }
 
 /// The pieces of an item showing `state`, facing `+v` (rotation 0).
@@ -272,9 +284,17 @@ fn pieces(key: &str, state: u8) -> Groups {
             b((0.2, 0.75), (0.53, 0.54), (58.0, 61.0), FABRIC),
             b((0.2, 0.5), (0.53, 0.54), (51.0, 54.0), LEAF),
         ]],
+        // The rest of the design system, generated from its scripts.
         // Anything new in the catalogue without a drawing: no pieces, and
         // `item_shape` draws a plain box.
-        _ => Vec::new(),
+        _ => spul_ds::pieces(key)
+            .map(|groups| {
+                groups
+                    .iter()
+                    .map(|group| group.iter().map(|&p| ds_piece(p)).collect())
+                    .collect()
+            })
+            .unwrap_or_default(),
     }
 }
 

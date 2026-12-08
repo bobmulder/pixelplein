@@ -33,8 +33,9 @@ use crate::room::{self, CurrentRoom, DestinationWanted, KeyboardTaken, PlekDetai
 use crate::ui_hit::{ButtonClicked, ClickButton, PointerOnUi, Solid, UiHitPlugin};
 use pixelplein_tekst::{Tekst, tekst};
 
-/// Lines in the Plattegrond list.
-pub const LIST_ROWS: usize = 7;
+/// Lines in the Plattegrond list: room for all of Pixelplein's own Plekken
+/// in the tab Het Plein.
+pub const LIST_ROWS: usize = 8;
 
 /// Names with rights shown in the settings.
 pub const RIGHTS_ROWS: usize = 5;

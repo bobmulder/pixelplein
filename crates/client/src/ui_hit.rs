@@ -62,6 +62,7 @@ type Nodes<'w, 's> = Query<
 pub fn hit_test(
     windows: Query<&Window, With<PrimaryWindow>>,
     buttons: Option<Res<ButtonInput<MouseButton>>>,
+    touch: Option<Res<crate::touch::TouchPointer>>,
     nodes: Nodes,
     mut state: ResMut<PointerOnUi>,
     mut clicked: MessageWriter<ButtonClicked>,
@@ -69,7 +70,7 @@ pub fn hit_test(
     let cursor = windows
         .single()
         .ok()
-        .and_then(Window::physical_cursor_position);
+        .and_then(|w| crate::touch::physical_pointer(w, touch.as_deref()));
     let mut any = false;
     let mut button = None;
     if let Some(cursor) = cursor {

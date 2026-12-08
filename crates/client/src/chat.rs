@@ -258,17 +258,23 @@ fn age_balloons(
 
 fn spawn_chat_bar(mut commands: Commands) {
     commands
-        .spawn(Node {
-            position_type: PositionType::Absolute,
-            bottom: Val::Px(16.0),
-            left: Val::Px(0.0),
-            right: Val::Px(0.0),
-            justify_content: JustifyContent::Center,
-            ..default()
-        })
+        .spawn((
+            // On a phone: above the buttons in the corners.
+            crate::mobiel::Verschuif::bottom(crate::mobiel::CHAT_BOTTOM_COMPACT),
+            crate::mobiel::StepsAside,
+            Node {
+                position_type: PositionType::Absolute,
+                bottom: Val::Px(16.0),
+                left: Val::Px(0.0),
+                right: Val::Px(0.0),
+                justify_content: JustifyContent::Center,
+                ..default()
+            },
+        ))
         .with_children(|row| {
             row.spawn((
                 crate::ui_hit::Solid,
+                crate::mobiel::ChatBar,
                 Node {
                     width: Val::Px(520.0),
                     max_width: Val::Percent(92.0),
