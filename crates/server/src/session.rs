@@ -403,6 +403,7 @@ impl Session {
                 self.build(|avatar| RoomCmd::PickupItem { avatar, id })
                     .await
             }
+            ClientMsg::PickupAll => self.build(|avatar| RoomCmd::PickupAll { avatar }).await,
             ClientMsg::ListRooms { tab } => self.list_rooms(tab).await,
             ClientMsg::CreateRoom { name, layout } => self.create_room(name, &layout).await,
             ClientMsg::UpdateRoom { settings } => self.update_room(settings).await,

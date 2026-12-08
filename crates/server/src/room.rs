@@ -156,6 +156,11 @@ pub enum RoomCmd {
         avatar: AvatarId,
         id: ItemId,
     },
+    /// Pick up all spul in the Plek at once: the owner, or anyone where
+    /// everyone builds.
+    PickupAll {
+        avatar: AvatarId,
+    },
     /// New settings from the owner, checked by the session already.
     /// `password_hash` is the hash of a new password, if one came.
     UpdateSettings {
@@ -517,6 +522,7 @@ impl RoomActor {
             } => self.move_item(avatar, id, Some((pos, rot))).await,
             RoomCmd::RotateItem { avatar, id } => self.move_item(avatar, id, None).await,
             RoomCmd::PickupItem { avatar, id } => self.pickup_item(avatar, id).await,
+            RoomCmd::PickupAll { avatar } => self.pickup_all(avatar).await,
             RoomCmd::UpdateSettings {
                 avatar,
                 settings,
@@ -788,6 +794,43 @@ impl RoomActor {
         if !self.may_build(avatar) {
             return;
         }
+        if let Err(err) = self.take_item(id).await {
+            self.placement_error(avatar, err);
+        }
+    }
+
+    /// Picks up every item in the Plek, the top of each stack first. Only
+    /// the owner may (those with building rights pick up one by one), or
+    /// anyone where everyone builds.
+    async fn pickup_all(&mut self, avatar: AvatarId) {
+        let Some(member) = self.members.get(&avatar) else {
+            return;
+        };
+        let access = self.access();
+        if !access.is_owner(member.user.id) && !access.everyone_builds {
+            self.send_error(
+                avatar,
+                ErrorCode::NoRights,
+                Tekst::AllesOppakkenEigenaar.tekst().to_owned(),
+            );
+            return;
+        }
+        let mut items: Vec<(u64, i16)> = self
+            .room
+            .furniture()
+            .iter()
+            .map(|(id, item)| (id, item.z))
+            .collect();
+        items.sort_by_key(|&(id, z)| (std::cmp::Reverse(z), id));
+        for (id, _) in items {
+            if let Err(err) = self.take_item(ItemId(id)).await {
+                tracing::warn!(room_id = %self.info.id, id, ?err, "alles oppakken: item bleef staan");
+            }
+        }
+    }
+
+    /// Takes item `id` out of the Plek, back to its owner's rugzak.
+    async fn take_item(&mut self, id: ItemId) -> Result<(), PlaceError> {
         match self.room.remove_item(id.0) {
             Ok(_) => {
                 self.items.remove(&id.0);
@@ -829,8 +872,9 @@ impl RoomActor {
                 }
                 self.update_seated();
             }
-            Err(err) => self.placement_error(avatar, err),
+            Err(err) => return Err(err),
         }
+        Ok(())
     }
 
     fn placement_error(&mut self, avatar: AvatarId, err: PlaceError) {

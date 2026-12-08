@@ -105,6 +105,7 @@ fn client_samples() -> Vec<(&'static str, ClientMsg)> {
         ),
         ("rotate_item", ClientMsg::RotateItem { id: ItemId(12) }),
         ("pickup_item", ClientMsg::PickupItem { id: ItemId(12) }),
+        ("pickup_all", ClientMsg::PickupAll),
         ("use_item", ClientMsg::UseItem { id: ItemId(12) }),
         (
             "place_owned",
@@ -783,6 +784,7 @@ fn client_kind(msg: &ClientMsg) -> &'static str {
         ClientMsg::MoveItem { .. } => "move_item",
         ClientMsg::RotateItem { .. } => "rotate_item",
         ClientMsg::PickupItem { .. } => "pickup_item",
+        ClientMsg::PickupAll => "pickup_all",
         ClientMsg::UseItem { .. } => "use_item",
         ClientMsg::SetItemTarget { .. } => "set_item_target",
         ClientMsg::PlaceOwned { .. } => "place_owned",
@@ -828,6 +830,7 @@ const CLIENT_KINDS: &[&str] = &[
     "move_item",
     "rotate_item",
     "pickup_item",
+    "pickup_all",
     "use_item",
     "set_item_target",
     "place_owned",
