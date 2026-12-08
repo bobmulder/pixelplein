@@ -281,8 +281,10 @@ impl Plugin for AvatarPlugin {
             Update,
             (
                 clear_on_new_room,
-                spawn_avatars,
+                // Gone before new: a hop (teleportplaat, springplank) is
+                // a leave and a join in one go, and must end up drawn.
                 remove_avatars,
+                spawn_avatars,
                 restyle,
                 gestures,
                 start_steps,

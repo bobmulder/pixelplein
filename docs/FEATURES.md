@@ -32,7 +32,7 @@ Maat van een idee: **S** is een middag, **M** is een mijlpaal van gewone grootte
 | ✅ | Camera slepen en zoomen, avatars bewegen vloeiend tussen tegels | M4, M5 |
 | ✅ | Verbindingsstatus en zelf opnieuw verbinden (1, 2, 4 … tot 10 s) | M5 |
 | ✅ | Bediening op telefoon en tablet: tikken om te lopen en op knoppen, slepen om te schuiven, knijpen om te zoomen; het toetsenbord van de telefoon opent met een tik op de chatbalk, of in een open formulier (inloggen, Plattegrond, Buren) met een tik in dat formulier. Op een smal scherm staan de status en de chatbalk onderin, past de plek op het scherm en passen de panelen; de chatbalk wijkt voor **Uiterlijk** en de rugzak | PR #35, `crates/client/src/touch.rs`, `toetsenbord.rs`, `mobiel.rs` |
-| ✅ | Geluid: veertien korte synthgeluiden die in de code worden gemaakt (chat, roepen, fluisteren, deur, bel, bericht, kopen, spul neerzetten en oppakken, lamp, dobbelsteen, Kleurvlak, fout); knop **Geluid aan/uit** linksboven, de keuze wordt onthouden | PR #28, `crates/client/src/geluid.rs` |
+| ✅ | Geluid: achttien korte synthgeluiden die in de code worden gemaakt (chat, roepen, fluisteren, deur, bel, bericht, kopen, spul neerzetten en oppakken, lamp, dobbelsteen, Kleurvlak, fout, en in het zwembad boing, plons, kaartje en applaus); knop **Geluid aan/uit** linksboven, de keuze wordt onthouden | PR #28, `crates/client/src/geluid.rs` |
 
 ### Praten en avatars
 
@@ -91,6 +91,7 @@ Maat van een idee: **S** is een middag, **M** is een mijlpaal van gewone grootte
 | ✅ | Privéberichten, ook aan Buren die offline zijn; teller op de knop | M11 |
 | ✅ | Ruilen met iedereen met een account in dezelfde plek (vanaf het visitekaartje of de Burenlijst): akkoord en bevestigen door beiden, alles of niets | M12, PR #39 |
 | ✅ | Minispel Kleurvlak: 2–4 teams, 90 s, scorebord, 15 Knopen voor het winnende team | M14 |
+| ✅ | **Buitenbad De Plons**: een Pleinplek met een zwembad (mat op het Plein). Water is een eigen soort tegel (`w`) en wie zwemkleding aanheeft, zwemt erin; omkleden doe je in een kleedhokje. De springplank heeft een rij die de server bijhoudt (niemand kan de ingang blokkeren, hoogstens 10 s op de plank, anders een bommetje). Je kiest tot drie bewegingen (bommetje, salto, schroef, spreidsprong) en springt; iedereen in het bad geeft een cijfer van 1 tot 10 en vanaf vier cijfers tellen het hoogste en laagste niet. Met paneel, cijferkaartjes boven de hoofden, plons en applaus. Nieuw spul: kleedhokje, springplank, ligbed, reddingsboei (alleen voor het bad) | zwembad-PR, `crates/server/src/zwembad.rs`, `crates/client/src/zwembad.rs` |
 
 ### Moderatie en beheer
 
@@ -148,6 +149,7 @@ Verzoeken die Bob zelf deed, met hun stand. Een wens die gebouwd is, gaat naar *
 | ✅ | Standaard ingerichte publieke kamers | Gebouwd: de vijf Pleinplekken (PR #25) |
 | ✅ | Geen gasten: alleen ingelogd, registreren met e-mailadres, 16+ | Gebouwd (PR #32) |
 | ✅ | Eigenaars tekenen zelf de vorm van hun plek (geen vaste plattegronden alleen) | Gebouwd: Plattegrond tekenen (PR #37) |
+| ✅ | Het zwembad, waar mensen lyrisch over waren: onderzoek, eigen voorbeelden, plan en bouwen | Gebouwd: Buitenbad De Plons; plan met onderzoek: https://claude.ai/artifact/Eax2C6986ffV6w3vXoyq2L |
 
 ---
 
@@ -202,6 +204,7 @@ Gegroepeerd per thema. Elk idee heeft een maat en de mijlpalen waar het op leunt
 | | Idee | Wat | Maat | Leunt op |
 |---|---|---|---|---|
 | ⬜ | **Ranglijst** | Wie won de meeste potjes Kleurvlak deze week. | S | M14 |
+| ⬜ | **Zwembad, ronde 2** | Pool-spul op de Markt en water in je eigen plek tekenen; een badmeester-rol; een week-ranglijst van de beste sprongen; meer bewegingen. | M | zwembad |
 | ⬜ | **Kleurvlak-varianten** | Ander veld (met hoogte of gaten), kortere potjes, één-tegen-één. | S | M14 |
 | ⬜ | **Stoelendans** | Muziek (of aftelling) stopt, iedereen zoekt een stoel, wie er geen heeft, valt af. Gebruikt zitten en lopen die er al zijn. | M | M7, M14 |
 | ⬜ | **Quiz** | De eigenaar of de server stelt vragen; spelers lopen naar het vak met het goede antwoord. | M | M14 |
