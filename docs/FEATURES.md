@@ -53,7 +53,8 @@ Maat van een idee: **S** is een middag, **M** is een mijlpaal van gewone grootte
 | ✅ | Bouwen: plaatsen, draaien, verplaatsen, oppakken, stapelen op tafel, kast, kleed en tegelvloer; rood als het niet past | M7 |
 | ✅ | Zitten op stoel, kruk, bank en bed | M7 |
 | ✅ | De Proefplek: iedereen bouwt gratis, begint na een minuut leeg weer zoals nieuw | M7 |
-| ✅ | Eigen plekken maken uit zes plattegronden, hoogstens tien per account | M9 |
+| ✅ | Eigen plekken maken uit zes plattegronden of een klein tekenvel, hoogstens tien per account | M9, PR #? |
+| ✅ | Eigen plattegrond tekenen: tegels aan/uit, hoogte en deur in een tekenvel van bovenaf (hoogstens 24×24); onbereikbare tegels kleuren rood, de server controleert met `RoomLayout::parse`. Spul op weggehaalde tegels gaat terug naar de rugzak, wie daar stond gaat naar de deur, iedereen in de plek ziet de nieuwe vorm meteen | PR #?, `crates/client/src/tekenen.rs` |
 | ✅ | Plekinstellingen: naam, omschrijving, deur (open, op slot, wachtwoord), max. bezoekers, muur- en vloerkleur | M9 |
 | ✅ | Bouwrechten geven en afnemen | M9 |
 | ✅ | Plattegrond: Pleinplekken, populair, mijn plekken, zoeken | M9 |
@@ -127,6 +128,7 @@ Verzoeken die Bob zelf deed, met hun stand. Een wens die gebouwd is, gaat naar *
 | ✅ | Online testen op een kleine DigitalOcean-server, met automatische uitrol | Gebouwd: https://pixelplein.madebybob.dev, main rolt vanzelf uit (PR #23) |
 | 🟡 | Markt mooier, met plaatjes van het spul zelf | Wordt gebouwd |
 | 🟡 | Publieke plekken standaard ingericht | Wordt gebouwd |
+| ✅ | Eigenaars tekenen zelf de vorm van hun plek (geen vaste plattegronden alleen) | Gebouwd: Plattegrond tekenen (PR #?) |
 | ⬜ | Meer meubels | 55 objecten ontworpen in de stijlgids; in het spel staan er nog 15 |
 
 ---
@@ -150,7 +152,6 @@ Gegroepeerd per thema. Elk idee heeft een maat en de mijlpalen waar het op leunt
 
 | | Idee | Wat | Maat | Leunt op |
 |---|---|---|---|---|
-| ⬜ | **Eigen plattegrond tekenen** | Een tegeleditor: tegels aan/uit, hoogte, deur verplaatsen. Gebruikt de bestaande `RoomLayout::parse`-controle. | M | M9 |
 | ⬜ | **Duimpje voor een plek** | Bezoekers geven een plek één duimpje. Plattegrond krijgt een tab **Gewaardeerd**. | S | M9 |
 | ⬜ | **Favoriete plekken** | Een ster bij een plek; een tab **Favorieten** in de Plattegrond. | S | M9 |
 | ⬜ | **Soorten plekken** | Eigenaar kiest een soort (chatten, spel, feest, rust, bouwen); de Plattegrond filtert erop. | S | M9 |
@@ -220,4 +221,4 @@ Een volgorde die eerst de gaten dicht en daarna spelers langer laat blijven:
 3. **Visitekaartje, uitnodigen en meer gebaren**: maakt het samen zijn rijker zonder nieuwe systemen.
 4. **Dagopdrachten en een spulreeks**: een reden om terug te komen en iets om Knopen aan uit te geven.
 5. **Telefoon en tablet**: veel spelers in het genre spelen op een telefoon.
-6. **Eigen plattegrond tekenen en Schakelaars**: spelers bouwen zelf spellen; de grootste stap, en wat het spel lang leuk houdt.
+6. **Schakelaars**: spelers bouwen zelf spellen; de grootste stap, en wat het spel lang leuk houdt. Eigen plattegrond tekenen staat al (PR #?).

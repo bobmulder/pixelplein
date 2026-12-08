@@ -112,7 +112,8 @@ impl RateLimit {
         Self::new(LIST_LIMIT, LIST_WINDOW)
     }
 
-    /// The limit on new Plekken and door passwords: 5 per 30 seconds.
+    /// The limit on new Plekken, door passwords and drawn floor plans: 5
+    /// per 30 seconds.
     pub fn slow() -> Self {
         Self::new(SLOW_LIMIT, SLOW_WINDOW)
     }

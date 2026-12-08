@@ -85,6 +85,13 @@ pub enum ClientMsg {
     CreateRoom { name: String, layout: String },
     /// Change the settings of the Plek you are in and own.
     UpdateRoom { settings: RoomSettings },
+    /// Give the Plek you are in and own a floor plan you drew, in the text
+    /// format of `pixelplein-world` (see
+    /// [`check_drawn_layout`](crate::rooms::check_drawn_layout)). Spul
+    /// that no longer fits goes back into its owner's rugzak; whoever
+    /// stood on a tile that is gone goes to the door. Everyone inside gets
+    /// a new [`ServerMsg::RoomSnapshot`].
+    SaveLayout { layout: String },
     /// Let a player build in the Plek you are in and own.
     GiveRights { name: String },
     /// Take building rights away again.

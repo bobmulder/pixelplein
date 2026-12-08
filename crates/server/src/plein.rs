@@ -252,7 +252,8 @@ pub fn builtin_room(id: RoomId) -> Option<RoomDef> {
 /// Pixelplein's own Plekken, for the Plattegrond.
 pub const BUILTIN_ROOMS: [RoomId; 3] = [PLEIN_ID, PROEFPLEK_ID, KLEURVLAK_ID];
 
-/// A player's Plek from the database. `None` if its floor plan is unknown.
+/// A player's Plek from the database: on the floor plan its owner drew,
+/// or else the one it was made from. `None` if that plan is unknown.
 pub fn stored_room(loaded: LoadedRoom) -> Option<RoomDef> {
     let LoadedRoom {
         room,
@@ -260,7 +261,12 @@ pub fn stored_room(loaded: LoadedRoom) -> Option<RoomDef> {
         bans,
         items,
     } = loaded;
-    let layout = pixelplein_protocol::rooms::layout(&room.layout)?;
+    let layout = match room.layout_text {
+        Some(text) => text,
+        None => pixelplein_protocol::rooms::layout(&room.layout)?
+            .text
+            .to_owned(),
+    };
     Some(RoomDef {
         info: RoomInfo {
             id: room.id,
@@ -273,7 +279,7 @@ pub fn stored_room(loaded: LoadedRoom) -> Option<RoomDef> {
             floor: room.floor,
             ..RoomInfo::default()
         },
-        layout: layout.text.to_owned(),
+        layout,
         access: Access {
             owner: Some(room.owner),
             rights,
