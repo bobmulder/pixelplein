@@ -144,6 +144,10 @@ crate::teksten! {
     GeluidAan: "Geluid aan" / "Sound on",
     GeluidUit: "Geluid uit" / "Sound off",
 
+    // ── Stijl van de knoppen en vensters
+    HoekenHoekig: "Hoekig" / "Square",
+    HoekenTip: "Ronde of hoekige vensters en knoppen" / "Round or square windows and buttons",
+
     // ── Kleurvlak
     JijBent: "Jij bent {team}.",
     KleurvlakKleurTeamZoveel: "Kleurvlak: kleur met je team zoveel mogelijk tegels in 90 seconden.",

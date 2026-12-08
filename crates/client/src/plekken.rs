@@ -33,7 +33,7 @@ use crate::net::{Incoming, Outgoing, Session};
 use crate::palette;
 use crate::room::{self, CurrentRoom, DestinationWanted, KeyboardTaken, PlekDetails};
 use crate::tekenen::OpenTekenen;
-use crate::ui_hit::{ButtonClicked, ClickButton, PointerOnUi, Solid, UiHitPlugin};
+use crate::ui_hit::{ButtonClicked, ClickButton, Solid, UiHitPlugin};
 use pixelplein_tekst::{Tekst, tekst};
 
 /// Lines in the Plattegrond list: room for all of Pixelplein's own Plekken
@@ -442,12 +442,6 @@ impl Plugin for PlekkenPlugin {
     }
 }
 
-const BUTTON: Color = Color::srgb(0.27, 0.33, 0.45);
-const BUTTON_HOVER: Color = Color::srgb(0.36, 0.43, 0.57);
-const BUTTON_ACTIVE: Color = Color::srgb(0.96, 0.55, 0.22);
-const FIELD: Color = Color::srgb(0.20, 0.25, 0.35);
-const ROW: Color = Color::srgb(0.22, 0.27, 0.37);
-
 fn text(label: &str, size: f32, color: Color) -> impl Bundle {
     (
         Text::new(label),
@@ -470,7 +464,7 @@ fn button(parent: &mut ChildSpawnerCommands, label: &str, action: PlekButton, wi
                 border_radius: BorderRadius::all(Val::Px(8.0)),
                 ..default()
             },
-            BackgroundColor(BUTTON),
+            crate::uikit::Look::Button,
         ))
         .with_children(|b| {
             b.spawn((ButtonText(action), text(label, 13.0, palette::PANEL_TEXT)));
@@ -491,7 +485,7 @@ fn field(parent: &mut ChildSpawnerCommands, which: Field, width: f32) {
                 border_radius: BorderRadius::all(Val::Px(8.0)),
                 ..default()
             },
-            BackgroundColor(FIELD),
+            crate::uikit::Look::Field,
         ))
         .with_children(|f| {
             f.spawn((FieldText(which), text("", 14.0, palette::PANEL_TEXT)));
@@ -577,7 +571,7 @@ fn spawn_panels(mut commands: Commands) {
                     Part::Map,
                     Solid,
                     panel_node(440.0),
-                    BackgroundColor(palette::PANEL),
+                    crate::uikit::Look::Panel,
                 ))
                 .with_children(spawn_map);
             centre
@@ -585,7 +579,7 @@ fn spawn_panels(mut commands: Commands) {
                     Part::Settings,
                     Solid,
                     panel_node(380.0),
-                    BackgroundColor(palette::PANEL),
+                    crate::uikit::Look::Panel,
                 ))
                 .with_children(spawn_settings);
         });
@@ -619,7 +613,7 @@ fn spawn_map(panel: &mut ChildSpawnerCommands) {
                     border_radius: BorderRadius::all(Val::Px(8.0)),
                     ..default()
                 },
-                BackgroundColor(ROW),
+                crate::uikit::Look::Tile,
             ))
             .with_children(|b| {
                 b.spawn((
@@ -789,7 +783,7 @@ fn spawn_doorbell(commands: &mut Commands) {
                         border_radius: BorderRadius::all(Val::Px(12.0)),
                         ..default()
                     },
-                    BackgroundColor(palette::PANEL),
+                    crate::uikit::Look::Panel,
                 ))
                 .with_children(|panel| {
                     panel.spawn((DoorbellText, text("", 14.0, palette::PANEL_TEXT)));
@@ -1350,39 +1344,19 @@ fn show_texts(
     }
 }
 
-fn colour_buttons(
-    pointer: Res<PointerOnUi>,
-    plekken: Res<Plekken>,
-    mut buttons: Query<(Entity, &PlekButton, &mut BackgroundColor)>,
-) {
-    for (entity, action, mut background) in &mut buttons {
-        let (normal, active) = match action {
-            PlekButton::Focus(field) => (FIELD, plekken.focus == Some(*field)),
-            PlekButton::Row(_) => (ROW, false),
-            PlekButton::Tab(tab) => (BUTTON, plekken.tab == *tab),
-            PlekButton::Layout(i) => (BUTTON, plekken.new_layout == *i),
-            PlekButton::ToggleMap => (BUTTON, plekken.map_open),
-            PlekButton::ToggleSettings => (BUTTON, plekken.settings_open),
-            PlekButton::NewPlek => (BUTTON, plekken.creating),
-            PlekButton::Delete => (BUTTON, plekken.confirm_delete),
-            _ => (BUTTON, false),
+fn colour_buttons(plekken: Res<Plekken>, mut buttons: Query<(&PlekButton, &mut crate::uikit::On)>) {
+    for (action, mut on) in &mut buttons {
+        let active = match action {
+            PlekButton::Focus(field) => plekken.focus == Some(*field),
+            PlekButton::Tab(tab) => plekken.tab == *tab,
+            PlekButton::Layout(i) => plekken.new_layout == *i,
+            PlekButton::ToggleMap => plekken.map_open,
+            PlekButton::ToggleSettings => plekken.settings_open,
+            PlekButton::NewPlek => plekken.creating,
+            PlekButton::Delete => plekken.confirm_delete,
+            _ => false,
         };
-        let colour = if matches!(action, PlekButton::Focus(_)) && active {
-            palette::darker(FIELD, 0.3)
-        } else if active || pointer.pressed == Some(entity) {
-            BUTTON_ACTIVE
-        } else if pointer.button == Some(entity) {
-            if matches!(action, PlekButton::Row(_)) {
-                BUTTON_HOVER
-            } else {
-                palette::lighter(normal, 0.12)
-            }
-        } else {
-            normal
-        };
-        if background.0 != colour {
-            background.0 = colour;
-        }
+        on.set_if_neq(crate::uikit::On(active));
     }
 }
 
