@@ -14,6 +14,7 @@ use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use pixelplein_world::TilePos;
 
+use crate::camera::WorldCamera;
 use crate::iso::world_to_screen;
 use crate::room::{self, BuildRequest, CurrentRoom, RoomSpul};
 use crate::ui_hit::PointerOnUi;
@@ -128,7 +129,7 @@ fn cursor_world(window: &Window, camera: (&GlobalTransform, &Projection)) -> Opt
 
 fn hover_tile(
     windows: Query<&Window, With<PrimaryWindow>>,
-    cameras: Query<(&GlobalTransform, &Projection), With<Camera2d>>,
+    cameras: Query<(&GlobalTransform, &Projection), WorldCamera>,
     current: Res<CurrentRoom>,
     mut hovered: ResMut<HoveredTile>,
 ) {

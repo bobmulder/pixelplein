@@ -61,11 +61,17 @@ De UI is Nederlands; teksten staan in één tabel zodat Engels later kan.
 ### 2.2 Beeldtaal
 
 - **Projectie**: klassieke 2:1-isometrie (tegel 64×32 px). Dat is een genre-standaard, geen eigen ontwerp van een ander.
-- **Geen pixelsprites**: alles wordt met vectorvormen getekend (Bevy-meshes en `bevy_prototype_lyon`-achtige paden of eigen mesh-code). Platte kleuren met één schaduwtint per vlak, zachte afgeronde hoeken.
-- **Avatars**: ronde "knikker"-figuurtjes: een eivormig lichaam, een rond hoofd, twee stipogen, korte armpjes. Aanpasbaar zijn huidskleur, lichaamskleur, patroon (effen/streep/stip), hoofddeksel (geen/pet/muts/kroontje/koptelefoon) en oogvorm. Lopen is een op-en-neer-wiebel plus schaduw, geen frame-animatie.
-- **Kamers**: pastelvloeren met een subtiel rasterpatroon; muren als halfhoge "toneelwanden" in een kleur naar keuze.
+- **Stijl "Grote koppen"** (vastgesteld 8 december 2026, na drie stijlrondes): de combinatie van de varianten B5 "Grote koppen" en B6 "Veel detail". Het volledige design system staat op de pagina "Design system" van het design-artifact "Pixelplein · visuele stijl"; de scripts die alle plaatjes maken staan in `design/stijl/`.
+- **Alles is een blok**: elk onderdeel van een figuur, meubel of voorwerp is een rechthoekig blok op het isometrische raster. Geen rondingen, geen schuine vlakken.
+- **Drie egale tinten per blok**: bovenvlak licht (28% naar warm wit), linkervlak de basiskleur, rechtervlak schaduw (34% naar koel paars). Licht komt altijd van linksboven. Geen dithering, geen nerf- of stoftextuur en geen lichte randlijnen in een vlak.
+- **Inktrand**: elk object en elke figuur krijgt een omlijning van 1 pixel in inkt `#2B2340`, alleen om het silhouet.
+- **Detail als blokje**: laatjes, knoppen, kragen, dassen, zakjes, biezen en zolen zijn eigen blokjes van minstens 1 pixel diep, geen getekende lijnen.
+- **Avatars**: hoofd 19 px, romp 12 px, benen 9 px; het hoofd is ongeveer even hoog als de rest. Gezicht op het voorvlak: ogen van 4×4 met een glimpixel, wenkbrauwen, een neus van 1×2, een mond en blosjes. Zes huidtinten, negen kapsels, zes hoofddeksels, acht outfits en zeven uitdrukkingen (gewoon, blij, verbaasd, knipoog, verdrietig, boos, slaperig). Vier kijkrichtingen, waarvan twee gespiegeld, en twee loopstanden.
+- **Spul**: één meubeltaal voor alle objecten: hout of metaal als basis, fronten 1 tint donkerder, gouden beslag, kleine voorwerpen als losse laag. Objecten passen op hele tegels (1×1, 2×1, 2×2). De eerste catalogus telt 29 objecten.
+- **Kamers**: rustige vloeren (tegels, planken of geblokt) en muren (effen, panelen of twee tinten met lijst), zodat figuren en spul opvallen. Muren blijven halfhoog (96 px).
+- **Pixels zonder sprites**: de wereldcamera rendert naar een canvas van één pixel per logische schermpixel, zonder anti-aliasing, dat met harde randen in het venster komt. De client tekent de stijl "Zondagmiddag" (knikkerfiguren) nog; de overstap naar "Grote koppen" is de volgende bouwstap.
 - **Tekstballonnen**: ronde wolkjes in de lichaamskleur van de spreker, die omhoog zweven en vervagen.
-- **UI**: `bevy_egui` met een eigen thema (warm crème, donkerblauwe tekst, één accentkleur oranje), panelen rechtsonder en een plattegrondknop linksonder.
+- **UI**: `bevy_egui` met een eigen thema (warm crème, donkerblauwe tekst, één accentkleur oranje), panelen rechtsonder en een plattegrondknop linksonder. Volgende stap in de stijl "Zondagmiddag": hoekige crème panelen met een inktrand van 2 px en een harde schaduw, een pixellettertype voor koppen en pixeliconen in de werkbalk (zie de UI-schets in de stijlgids).
 - **Geluid** (later, optioneel): zelfgemaakte korte synthgeluiden via `fundsp` of vooraf gegenereerde WAV's uit een script in de repo.
 
 ### 2.3 Kernlus

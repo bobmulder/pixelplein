@@ -1,6 +1,8 @@
-//! Draws the room: pastel floor slabs with a fine grid, half-high walls
-//! along the two back edges, the door and the hover marker. Everything is
-//! built from flat-coloured meshes (design 2.2); there are no image assets.
+//! Draws the room: floor slabs with two by two flat squares per tile;
+//! half-high walls with a baseboard, a flat panel per tile and a light cap
+//! along the two back edges; the door and the hover marker. Everything is
+//! built from flat-coloured meshes in the style "Grote koppen" (design
+//! 2.2): flat tones only, no seams, no light lines.
 
 use bevy::prelude::*;
 use pixelplein_world::{HALF_STEP_PIXELS, Height, RoomLayout, TILE_HEIGHT, TILE_WIDTH, TilePos};
@@ -17,12 +19,15 @@ const STEP: f32 = HALF_STEP_PIXELS as f32;
 
 /// Thickness of the floor slab below a tile at height 0.
 const SLAB: f32 = 8.0;
-/// How much of a tile the grid line leaves for the top face.
-const GRID_INSET: f32 = 0.93;
 /// Height of the walls above the highest floor.
-const WALL_HEIGHT: f32 = 72.0;
-/// The lighter band along the top of a wall.
-const WALL_BAND: f32 = 6.0;
+const WALL_HEIGHT: f32 = 96.0;
+/// The lighter cap along the top of a wall.
+const WALL_BAND: f32 = 5.0;
+/// The baseboard along the bottom of a wall.
+const PLINTH: f32 = 8.0;
+/// The panel on a wall: from and to this high, inset this much of a tile.
+const PANEL: (f32, f32) = (14.0, 38.0);
+const PANEL_INSET: f32 = 0.12;
 /// Height of the door opening.
 const DOOR_HEIGHT: f32 = 50.0;
 
@@ -37,9 +42,11 @@ pub fn diamond(scale: f32) -> [Vec2; 4] {
     ]
 }
 
-/// A floor tile at height `z`: a top face with a thin grid line around it
-/// and the two front sides of its slab, reaching down to height 0.
-pub fn floor_tile_mesh(z: Height, colours: &palette::FloorColours) -> ShapeBuilder {
+/// A floor tile at height `z`: a top face of two by two flat squares in
+/// two tones, and the two front sides of its slab, reaching down to height
+/// 0. Every `odd` tile (by `x + y`) starts with the other tone, so the
+/// squares run on across tiles.
+pub fn floor_tile_mesh(z: Height, odd: bool, colours: &palette::FloorColours) -> ShapeBuilder {
     let mut shape = ShapeBuilder::new();
     let [top, right, bottom, left] = diamond(1.0);
     let down = Vec2::new(0.0, -(SLAB + f32::from(z.max(0)) * STEP));
@@ -51,14 +58,22 @@ pub fn floor_tile_mesh(z: Height, colours: &palette::FloorColours) -> ShapeBuild
         bottom + down,
         colours.side_right,
     );
-
-    let outer = [top, right, bottom, left];
-    let inner = diamond(GRID_INSET);
-    for i in 0..4 {
-        let j = (i + 1) % 4;
-        shape.quad(outer[i], outer[j], inner[j], inner[i], colours.grid);
+    // Corners of the top face: `at(u, v)` with `u` towards the right corner
+    // and `v` towards the left, from the top corner.
+    let at = |u: f32, v: f32| top + (right - top) * u + (left - top) * v;
+    for (i, (u, v)) in [(0.0, 0.0), (0.5, 0.0), (0.0, 0.5), (0.5, 0.5)]
+        .into_iter()
+        .enumerate()
+    {
+        let even = (i == 0 || i == 3) != odd;
+        shape.quad(
+            at(u, v),
+            at(u + 0.5, v),
+            at(u + 0.5, v + 0.5),
+            at(u, v + 0.5),
+            if even { colours.top } else { colours.checker },
+        );
     }
-    shape.polygon(&inner, colours.top);
     shape
 }
 
@@ -85,7 +100,8 @@ pub fn walls_for(layout: &RoomLayout, pos: TilePos) -> Walls {
 }
 
 /// The walls of a tile at height `z`, as tall as needed for their tops to
-/// line up at [`WALL_HEIGHT`] above `max_z`.
+/// line up at [`WALL_HEIGHT`] above `max_z`: the face, a baseboard, a flat
+/// panel a tone darker and a light cap. The right side is a shade darker.
 pub fn wall_mesh(
     walls: Walls,
     z: Height,
@@ -97,22 +113,41 @@ pub fn wall_mesh(
     let height = WALL_HEIGHT + f32::from(max_z - z) * STEP;
     let body = Vec2::new(0.0, height - WALL_BAND);
     let full = Vec2::new(0.0, height);
-    let mut panel = |a: Vec2, b: Vec2, color: Color| {
-        shape.quad(a, b, b + body, a + body, color);
-        shape.quad(a + body, b + body, b + full, a + full, colours.top);
+    let plinth = Vec2::new(0.0, PLINTH);
+    let (p0, p1) = (Vec2::new(0.0, PANEL.0), Vec2::new(0.0, PANEL.1));
+    let mut side = |a: Vec2, b: Vec2, face: Color, base: Color, panel: Color, cap: Color| {
+        shape.quad(a, b, b + body, a + body, face);
+        shape.quad(a, b, b + plinth, a + plinth, base);
+        let (pa, pb) = (a.lerp(b, PANEL_INSET), a.lerp(b, 1.0 - PANEL_INSET));
+        shape.quad(pa + p0, pb + p0, pb + p1, pa + p1, panel);
+        shape.quad(a + body, b + body, b + full, a + full, cap);
     };
     if walls.left {
-        panel(left, top, colours.left);
+        side(
+            left,
+            top,
+            colours.left,
+            colours.plinth_left,
+            colours.seam_left,
+            colours.top,
+        );
     }
     if walls.right {
-        panel(top, right, colours.right);
+        side(
+            top,
+            right,
+            colours.right,
+            colours.plinth_right,
+            colours.seam_right,
+            colours.edge,
+        );
     }
     shape
 }
 
 /// The door opening in the wall on the door tile's top-left (or, if that
-/// side is open floor, top-right) edge.
-pub fn door_mesh(walls: Walls) -> ShapeBuilder {
+/// side is open floor, top-right) edge: a dark frame around a plum opening.
+pub fn door_mesh(walls: Walls, colours: &palette::WallColours) -> ShapeBuilder {
     let mut shape = ShapeBuilder::new();
     let [top, right, _, left] = diamond(1.0);
     let (a, b) = if walls.left || !walls.right {
@@ -120,9 +155,12 @@ pub fn door_mesh(walls: Walls) -> ShapeBuilder {
     } else {
         (top, right)
     };
-    let (a, b) = (a.lerp(b, 0.2), a.lerp(b, 0.8));
+    let (a, b) = (a.lerp(b, 0.15), a.lerp(b, 0.85));
     let up = Vec2::new(0.0, DOOR_HEIGHT);
-    shape.quad(a, b, b + up, a + up, palette::DOOR);
+    shape.quad(a, b, b + up, a + up, colours.edge);
+    let (ia, ib) = (a.lerp(b, 0.08), a.lerp(b, 0.92));
+    let inner = Vec2::new(0.0, DOOR_HEIGHT - 3.0);
+    shape.quad(ia, ib, ib + inner, ia + inner, palette::DOOR);
     shape
 }
 
@@ -130,7 +168,7 @@ pub fn door_mesh(walls: Walls) -> ShapeBuilder {
 pub fn marker_mesh() -> ShapeBuilder {
     let mut shape = ShapeBuilder::new();
     let outer = diamond(1.0);
-    let inner = diamond(0.78);
+    let inner = diamond(0.86);
     for i in 0..4 {
         let j = (i + 1) % 4;
         shape.quad(outer[i], outer[j], inner[j], inner[i], palette::ACCENT);
@@ -187,7 +225,8 @@ fn rebuild_room(
     let max_z = layout.tiles().map(|(_, z)| z).max().unwrap_or(0);
 
     for (pos, z) in layout.tiles() {
-        let mesh = meshes.add(floor_tile_mesh(z, &floor_colours).build());
+        let odd = (i32::from(pos.x) + i32::from(pos.y)) % 2 == 1;
+        let mesh = meshes.add(floor_tile_mesh(z, odd, &floor_colours).build());
         commands.spawn((
             RoomPiece,
             Mesh2d(mesh),
@@ -209,7 +248,7 @@ fn rebuild_room(
                 at.z = WALL_DEPTH + 0.5;
                 commands.spawn((
                     RoomPiece,
-                    Mesh2d(meshes.add(door_mesh(walls).build())),
+                    Mesh2d(meshes.add(door_mesh(walls, &wall_colours).build())),
                     MeshMaterial2d(white.clone()),
                     Transform::from_translation(at),
                 ));
@@ -295,10 +334,10 @@ mod tests {
 
     #[test]
     fn meshes_have_the_expected_faces() {
-        // Two sides, four grid strips and the top: 7 quads.
+        // Two sides and four squares on top: 6 quads.
         assert_eq!(
-            floor_tile_mesh(0, &palette::floor_colours(0)).triangle_count(),
-            14
+            floor_tile_mesh(0, false, &palette::floor_colours(0)).triangle_count(),
+            12
         );
         let both = Walls {
             left: true,
@@ -306,13 +345,16 @@ mod tests {
         };
         assert_eq!(
             wall_mesh(both, 0, 2, &palette::wall_colours(3)).triangle_count(),
-            8
+            16
         );
         assert_eq!(
             wall_mesh(Walls::default(), 0, 0, &palette::wall_colours(0)).triangle_count(),
             0
         );
-        assert_eq!(door_mesh(both).triangle_count(), 2);
+        assert_eq!(
+            door_mesh(both, &palette::wall_colours(0)).triangle_count(),
+            4
+        );
         assert_eq!(marker_mesh().triangle_count(), 8);
     }
 }
