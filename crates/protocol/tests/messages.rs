@@ -408,6 +408,20 @@ fn server_samples() -> Vec<(&'static str, ServerMsg)> {
             },
         ),
         (
+            "avatar_holds",
+            ServerMsg::AvatarHolds {
+                id: AvatarId(1),
+                snack: Some(Snack::Ijsje),
+            },
+        ),
+        (
+            "avatar_holds_nothing",
+            ServerMsg::AvatarHolds {
+                id: AvatarId(1),
+                snack: None,
+            },
+        ),
+        (
             "avatar_gesture_end",
             ServerMsg::AvatarGesture {
                 id: AvatarId(1),
@@ -923,6 +937,7 @@ fn server_kind(msg: &ServerMsg) -> &'static str {
         ServerMsg::AvatarLeft { .. } => "avatar_left",
         ServerMsg::AvatarMoves { .. } => "avatar_moves",
         ServerMsg::AvatarGesture { .. } => "avatar_gesture",
+        ServerMsg::AvatarHolds { .. } => "avatar_holds",
         ServerMsg::AvatarAppearance { .. } => "avatar_appearance",
         ServerMsg::ChatMessage { .. } => "chat_message",
         ServerMsg::ItemPlaced { .. } => "item_placed",
@@ -969,6 +984,7 @@ const SERVER_KINDS: &[&str] = &[
     "avatar_left",
     "avatar_moves",
     "avatar_gesture",
+    "avatar_holds",
     "avatar_appearance",
     "chat_message",
     "item_placed",

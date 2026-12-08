@@ -38,7 +38,10 @@ pub mod ruil;
 mod types;
 
 pub use buren::{Buur, BuurPlace, BuurRequest, PrivateMessage};
-pub use catalogue::{Catalogue, DICE_ROLLING, Interaction, ItemDef, SPUL_RON, place_error_text};
+pub use catalogue::{
+    Catalogue, DICE_ROLLING, Interaction, ItemDef, MAX_COLOURS, SPUL_RON, colour_key,
+    place_error_text, split_colour,
+};
 pub use codec::{DecodeError, MAX_FRAME_BYTES, decode, encode};
 pub use ids::{AvatarId, ItemId, RoomId, UserId};
 pub use kaartje::Kaartje;
@@ -50,12 +53,12 @@ pub use rooms::{DoorMode, LAYOUTS, LayoutDef, ROOM_COLOURS, RoomSettings, RoomSu
 pub use ruil::RuilView;
 pub use types::{
     Appearance, AvatarState, AvatarStep, BODY_COLOURS, ChatMode, Direction, ErrorCode, Eyes,
-    GestureKind, Hat, ItemState, Pattern, RoomInfo, SKIN_TONES, TilePos, UserInfo,
+    GestureKind, Hat, ItemState, Pattern, RoomInfo, SKIN_TONES, Snack, TilePos, UserInfo,
 };
 
 /// Version of the wire protocol. The server refuses clients that speak
 /// another version.
-pub const PROTOCOL_VERSION: u32 = 15;
+pub const PROTOCOL_VERSION: u32 = 16;
 
 /// Longest chat message, counted in characters (Unicode scalar values).
 /// Shared so the client can stop typing at the same limit the server

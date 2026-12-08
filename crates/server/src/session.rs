@@ -1120,7 +1120,11 @@ impl Session {
         let Some(user) = self.account() else {
             return needs_account();
         };
-        let Some(price) = markt().price(def) else {
+        // A colour the item does not come in is not for sale either.
+        let price = markt()
+            .price(def)
+            .filter(|_| crate::room::catalogue().get(def).is_some());
+        let Some(price) = price else {
             return Reply::error(ErrorCode::NotForSale, Tekst::KoopMarkt.tekst().to_owned());
         };
         if !self.build_limit.allow(Instant::now()) {

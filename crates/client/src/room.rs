@@ -8,7 +8,8 @@ use bevy::prelude::*;
 use std::collections::BTreeMap;
 
 use pixelplein_protocol::{
-    Appearance, GestureKind, Interaction, ItemDef, ItemState, RoomInfo, RugzakItem,
+    Appearance, Direction, GestureKind, Interaction, ItemDef, ItemState, RoomInfo, RugzakItem,
+    Snack,
 };
 use pixelplein_world::{Furniture, Height, Item, RoomLayout, TilePos};
 
@@ -277,6 +278,8 @@ pub struct AvatarAppeared {
     pub appearance: Appearance,
     /// A lasting gesture (sitting, dancing) it is making.
     pub gesture: Option<GestureKind>,
+    /// The way it looks.
+    pub dir: Direction,
 }
 
 /// An avatar changed how it looks.
@@ -291,6 +294,13 @@ pub struct AvatarRestyled {
 pub struct AvatarGestured {
     pub id: u32,
     pub kind: Option<GestureKind>,
+}
+
+/// An avatar took something from a fridge; `None` when it is eaten up.
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AvatarHeld {
+    pub id: u32,
+    pub snack: Option<Snack>,
 }
 
 /// How the player wants to look. Starts random (or as saved in the
@@ -362,6 +372,7 @@ pub fn register(app: &mut App) {
         .add_message::<DestinationWanted>()
         .add_message::<AvatarRestyled>()
         .add_message::<AvatarGestured>()
+        .add_message::<AvatarHeld>()
         .add_message::<LookChosen>()
         .add_message::<GestureChosen>()
         .add_message::<AvatarAppeared>()
