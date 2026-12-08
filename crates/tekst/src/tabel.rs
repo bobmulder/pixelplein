@@ -62,6 +62,8 @@ crate::teksten! {
     // ── Bouwen en rugzak
     RugzakLeegKoopSpul: "Je rugzak is leeg. Koop spul in de Markt (knop Markt bovenaan).",
     Rugzak: "Rugzak",
+    ProberenGratis: "Proberen (gratis)",
+    ProberenGratisUitleg: "Hier is alles gratis om te proberen, en het verdwijnt weer. Eigen spul voor je eigen plek koop je met Knopen in de Markt.",
     Draai: "Draai",
     Verplaats: "Verplaats",
     PakOp: "Pak op",
@@ -163,6 +165,12 @@ crate::teksten! {
     LogKnopInloggenKnopen: "Log in (knop Inloggen) om met Knopen te kopen.",
     HebtKnopen: "Je hebt {k} Knopen.",
     LogInVoorKnopen: "Log in voor Knopen",
+    GekochtVoorZitRugzak: "{name} gekocht voor {price} Knopen! Het zit in je rugzak.",
+    NogKnopenTeWeinig: "Daarvoor heb je nog {missing} Knopen te weinig. Kom morgen terug of blijf wat langer: dan verdien je er meer.",
+    MeerKnopenVerdienen: "Meer Knopen: {day} per dag dat je langskomt, {pay} per {minutes} minuten in een plek (tot {most} per dag) en {win} als je team Kleurvlak wint.",
+    SaldoKnopen: "{knopen} Knopen",
+    EenKnoop: "1 Knoop",
+    BedanktBezoekKnopenErbij: "Bedankt voor je bezoek: {pay} Knopen erbij! Je hebt er nu {knopen}.",
 
     // ── Mensen en meldingen
     GeenOpenMeldingen: "Geen open meldingen.",
