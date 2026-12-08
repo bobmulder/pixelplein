@@ -4,6 +4,7 @@
 mod deur;
 mod kaartje;
 mod moderatie;
+mod tekening;
 
 use std::collections::HashSet;
 use std::time::Instant;
@@ -264,6 +265,7 @@ struct Session {
     list_limit: RateLimit,
     slow_limit: RateLimit,
     report_limit: RateLimit,
+    draw_limit: RateLimit,
     gesture_limit: RateLimit,
     join_limit: RateLimit,
     /// All messages of this connection.
@@ -306,6 +308,7 @@ impl Session {
             list_limit: RateLimit::list(),
             slow_limit: RateLimit::slow(),
             report_limit: RateLimit::report(),
+            draw_limit: RateLimit::draw(),
             gesture_limit: RateLimit::gesture(),
             join_limit: RateLimit::join(),
             msg_limit: RateLimit::messages(),
@@ -425,6 +428,9 @@ impl Session {
                     .await
             }
             ClientMsg::SetItemTarget { id, room_id } => self.set_item_target(id, room_id).await,
+            ClientMsg::Draw { id, dots } => self.draw(id, dots).await,
+            ClientMsg::WipeDrawing { id } => self.wipe_drawing(id).await,
+            ClientMsg::ReportDrawing { id } => self.report_drawing(id).await,
             ClientMsg::PlaceOwned { id, pos, rot } => {
                 let Some(owner) = self.account() else {
                     return needs_account();

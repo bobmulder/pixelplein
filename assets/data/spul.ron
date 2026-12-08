@@ -6,8 +6,9 @@
 // lopen. stackable: er kan ander spul op. interaction (ontwerp M13): wat er
 // gebeurt als je erop dubbelklikt: Toggle (aan/uit), Dice (dobbelen),
 // Teleport (naar de gekoppelde plaat), Doormat (stap erop en je gaat naar
-// de bestemming). wall: hangt aan een achterste muur in plaats van op de
-// vloer te staan (lengte 1, hoogte 0).
+// de bestemming), Draw (een tekenvel opent; iedereen tekent mee). wall:
+// hangt aan een achterste muur in plaats van op de vloer te staan (lengte 1,
+// hoogte 0).
 [
     (key: "stoel", name: "Stoel", width: 1, length: 1, height: 1, sittable: true),
     (key: "kruk", name: "Kruk", width: 1, length: 1, height: 1, sittable: true),
@@ -57,7 +58,7 @@
     (key: "archiefkast", name: "Archiefkast", width: 1, length: 1, height: 4),
     (key: "waterkoeler", name: "Waterkoeler", width: 1, length: 1, height: 4),
     (key: "printer", name: "Printer", width: 1, length: 1, height: 3),
-    (key: "whiteboard", name: "Whiteboard", width: 2, length: 1, height: 4),
+    (key: "whiteboard", name: "Whiteboard", width: 2, length: 1, height: 4, interaction: Draw),
     (key: "bar", name: "Bar", width: 2, length: 1, height: 4),
     (key: "koffiemachine", name: "Koffiemachine", width: 1, length: 1, height: 4, interaction: Toggle),
     (key: "jukebox", name: "Jukebox", width: 1, length: 1, height: 4, interaction: Toggle),

@@ -10,6 +10,7 @@ use crate::markt::RugzakItem;
 use crate::moderatie::{ModAction, Report, ReportReason};
 use crate::rooms::{RoomSettings, RoomSummary, RoomTab};
 use crate::ruil::RuilView;
+use crate::tekening::Dot;
 use crate::types::{
     Appearance, AvatarState, AvatarStep, ChatMode, ErrorCode, GestureKind, ItemState, RoomInfo,
     TilePos, UserInfo,
@@ -68,6 +69,15 @@ pub enum ClientMsg {
     /// Choose where a deurmat sends whoever steps on it. Needs building
     /// rights.
     SetItemTarget { id: ItemId, room_id: RoomId },
+    /// Draw on a whiteboard in the Plek you are in: set these pixels (at
+    /// most [`MAX_DOTS`](crate::tekening::MAX_DOTS)). Everyone else there
+    /// gets [`ServerMsg::DrawingDots`].
+    Draw { id: ItemId, dots: Vec<Dot> },
+    /// Wipe a whiteboard clean. Needs building rights (or a beheerder).
+    WipeDrawing { id: ItemId },
+    /// Report the drawing on a whiteboard to the beheerders, against
+    /// whoever drew on it last.
+    ReportDrawing { id: ItemId },
     /// Put an item from your rugzak down in the Plek you are in. Needs
     /// building rights; in Pixelplein's own Plekken use
     /// [`ClientMsg::PlaceItem`] instead.
@@ -217,6 +227,22 @@ pub enum ServerMsg {
     ItemRemoved { id: ItemId },
     /// An item shows something else: on or off, a number on a dice.
     ItemChanged { id: ItemId, state: u8 },
+    /// The whole drawing on a whiteboard: after entering a Plek (only for
+    /// boards with a drawing), and when a board is wiped. `pixels` is in
+    /// the wire form of [`Drawing`](crate::tekening::Drawing); `by` is who
+    /// drew on it last.
+    Drawing {
+        id: ItemId,
+        pixels: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        by: Option<String>,
+    },
+    /// Someone drew these pixels on a whiteboard.
+    DrawingDots {
+        id: ItemId,
+        dots: Vec<Dot>,
+        by: String,
+    },
     /// How many Knopen you have; sent after logging in with an account
     /// and after every change. `bonus` is today's bonus, when it was just
     /// given.

@@ -108,6 +108,15 @@ fn client_samples() -> Vec<(&'static str, ClientMsg)> {
         ("pickup_all", ClientMsg::PickupAll),
         ("use_item", ClientMsg::UseItem { id: ItemId(12) }),
         (
+            "draw",
+            ClientMsg::Draw {
+                id: ItemId(12),
+                dots: vec![(0, 1), (43, 6)],
+            },
+        ),
+        ("wipe_drawing", ClientMsg::WipeDrawing { id: ItemId(12) }),
+        ("report_drawing", ClientMsg::ReportDrawing { id: ItemId(12) }),
+        (
             "place_owned",
             ClientMsg::PlaceOwned {
                 id: ItemId(31),
@@ -511,6 +520,22 @@ fn server_samples() -> Vec<(&'static str, ServerMsg)> {
             },
         ),
         (
+            "drawing",
+            ServerMsg::Drawing {
+                id: ItemId(12),
+                pixels: String::new(),
+                by: Some("Noor".into()),
+            },
+        ),
+        (
+            "drawing_dots",
+            ServerMsg::DrawingDots {
+                id: ItemId(12),
+                dots: vec![(43, 6)],
+                by: "Noor".into(),
+            },
+        ),
+        (
             "item_changed",
             ServerMsg::ItemChanged {
                 id: ItemId(12),
@@ -812,6 +837,9 @@ fn client_kind(msg: &ClientMsg) -> &'static str {
         ClientMsg::PickupAll => "pickup_all",
         ClientMsg::UseItem { .. } => "use_item",
         ClientMsg::SetItemTarget { .. } => "set_item_target",
+        ClientMsg::Draw { .. } => "draw",
+        ClientMsg::WipeDrawing { .. } => "wipe_drawing",
+        ClientMsg::ReportDrawing { .. } => "report_drawing",
         ClientMsg::PlaceOwned { .. } => "place_owned",
         ClientMsg::Buy { .. } => "buy",
         ClientMsg::ListRugzak => "list_rugzak",
@@ -861,6 +889,9 @@ const CLIENT_KINDS: &[&str] = &[
     "pickup_all",
     "use_item",
     "set_item_target",
+    "draw",
+    "wipe_drawing",
+    "report_drawing",
     "place_owned",
     "buy",
     "list_rugzak",
@@ -909,6 +940,8 @@ fn server_kind(msg: &ServerMsg) -> &'static str {
         ServerMsg::ItemMoved { .. } => "item_moved",
         ServerMsg::ItemRemoved { .. } => "item_removed",
         ServerMsg::ItemChanged { .. } => "item_changed",
+        ServerMsg::Drawing { .. } => "drawing",
+        ServerMsg::DrawingDots { .. } => "drawing_dots",
         ServerMsg::Wallet { .. } => "wallet",
         ServerMsg::Bought { .. } => "bought",
         ServerMsg::Rugzak { .. } => "rugzak",
@@ -954,6 +987,8 @@ const SERVER_KINDS: &[&str] = &[
     "item_moved",
     "item_removed",
     "item_changed",
+    "drawing",
+    "drawing_dots",
     "wallet",
     "bought",
     "rugzak",

@@ -7,6 +7,7 @@
 
 mod deur;
 mod moderatie;
+mod tekening;
 
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::atomic::{AtomicU16, Ordering};
@@ -186,6 +187,23 @@ pub enum RoomCmd {
         avatar: AvatarId,
         id: ItemId,
     },
+    /// Draw dots on a whiteboard; the session checked them.
+    Draw {
+        avatar: AvatarId,
+        id: ItemId,
+        dots: Vec<pixelplein_protocol::tekening::Dot>,
+    },
+    /// Wipe a whiteboard. `admin`: a beheerder, who may everywhere.
+    WipeDrawing {
+        avatar: AvatarId,
+        id: ItemId,
+        admin: bool,
+    },
+    /// Report the drawing on a whiteboard.
+    ReportDrawing {
+        avatar: AvatarId,
+        id: ItemId,
+    },
     /// Point a deurmat at a Plek; the session checked that it exists.
     SetItemTarget {
         avatar: AvatarId,
@@ -354,6 +372,7 @@ pub fn spawn(
         shared: shared.clone(),
         store: def.stored.then(|| db.clone()),
         rolling: BTreeMap::new(),
+        boards: BTreeMap::new(),
         db,
         game: def.game.then(Kleurvlak::default),
         muted: BTreeMap::new(),
@@ -421,6 +440,8 @@ struct RoomActor {
     store: Option<Db>,
     /// Dice that are rolling, with the ticks they still roll.
     rolling: BTreeMap<u64, u8>,
+    /// The drawings on whiteboards, by item id.
+    boards: BTreeMap<u64, tekening::Board>,
     /// For Knopen won in a game.
     db: Db,
     /// The game of the Kleurvlak plek.
@@ -450,6 +471,7 @@ impl RoomActor {
         let mut ticker = tokio::time::interval(timing.tick);
         ticker.set_missed_tick_behavior(MissedTickBehavior::Skip);
         let mut empty_since = Some(Instant::now());
+        self.load_boards().await;
 
         loop {
             tokio::select! {
@@ -481,6 +503,7 @@ impl RoomActor {
         // still in the inbox is dropped with its reply channel, so the
         // sender looks the Plek up again and starts a fresh actor.
         rx.close();
+        self.save_boards().await;
         registry.remove(room_id, generation);
         tracing::info!(%room_id, "plek gestopt");
     }
@@ -542,6 +565,11 @@ impl RoomActor {
                 give,
             } => self.set_rights(avatar, user, name, give).await,
             RoomCmd::UseItem { avatar, id } => self.use_item(avatar, id.0).await,
+            RoomCmd::Draw { avatar, id, dots } => self.draw(avatar, id, &dots),
+            RoomCmd::WipeDrawing { avatar, id, admin } => {
+                self.wipe_drawing(avatar, id, admin).await;
+            }
+            RoomCmd::ReportDrawing { avatar, id } => self.report_drawing(avatar, id).await,
             RoomCmd::SetItemTarget { avatar, id, target } => {
                 self.set_item_target(avatar, id.0, target).await;
             }
@@ -763,6 +791,7 @@ impl RoomActor {
                 return;
             }
         }
+        self.load_board(id).await;
         if self.items.get(&id).map(|p| p.interaction) == Some(Interaction::Teleport)
             && let Err(err) = db.pair_teleport(id, owner, &def).await
         {
@@ -842,6 +871,7 @@ impl RoomActor {
             Ok(_) => {
                 self.items.remove(&id.0);
                 self.rolling.remove(&id.0);
+                self.put_away_board(id.0).await;
                 for member in self.members.values_mut() {
                     if member.pending_use == Some(id.0) {
                         member.pending_use = None;
@@ -996,6 +1026,7 @@ impl RoomActor {
                 .collect(),
         };
         self.send_to(id, snapshot);
+        self.send_boards(id);
         if self.access().is_owner(user_id) {
             let names = self.rights_names();
             self.send_to(id, ServerMsg::RoomRights { names });
@@ -1154,6 +1185,7 @@ impl RoomActor {
         for id in &removed {
             self.items.remove(id);
             self.rolling.remove(id);
+            self.put_away_board(*id).await;
         }
         for member in self.members.values_mut() {
             member.pending_use = None;
@@ -1293,6 +1325,7 @@ impl RoomActor {
     }
 
     async fn tick(&mut self) {
+        self.save_boards().await;
         self.roll_dice().await;
         self.walk().await;
         self.play().await;
@@ -1529,6 +1562,7 @@ impl RoomActor {
                 ErrorCode::CannotUse,
                 Tekst::DitSpulNietsDoen.tekst().to_owned(),
             ),
+            Interaction::Draw => self.open_board(avatar, id),
             Interaction::Toggle => {
                 let state = u8::from(placed.state == 0);
                 self.set_state(id, state).await;
