@@ -31,6 +31,7 @@ Maat van een idee: **S** is een middag, **M** is een mijlpaal van gewone grootte
 | ✅ | Browserclient (Bevy naar WebAssembly) en native client, offline-modus zonder server | M4, M5 |
 | ✅ | Camera slepen en zoomen, avatars bewegen vloeiend tussen tegels | M4, M5 |
 | ✅ | Verbindingsstatus en zelf opnieuw verbinden (1, 2, 4 … tot 10 s) | M5 |
+| ✅ | Geluid: veertien korte synthgeluiden die in de code worden gemaakt (chat, roepen, fluisteren, deur, bel, bericht, kopen, spul neerzetten en oppakken, lamp, dobbelsteen, Kleurvlak, fout); knop **Geluid aan/uit** linksboven, de keuze wordt onthouden | PR #28, `crates/client/src/geluid.rs` |
 
 ### Praten en avatars
 
@@ -107,7 +108,6 @@ Dingen die het ontwerp noemt of die bij een gebouwde feature horen, maar die nog
 | | Gat | Toelichting | Maat |
 |---|---|---|---|
 | ⬜ | Engels | Alle teksten staan in één tabel (`crates/tekst/src/tabel.rs`), klaar voor Engels. Nog te doen: de Engelse tekst per regel invullen, een taalkeuze in de client (of de taal van de browser), en de taal meesturen naar de server zodat die zijn meldingen per speler in de juiste taal stuurt. Namen van spul in `spul.ron` en `markt.ron` en van de Pleinplekken zijn nog alleen Nederlands. | M |
-| 🟡 | Geluid | Wordt gebouwd. Ontwerp 2.2 noemt zelfgemaakte synthgeluiden als optie. Er is nog geen geluid. | M |
 | 🟡 | Bediening op telefoon en tablet | Wordt gebouwd: tikken, knijpen om te zoomen, toetsenbord op het scherm, panelen op een klein scherm. | M |
 | ⬜ | Knopengeschiedenis in beeld | De server houdt elke mutatie bij (`transactions`), de speler ziet die niet. | S |
 | ⬜ | Postgres | Het ontwerp houdt Postgres open voor later; nu alleen SQLite. Nodig zodra één server niet meer genoeg is. | M |
