@@ -35,6 +35,12 @@ const EYE_SPREAD: f32 = 3.5;
 /// Height of the top of the hair above the feet.
 pub const HAIR_TOP: f32 = LEG + TORSO + HEAD + 2.0;
 
+/// Where the water comes up to on a swimming figure, above its feet.
+pub const WATERLINE: f32 = 14.0;
+
+/// The ring of foam around a swimmer.
+const FOAM: Color = Color::srgb(0.839, 0.949, 0.980);
+
 const WHITE: Color = Color::srgb(1.0, 1.0, 1.0);
 const SOLE: Color = Color::srgb(0.965, 0.949, 0.918);
 const SHOES: Color = Color::srgb(0.227, 0.208, 0.314);
@@ -120,6 +126,8 @@ pub struct Outfit {
     pub hat_colour: Color,
     pub pattern: Pattern,
     pub face: Expression,
+    /// In swimwear: bare arms and legs, swimming trunks in the top colour.
+    pub swim: bool,
 }
 
 impl Outfit {
@@ -159,6 +167,7 @@ impl Outfit {
                 Eyes::Sleepy => Expression::Sleepy,
                 Eyes::Happy => Expression::Happy,
             },
+            swim: appearance.swim,
         }
     }
 }
@@ -204,6 +213,9 @@ pub struct Frame {
     pub snack: Option<Snack>,
     /// Standing, sitting or lying.
     pub posture: Posture,
+    /// In the water: only what is above [`WATERLINE`] shows, with a ring
+    /// of foam; `step` takes turns with the arms instead of the legs.
+    pub swim: bool,
 }
 
 /// How the body is held.
@@ -395,6 +407,13 @@ pub fn figure_shape(outfit: &Outfit, frame: Frame) -> ShapeBuilder {
     let (leg, tor, hd) = (LEG, TORSO, HEAD);
     let (tw, lw, aw, hw, hy) = (TORSO_HALF, LEG_WIDTH, ARM_WIDTH, HEAD_HALF_X, HEAD_HALF_Y);
     let (sk, tp) = (outfit.skin, outfit.top);
+    let swimming = frame.swim;
+    // Bare legs and feet in swimwear; in the water, no legs at all.
+    let (trousers, shoes) = if outfit.swim {
+        (sk, sk)
+    } else {
+        (TROUSERS, SHOES)
+    };
 
     // Sitting moves everything above the legs: up or down to the seat,
     // and back towards the backrest.
@@ -404,19 +423,26 @@ pub fn figure_shape(outfit: &Outfit, frame: Frame) -> ShapeBuilder {
             sit_legs(&mut cb, hip, back, floor);
             (back, hip - leg)
         }
+        _ if swimming => (0.0, 0.0),
         _ => {
             for sx in [-1.0, 1.0] {
                 let x0 = if sx < 0.0 { -0.5 - lw } else { 0.5 };
                 let dy = step * sx * 2.5;
-                cb(x0, x0 + lw, -3.0 + dy, 3.0 + dy, 3.0, leg, TROUSERS);
-                cb(x0, x0 + lw, -3.0 + dy, 4.5 + dy, 0.0, 3.0, SHOES);
-                cb(x0, x0 + lw, -3.0 + dy, 4.5 + dy, 0.0, 1.0, SOLE);
+                cb(x0, x0 + lw, -3.0 + dy, 3.0 + dy, 3.0, leg, trousers);
+                cb(x0, x0 + lw, -3.0 + dy, 4.5 + dy, 0.0, 3.0, shoes);
+                if !outfit.swim {
+                    cb(x0, x0 + lw, -3.0 + dy, 4.5 + dy, 0.0, 1.0, SOLE);
+                }
+            }
+            if outfit.swim {
+                cb(-tw - 0.3, tw + 0.3, -4.3, 4.3, leg - 3.0, leg + 1.0, tp);
             }
             (0.0, 0.0)
         }
     };
     let body_start = made.get();
-    cb(-tw, tw, -4.0, 4.0, leg, leg + tor, tp);
+    let torso_from = if swimming { WATERLINE } else { leg };
+    cb(-tw, tw, -4.0, 4.0, torso_from, leg + tor, tp);
     match outfit.pattern {
         Pattern::Plain => {}
         Pattern::Stripes => cb(
@@ -453,13 +479,22 @@ pub fn figure_shape(outfit: &Outfit, frame: Frame) -> ShapeBuilder {
             }
         }
     }
-    if !back && outfit.pattern != Pattern::Dots {
+    if !back && outfit.pattern != Pattern::Dots && !outfit.swim {
         cb(-3.0, 3.0, 3.6, 4.4, leg + tor - 2.0, leg + tor, WHITE);
     }
     let shoulder = leg + tor;
+    // Bare arms in swimwear.
+    let tp = if outfit.swim { sk } else { tp };
     for sx in [-1.0, 1.0] {
         let x0 = if sx < 0.0 { -tw - aw } else { tw };
-        let raised = frame.arms_up || (frame.wave && sx > 0.0);
+        // Swimming, the arms take turns: one comes up out of the water.
+        let stroke = swimming && step != 0.0 && (step > 0.0) == (sx < 0.0);
+        let raised = frame.arms_up || (frame.wave && sx > 0.0) || stroke;
+        if swimming && !raised {
+            // Under water up to the shoulder.
+            cb(x0, x0 + aw, -2.0, 2.0, WATERLINE, shoulder, tp);
+            continue;
+        }
         let pointing = frame.point && sx > 0.0 && !raised;
         if let (Some(shut), false) = (frame.clap, raised) {
             // Both arms forward at belly height, under the big head: the
@@ -810,6 +845,12 @@ pub fn figure_shape(outfit: &Outfit, frame: Frame) -> ShapeBuilder {
     let h0 = h0 + body_h;
     let expression = frame.face.unwrap_or(outfit.face);
     let mut shape = ShapeBuilder::new();
+    let ring = blok::point(0.0, 0.0, WATERLINE);
+    let (inner, outer) = (Vec2::new(11.0, 4.0), Vec2::new(15.0, 6.5));
+    if swimming {
+        // The back of the ring of foam, behind the swimmer.
+        shape.arc_band(ring, inner, outer, 0.0, std::f32::consts::PI, FOAM);
+    }
     if flat {
         let boxes: Vec<Flat> = parts.iter().map(|p| Flat::of(p, view)).collect();
         let ordered = flat_order(&boxes);
@@ -835,6 +876,16 @@ pub fn figure_shape(outfit: &Outfit, frame: Frame) -> ShapeBuilder {
             flat_screen(x, HEAD_HALF_Y + body_y, up)
         }),
         View::Side => side_face(&mut shape, outfit, expression, h0, body_y),
+    }
+    if swimming {
+        shape.arc_band(
+            ring,
+            inner,
+            outer,
+            std::f32::consts::PI,
+            std::f32::consts::TAU,
+            FOAM,
+        );
     }
     if frame.mirror {
         shape.mirror_x();
@@ -1480,6 +1531,49 @@ mod tests {
         }
         seen.dedup();
         assert_eq!(seen.len(), Snack::ALL.len(), "every snack looks its own");
+    }
+
+    #[test]
+    fn swimwear_and_swimming() {
+        let dressed = Outfit::of(&Appearance::default());
+        let swim = Outfit::of(&Appearance {
+            swim: true,
+            ..Appearance::default()
+        });
+        assert!(swim.swim && !dressed.swim);
+        let standing = figure_shape(&swim, Frame::default());
+        assert_ne!(
+            standing.bounds(),
+            None,
+            "swimwear draws a whole figure on the side"
+        );
+        let in_water = figure_shape(
+            &swim,
+            Frame {
+                swim: true,
+                step: 1,
+                ..Frame::default()
+            },
+        );
+        let (low, _) = in_water.bounds().expect("drawn");
+        let (low_standing, _) = standing.bounds().expect("drawn");
+        assert!(
+            low.y > low_standing.y,
+            "no legs under the water: {low:?} {low_standing:?}"
+        );
+        // The arms take turns: the shape differs from one stroke to the next.
+        let other = figure_shape(
+            &swim,
+            Frame {
+                swim: true,
+                step: -1,
+                ..Frame::default()
+            },
+        );
+        assert_ne!(
+            format!("{:?}", in_water.bounds()),
+            format!("{:?}", other.bounds()),
+        );
     }
 
     #[test]

@@ -74,6 +74,13 @@ const TILE: Color = Color::srgb(0.941, 0.867, 0.706);
 const PLATE: Color = Color::srgb(0.353, 0.392, 0.533);
 const GLOW: Color = Color::srgb(0.498, 0.878, 0.941);
 const MAT: Color = Color::srgb(0.659, 0.459, 0.310);
+const POOL_BLUE: Color = Color::srgb(0.310, 0.561, 0.878);
+const POOL_ORANGE: Color = Color::srgb(1.0, 0.541, 0.239);
+
+/// Where the springplank's plank ends, in tiles from the back of the
+/// tower, and how high its top is, in pixels.
+pub const PLANK_END: f32 = 1.9;
+pub const PLANK_TOP: f32 = 78.0;
 
 /// Four legs under a top of `w` by `l` tiles, each `t` thick, `h` high.
 fn legs(w: f32, l: f32, inset: f32, t: f32, h: f32, color: Color) -> Vec<Piece> {
@@ -810,6 +817,99 @@ fn def_pieces(def: &ItemDef, state: u8) -> Groups {
 fn pieces(key: &str, state: u8) -> Groups {
     let w = WOOD;
     match key {
+        "kleedhokje" => {
+            // Three striped walls, a little bench, a roof and a curtain
+            // drawn half open (design/stijl/zwembad.py).
+            let (c, curtain) = (Color::srgb(1.0, 0.788, 0.235), POOL_BLUE);
+            let mut p = vec![
+                b((0.04, 0.96), (0.04, 0.12), (0.0, 66.0), c),
+                b((0.04, 0.12), (0.12, 0.96), (0.0, 66.0), c),
+                b((0.88, 0.96), (0.12, 0.96), (0.0, 66.0), c),
+                b((0.14, 0.3), (0.14, 0.22), (22.0, 24.0), w),
+            ];
+            for h in [14.0, 32.0, 50.0] {
+                p.push(b((0.88, 0.96), (0.12, 0.96), (h, h + 6.0), WHITE));
+                p.push(b((0.04, 0.12), (0.12, 0.96), (h, h + 6.0), WHITE));
+            }
+            p.push(b((0.0, 1.0), (0.0, 1.0), (66.0, 70.0), blok::light(c, 0.2)));
+            p.push(b((0.2, 0.8), (0.2, 0.8), (70.0, 73.0), WHITE));
+            let mut front = vec![b((0.12, 0.88), (0.9, 0.93), (60.0, 62.0), METAL)];
+            for (i, u) in [0.12, 0.24, 0.36].into_iter().enumerate() {
+                let fold = if i % 2 == 0 {
+                    curtain
+                } else {
+                    blok::light(curtain, 0.25)
+                };
+                front.push(b((u, u + 0.12), (0.88, 0.94), (6.0, 60.0), fold));
+            }
+            vec![p, front]
+        }
+        "springplank" => {
+            // A tower with a ladder at the back and a plank that reaches
+            // out over the water, over the item's second tile.
+            let (m, steel) = (WHITE, Color::srgb(0.725, 0.761, 0.827));
+            let mut p = Vec::new();
+            for u in [0.1, 0.78] {
+                p.push(b((u, u + 0.1), (0.02, 0.12), (0.0, 74.0), m));
+                p.push(b((u, u + 0.1), (0.8, 0.9), (0.0, 70.0), m));
+            }
+            for i in 0..6 {
+                let h = 10.0 + i as f32 * 12.0;
+                p.push(b((0.2, 0.78), (0.04, 0.1), (h, h + 3.0), steel));
+            }
+            p.push(b((0.06, 0.94), (0.0, 0.96), (70.0, 76.0), steel));
+            for u in [0.06, 0.88] {
+                p.push(b((u, u + 0.06), (0.0, 0.6), (76.0, 90.0), m));
+                p.push(b((u, u + 0.06), (0.0, 0.6), (90.0, 93.0), ORANGE));
+            }
+            let plank = vec![
+                b((0.3, 0.7), (0.6, PLANK_END), (74.0, 78.0), POOL_ORANGE),
+                b(
+                    (0.3, 0.7),
+                    (PLANK_END - 0.16, PLANK_END),
+                    (78.0, 79.0),
+                    WHITE,
+                ),
+            ];
+            vec![p, plank]
+        }
+        "ligbed" => {
+            let c = Color::srgb(0.29, 0.753, 0.478);
+            let mut p = Vec::new();
+            for u in [0.12, 0.8] {
+                for v in [0.1, 1.82] {
+                    p.push(b((u, u + 0.08), (v, v + 0.08), (0.0, 8.0), WHITE));
+                }
+            }
+            p.push(b((0.1, 0.9), (0.1, 1.9), (8.0, 11.0), WHITE));
+            for i in 0..6 {
+                let v = 0.5 + i as f32 * 0.23;
+                let stripe = if i % 2 == 0 { c } else { WHITE };
+                p.push(b((0.14, 0.86), (v, v + 0.2), (11.0, 13.0), stripe));
+            }
+            p.push(b((0.14, 0.86), (0.12, 0.46), (11.0, 26.0), c));
+            vec![p]
+        }
+        "reddingsboei" => {
+            let pole = vec![
+                b((0.44, 0.56), (0.44, 0.56), (0.0, 58.0), w),
+                b((0.2, 0.8), (0.4, 0.6), (0.0, 3.0), w),
+            ];
+            let mut ring = vec![
+                b((0.2, 0.8), (0.56, 0.62), (24.0, 28.0), ROSE),
+                b((0.2, 0.8), (0.56, 0.62), (52.0, 56.0), ROSE),
+            ];
+            for (i, h) in [28.0, 34.0, 40.0, 46.0].into_iter().enumerate() {
+                let (l, r) = if i % 2 == 0 {
+                    (ROSE, WHITE)
+                } else {
+                    (WHITE, ROSE)
+                };
+                ring.push(b((0.2, 0.34), (0.56, 0.62), (h, h + 6.0), l));
+                ring.push(b((0.66, 0.8), (0.56, 0.62), (h, h + 6.0), r));
+            }
+            vec![pole, ring]
+        }
         "stoel" => {
             let mut p = legs(1.0, 1.0, 0.2, 0.08, 14.0, w);
             p.push(b((0.16, 0.84), (0.16, 0.84), (14.0, 17.0), w));
@@ -1484,7 +1584,9 @@ pub fn flat_tile_shape(def: &ItemDef, w: i16, l: i16, dx: i16, dy: i16) -> Shape
 
 /// Whether an item is drawn flat, per tile.
 pub fn is_flat(def: &ItemDef) -> bool {
-    def.height == 0 && def.walkable
+    def.height == 0
+        && def.walkable
+        && def.interaction != pixelplein_protocol::Interaction::Kleedhokje
 }
 
 /// Marks every entity that draws spul.

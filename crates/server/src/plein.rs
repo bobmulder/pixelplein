@@ -98,6 +98,9 @@ pub const PLEIN_SPUL: &[(&str, TilePos, u8)] = &[
     ("arcadekast", TilePos::new(12, 1), 0),
     // Leeszaal: a bookcase.
     ("boekenkast", TilePos::new(13, 1), 0),
+    // Zwembad: a parasol and a palm beside its mat.
+    ("parasol", TilePos::new(14, 7), 0),
+    ("palm", TilePos::new(14, 9), 0),
     // Around the fountain.
     ("lantaarn", TilePos::new(5, 5), 0),
     ("lantaarn", TilePos::new(10, 5), 0),
@@ -118,6 +121,7 @@ pub const PLEIN_MATS: &[(TilePos, RoomId)] = &[
     (TilePos::new(8, 2), LOUNGE_ID),
     (TilePos::new(11, 2), SPEELHAL_ID),
     (TilePos::new(14, 2), LEESZAAL_ID),
+    (TilePos::new(14, 8), ZWEMBAD_ID),
 ];
 
 /// Id of Koffiehuis Het Kopje.
@@ -130,6 +134,8 @@ pub const LOUNGE_ID: RoomId = RoomId(6);
 pub const SPEELHAL_ID: RoomId = RoomId(7);
 /// Id of De Leeszaal.
 pub const LEESZAAL_ID: RoomId = RoomId(8);
+/// Id of Buitenbad De Plons, the zwembad.
+pub const ZWEMBAD_ID: RoomId = RoomId(9);
 
 /// One of the Pleinplekken: a public Plek that Pixelplein furnishes itself.
 /// Nobody builds in it; it starts the same after every restart.
@@ -151,7 +157,7 @@ pub struct PublicPlek {
 
 /// The Pleinplekken. Each has a deurmat back to the Plein next to its door,
 /// and the Plein has one to each of them.
-pub const PUBLIC_PLEKKEN: [PublicPlek; 5] = [
+pub const PUBLIC_PLEKKEN: [PublicPlek; 6] = [
     PublicPlek {
         id: CAFE_ID,
         name: "Koffiehuis Het Kopje",
@@ -388,6 +394,46 @@ xxxxxxxxxxxx
         ],
         mats: &[(TilePos::new(1, 6), PLEIN_ID)],
     },
+    PublicPlek {
+        id: ZWEMBAD_ID,
+        name: "Buitenbad De Plons",
+        description: "Omkleden, in de rij, springen. De kant geeft cijfers.",
+        max_users: 40,
+        // A pool (`w`) in the middle, with room to walk round it.
+        layout: "\
+xxxxxxxxxxxxxx
+x000000000000x
+x000000000000x
+x00wwwwwww000x
+x00wwwwwww000x
+x00wwwwwww000x
+x00wwwwwww000x
+x00wwwwwww000x
+x000000000000x
+d000000000000x
+x000000000000x
+xxxxxxxxxxxxxx
+",
+        wall: 4,
+        floor: 1,
+        spul: &[
+            ("kleedhokje", TilePos::new(1, 1), 0),
+            ("kleedhokje", TilePos::new(2, 1), 0),
+            ("kleedhokje", TilePos::new(3, 1), 0),
+            ("springplank", TilePos::new(7, 2), 0),
+            ("parasol", TilePos::new(12, 1), 0),
+            ("ligbed", TilePos::new(12, 3), 0),
+            ("ligbed", TilePos::new(12, 5), 0),
+            ("ligbed", TilePos::new(11, 8), 0),
+            ("reddingsboei", TilePos::new(10, 8), 0),
+            ("parkbank", TilePos::new(4, 9), 4),
+            ("parkbank", TilePos::new(7, 9), 4),
+            ("waterkoeler", TilePos::new(1, 4), 6),
+            ("palm", TilePos::new(1, 7), 0),
+            ("palm", TilePos::new(12, 10), 0),
+        ],
+        mats: &[(TilePos::new(1, 10), PLEIN_ID)],
+    },
 ];
 
 /// One of the Pleinplekken by id.
@@ -608,13 +654,14 @@ pub fn builtin_room(id: RoomId) -> Option<RoomDef> {
 
 /// Pixelplein's own Plekken, in the order of the Plattegrond: the Plein,
 /// the Pleinplekken, Kleurvlak and the Proefplek.
-pub const BUILTIN_ROOMS: [RoomId; 8] = [
+pub const BUILTIN_ROOMS: [RoomId; 9] = [
     PLEIN_ID,
     CAFE_ID,
     PARK_ID,
     LOUNGE_ID,
     SPEELHAL_ID,
     LEESZAAL_ID,
+    ZWEMBAD_ID,
     KLEURVLAK_ID,
     PROEFPLEK_ID,
 ];
@@ -731,7 +778,7 @@ mod tests {
         assert!(builtin_room(PLEIN_ID).is_some_and(|d| !d.info.may_build));
         assert!(builtin_room(PROEFPLEK_ID).is_some_and(|d| d.info.may_build));
         assert!(builtin_room(KLEURVLAK_ID).is_some_and(|d| d.game && !d.info.may_build));
-        assert!(builtin_room(RoomId(9)).is_none());
+        assert!(builtin_room(RoomId(10)).is_none());
     }
 
     /// Builds the world of one of Pixelplein's own Plekken with all its

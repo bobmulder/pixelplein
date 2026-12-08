@@ -13,12 +13,13 @@ use std::collections::HashMap;
 use std::f32::consts::PI;
 
 use bevy::prelude::*;
-use pixelplein_protocol::{Appearance, Direction, GestureKind, Snack};
+use pixelplein_protocol::{Appearance, Direction, DiveMove, GestureKind, Snack};
 use pixelplein_world::{Height, TilePos};
 
 use crate::figuur::{self, Emote, Expression, Frame, Outfit, Posture, View};
 use crate::iso::{layer, tile_translation};
 use crate::palette;
+use crate::render::WATER_SINK;
 use crate::room::{
     self, AvatarAppeared, AvatarGestured, AvatarGone, AvatarHeld, AvatarRestyled, AvatarStepped,
     CurrentRoom, RoomSpul, TICK_SECONDS,
@@ -360,6 +361,109 @@ impl Facing {
     }
 }
 
+/// An avatar standing on the end of the springplank, drawn there instead
+/// of on its tile: `at` is the world point of its feet.
+#[derive(Component, Debug, Clone, Copy, PartialEq)]
+pub struct OnPlank {
+    pub at: Vec3,
+    pub facing: Facing,
+}
+
+/// An avatar in the air after a jump, from the plank to the water, doing
+/// its moves one after the other.
+#[derive(Component, Debug, Clone, PartialEq)]
+pub struct Airborne {
+    pub from: Vec3,
+    pub to: Vec3,
+    pub facing: Facing,
+    pub moves: Vec<DiveMove>,
+    /// Seconds in the air so far, and in all.
+    pub time: f32,
+    pub secs: f32,
+}
+
+/// How high the arc of a jump goes above the plank, in pixels.
+const JUMP_HEIGHT: f32 = 46.0;
+/// Height of the middle of the body, to turn a salto around.
+const BODY_MIDDLE: f32 = 30.0;
+
+/// How the figure is turned, stretched and posed at one moment of a jump.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct AirPose {
+    /// Where the feet are, in world space.
+    pub at: Vec3,
+    /// Turn around the middle of the body, in radians.
+    pub turn: f32,
+    pub scale: Vec2,
+    pub arms_up: bool,
+}
+
+impl Airborne {
+    /// The pose `time` seconds into the jump.
+    pub fn pose(&self) -> AirPose {
+        let t = (self.time / self.secs.max(0.01)).clamp(0.0, 1.0);
+        let mut at = self.from.lerp(self.to, t);
+        at.y += (t * PI).sin() * JUMP_HEIGHT;
+        // In front of everything it passes over.
+        at.z = self.from.z.max(self.to.z);
+        let n = self.moves.len().max(1) as f32;
+        let i = ((t * n) as usize).min(self.moves.len().saturating_sub(1));
+        let u = (t * n - i as f32).clamp(0.0, 1.0);
+        let mut pose = AirPose {
+            at,
+            turn: 0.0,
+            scale: Vec2::ONE,
+            arms_up: false,
+        };
+        let back = if self.facing.drawn().2 { 1.0 } else { -1.0 };
+        match self.moves.get(i) {
+            Some(DiveMove::Salto) => pose.turn = back * u * std::f32::consts::TAU,
+            Some(DiveMove::Schroef) => {
+                pose.scale.x = (u * std::f32::consts::TAU).cos();
+                pose.arms_up = true;
+            }
+            Some(DiveMove::Spreid) => {
+                pose.arms_up = true;
+                pose.scale.x = 1.0 + (u * PI).sin() * 0.25;
+            }
+            Some(DiveMove::Bommetje) | None => {
+                let squash = (u * PI).sin() * 0.3;
+                pose.scale = Vec2::new(1.0 + squash * 0.4, 1.0 - squash);
+            }
+        }
+        pose
+    }
+}
+
+/// The avatar's shadow on the floor; gone in the water and in the air.
+#[derive(Component)]
+struct Shadow;
+
+/// How far a swimmer is drawn below its tile: the water lies
+/// [`WATER_SINK`] lower, and only what is above the waterline shows.
+pub const SWIM_DROP: f32 = figuur::WATERLINE + WATER_SINK - 2.0;
+
+/// A standing frame for `facing`, as on the plank or in the air.
+fn plain_frame(facing: Facing) -> Frame {
+    let (view, back, mirror) = facing.drawn();
+    Frame {
+        view,
+        back,
+        mirror,
+        ..Frame::default()
+    }
+}
+
+/// The frame of a swimmer: arms taking turns, faster on the move.
+pub fn swim_frame(facing: Facing, moving: bool, time: f32) -> Frame {
+    let pace = if moving { 2.6 } else { 0.9 };
+    Frame {
+        step: if (time * pace).fract() < 0.5 { 1 } else { -1 },
+        swim: true,
+        ..plain_frame(facing)
+    }
+}
+
 /// The tile an avatar stands on, or is walking to.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AvatarTile(pub TilePos);
@@ -451,8 +555,10 @@ impl Plugin for AvatarPlugin {
             Update,
             (
                 clear_on_new_room,
-                spawn_avatars,
+                // Gone before new: a hop (teleportplaat, springplank) is
+                // a leave and a join in one go, and must end up drawn.
                 remove_avatars,
+                spawn_avatars,
                 restyle,
                 gestures,
                 holdings,
@@ -567,6 +673,7 @@ fn spawn_avatars(
             ));
             if let Some(assets) = &assets {
                 root.spawn((
+                    Shadow,
                     Mesh2d(assets.shadow_mesh.clone()),
                     MeshMaterial2d(assets.shadow.clone()),
                     Transform::from_xyz(0.0, 0.0, 0.01),
@@ -716,8 +823,13 @@ type Avatars<'w, 's> = Query<
         &'static Look,
         &'static Holding,
         &'static Children,
+        (
+            &'static AvatarTile,
+            Option<&'static OnPlank>,
+            Option<&'static mut Airborne>,
+        ),
     ),
-    Without<Figure>,
+    (Without<Figure>, Without<Shadow>),
 >;
 type Figures<'w, 's> = Query<
     'w,
@@ -728,7 +840,7 @@ type Figures<'w, 's> = Query<
         &'static mut FigureFrame,
         Option<&'static Mesh2d>,
     ),
-    (With<Figure>, Without<AvatarMotion>),
+    (With<Figure>, Without<AvatarMotion>, Without<Shadow>),
 >;
 type Emotes<'w, 's> = Query<
     'w,
@@ -739,7 +851,7 @@ type Emotes<'w, 's> = Query<
         &'static mut EmoteView,
         &'static mut Visibility,
     ),
-    (Without<Figure>, Without<AvatarMotion>),
+    (Without<Figure>, Without<AvatarMotion>, Without<Shadow>),
 >;
 
 /// The frame of a figure facing `facing`, `progress` into a step, posed
@@ -781,6 +893,7 @@ pub fn frame_held(
         face: pose.face,
         snack,
         posture,
+        swim: false,
     }
 }
 
@@ -790,14 +903,24 @@ fn animate(
     assets: Option<ResMut<AvatarAssets>>,
     mut meshes: Option<ResMut<Assets<Mesh>>>,
     mut avatars: Avatars,
-    mut figures: Figures,
-    mut emotes: Emotes,
+    (mut figures, mut emotes): (Figures, Emotes),
+    (mut shadows, current): (Query<&mut Visibility, With<Shadow>>, Res<CurrentRoom>),
 ) {
     let dt = time.delta_secs();
     let advance = dt / TICK_SECONDS;
     let mut assets = assets;
-    for (mut motion, mut gesture, mut transform, facing, seated, look, holding, children) in
-        &mut avatars
+    let now = time.elapsed_secs();
+    for (
+        mut motion,
+        mut gesture,
+        mut transform,
+        facing,
+        seated,
+        look,
+        holding,
+        children,
+        (tile, plank, mut air),
+    ) in &mut avatars
     {
         if motion.progress < 1.0 {
             motion.progress = (motion.progress + advance).min(1.0);
@@ -809,7 +932,7 @@ fn animate(
         transform.translation = Vec3::new(at.x.round(), at.y.round(), at.z);
         let pose = Pose::of_gesture(&gesture);
         let walking = motion.progress < 1.0 && motion.from != motion.to;
-        let frame = frame_held(
+        let mut frame = frame_held(
             *facing,
             walking,
             motion.progress,
@@ -817,7 +940,41 @@ fn animate(
             holding.0,
             seated.0,
         );
+        let swimming = look.0.swim
+            && current
+                .layout
+                .as_ref()
+                .is_some_and(|layout| layout.is_water(tile.0));
+        let mut lift = motion.bob() + pose.lift;
+        let mut turn = (0.0, Vec2::ONE);
+        if let Some(air) = air.as_deref_mut() {
+            air.time += dt;
+            let p = air.pose();
+            transform.translation = Vec3::new(p.at.x.round(), p.at.y.round(), p.at.z);
+            frame = Frame {
+                arms_up: p.arms_up,
+                ..plain_frame(air.facing)
+            };
+            lift = 0.0;
+            turn = (p.turn, p.scale);
+        } else if let Some(plank) = plank {
+            transform.translation = Vec3::new(plank.at.x.round(), plank.at.y.round(), plank.at.z);
+            frame = plain_frame(plank.facing);
+            lift = 0.0;
+        } else if swimming {
+            frame = swim_frame(*facing, walking, now);
+            lift = -SWIM_DROP + motion.bob() * 0.5;
+        }
+        let grounded = air.is_none() && plank.is_none() && !swimming;
         for &child in children {
+            if let Ok(mut shown) = shadows.get_mut(child) {
+                shown.set_if_neq(if grounded {
+                    Visibility::Inherited
+                } else {
+                    Visibility::Hidden
+                });
+                continue;
+            }
             if let Ok((entity, mut at, mut shown, mut visible)) = emotes.get_mut(child) {
                 let emote = pose.emote.map(|(e, _)| e);
                 let rise = pose.emote.map_or(0.0, |(_, r)| r);
@@ -845,7 +1002,15 @@ fn animate(
             let Ok((entity, mut figure, mut shown, mesh)) = figures.get_mut(child) else {
                 continue;
             };
-            figure.translation.y = (motion.bob() + pose.lift).round();
+            // A salto turns around the middle of the body, not the feet.
+            let (angle, scale) = turn;
+            let rotation = Quat::from_rotation_z(angle);
+            let middle = Vec3::new(0.0, BODY_MIDDLE, 0.0);
+            let shift = middle - rotation * middle;
+            figure.rotation = rotation;
+            figure.scale = scale.extend(1.0);
+            figure.translation.x = shift.x.round();
+            figure.translation.y = (lift + shift.y).round();
             let key = (look.0, frame);
             if shown.0 == Some(key) && mesh.is_some() {
                 continue;

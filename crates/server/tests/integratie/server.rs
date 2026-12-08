@@ -131,6 +131,7 @@ fn crowned() -> Appearance {
         pattern: Pattern::Dots,
         hat: Hat::Crown,
         eyes: Eyes::Round,
+        swim: false,
     }
 }
 

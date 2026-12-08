@@ -335,6 +335,7 @@ fn crowned() -> Appearance {
         pattern: Pattern::Stripes,
         hat: Hat::Crown,
         eyes: Eyes::Happy,
+        swim: false,
     }
 }
 
@@ -1347,4 +1348,24 @@ fn a_ruil_follows_the_server_and_buttons_become_messages() {
     assert!(!app.world().resource::<RuilUi>().open());
     let rugzak = app.world().resource::<MyRugzak>();
     assert_eq!((rugzak.count("stoel"), rugzak.count("lamp")), (0, 1));
+}
+
+#[test]
+fn a_hop_leaves_and_joins_in_one_go_and_stays_drawn() {
+    // A teleportplaat or the springplank: the server says left and joined
+    // again at once, and the avatar must still be there afterwards.
+    let mut app = logic_app();
+    enter_room(&mut app);
+    receive(&mut app, ServerMsg::AvatarLeft { id: AvatarId(2) });
+    receive(
+        &mut app,
+        ServerMsg::AvatarJoined {
+            avatar: avatar(2, 11, "Noor", TilePos::new(3, 1), 0),
+        },
+    );
+    app.update();
+    app.update();
+    assert_eq!(avatar_ids(&mut app), vec![1, 2]);
+    let at = motion_of(&mut app, 2).expect("drawn").to;
+    assert_eq!(at, standing_translation(TilePos::new(3, 1), 0));
 }

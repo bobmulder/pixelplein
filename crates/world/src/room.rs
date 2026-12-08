@@ -24,6 +24,8 @@ pub struct Avatar {
     goal: Option<TilePos>,
     route: VecDeque<TilePos>,
     waited: u8,
+    /// May go into water.
+    swims: bool,
 }
 
 impl Avatar {
@@ -50,6 +52,11 @@ impl Avatar {
     /// Whether it has somewhere to go.
     pub fn is_walking(&self) -> bool {
         !self.route.is_empty()
+    }
+
+    /// Whether it may go into water.
+    pub fn swims(&self) -> bool {
+        self.swims
     }
 
     fn stop(&mut self) {
@@ -91,6 +98,11 @@ impl fmt::Display for RoomError {
 }
 
 impl std::error::Error for RoomError {}
+
+/// What an avatar that may not swim keeps out of: the water.
+fn dry_land(layout: &RoomLayout, swims: bool) -> impl Fn(TilePos) -> bool + '_ {
+    move |t| !swims && layout.is_water(t)
+}
 
 /// A room: a layout plus the avatars in it, keyed by an id type the caller
 /// chooses (the protocol's avatar id).
@@ -270,6 +282,7 @@ impl<K: Copy + Ord> Room<K> {
             goal: None,
             route: VecDeque::new(),
             waited: 0,
+            swims: false,
         };
         Ok(self.avatars.entry(id).or_insert(avatar))
     }
@@ -295,16 +308,26 @@ impl<K: Copy + Ord> Room<K> {
         self.avatars.remove(&id)
     }
 
+    /// Lets `id` go into water, or keeps it out.
+    pub fn set_swims(&mut self, id: K, swims: bool) -> Result<(), RoomError> {
+        self.avatars
+            .get_mut(&id)
+            .ok_or(RoomError::UnknownAvatar)?
+            .swims = swims;
+        Ok(())
+    }
+
     /// Plans a route for `id` to `goal`, replacing any route it had. Other
-    /// avatars are ignored here. Returns the number of steps; 0 means it is
-    /// already there.
+    /// avatars are ignored here; water only if it may swim. Returns the
+    /// number of steps; 0 means it is already there.
     pub fn walk_to(&mut self, id: K, goal: TilePos) -> Result<usize, RoomError> {
         let avatar = self.avatars.get_mut(&id).ok_or(RoomError::UnknownAvatar)?;
         let floor = Floor {
             layout: &self.layout,
             furniture: &self.furniture,
         };
-        let route = find_path(&floor, avatar.pos, goal, |_| false).ok_or(RoomError::NoRoute)?;
+        let dry = dry_land(&self.layout, avatar.swims);
+        let route = find_path(&floor, avatar.pos, goal, dry).ok_or(RoomError::NoRoute)?;
         avatar.stop();
         if !route.is_empty() {
             avatar.goal = Some(goal);
@@ -350,6 +373,7 @@ impl<K: Copy + Ord> Room<K> {
                 continue;
             };
             let free = |t: TilePos| occupied.get(&t).is_none_or(|&n| n == 0);
+            let dry = dry_land(&self.layout, avatar.swims);
             // Spul may have been put in the way since the route was planned.
             let open = crate::path::can_step(&floor, avatar.pos, next);
 
@@ -358,7 +382,7 @@ impl<K: Copy + Ord> Room<K> {
             } else if !open {
                 let detour = avatar
                     .goal
-                    .and_then(|goal| find_path(&floor, avatar.pos, goal, |_| false));
+                    .and_then(|goal| find_path(&floor, avatar.pos, goal, &dry));
                 match detour {
                     Some(route) if !route.is_empty() => {
                         avatar.route = route.into();
@@ -382,9 +406,9 @@ impl<K: Copy + Ord> Room<K> {
                     .filter(|&(&t, &n)| n > 0 && t != avatar.pos)
                     .map(|(&t, _)| t)
                     .collect();
-                let detour = avatar
-                    .goal
-                    .and_then(|goal| find_path(&floor, avatar.pos, goal, |t| others.contains(&t)));
+                let detour = avatar.goal.and_then(|goal| {
+                    find_path(&floor, avatar.pos, goal, |t| others.contains(&t) || dry(t))
+                });
                 match detour {
                     Some(route) if !route.is_empty() => {
                         avatar.route = route.into();
@@ -443,6 +467,31 @@ mod tests {
 
     fn pos(r: &Room<u32>, id: u32) -> Option<TilePos> {
         r.avatar(id).map(Avatar::pos)
+    }
+
+    #[test]
+    fn only_swimmers_go_into_the_water() -> Result<(), RoomError> {
+        // A pool in the middle: walking round it takes longer.
+        let mut r = room("d0000\n0www0\n00000");
+        r.add_avatar(1)?;
+        r.place_avatar(1, p(0, 1))?;
+        assert_eq!(
+            r.walk_to(1, p(2, 1)),
+            Err(RoomError::NoRoute),
+            "into the water"
+        );
+        assert_eq!(r.walk_to(1, p(4, 1))?, 4, "round the water, not through it");
+        while r.avatar(1).is_some_and(Avatar::is_walking) {
+            r.tick();
+            assert!(!r.layout().is_water(pos(&r, 1).unwrap_or(p(0, 0))));
+        }
+        r.set_swims(1, true)?;
+        assert!(r.avatar(1).is_some_and(Avatar::swims));
+        assert_eq!(r.walk_to(1, p(3, 1))?, 1, "straight in");
+        r.set_swims(1, false)?;
+        r.tick();
+        assert_eq!(pos(&r, 1), Some(p(3, 1)), "already on its way");
+        Ok(())
     }
 
     #[test]

@@ -53,6 +53,10 @@ pub enum Interaction {
     Teleport,
     /// Whoever steps on it goes to the plek it points to.
     Doormat,
+    /// Whoever steps in comes out in swimwear, or dressed again.
+    Kleedhokje,
+    /// Using it puts you in the queue to jump off it into the water.
+    Springplank,
     /// Opens a drawing that everyone in the Plek can draw on, like a
     /// whiteboard (see [`crate::tekening`]).
     Draw,
@@ -113,6 +117,10 @@ pub struct ItemDef {
     /// Colour `n` is the item with key `key#n` (see [`split_colour`]).
     #[serde(default)]
     pub colours: u8,
+    /// Only for the zwembad: not sold in the Markt, not in the free
+    /// rugzak of the Proefplek.
+    #[serde(default)]
+    pub pool_only: bool,
 }
 
 /// The most colours an item can come in, besides its own.

@@ -304,6 +304,9 @@ fn handle_incoming(
             | ServerMsg::RoomBans { .. }
             | ServerMsg::Reports { .. }
             | ServerMsg::Kaartje { .. }
+            | ServerMsg::Springplank { .. }
+            | ServerMsg::Dived { .. }
+            | ServerMsg::ScoreCard { .. }
             // And the whiteboards these.
             | ServerMsg::Drawing { .. }
             | ServerMsg::DrawingDots { .. } => {}

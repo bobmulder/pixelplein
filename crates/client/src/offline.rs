@@ -179,7 +179,10 @@ impl LocalRoom {
                 self.throws = self.throws.wrapping_add(1);
                 ORDER[self.throws as usize % ORDER.len()]
             }
-            Interaction::Teleport | Interaction::Doormat => {
+            Interaction::Teleport
+            | Interaction::Doormat
+            | Interaction::Kleedhokje
+            | Interaction::Springplank => {
                 return Ok(SpulChange::Refused(OFFLINE_TRAVEL.tekst()));
             }
             Interaction::Draw => return Ok(SpulChange::Refused(Tekst::BordAlleenOnline.tekst())),

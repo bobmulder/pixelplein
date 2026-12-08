@@ -241,6 +241,10 @@ pub struct Appearance {
     pub pattern: Pattern,
     pub hat: Hat,
     pub eyes: Eyes,
+    /// In swimwear, from a kleedhokje in the zwembad. Only the server
+    /// sets it, and only for as long as the player is in that plek.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub swim: bool,
 }
 
 impl Appearance {
@@ -264,6 +268,7 @@ impl Appearance {
             pattern: Pattern::ALL[usize::from(pick(Pattern::ALL.len() as u64))],
             hat: Hat::ALL[usize::from(pick(Hat::ALL.len() as u64))],
             eyes: Eyes::ALL[usize::from(pick(Eyes::ALL.len() as u64))],
+            swim: false,
         }
     }
 }
