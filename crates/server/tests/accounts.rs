@@ -1,12 +1,14 @@
-//! Integration tests for accounts (M8): register and log in over HTTP,
-//! enter the game with the token, and keep it all over a restart.
+//! Integration tests for accounts (M8): register with an e-mailadres and
+//! log in over HTTP, enter the game with the token (there are no guests),
+//! and keep it all over a restart.
 
 use std::net::SocketAddr;
 use std::time::Duration;
 
 use pixelplein_bot::{Bot, BotError, post_json};
 use pixelplein_protocol::auth::{
-    AuthError, AuthErrorCode, Credentials, LOGIN_PATH, LOGOUT_PATH, LoggedIn, Logout, REGISTER_PATH,
+    ACCOUNT_PATH, AccountDetails, AccountQuery, AuthError, AuthErrorCode, ChangeEmail, Credentials,
+    EMAIL_PATH, LOGIN_PATH, LOGOUT_PATH, LoggedIn, Logout, REGISTER_PATH, Registration,
 };
 use pixelplein_protocol::{Appearance, ClientMsg, ErrorCode, ServerMsg};
 use pixelplein_server::plein::PLEIN_ID;
@@ -42,11 +44,21 @@ fn ws(addr: &str) -> String {
     format!("ws://{addr}/ws")
 }
 
-fn creds(name: &str, password: &str) -> Credentials {
-    Credentials {
+/// A registration with `name`'s own address; the login endpoint reads its
+/// name too.
+fn creds(name: &str, password: &str) -> Registration {
+    Registration {
         name: name.to_owned(),
+        email: format!("{}@example.nl", name.to_lowercase()),
         password: password.to_owned(),
+        age_confirmed: true,
     }
+}
+
+async fn refusal<T: serde::Serialize>(addr: &str, path: &str, body: &T) -> (u16, AuthErrorCode) {
+    let (status, body) = post_json(addr, path, body).await.expect("request");
+    let err: AuthError = serde_json::from_str(&body).unwrap_or_else(|_| panic!("{body}"));
+    (status, err.code)
 }
 
 async fn logged_in(addr: &str, path: &str, name: &str, password: &str) -> LoggedIn {
@@ -70,7 +82,6 @@ async fn refused(addr: &str, path: &str, name: &str, password: &str) -> (u16, Au
 async fn register_log_in_and_play_with_the_token() -> TestResult {
     let addr = start(memory().await).await;
     let session = logged_in(&addr, REGISTER_PATH, "Tegelfan", "geheimpje").await;
-    assert!(!session.user.guest);
     assert_eq!(session.user.name, "Tegelfan");
 
     let mut bot = Bot::login_token(&ws(&addr), &session.token).await?;
@@ -137,7 +148,6 @@ async fn expired_and_logged_out_tokens_are_refused() -> TestResult {
     bot.send(&ClientMsg::Hello {
         version: pixelplein_protocol::PROTOCOL_VERSION,
         token: Some(session.token),
-        guest_name: None,
     })
     .await?;
     bot.expect_error(ErrorCode::BadToken).await?;
@@ -157,7 +167,6 @@ async fn expired_and_logged_out_tokens_are_refused() -> TestResult {
     bot.send(&ClientMsg::Hello {
         version: pixelplein_protocol::PROTOCOL_VERSION,
         token: Some(session.token),
-        guest_name: None,
     })
     .await?;
     bot.expect_error(ErrorCode::BadToken).await?;
@@ -165,19 +174,25 @@ async fn expired_and_logged_out_tokens_are_refused() -> TestResult {
 }
 
 #[tokio::test]
-async fn guests_cannot_take_account_names_and_accounts_play_once() -> TestResult {
+async fn nobody_comes_in_without_an_account_and_accounts_play_once() -> TestResult {
     let addr = start(memory().await).await;
     let session = logged_in(&addr, REGISTER_PATH, "Tegelfan", "geheimpje").await;
 
-    let mut guest = Bot::connect(&ws(&addr)).await?;
-    guest
+    // No token, no entry: the server says why and hangs up.
+    let mut stranger = Bot::connect(&ws(&addr)).await?;
+    stranger
         .send(&ClientMsg::Hello {
             version: pixelplein_protocol::PROTOCOL_VERSION,
             token: None,
-            guest_name: Some("tegelFAN".to_owned()),
         })
         .await?;
-    guest.expect_error(ErrorCode::BadName).await?;
+    stranger.expect_error(ErrorCode::NotLoggedIn).await?;
+    assert!(matches!(stranger.recv().await, Err(BotError::Closed)));
+    // An old client that still sends a guest name gets the same answer.
+    let mut old = Bot::connect(&ws(&addr)).await?;
+    old.send_raw(r#"{"t":"hello","version":12,"guest_name":"Gastje"}"#)
+        .await?;
+    old.expect_error(ErrorCode::NotLoggedIn).await?;
 
     let _first = Bot::login_token(&ws(&addr), &session.token).await?;
     let mut second = Bot::connect(&ws(&addr)).await?;
@@ -185,16 +200,122 @@ async fn guests_cannot_take_account_names_and_accounts_play_once() -> TestResult
         .send(&ClientMsg::Hello {
             version: pixelplein_protocol::PROTOCOL_VERSION,
             token: Some(session.token),
-            guest_name: None,
         })
         .await?;
     second.expect_error(ErrorCode::BadName).await?;
-
-    // Guests still play as before.
-    let mut other = Bot::login(&ws(&addr), "Gastje").await?;
-    assert!(other.user().is_some_and(|u| u.guest));
-    other.join(PLEIN_ID).await?;
     Ok(())
+}
+
+#[tokio::test]
+async fn registering_needs_an_e_mailadres_and_it_logs_in() {
+    let addr = start(memory().await).await;
+    let first = Registration {
+        name: "Tegelfan".to_owned(),
+        email: " Tegel@Example.NL ".to_owned(),
+        password: "geheimpje".to_owned(),
+        age_confirmed: true,
+    };
+    let (status, body) = post_json(&addr, REGISTER_PATH, &first)
+        .await
+        .expect("request");
+    assert_eq!(status, 200, "{body}");
+    let session: LoggedIn = serde_json::from_str(&body).expect("logged in");
+
+    let other = |email: &str| Registration {
+        name: "Ander".to_owned(),
+        email: email.to_owned(),
+        password: "geheimpje".to_owned(),
+        age_confirmed: true,
+    };
+    assert_eq!(
+        refusal(&addr, REGISTER_PATH, &other("tegel@example.nl")).await,
+        (409, AuthErrorCode::EmailTaken)
+    );
+    assert_eq!(
+        refusal(&addr, REGISTER_PATH, &other("geen adres")).await,
+        (400, AuthErrorCode::BadEmail)
+    );
+    // Pixelplein is for 16 and older: without saying so, no account.
+    let young = Registration {
+        age_confirmed: false,
+        ..other("ander@example.nl")
+    };
+    assert_eq!(
+        refusal(&addr, REGISTER_PATH, &young).await,
+        (400, AuthErrorCode::TooYoung)
+    );
+    // Without an address at all the request is not even understood.
+    let (status, _) = post_json(&addr, REGISTER_PATH, &creds_without_email("Ander"))
+        .await
+        .expect("request");
+    assert_eq!(status, 422);
+
+    // Logging in takes the address as well as the name.
+    let by_mail = Credentials {
+        login: "TEGEL@example.nl".to_owned(),
+        password: "geheimpje".to_owned(),
+    };
+    let (status, body) = post_json(&addr, LOGIN_PATH, &by_mail)
+        .await
+        .expect("request");
+    assert_eq!(status, 200, "{body}");
+    let again: LoggedIn = serde_json::from_str(&body).expect("logged in");
+    assert_eq!(again.user.id, session.user.id);
+
+    // The owner sees the address and can change it, with the password.
+    let details = |token: &str| {
+        let addr = addr.clone();
+        let query = AccountQuery {
+            token: token.to_owned(),
+        };
+        async move {
+            let (status, body) = post_json(&addr, ACCOUNT_PATH, &query)
+                .await
+                .expect("request");
+            assert_eq!(status, 200, "{body}");
+            serde_json::from_str::<AccountDetails>(&body).expect("details")
+        }
+    };
+    let found = details(&session.token).await;
+    assert_eq!(found.email.as_deref(), Some("tegel@example.nl"));
+    assert!(!found.email_verified);
+    assert_eq!(found.user, session.user);
+    let change = |password: &str, email: &str| ChangeEmail {
+        token: session.token.clone(),
+        password: password.to_owned(),
+        email: email.to_owned(),
+    };
+    assert_eq!(
+        refusal(&addr, EMAIL_PATH, &change("verkeerd!", "nieuw@example.nl")).await,
+        (401, AuthErrorCode::WrongPassword)
+    );
+    let (status, body) = post_json(&addr, EMAIL_PATH, &change("geheimpje", "nieuw@example.nl"))
+        .await
+        .expect("request");
+    assert_eq!(status, 204, "{body}");
+    assert_eq!(
+        details(&session.token).await.email.as_deref(),
+        Some("nieuw@example.nl")
+    );
+    assert_eq!(
+        refusal(
+            &addr,
+            ACCOUNT_PATH,
+            &AccountQuery {
+                token: "onzin".to_owned()
+            }
+        )
+        .await,
+        (401, AuthErrorCode::NotLoggedIn)
+    );
+}
+
+/// The registration of before e-mail was asked.
+fn creds_without_email(name: &str) -> Credentials {
+    Credentials {
+        login: name.to_owned(),
+        password: "geheimpje".to_owned(),
+    }
 }
 
 #[tokio::test]
@@ -240,7 +361,6 @@ async fn welcome_says_who_you_are() -> TestResult {
     bot.send(&ClientMsg::Hello {
         version: pixelplein_protocol::PROTOCOL_VERSION,
         token: Some(session.token),
-        guest_name: Some("Genegeerd".to_owned()),
     })
     .await?;
     let user = bot
@@ -249,7 +369,7 @@ async fn welcome_says_who_you_are() -> TestResult {
             _ => None,
         })
         .await?;
-    assert_eq!(user.name, "Tegelfan", "a token wins over a guest name");
+    assert_eq!(user.name, "Tegelfan");
     Ok(())
 }
 
@@ -267,7 +387,7 @@ async fn start_behind_proxy(db: Db) -> String {
 }
 
 /// Posts `body` as if Caddy passed it on from `visitor`.
-async fn post_from(addr: &str, path: &str, visitor: &str, body: &Credentials) -> u16 {
+async fn post_from(addr: &str, path: &str, visitor: &str, body: &Registration) -> u16 {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let body = serde_json::to_string(body).expect("json");
     let mut stream = tokio::net::TcpStream::connect(addr).await.expect("connect");

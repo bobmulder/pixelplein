@@ -1,4 +1,5 @@
-//! Load test: many bots walk and talk in the Plein at the same time.
+//! Load test: many bots walk and talk in the Plein at the same time. Each
+//! bot logs in to its own account, made on the first run.
 //!
 //! Every bot stays within the server's limits (it walks at most every
 //! 0.5 s and chats at most every 2 s), so any `Error` from the server or

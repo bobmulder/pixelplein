@@ -470,7 +470,10 @@ mod tests {
 
     async fn db_with_owner() -> (Db, UserId) {
         let db = Db::memory().await.expect("database");
-        let session = db.register("Eigenaar", "geheimpje").await.expect("account");
+        let session = db
+            .register("Eigenaar", "eigenaar@example.nl", "geheimpje")
+            .await
+            .expect("account");
         (db, session.account.id)
     }
 
@@ -501,7 +504,10 @@ mod tests {
     #[tokio::test]
     async fn settings_rights_and_items_are_kept() {
         let (db, owner) = db_with_owner().await;
-        let friend = db.register("Vriendje", "geheimpje").await.expect("account");
+        let friend = db
+            .register("Vriendje", "vriendje@example.nl", "geheimpje")
+            .await
+            .expect("account");
         let room = db
             .create_room(owner, "Kelder", "kamertje", 25)
             .await
@@ -635,7 +641,10 @@ mod tests {
     #[tokio::test]
     async fn a_deleted_room_gives_its_spul_back() {
         let (db, owner) = db_with_owner().await;
-        let friend = db.register("Vriendje", "geheimpje").await.expect("account");
+        let friend = db
+            .register("Vriendje", "vriendje@example.nl", "geheimpje")
+            .await
+            .expect("account");
         let friend = friend.account.id;
         let room = db
             .create_room(owner, "Kelder", "kamertje", 25)

@@ -536,6 +536,7 @@ fn spawn_panel(mut commands: Commands) {
     // Notices, under the status line.
     commands.spawn((
         Part::Notice,
+        crate::mobiel::Verschuif::bottom(crate::mobiel::NOTICE_BOTTOM_COMPACT),
         Node {
             display: Display::None,
             position_type: PositionType::Absolute,
@@ -558,8 +559,9 @@ fn spawn_panel(mut commands: Commands) {
                 display: Display::None,
                 position_type: PositionType::Absolute,
                 top: Val::Px(84.0),
-                left: Val::Percent(50.0),
-                margin: UiRect::left(Val::Px(-PANEL_WIDTH / 2.0)),
+                left: Val::Px(0.0),
+                right: Val::Px(0.0),
+                margin: UiRect::horizontal(Val::Auto),
                 width: Val::Px(PANEL_WIDTH),
                 flex_direction: FlexDirection::Column,
                 row_gap: Val::Px(6.0),
@@ -971,7 +973,6 @@ mod tests {
                 user: UserInfo {
                     id: UserId(1),
                     name: "Eva".into(),
-                    guest: false,
                 },
                 protocol: PROTOCOL_VERSION,
                 admin,

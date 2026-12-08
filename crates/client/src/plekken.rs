@@ -806,9 +806,7 @@ pub fn doorbell_text(bells: &[(UserId, String)]) -> String {
 }
 
 fn is_member(session: Option<&Session>) -> bool {
-    session
-        .and_then(|s| s.user.as_ref())
-        .is_some_and(|u| !u.guest)
+    session.and_then(|s| s.user.as_ref()).is_some()
 }
 
 /// Asks the server for the list of the current tab.
