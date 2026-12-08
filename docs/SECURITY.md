@@ -19,7 +19,7 @@ Een doorlopende sessie zoekt en repareert beveiligingsproblemen: elk probleem wo
 | ✅ | **Onbeperkt veel verbindingen per bezoeker.** Elke verbinding kost geheugen en een gastnaam. | Middel | Hoogstens 8 spelverbindingen tegelijk per adres (`PIXELPLEIN_VERBINDINGEN_PER_ADRES` om dat voor een loadtest te verhogen). Vanaf de machine zelf zonder Caddy geldt geen limiet, zodat de lokale loadtest blijft werken. | #38 |
 | ✅ | **Geen beveiligingsheaders.** De site kon in een frame van een andere site (clickjacking), browsers mochten MIME-types raden, en er was geen HSTS. | Laag | Caddy zet HSTS, `nosniff`, `X-Frame-Options: DENY`, `frame-ancestors 'none'`, een Referrer- en Permissions-Policy, en haalt de `Server`-header weg. Lichamen op `/api/*` hoogstens 16 KB. | #46 |
 | ✅ | **systemd-dienst weinig afgeschermd** (`systemd-analyze security`: 8,3 *EXPOSED*). | Laag | Geen apparaten, kernel, klok, namespaces of capabilities; alleen IPv4/IPv6/Unix-sockets; geen schrijfbaar-en-uitvoerbaar geheugen; `UMask=0077`. Nu 2,8 *OK*. | #46 |
-| 🟡 | **Eindeloos Knopen met Kleurvlak.** Twee accounts die stilstaan spelen elk spel gelijk, en gelijkspel is winst voor allebei: 15 Knopen per ~100 s, zo'n 500 per uur per account, zonder iets te doen. | Middel | Hoogstens 8 gewonnen spellen per account per dag leveren Knopen op (120 per dag); daarna een melding. De Markt noemt het. | deze |
+| 🟡 | **Eindeloos Knopen met Kleurvlak.** Twee accounts die stilstaan spelen elk spel gelijk, en gelijkspel is winst voor allebei: 15 Knopen per ~100 s, zo'n 500 per uur per account, zonder iets te doen. | Middel | Hoogstens 8 gewonnen spellen per account per dag leveren Knopen op (120 per dag); daarna een melding. De Markt noemt het. | #52 |
 
 ## Automatische moderatie
 
