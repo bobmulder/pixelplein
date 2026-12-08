@@ -911,10 +911,30 @@ fn the_plattegrond_and_the_plek_settings_become_messages() {
         app.world().resource::<Plekken>().settings_message,
         "Bewaard."
     );
-    click(&mut app, PlekButton::TakeRights(0));
+    click(&mut app, PlekButton::RemovePerson(0));
     assert!(sent(&mut app).contains(&ClientMsg::TakeRights {
         name: "Noor".to_owned()
     }));
+
+    // Guests come after the builders; Weg on their line takes them off.
+    receive(
+        &mut app,
+        ServerMsg::RoomGuests {
+            names: vec!["Sam".to_owned()],
+        },
+    );
+    app.update();
+    click(&mut app, PlekButton::RemovePerson(1));
+    assert!(sent(&mut app).contains(&ClientMsg::RemoveGuest {
+        name: "Sam".to_owned()
+    }));
+
+    // The door is four buttons: a click chooses one.
+    click(&mut app, PlekButton::Door(DoorMode::Private));
+    assert_eq!(
+        app.world().resource::<Plekken>().draft.door,
+        DoorMode::Private
+    );
 }
 
 #[test]

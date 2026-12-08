@@ -33,7 +33,7 @@ use pixelplein_tekst::Tekst;
 use crate::net::Incoming;
 use crate::palette;
 use crate::room::{self, ChatSaid, RoomSpul};
-use crate::ui_hit::{ButtonClicked, ClickButton, PointerOnUi, UiHitPlugin};
+use crate::ui_hit::{ButtonClicked, ClickButton, UiHitPlugin};
 
 /// Samples per second. Plenty for little synth sounds, and small.
 pub const SAMPLE_RATE: u32 = 22_050;
@@ -1013,7 +1013,7 @@ impl Plugin for GeluidPlugin {
                         chat_sounds,
                     )
                         .in_set(room::RoomSystems::Views),
-                    (press_button, show_button, colour_button, under_status_row),
+                    (press_button, show_button, under_status_row),
                     (play, play_tunes).after(room::RoomSystems::Overlays),
                     music.after(room::RoomSystems::Overlays),
                 ),
@@ -1164,10 +1164,6 @@ fn play(
 #[derive(Component)]
 struct SoundButton;
 
-const BUTTON: Color = Color::srgb(0.27, 0.33, 0.45);
-const BUTTON_HOVER: Color = Color::srgb(0.36, 0.43, 0.57);
-const BUTTON_PRESSED: Color = Color::srgb(0.96, 0.55, 0.22);
-
 /// The text on the button.
 pub fn button_label(on: bool) -> &'static str {
     if on {
@@ -1194,7 +1190,7 @@ fn spawn_button(mut commands: Commands, on: Res<SoundOn>) {
             border_radius: BorderRadius::all(Val::Px(8.0)),
             ..default()
         },
-        BackgroundColor(BUTTON),
+        crate::uikit::Look::Button,
         children![(
             Text::new(button_label(on.0)),
             TextFont::from_font_size(14.0),
@@ -1269,24 +1265,6 @@ fn show_button(
             if let Ok(mut text) = texts.get_mut(*child) {
                 text.0 = button_label(on.0).to_owned();
             }
-        }
-    }
-}
-
-fn colour_button(
-    pointer: Res<PointerOnUi>,
-    mut buttons: Query<(Entity, &mut BackgroundColor), With<SoundButton>>,
-) {
-    for (entity, mut background) in &mut buttons {
-        let colour = if pointer.pressed == Some(entity) {
-            BUTTON_PRESSED
-        } else if pointer.button == Some(entity) {
-            BUTTON_HOVER
-        } else {
-            BUTTON
-        };
-        if background.0 != colour {
-            background.0 = colour;
         }
     }
 }
