@@ -335,7 +335,7 @@ impl Plugin for TekenenPlugin {
 }
 
 /// Side of one tile on the sheet, in pixels.
-const CELL: f32 = 15.0;
+const CELL: f32 = 14.0;
 const GAP: f32 = 1.0;
 const SHEET_PX: f32 = SIZE as f32 * (CELL + GAP) - GAP;
 

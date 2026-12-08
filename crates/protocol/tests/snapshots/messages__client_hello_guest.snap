@@ -1,5 +1,0 @@
----
-source: crates/protocol/tests/messages.rs
-expression: encode(&msg)
----
-{"t":"hello","version":12,"guest_name":"Tegelfan"}
