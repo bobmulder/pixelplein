@@ -2,18 +2,19 @@
 //! passes them on to the Plek the player is in.
 
 mod deur;
+mod kaartje;
 mod moderatie;
 
 use std::collections::HashSet;
-use std::sync::atomic::Ordering;
 use std::time::Instant;
 
 use axum::extract::ws::{Message, WebSocket};
 use dashmap::mapref::entry::Entry;
 use pixelplein_protocol::buren::{MAX_PRIVATE_CHARS, clean_private};
+use pixelplein_protocol::markt::PAY;
 use pixelplein_protocol::rooms::{
-    DEFAULT_ROOM_USERS, MAX_LISTED_ROOMS, MAX_OWN_ROOMS, MAX_SEARCH_CHARS, layout,
-    settings_problem, valid_room_name,
+    DEFAULT_ROOM_USERS, MAX_LISTED_ROOMS, MAX_OWN_ROOMS, MAX_SEARCH_CHARS, check_drawn_layout,
+    layout, settings_problem, valid_room_name,
 };
 use pixelplein_protocol::ruil::MAX_RUIL_ITEMS;
 use pixelplein_protocol::{
@@ -21,12 +22,14 @@ use pixelplein_protocol::{
     GestureKind, ItemId, PROTOCOL_VERSION, PrivateMessage, RoomId, RoomSettings, RoomSummary,
     RoomTab, ServerMsg, TilePos, UserId, UserInfo, check_version, decode, encode,
 };
-use tokio::sync::mpsc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use tokio::sync::{mpsc, oneshot};
 
 use crate::AppState;
+use crate::automod::Strike;
 use crate::buren::{Asked, DIRECT_CAPACITY};
 use crate::knopen::{BuyError, today};
-use crate::limits::{RateLimit, Repeats, clean_chat, valid_guest_name};
+use crate::limits::{RateLimit, Repeats, clean_chat};
 use crate::plein::{BUILTIN_ROOMS, Entry as Door, builtin_room};
 use crate::room::{OUTBOX_CAPACITY, RoomCmd, RoomEvent, RoomGone, RoomHandle, markt};
 use crate::ruil::{Ruil, Swap};
@@ -42,16 +45,31 @@ pub async fn run(mut socket: WebSocket, state: AppState) {
     let mut session = Session::new(state);
     loop {
         let waiting_for_hello = session.user.is_none();
+        let pay_due = session.pay_due();
         let event = tokio::select! {
             frame = socket.recv() => Event::Frame(frame),
             msg = recv_from_room(&mut session.room) => Event::Room(msg),
             msg = recv_direct(&mut session.direct) => Event::Direct(msg),
             msg = recv_bell(&mut session.ringing) => Event::Bell(msg),
+            () = sleep_until(pay_due) => Event::Pay,
             () = tokio::time::sleep_until(hello_deadline), if waiting_for_hello => {
                 Event::HelloTimeout
             }
+            () = recv_kick(&mut session.kicked) => Event::Kicked,
         };
         let reply = match event {
+            Event::Frame(Some(Ok(Message::Text(_) | Message::Binary(_))))
+                if !session.msg_limit.allow(Instant::now()) =>
+            {
+                tracing::warn!("verbinding gesloten: te veel berichten");
+                Reply {
+                    msgs: vec![ServerMsg::Error {
+                        code: ErrorCode::RateLimited,
+                        message: Tekst::RustigWachtEvenOpnieuw.tekst().to_owned(),
+                    }],
+                    close: true,
+                }
+            }
             Event::Frame(Some(Ok(Message::Text(text)))) => {
                 match decode::<ClientMsg>(text.as_str()) {
                     Ok(msg) => session.handle(msg).await,
@@ -67,6 +85,13 @@ pub async fn run(mut socket: WebSocket, state: AppState) {
             // axum answers pings itself.
             Event::Frame(Some(Ok(Message::Ping(_) | Message::Pong(_)))) => Reply::none(),
             Event::Frame(Some(Ok(Message::Close(_)) | Err(_)) | None) => break,
+            Event::Kicked => Reply {
+                msgs: vec![ServerMsg::Error {
+                    code: ErrorCode::BadName,
+                    message: Tekst::EldersIngelogdHierUit.tekst().to_owned(),
+                }],
+                close: true,
+            },
             Event::HelloTimeout => Reply {
                 msgs: vec![ServerMsg::Error {
                     code: ErrorCode::NotLoggedIn,
@@ -86,6 +111,7 @@ pub async fn run(mut socket: WebSocket, state: AppState) {
                 session.direct = None;
                 Reply::none()
             }
+            Event::Pay => session.pay().await,
             Event::Bell(Some(msg)) => session.bell_answered(msg).await,
             Event::Bell(None) => session.bell_gone(),
             Event::Room(Some(RoomEvent::MoveTo { room, arrive })) => {
@@ -130,15 +156,37 @@ pub async fn run(mut socket: WebSocket, state: AppState) {
 
 enum Event {
     HelloTimeout,
+    /// Time for the pay of an account in a plek.
+    Pay,
+    Kicked,
     Frame(Option<Result<Message, axum::Error>>),
     Room(Option<RoomEvent>),
     Direct(Option<ServerMsg>),
     Bell(Option<ServerMsg>),
 }
 
+/// Waits until another login takes this account over; never without one.
+async fn recv_kick(kicked: &mut Option<oneshot::Receiver<()>>) {
+    match kicked {
+        Some(rx) => {
+            // A dropped sender also means: someone else has the name now.
+            let _ = rx.await;
+            *kicked = None;
+        }
+        None => std::future::pending().await,
+    }
+}
+
 async fn recv_direct(direct: &mut Option<mpsc::Receiver<ServerMsg>>) -> Option<ServerMsg> {
     match direct {
         Some(direct) => direct.recv().await,
+        None => std::future::pending().await,
+    }
+}
+
+async fn sleep_until(at: Option<tokio::time::Instant>) {
+    match at {
+        Some(at) => tokio::time::sleep_until(at).await,
         None => std::future::pending().await,
     }
 }
@@ -216,7 +264,16 @@ struct Session {
     list_limit: RateLimit,
     slow_limit: RateLimit,
     report_limit: RateLimit,
+    gesture_limit: RateLimit,
+    join_limit: RateLimit,
+    /// All messages of this connection.
+    msg_limit: RateLimit,
     repeats: Repeats,
+    /// When an account in a plek earns its next pay.
+    pay_at: tokio::time::Instant,
+    /// Fires when the same account logs in somewhere else: the newest
+    /// login wins, so a reloaded page never waits for its old self.
+    kicked: Option<oneshot::Receiver<()>>,
 }
 
 struct LoggedIn {
@@ -249,23 +306,65 @@ impl Session {
             list_limit: RateLimit::list(),
             slow_limit: RateLimit::slow(),
             report_limit: RateLimit::report(),
+            gesture_limit: RateLimit::gesture(),
+            join_limit: RateLimit::join(),
+            msg_limit: RateLimit::messages(),
             repeats: Repeats::default(),
+            pay_at: tokio::time::Instant::now(),
+            kicked: None,
+        }
+    }
+
+    /// When the next pay is due: only for an account that is in a plek.
+    fn pay_due(&self) -> Option<tokio::time::Instant> {
+        (self.account().is_some() && self.room.is_some()).then_some(self.pay_at)
+    }
+
+    /// Starts counting towards the next pay again if the last count ran
+    /// out while we were not in a plek.
+    fn count_pay_from_now(&mut self) {
+        let now = tokio::time::Instant::now();
+        if self.pay_at <= now {
+            self.pay_at = now + self.state.config.pay_interval;
+        }
+    }
+
+    /// Pays an account for its time in a plek, a few times a day.
+    async fn pay(&mut self) -> Reply {
+        self.pay_at = tokio::time::Instant::now() + self.state.config.pay_interval;
+        let Some(user) = self.account() else {
+            return Reply::none();
+        };
+        match self.state.db.pay(user, today()).await {
+            Ok(Some(knopen)) => Reply {
+                msgs: vec![
+                    ServerMsg::Wallet { knopen, bonus: 0 },
+                    ServerMsg::Notice {
+                        text: tekst!(BedanktBezoekKnopenErbij, pay = PAY, knopen),
+                    },
+                ],
+                close: false,
+            },
+            Ok(None) => Reply::none(),
+            Err(err) => {
+                tracing::error!(%err, "aanwezigheidsloon mislukt");
+                Reply::none()
+            }
         }
     }
 
     async fn handle(&mut self, msg: ClientMsg) -> Reply {
         match msg {
-            ClientMsg::Hello {
-                version,
-                token,
-                guest_name,
-            } => self.hello(version, token, guest_name).await,
+            ClientMsg::Hello { version, token } => self.hello(version, token).await,
             ClientMsg::Ping { nonce } => Reply::send(ServerMsg::Pong { nonce }),
             _ if self.user.is_none() => Reply::error(
                 ErrorCode::NotLoggedIn,
                 Tekst::StuurEerstHelloBericht.tekst().to_owned(),
             ),
             ClientMsg::JoinRoom { room_id, password } => {
+                if !self.join_limit.allow(Instant::now()) {
+                    return too_fast();
+                }
                 // Going somewhere else: stop waiting at a door.
                 self.stop_ringing().await;
                 self.join_room(room_id, password).await
@@ -305,9 +404,11 @@ impl Session {
                 self.build(|avatar| RoomCmd::PickupItem { avatar, id })
                     .await
             }
+            ClientMsg::PickupAll => self.build(|avatar| RoomCmd::PickupAll { avatar }).await,
             ClientMsg::ListRooms { tab } => self.list_rooms(tab).await,
             ClientMsg::CreateRoom { name, layout } => self.create_room(name, &layout).await,
             ClientMsg::UpdateRoom { settings } => self.update_room(settings).await,
+            ClientMsg::SaveLayout { layout } => self.save_layout(&layout).await,
             ClientMsg::GiveRights { name } => self.set_rights(&name, true).await,
             ClientMsg::TakeRights { name } => self.set_rights(&name, false).await,
             ClientMsg::DeleteRoom { room_id } => self.delete_room(room_id).await,
@@ -355,6 +456,8 @@ impl Session {
             ClientMsg::GlobalBan { user, days } => self.global_ban(user, days).await,
             ClientMsg::ListReports => self.list_reports().await,
             ClientMsg::HandleReport { id } => self.handle_report(id).await,
+            ClientMsg::Kaartje { user } => self.kaartje(user).await,
+            ClientMsg::SetZin { zin } => self.set_zin(&zin).await,
             ClientMsg::KleurvlakStart => {
                 if self.room.is_none() {
                     return not_in_room();
@@ -380,12 +483,7 @@ impl Session {
         self.send_to_room(cmd).await
     }
 
-    async fn hello(
-        &mut self,
-        version: u32,
-        token: Option<String>,
-        guest_name: Option<String>,
-    ) -> Reply {
+    async fn hello(&mut self, version: u32, token: Option<String>) -> Reply {
         if let Err(mismatch) = check_version(version) {
             return Reply {
                 msgs: vec![mismatch.into()],
@@ -398,70 +496,17 @@ impl Session {
                 Tekst::BentAlBinnenHello.tekst().to_owned(),
             );
         }
-        if let Some(token) = token {
-            return self.hello_account(&token).await;
-        }
-        if !self.state.config.guests {
-            return Reply::error(
-                ErrorCode::NotLoggedIn,
-                Tekst::DezeServerSpeelAlleen.tekst().to_owned(),
-            );
-        }
-        let Some(name) = guest_name.filter(|n| valid_guest_name(n)) else {
-            return Reply::error(
-                ErrorCode::BadName,
-                Tekst::KiesNaamTotTekens.tekst().to_owned(),
-            );
-        };
-        if self.state.filter.catches_name(&name) {
-            return Reply {
+        match token {
+            Some(token) => self.hello_account(&token).await,
+            // Only players with an account come in.
+            None => Reply {
                 msgs: vec![ServerMsg::Error {
-                    code: ErrorCode::BadName,
-                    message: Tekst::NaamPixelpleinKiesAndere.tekst().to_owned(),
-                }],
-                // A number behind it does not make it better: stop here.
-                close: true,
-            };
-        }
-        if self.state.guest_name_banned(&name) {
-            return Reply {
-                msgs: vec![ServerMsg::Error {
-                    code: ErrorCode::BannedEverywhere,
-                    message: Tekst::BeheerderHeeftVerbannenPixelplein.tekst().to_owned(),
+                    code: ErrorCode::NotLoggedIn,
+                    message: Tekst::LogInOfMaakAccount.tekst().to_owned(),
                 }],
                 close: true,
-            };
+            },
         }
-        match self.state.db.name_taken(&name).await {
-            Ok(false) => {}
-            Ok(true) => {
-                return Reply::error(ErrorCode::BadName, tekst!(NaamHoortAccountKies, name));
-            }
-            Err(err) => {
-                tracing::error!(%err, "namen opzoeken mislukt");
-                return internal();
-            }
-        }
-        let Some(guard) = NameGuard::reserve(&self.state, &name) else {
-            return Reply::error(ErrorCode::BadName, tekst!(NaamAlGebruik, name));
-        };
-        let info = UserInfo {
-            id: UserId(self.state.next_user.fetch_add(1, Ordering::Relaxed)),
-            name,
-            guest: true,
-        };
-        tracing::info!(user = %info.id, name = %info.name, "gast binnen");
-        self.user = Some(LoggedIn {
-            info: info.clone(),
-            admin: false,
-            appearance: Appearance::from_seed(info.id.0),
-            _name: guard,
-        });
-        Reply::send(ServerMsg::Welcome {
-            user: info,
-            protocol: PROTOCOL_VERSION,
-            admin: false,
-        })
     }
 
     /// Logs in with the session token of an account.
@@ -479,12 +524,16 @@ impl Session {
                 return internal();
             }
         };
-        let Some(guard) = NameGuard::reserve(&self.state, &account.name) else {
-            return Reply::error(
-                ErrorCode::BadName,
-                Tekst::BentAlErgensAnders.tekst().to_owned(),
-            );
+        let Some((guard, kicked)) = NameGuard::take_over(&self.state, &account.name).await else {
+            return Reply {
+                msgs: vec![ServerMsg::Error {
+                    code: ErrorCode::BadName,
+                    message: Tekst::BentAlErgensAnders.tekst().to_owned(),
+                }],
+                close: true,
+            };
         };
+        self.kicked = Some(kicked);
         let info = account.info();
         tracing::info!(user = %info.id, name = %info.name, "speler binnen");
         let admin = account.admin;
@@ -566,7 +615,7 @@ impl Session {
         }
     }
 
-    /// Asks Buur `other`, in the same Plek, to ruil.
+    /// Asks `other`, a player with an account in the same Plek, to ruil.
     async fn ruil_ask(&mut self, other: UserId) -> Reply {
         let Some((me, name)) = self.account_name() else {
             return needs_account();
@@ -574,10 +623,10 @@ impl Session {
         if !self.build_limit.allow(Instant::now()) {
             return too_fast();
         }
-        if !self.buren.contains(&other) {
+        if other == me {
             return Reply::error(
                 ErrorCode::NoRuil,
-                Tekst::KuntAlleenRuilenBuur.tekst().to_owned(),
+                Tekst::RuilenNietMetJezelf.tekst().to_owned(),
             );
         }
         if let Some(problem) = self.not_together(other) {
@@ -603,7 +652,7 @@ impl Session {
         (!together).then(|| {
             Reply::error(
                 ErrorCode::NoRuil,
-                Tekst::RuilenAlleenBuurDezelfde.tekst().to_owned(),
+                Tekst::RuilenAlleenDezelfdePlek.tekst().to_owned(),
             )
         })
     }
@@ -814,7 +863,7 @@ impl Session {
     /// Tells our Buren who are online how we are now: online or not, and
     /// where.
     fn tell_buren(&self) {
-        let Some(me) = self.user.as_ref().filter(|u| !u.info.guest) else {
+        let Some(me) = self.user.as_ref() else {
             return;
         };
         let presence = &self.state.presence;
@@ -858,10 +907,7 @@ impl Session {
 
     /// Our name, for players with an account.
     fn account_name(&self) -> Option<(UserId, String)> {
-        self.user
-            .as_ref()
-            .filter(|u| !u.info.guest)
-            .map(|u| (u.info.id, u.info.name.clone()))
+        self.user.as_ref().map(|u| (u.info.id, u.info.name.clone()))
     }
 
     /// We and `other` are Buren now: both sides hear it.
@@ -1025,14 +1071,14 @@ impl Session {
                 tekst!(BerichtTotTekensLang, MAX_PRIVATE_CHARS),
             );
         };
-        if !self.chat_limit.allow(Instant::now()) {
-            return too_fast();
+        if let Some(muted) = self.auto_muted() {
+            return muted;
         }
-        if !self.repeats.allow(Instant::now(), &text) {
-            return Reply::error(
-                ErrorCode::RateLimited,
-                Tekst::ZeiNetAlZeg.tekst().to_owned(),
-            );
+        if let Some(refused) = self.spam_check(&text).await {
+            return refused;
+        }
+        if let Some(muted) = self.filter_check(&text).await {
+            return muted;
         }
         let text = self.state.filter.censor(&text);
         let msg = PrivateMessage {
@@ -1062,12 +1108,9 @@ impl Session {
         }
     }
 
-    /// The account the player is logged in with; `None` for guests.
+    /// The account the player is logged in with; `None` before `Hello`.
     fn account(&self) -> Option<UserId> {
-        self.user
-            .as_ref()
-            .filter(|u| !u.info.guest)
-            .map(|u| u.info.id)
+        self.user.as_ref().map(|u| u.info.id)
     }
 
     async fn buy(&mut self, def: &str, key: u32) -> Reply {
@@ -1219,6 +1262,7 @@ impl Session {
                         avatar,
                         inbox,
                     });
+                    self.count_pay_from_now();
                     return Reply::none();
                 }
                 Ok(Err(code)) => return Reply::error(code, room_error_text(code)),
@@ -1261,7 +1305,7 @@ impl Session {
                 db.rooms_by_ids(&busy).await
             }
             RoomTab::Mine => match self.user.as_ref() {
-                Some(user) if !user.info.guest => db.rooms_of(user.info.id, MAX_LISTED_ROOMS).await,
+                Some(user) => db.rooms_of(user.info.id, MAX_LISTED_ROOMS).await,
                 _ => Ok(Vec::new()),
             },
             RoomTab::Search { query } => {
@@ -1287,12 +1331,7 @@ impl Session {
     }
 
     async fn create_room(&mut self, name: String, layout_key: &str) -> Reply {
-        let Some(owner) = self
-            .user
-            .as_ref()
-            .filter(|u| !u.info.guest)
-            .map(|u| u.info.id)
-        else {
+        let Some(owner) = self.user.as_ref().map(|u| u.info.id) else {
             return Reply::error(
                 ErrorCode::NotLoggedIn,
                 Tekst::MaakEerstAccountEigen.tekst().to_owned(),
@@ -1386,6 +1425,21 @@ impl Session {
         .await
     }
 
+    async fn save_layout(&mut self, text: &str) -> Reply {
+        if self.room.is_none() {
+            return not_in_room();
+        }
+        let layout = match check_drawn_layout(text) {
+            Ok(layout) => layout,
+            Err(problem) => return Reply::error(ErrorCode::BadSettings, problem),
+        };
+        if !self.slow_limit.allow(Instant::now()) {
+            return too_fast();
+        }
+        self.send_to_room(|avatar| RoomCmd::SaveLayout { avatar, layout })
+            .await
+    }
+
     async fn set_rights(&mut self, name: &str, give: bool) -> Reply {
         if self.room.is_none() {
             return not_in_room();
@@ -1472,21 +1526,106 @@ impl Session {
                 ),
             );
         };
-        if !self.chat_limit.allow(Instant::now()) {
-            return too_fast();
+        // Checked here and not in the Plek, so a message sent before the
+        // mute still arrives.
+        if let Some(muted) = self.auto_muted() {
+            return muted;
         }
-        if !self.repeats.allow(Instant::now(), &text) {
-            return Reply::error(
-                ErrorCode::RateLimited,
-                Tekst::ZeiNetAlZeg.tekst().to_owned(),
-            );
+        if let Some(refused) = self.spam_check(&text).await {
+            return refused;
+        }
+        if let Some(muted) = self.filter_check(&text).await {
+            return muted;
         }
         let text = self.state.filter.censor(&text);
         self.send_to_room(|avatar| RoomCmd::Chat { avatar, text, mode })
             .await
     }
 
+    /// An error if the server muted us by itself and the mute still holds.
+    fn auto_muted(&self) -> Option<Reply> {
+        let me = self.account()?;
+        let left = self
+            .state
+            .registry
+            .automod()
+            .muted(me, std::time::Instant::now())?;
+        let minutes = left.as_secs().div_ceil(60).max(1);
+        Some(Reply::error(
+            ErrorCode::Muted,
+            tekst!(NogAutomatischGedempt, minutes),
+        ))
+    }
+
+    /// Refuses a message sent too fast or said too often; each refusal
+    /// counts towards an automatic mute.
+    async fn spam_check(&mut self, text: &str) -> Option<Reply> {
+        let now = Instant::now();
+        let refused = if !self.chat_limit.allow(now) {
+            too_fast()
+        } else if !self.repeats.allow(now, text) {
+            Reply::error(
+                ErrorCode::RateLimited,
+                Tekst::ZeiNetAlZeg.tekst().to_owned(),
+            )
+        } else {
+            return None;
+        };
+        Some(self.strike(Strike::Spam).await.unwrap_or(refused))
+    }
+
+    /// Counts a word from the filter towards an automatic mute. Returns
+    /// a reply only if that mute came now: the message is not sent.
+    async fn filter_check(&mut self, text: &str) -> Option<Reply> {
+        if !self.state.filter.catches(text) {
+            return None;
+        }
+        self.strike(Strike::Filter).await
+    }
+
+    /// Counts `strike` against us. If it mutes us, the Plek tells us and
+    /// keeps a report; outside a Plek we hear it here. Returns the reply
+    /// for a mute, if one came.
+    async fn strike(&mut self, strike: Strike) -> Option<Reply> {
+        let me = self.account()?;
+        let mute = self
+            .state
+            .registry
+            .automod()
+            .strike(me, strike, std::time::Instant::now())?;
+        if self.room.is_some() {
+            let reply = self
+                .send_to_room(|avatar| RoomCmd::AutoMuted { avatar, mute })
+                .await;
+            return Some(reply);
+        }
+        let name = self.account_name().map(|(_, n)| n).unwrap_or_default();
+        self.state
+            .db
+            .log_moderation(&crate::moderatie::LogEntry {
+                target: Some(me),
+                target_name: name,
+                action: "demp",
+                reason: mute.reason.key(),
+                minutes: Some(mute.minutes()),
+                room_name: String::new(),
+                by: None,
+            })
+            .await;
+        let minutes = mute.minutes();
+        Some(Reply::error(
+            ErrorCode::Muted,
+            tekst!(NogAutomatischGedempt, minutes),
+        ))
+    }
+
     async fn gesture(&mut self, kind: GestureKind) -> Reply {
+        if self.room.is_none() {
+            return not_in_room();
+        }
+        if !self.gesture_limit.allow(Instant::now()) {
+            return too_fast();
+        }
         self.send_to_room(|avatar| RoomCmd::Gesture { avatar, kind })
             .await
     }
@@ -1503,16 +1642,14 @@ impl Session {
         }
         if let Some(user) = self.user.as_mut() {
             user.appearance = appearance;
-            if !user.info.guest {
-                // Kept for the next visit; the game does not wait for it.
-                let db = self.state.db.clone();
-                let id = user.info.id;
-                tokio::spawn(async move {
-                    if let Err(err) = db.save_appearance(id, &appearance).await {
-                        tracing::warn!(%err, "uiterlijk opslaan mislukt");
-                    }
-                });
-            }
+            // Kept for the next visit; the game does not wait for it.
+            let db = self.state.db.clone();
+            let id = user.info.id;
+            tokio::spawn(async move {
+                if let Err(err) = db.save_appearance(id, &appearance).await {
+                    tracing::warn!(%err, "uiterlijk opslaan mislukt");
+                }
+            });
         }
         if self.room.is_none() {
             // Kept for the next plek.
@@ -1589,31 +1726,76 @@ fn room_error_text(code: ErrorCode) -> String {
     .to_owned()
 }
 
-/// Keeps a guest name taken while the session lives. Names are unique
+/// Keeps an account's name taken while the session lives, so it plays
+/// in one place at a time. Names are unique
 /// without regard to case.
 struct NameGuard {
     state: AppState,
     key: String,
+    id: u64,
 }
 
+/// Who holds a name: the session's number, and how to send it away.
+#[derive(Debug)]
+pub(crate) struct NameSlot {
+    id: u64,
+    kick: Option<oneshot::Sender<()>>,
+}
+
+/// How long a new login waits for the old session to let go of the name.
+const TAKE_OVER_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
+
 impl NameGuard {
-    fn reserve(state: &AppState, name: &str) -> Option<Self> {
+    fn reserve(state: &AppState, name: &str) -> Option<(Self, oneshot::Receiver<()>)> {
         let key = name.to_ascii_lowercase();
         match state.names.entry(key.clone()) {
             Entry::Occupied(_) => None,
             Entry::Vacant(e) => {
-                e.insert(());
-                Some(Self {
-                    state: state.clone(),
-                    key,
-                })
+                let id = NEXT_NAME_ID.fetch_add(1, Ordering::Relaxed);
+                let (tx, rx) = oneshot::channel();
+                e.insert(NameSlot { id, kick: Some(tx) });
+                Some((
+                    Self {
+                        state: state.clone(),
+                        key,
+                        id,
+                    },
+                    rx,
+                ))
             }
         }
     }
+
+    /// Takes the name, sending away a session that still holds it: the
+    /// newest login wins. `None` if the old session does not let go.
+    async fn take_over(state: &AppState, name: &str) -> Option<(Self, oneshot::Receiver<()>)> {
+        if let Some(taken) = Self::reserve(state, name) {
+            return Some(taken);
+        }
+        let key = name.to_ascii_lowercase();
+        if let Some(mut slot) = state.names.get_mut(&key)
+            && let Some(kick) = slot.kick.take()
+        {
+            let _ = kick.send(());
+        }
+        let deadline = tokio::time::Instant::now() + TAKE_OVER_WAIT;
+        while tokio::time::Instant::now() < deadline {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            if let Some(taken) = Self::reserve(state, name) {
+                return Some(taken);
+            }
+        }
+        None
+    }
 }
+
+static NEXT_NAME_ID: AtomicU64 = AtomicU64::new(1);
 
 impl Drop for NameGuard {
     fn drop(&mut self) {
-        self.state.names.remove(&self.key);
+        let id = self.id;
+        self.state
+            .names
+            .remove_if(&self.key, |_, slot| slot.id == id);
     }
 }

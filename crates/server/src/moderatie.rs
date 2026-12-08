@@ -6,6 +6,8 @@ use std::collections::BTreeMap;
 use pixelplein_protocol::moderatie::{MAX_LISTED_REPORTS, MAX_ROOM_BANS};
 use pixelplein_protocol::{Report, ReportReason, RoomId, UserId};
 
+use pixelplein_tekst::{Tekst, tekst};
+
 use crate::db::{ADMIN_ROLE, Db, DbError, PLAYER_ROLE, unix_now, user_db_id, user_id};
 
 /// A report about to be stored.
@@ -22,6 +24,92 @@ pub struct NewReport {
     /// The last lines of chat, oldest first.
     pub chat: Vec<String>,
 }
+
+/// One line for the moderation log.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LogEntry {
+    /// The player it was about.
+    pub target: Option<UserId>,
+    pub target_name: String,
+    /// What happened, such as `demp` or `ban_overal`.
+    pub action: &'static str,
+    /// Why, for automatic mutes: `filter`, `spam` or `meldingen`.
+    pub reason: &'static str,
+    pub minutes: Option<u64>,
+    pub room_name: String,
+    /// Who did it; `None` when the server did it by itself.
+    pub by: Option<(UserId, String)>,
+}
+
+/// A line of the moderation log as it was written.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LoggedEntry {
+    /// Unix seconds.
+    pub at: i64,
+    pub target_name: String,
+    pub action: String,
+    pub reason: String,
+    pub minutes: Option<i64>,
+    pub room_name: String,
+    /// Empty when the server did it by itself.
+    pub by_name: String,
+}
+
+/// A line of the moderation log as text, for the command line:
+/// `2026-12-08 18:30 UTC  demp  Pestkop  10 min  filter  in Het Plein  door Pixelplein`.
+pub fn log_line(entry: &LoggedEntry) -> String {
+    let days = entry.at.div_euclid(86_400);
+    let secs = entry.at.rem_euclid(86_400);
+    let (y, m, d) = civil_from_days(days);
+    let mut line = format!(
+        "{y:04}-{m:02}-{d:02} {:02}:{:02} UTC  {}",
+        secs / 3600,
+        secs % 3600 / 60,
+        entry.action
+    );
+    for part in [&entry.target_name, &entry.reason] {
+        if !part.is_empty() {
+            line.push_str("  ");
+            line.push_str(part);
+        }
+    }
+    let mut parts = Vec::new();
+    if let Some(minutes) = entry.minutes {
+        parts.push(tekst!(LogMinuten, minutes));
+    }
+    if !entry.room_name.is_empty() {
+        parts.push(tekst!(LogInPlek, room = entry.room_name));
+    }
+    let by = if entry.by_name.is_empty() {
+        Tekst::LogAutomatisch.tekst()
+    } else {
+        entry.by_name.as_str()
+    };
+    parts.push(tekst!(LogDoor, by));
+    for part in parts {
+        line.push_str("  ");
+        line.push_str(&part);
+    }
+    line
+}
+
+/// Year, month and day of a day since 1970-01-01 (Howard Hinnant's
+/// algorithm).
+fn civil_from_days(days: i64) -> (i64, i64, i64) {
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    (y, m, d)
+}
+
+/// Lines of the moderation log kept; older ones are dropped.
+pub const MAX_LOG_LINES: i64 = 100_000;
 
 fn reason_key(reason: ReportReason) -> &'static str {
     match reason {
@@ -206,6 +294,62 @@ impl Db {
             .collect())
     }
 
+    /// Writes a line in the moderation log. A failure is logged and
+    /// otherwise ignored: moderation itself goes on.
+    pub async fn log_moderation(&self, entry: &LogEntry) {
+        let result = sqlx::query(
+            "INSERT INTO moderation_log (created_at, target_id, target_name, action, reason, \
+             minutes, room_name, by_id, by_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(unix_now())
+        .bind(entry.target.map(user_db_id))
+        .bind(&entry.target_name)
+        .bind(entry.action)
+        .bind(entry.reason)
+        .bind(entry.minutes.and_then(|m| i64::try_from(m).ok()))
+        .bind(&entry.room_name)
+        .bind(entry.by.as_ref().map(|(id, _)| user_db_id(*id)))
+        .bind(entry.by.as_ref().map_or("", |(_, name)| name.as_str()))
+        .execute(&self.pool)
+        .await;
+        if let Err(err) = result {
+            tracing::error!(%err, "moderatielogboek schrijven mislukt");
+            return;
+        }
+        let _ = sqlx::query(
+            "DELETE FROM moderation_log WHERE id <= (SELECT MAX(id) FROM moderation_log) - ?",
+        )
+        .bind(MAX_LOG_LINES)
+        .execute(&self.pool)
+        .await;
+    }
+
+    /// The newest `limit` lines of the moderation log, newest first.
+    pub async fn moderation_log(&self, limit: u32) -> Result<Vec<LoggedEntry>, DbError> {
+        #[allow(clippy::type_complexity)]
+        let rows: Vec<(i64, String, String, String, Option<i64>, String, String)> = sqlx::query_as(
+            "SELECT created_at, target_name, action, reason, minutes, room_name, by_name \
+                 FROM moderation_log ORDER BY id DESC LIMIT ?",
+        )
+        .bind(i64::from(limit))
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(
+                |(at, target_name, action, reason, minutes, room_name, by_name)| LoggedEntry {
+                    at,
+                    target_name,
+                    action,
+                    reason,
+                    minutes,
+                    room_name,
+                    by_name,
+                },
+            )
+            .collect())
+    }
+
     /// Marks a report as handled by beheerder `by`. Returns `false` if
     /// there was no open report with that id.
     pub async fn handle_report(&self, id: u64, by: UserId) -> Result<bool, DbError> {
@@ -226,10 +370,53 @@ impl Db {
 mod tests {
     use super::*;
 
+    #[test]
+    fn log_lines_read_well() {
+        let entry = LoggedEntry {
+            at: 1_796_754_600,
+            target_name: "Pestkop".into(),
+            action: "demp".into(),
+            reason: "filter".into(),
+            minutes: Some(5),
+            room_name: "Het Plein".into(),
+            by_name: String::new(),
+        };
+        assert_eq!(
+            log_line(&entry),
+            "2026-12-08 18:30 UTC  demp  Pestkop  filter  5 min  in Het Plein  door automatisch"
+        );
+    }
+
+    #[tokio::test]
+    async fn the_log_keeps_the_newest_first() {
+        let db = Db::memory().await.expect("db");
+        for (action, by) in [
+            ("demp", None),
+            ("ban_overal", Some((UserId(7), "Bob".to_owned()))),
+        ] {
+            db.log_moderation(&LogEntry {
+                target: Some(UserId(3)),
+                target_name: "Pestkop".into(),
+                action,
+                by,
+                ..LogEntry::default()
+            })
+            .await;
+        }
+        let log = db.moderation_log(10).await.expect("log");
+        assert_eq!(log.len(), 2);
+        assert_eq!(log[0].action, "ban_overal");
+        assert_eq!(log[0].by_name, "Bob");
+        assert_eq!(log[1].by_name, "");
+    }
+
     #[tokio::test]
     async fn bans_end_sessions_and_logins() {
         let db = Db::memory().await.expect("db");
-        let session = db.register("Pestkop", "geheimpje").await.expect("register");
+        let session = db
+            .register("Pestkop", "pestkop@example.nl", "geheimpje")
+            .await
+            .expect("register");
         let id = session.account.id;
         assert_eq!(db.banned_until(id).await.expect("read"), None);
 
@@ -264,7 +451,10 @@ mod tests {
     #[tokio::test]
     async fn beheerders_are_named_in_the_database() {
         let db = Db::memory().await.expect("db");
-        let session = db.register("Beheer", "geheimpje").await.expect("register");
+        let session = db
+            .register("Beheer", "beheer@example.nl", "geheimpje")
+            .await
+            .expect("register");
         assert!(!session.account.admin);
         let id = db.set_admin("beheer", true).await.expect("role");
         assert_eq!(id, Some(session.account.id));

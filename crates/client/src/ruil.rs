@@ -1,6 +1,6 @@
 //! Ruilen (design M12): a panel in the middle of the screen where two
-//! Buren in the same plek swap spul. A ruil starts from the Buren list
-//! (button "Ruil"). Both put spul from their rugzak on the table; every
+//! players in the same plek swap spul. A ruil starts from someone's
+//! visitekaartje or from the Buren list (button "Ruil"). Both put spul from their rugzak on the table; every
 //! change takes back both agreements. When both agree, both confirm once
 //! more and the server swaps everything at once. Online only.
 
@@ -10,6 +10,7 @@ use pixelplein_protocol::{ClientMsg, ErrorCode, ItemId, RugzakItem, RuilView, Se
 
 use crate::account::AccountForm;
 use crate::buren::BurenUi;
+use crate::icoon::{IconPlugin, ItemIcon};
 use crate::markt::MarktUi;
 use crate::net::{Incoming, Outgoing};
 use crate::palette;
@@ -218,9 +219,7 @@ enum Label {
     Title,
     Theirs,
     GivenHint,
-    Given(usize),
     RugzakHint,
-    Kind(usize),
     Progress,
     Agree,
     Message,
@@ -239,6 +238,9 @@ impl Plugin for RuilPlugin {
         room::register(app);
         if !app.is_plugin_added::<UiHitPlugin>() {
             app.add_plugins(UiHitPlugin);
+        }
+        if !app.is_plugin_added::<IconPlugin>() {
+            app.add_plugins(IconPlugin);
         }
         app.add_message::<Incoming>()
             .add_message::<Outgoing>()
@@ -302,6 +304,105 @@ fn wrap_row(gap: f32) -> Node {
     }
 }
 
+/// A place for one kind of spul in the panel: what the other gives, what
+/// you give, or what is in your rugzak.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+enum Slot {
+    Theirs(usize),
+    Given(usize),
+    Kind(usize),
+}
+
+/// The tile of a slot, its picture, its name and its count badge.
+#[derive(Component)]
+struct Tile(Slot);
+
+#[derive(Component)]
+struct TileIcon(Slot);
+
+#[derive(Component)]
+struct TileName(Slot);
+
+#[derive(Component)]
+struct TileBadge(Slot);
+
+#[derive(Component)]
+struct TileCount(Slot);
+
+/// Size of a picture on a tile.
+const ICON: u32 = 52;
+/// The light square behind a picture, like a bit of floor.
+const ICON_BACK: Color = Color::srgb(0.965, 0.922, 0.847);
+/// Most kinds the other side shows.
+const MAX_THEIRS: usize = MAX_GIVEN;
+
+/// A tile with a picture of spul; a button unless `action` is `None`.
+fn spawn_tile(row: &mut ChildSpawnerCommands, slot: Slot, action: Option<RuilButton>) {
+    let mut tile = row.spawn((
+        Tile(slot),
+        Node {
+            width: Val::Px(80.0),
+            flex_direction: FlexDirection::Column,
+            align_items: AlignItems::Center,
+            row_gap: Val::Px(2.0),
+            padding: UiRect::all(Val::Px(3.0)),
+            overflow: Overflow::clip(),
+            border_radius: BorderRadius::all(Val::Px(8.0)),
+            ..default()
+        },
+        BackgroundColor(BUTTON),
+    ));
+    if let Some(action) = action {
+        tile.insert((ClickButton, action));
+    }
+    tile.with_children(|card| {
+        card.spawn((
+            Node {
+                width: Val::Px(ICON as f32 + 4.0),
+                height: Val::Px(ICON as f32 + 4.0),
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                border_radius: BorderRadius::all(Val::Px(6.0)),
+                ..default()
+            },
+            BackgroundColor(ICON_BACK),
+        ))
+        .with_children(|frame| {
+            frame.spawn((
+                TileIcon(slot),
+                ItemIcon::new(None, ICON),
+                Node {
+                    width: Val::Px(ICON as f32),
+                    height: Val::Px(ICON as f32),
+                    ..default()
+                },
+            ));
+            frame
+                .spawn((
+                    TileBadge(slot),
+                    Node {
+                        display: Display::None,
+                        position_type: PositionType::Absolute,
+                        top: Val::Px(1.0),
+                        right: Val::Px(1.0),
+                        padding: UiRect::axes(Val::Px(4.0), Val::Px(0.0)),
+                        border_radius: BorderRadius::all(Val::Px(5.0)),
+                        ..default()
+                    },
+                    BackgroundColor(BUTTON_ACTIVE),
+                ))
+                .with_children(|badge| {
+                    badge.spawn((TileCount(slot), text("", 11.0, palette::PANEL_TEXT)));
+                });
+        });
+        card.spawn((
+            TileName(slot),
+            text("", 10.0, palette::PANEL_TEXT),
+            TextLayout::no_wrap(),
+        ));
+    });
+}
+
 fn spawn_panel(mut commands: Commands) {
     commands
         .spawn(Node {
@@ -359,26 +460,25 @@ fn spawn_panel(mut commands: Commands) {
                                     ..default()
                                 },
                             ));
+                            table.spawn(wrap_row(6.0)).with_children(|theirs| {
+                                for i in 0..MAX_THEIRS {
+                                    spawn_tile(theirs, Slot::Theirs(i), None);
+                                }
+                            });
                             table.spawn((Label::GivenHint, text("", 13.0, palette::PANEL_HINT)));
                             table.spawn(wrap_row(6.0)).with_children(|given| {
                                 for i in 0..MAX_GIVEN {
-                                    given.spawn(button(
-                                        RuilButton::TakeBack(i),
-                                        Some(Label::Given(i)),
-                                        "",
-                                        136.0,
-                                    ));
+                                    spawn_tile(
+                                        given,
+                                        Slot::Given(i),
+                                        Some(RuilButton::TakeBack(i)),
+                                    );
                                 }
                             });
                             table.spawn((Label::RugzakHint, text("", 13.0, palette::PANEL_HINT)));
                             table.spawn(wrap_row(6.0)).with_children(|kinds| {
                                 for i in 0..MAX_KINDS {
-                                    kinds.spawn(button(
-                                        RuilButton::Add(i),
-                                        Some(Label::Kind(i)),
-                                        "",
-                                        100.0,
-                                    ));
+                                    spawn_tile(kinds, Slot::Kind(i), Some(RuilButton::Add(i)));
                                 }
                             });
                             // Two lines high always, so the buttons under it
@@ -504,23 +604,74 @@ fn show_panel(
     rugzak: Res<MyRugzak>,
     mut nodes: Query<
         (&mut Node, Option<&Part>, Option<&RuilButton>),
-        Or<(With<Part>, With<RuilButton>)>,
+        (
+            Or<(With<Part>, With<RuilButton>)>,
+            Without<Tile>,
+            Without<TileBadge>,
+        ),
     >,
-    mut labels: Query<(&Label, &mut Text)>,
-    mut slots: Query<(&LabelSlot, &mut Text), Without<Label>>,
+    mut labels: Query<(&Label, &mut Text), (Without<TileName>, Without<TileCount>)>,
+    mut slots: Query<
+        (&LabelSlot, &mut Text),
+        (Without<Label>, Without<TileName>, Without<TileCount>),
+    >,
+    mut tiles: ParamSet<(
+        Query<(&mut Node, &Tile)>,
+        Query<(&mut Node, &TileBadge)>,
+        Query<(&mut ItemIcon, &TileIcon)>,
+        Query<(&mut Text, &TileName)>,
+        Query<(&mut Text, &TileCount)>,
+    )>,
 ) {
     if !ui.is_changed() && !rugzak.is_changed() {
         return;
     }
     let kinds = ui.rugzak_kinds(&rugzak);
     let given = ui.given_kinds();
+    let theirs = ui
+        .view
+        .as_ref()
+        .map_or_else(Vec::new, |v| self::kinds(v.theirs.iter().collect()));
+    let slot = |slot: Slot| match slot {
+        Slot::Theirs(i) => theirs.get(i),
+        Slot::Given(i) => given.get(i),
+        Slot::Kind(i) => kinds.get(i),
+    };
+    for (mut node, Tile(s)) in &mut tiles.p0() {
+        let display = displayed(slot(*s).is_some());
+        if node.display != display {
+            node.display = display;
+        }
+    }
+    for (mut node, TileBadge(s)) in &mut tiles.p1() {
+        let display = displayed(slot(*s).is_some_and(|(_, n)| *n > 1));
+        if node.display != display {
+            node.display = display;
+        }
+    }
+    for (mut icon, TileIcon(s)) in &mut tiles.p2() {
+        let def = slot(*s).map(|(def, _)| def.clone());
+        if icon.def != def {
+            icon.def = def;
+        }
+    }
+    for (mut text, TileName(s)) in &mut tiles.p3() {
+        let new = slot(*s).map_or_else(String::new, |(def, _)| name_of(def));
+        if text.0 != new {
+            text.0 = new;
+        }
+    }
+    for (mut text, TileCount(s)) in &mut tiles.p4() {
+        let new = slot(*s).map_or_else(String::new, |(_, n)| tekst!(AantalKeer, n));
+        if text.0 != new {
+            text.0 = new;
+        }
+    }
     for (mut node, part, action) in &mut nodes {
         let display = match (part, action) {
             (Some(Part::Panel), _) => displayed(ui.open()),
             (Some(Part::Invite), _) => displayed(ui.asked_by.is_some() && ui.view.is_none()),
             (Some(Part::Table), _) => displayed(ui.view.is_some()),
-            (None, Some(RuilButton::Add(i))) => displayed(*i < kinds.len()),
-            (None, Some(RuilButton::TakeBack(i))) => displayed(*i < given.len()),
             _ => continue,
         };
         if node.display != display {
@@ -536,7 +687,11 @@ fn show_panel(
                 (None, None) => String::new(),
             },
             Label::Theirs => view.map_or_else(String::new, |v| {
-                tekst!(Geeft, name = v.name, items = names(&v.theirs))
+                if v.theirs.is_empty() {
+                    tekst!(GeeftNogNiets, name = v.name)
+                } else {
+                    tekst!(Geeft, name = v.name)
+                }
             }),
             Label::GivenHint => {
                 if given.is_empty() {
@@ -545,13 +700,6 @@ fn show_panel(
                     Tekst::JijGeeftKlikTerug.tekst().to_owned()
                 }
             }
-            Label::Given(i) => given.get(i).map_or_else(String::new, |(def, n)| {
-                if *n > 1 {
-                    format!("{} x{n}", name_of(def))
-                } else {
-                    name_of(def)
-                }
-            }),
             Label::RugzakHint => {
                 if kinds.is_empty() {
                     Tekst::RugzakLeeg.tekst().to_owned()
@@ -559,9 +707,6 @@ fn show_panel(
                     Tekst::UitJeRugzak.tekst().to_owned()
                 }
             }
-            Label::Kind(i) => kinds
-                .get(i)
-                .map_or_else(String::new, |(def, n)| format!("{} ({n})", name_of(def))),
             Label::Progress => ui.progress(),
             Label::Agree => {
                 if view.is_some_and(RuilView::both_agree) {

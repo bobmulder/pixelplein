@@ -1,7 +1,11 @@
 //! Validation of player input and rate limits (design 3.6).
 
 use std::collections::VecDeque;
+use std::hash::Hash;
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
+
+use dashmap::DashMap;
 
 use pixelplein_protocol::MAX_CHAT_CHARS;
 
@@ -21,6 +25,28 @@ pub const APPEARANCE_LIMIT: usize = 5;
 /// Window of the appearance limit.
 pub const APPEARANCE_WINDOW: Duration = Duration::from_secs(2);
 
+/// Gestures (wave, dance, sit) allowed per [`GESTURE_WINDOW`]. Every
+/// gesture goes to everyone in the Plek: without a limit one player could
+/// fill the queue of everyone else, and whoever falls behind is dropped.
+pub const GESTURE_LIMIT: usize = 5;
+/// Window of the gesture limit.
+pub const GESTURE_WINDOW: Duration = Duration::from_secs(2);
+/// Plekken entered per [`JOIN_WINDOW`]. Coming and going is told to
+/// everyone in both Plekken, and a Plek that is not running starts up.
+pub const JOIN_LIMIT: usize = 10;
+/// Window of the join limit.
+pub const JOIN_WINDOW: Duration = Duration::from_secs(10);
+/// Messages of any kind one connection may send per [`MESSAGE_WINDOW`].
+/// Far above what a player does (walking is 10 a second at most): a
+/// client that sends more is broken or flooding, and is closed.
+pub const MESSAGE_LIMIT: usize = 60;
+/// Window of the message limit.
+pub const MESSAGE_WINDOW: Duration = Duration::from_secs(1);
+
+/// Game connections open at once from one address. A family on one
+/// router plays together; a script with hundreds of sockets does not.
+pub const MAX_CONNECTIONS_PER_IP: usize = 8;
+
 /// Spul changes (place, move, turn, pick up) allowed per [`BUILD_WINDOW`].
 pub const BUILD_LIMIT: usize = 10;
 /// Window of the build limit.
@@ -38,6 +64,21 @@ pub const AUTH_LIMIT: usize = 5;
 /// Window of the login limit.
 pub const AUTH_WINDOW: Duration = Duration::from_secs(60);
 
+/// Tries on the account endpoints allowed per [`AUTH_IP_WINDOW`], per
+/// address, whatever name they are for: so one visitor cannot guess one
+/// password for many names, or keep the server busy hashing.
+pub const AUTH_IP_LIMIT: usize = 30;
+/// Window of the account limit per address.
+pub const AUTH_IP_WINDOW: Duration = Duration::from_secs(60);
+/// New accounts allowed per [`REGISTER_IP_WINDOW`], per address, so one
+/// visitor cannot use up [`REGISTER_LIMIT`] for everyone else.
+pub const REGISTER_IP_LIMIT: usize = 3;
+/// Window of the register limit per address.
+pub const REGISTER_IP_WINDOW: Duration = Duration::from_secs(600);
+/// Names or addresses whose tries are remembered at once. When that many
+/// are busy, new ones wait: forgetting busy ones would wipe their limits.
+pub const MAX_LIMITED_KEYS: usize = 100_000;
+
 /// New accounts on the whole server per [`REGISTER_WINDOW`], so one
 /// visitor cannot make heaps of accounts under different names.
 pub const REGISTER_LIMIT: usize = 20;
@@ -52,12 +93,6 @@ pub const REPORT_WINDOW: Duration = Duration::from_secs(60);
 pub const REPEAT_LIMIT: usize = 2;
 /// Window of the repeat limit.
 pub const REPEAT_WINDOW: Duration = Duration::from_secs(30);
-
-/// Checks a guest name: 3 to 16 characters from `A-Z a-z 0-9 _ -`, the
-/// same rules as for accounts.
-pub fn valid_guest_name(name: &str) -> bool {
-    pixelplein_protocol::auth::valid_name(name)
-}
 
 /// Cleans a chat message: drops control characters and trims spaces.
 /// Returns `None` if nothing is left or it is longer than
@@ -103,6 +138,21 @@ impl RateLimit {
         Self::new(APPEARANCE_LIMIT, APPEARANCE_WINDOW)
     }
 
+    /// The limit on gestures: 5 per 2 seconds.
+    pub fn gesture() -> Self {
+        Self::new(GESTURE_LIMIT, GESTURE_WINDOW)
+    }
+
+    /// The limit on entering Plekken: 10 per 10 seconds.
+    pub fn join() -> Self {
+        Self::new(JOIN_LIMIT, JOIN_WINDOW)
+    }
+
+    /// The limit on all messages of one connection: 60 a second.
+    pub fn messages() -> Self {
+        Self::new(MESSAGE_LIMIT, MESSAGE_WINDOW)
+    }
+
     pub fn build() -> Self {
         Self::new(BUILD_LIMIT, BUILD_WINDOW)
     }
@@ -112,7 +162,8 @@ impl RateLimit {
         Self::new(LIST_LIMIT, LIST_WINDOW)
     }
 
-    /// The limit on new Plekken and door passwords: 5 per 30 seconds.
+    /// The limit on new Plekken, door passwords and drawn floor plans: 5
+    /// per 30 seconds.
     pub fn slow() -> Self {
         Self::new(SLOW_LIMIT, SLOW_WINDOW)
     }
@@ -138,6 +189,120 @@ impl RateLimit {
         } else {
             false
         }
+    }
+}
+
+impl RateLimit {
+    /// Whether no hit at `now` counts any more: the limit can be forgotten.
+    pub fn idle(&self, now: Instant) -> bool {
+        self.hits
+            .back()
+            .is_none_or(|&last| now.saturating_duration_since(last) >= self.window)
+    }
+}
+
+/// A [`RateLimit`] per key (a name, an address), for at most `cap` keys.
+/// Keys whose window has passed are forgotten when room is needed; keys
+/// that are still counting are never forgotten, so flooding the map with
+/// new keys cannot wipe the limit of another.
+#[derive(Debug)]
+pub struct KeyedLimits<K: Eq + Hash> {
+    max: usize,
+    window: Duration,
+    cap: usize,
+    limits: DashMap<K, RateLimit>,
+    last_prune: Mutex<Option<Instant>>,
+}
+
+impl<K: Eq + Hash + Clone> KeyedLimits<K> {
+    pub fn new(max: usize, window: Duration, cap: usize) -> Self {
+        Self {
+            max,
+            window,
+            cap,
+            limits: DashMap::new(),
+            last_prune: Mutex::new(None),
+        }
+    }
+
+    /// Records a hit for `key` at `now` if its limit allows it.
+    pub fn allow(&self, key: &K, now: Instant) -> bool {
+        if let Some(mut limit) = self.limits.get_mut(key) {
+            return limit.allow(now);
+        }
+        if self.limits.len() >= self.cap {
+            self.prune(now);
+            if self.limits.len() >= self.cap {
+                return false;
+            }
+        }
+        self.limits
+            .entry(key.clone())
+            .or_insert_with(|| RateLimit::new(self.max, self.window))
+            .allow(now)
+    }
+
+    /// Forgets the keys that are idle, at most once a second.
+    fn prune(&self, now: Instant) {
+        if let Ok(mut last) = self.last_prune.lock() {
+            if last.is_some_and(|t| now.saturating_duration_since(t) < Duration::from_secs(1)) {
+                return;
+            }
+            *last = Some(now);
+        }
+        self.limits.retain(|_, limit| !limit.idle(now));
+    }
+
+    /// Number of keys remembered.
+    pub fn len(&self) -> usize {
+        self.limits.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.limits.is_empty()
+    }
+}
+
+/// Open connections per address, each held by a [`ConnectionGuard`].
+#[derive(Debug, Clone, Default)]
+pub struct Connections {
+    open: std::sync::Arc<DashMap<std::net::IpAddr, usize>>,
+}
+
+impl Connections {
+    /// Counts one more connection from `ip`, if fewer than `max` are open.
+    pub fn open(&self, ip: std::net::IpAddr, max: usize) -> Option<ConnectionGuard> {
+        let mut count = self.open.entry(ip).or_insert(0);
+        if *count >= max {
+            return None;
+        }
+        *count += 1;
+        drop(count);
+        Some(ConnectionGuard {
+            ip,
+            open: self.open.clone(),
+        })
+    }
+
+    /// Connections open from `ip`.
+    pub fn count(&self, ip: std::net::IpAddr) -> usize {
+        self.open.get(&ip).map_or(0, |c| *c)
+    }
+}
+
+/// One open connection; counted until dropped.
+#[derive(Debug)]
+pub struct ConnectionGuard {
+    ip: std::net::IpAddr,
+    open: std::sync::Arc<DashMap<std::net::IpAddr, usize>>,
+}
+
+impl Drop for ConnectionGuard {
+    fn drop(&mut self) {
+        self.open.remove_if_mut(&self.ip, |_, count| {
+            *count = count.saturating_sub(1);
+            *count == 0
+        });
     }
 }
 
@@ -172,16 +337,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn guest_names() {
-        for ok in ["Bob", "tegel_fan", "A-1", "abcdefghijklmnop"] {
-            assert!(valid_guest_name(ok), "{ok}");
-        }
-        for bad in ["", "ab", "abcdefghijklmnopq", "met spatie", "émile", "a.b"] {
-            assert!(!valid_guest_name(bad), "{bad}");
-        }
-    }
-
-    #[test]
     fn chat_is_cleaned_and_limited() {
         assert_eq!(clean_chat("  hoi\n"), Some("hoi".into()));
         assert_eq!(clean_chat("a\u{7}b"), Some("ab".into()));
@@ -212,6 +367,40 @@ mod tests {
         assert_eq!((0..10).filter(|_| chat.allow(now)).count(), 5);
         let mut walk = RateLimit::walk();
         assert_eq!((0..20).filter(|_| walk.allow(now)).count(), 10);
+    }
+
+    #[test]
+    fn a_flood_of_new_names_does_not_wipe_a_limit() {
+        let now = Instant::now();
+        let limits = KeyedLimits::new(2, Duration::from_secs(60), 3);
+        let target = "bob".to_owned();
+        assert!(limits.allow(&target, now));
+        assert!(limits.allow(&target, now));
+        assert!(!limits.allow(&target, now));
+        // Fill the map with other names: the busy ones stay.
+        for name in ["a", "b", "c", "d", "e"] {
+            limits.allow(&name.to_owned(), now);
+        }
+        assert!(limits.len() <= 3);
+        assert!(!limits.allow(&target, now), "the limit of bob was wiped");
+        // Once the window has passed, idle names make room again.
+        let later = now + Duration::from_secs(61);
+        assert!(limits.allow(&"nieuw".to_owned(), later));
+        assert!(limits.allow(&target, later));
+    }
+
+    #[test]
+    fn connections_are_counted_per_address() {
+        let connections = Connections::default();
+        let ip: std::net::IpAddr = "203.0.113.9".parse().expect("ip");
+        let first = connections.open(ip, 2);
+        let second = connections.open(ip, 2);
+        assert!(first.is_some() && second.is_some());
+        assert!(connections.open(ip, 2).is_none());
+        drop(first);
+        assert_eq!(connections.count(ip), 1);
+        assert!(connections.open(ip, 2).is_some());
+        drop(second);
     }
 
     #[test]

@@ -25,6 +25,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         return set_admin().await;
     }
 
+    // `pixelplein-server logboek [AANTAL]` prints the newest lines of the
+    // moderation log.
+    if std::env::args().nth(1).as_deref() == Some("logboek") {
+        return print_log().await;
+    }
+
+    // `pixelplein-server knopen NAAM AANTAL` gives an account Knopen.
+    if std::env::args().nth(1).as_deref() == Some("knopen") {
+        return grant_knopen().await;
+    }
+
     tracing_subscriber::fmt()
         .with_env_filter(
             EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")),
@@ -59,9 +70,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let filter = pixelplein_server::filter::WordFilter::from_env()?;
     tracing::info!("woordfilter met {} woorden", filter.len());
     let config = pixelplein_server::ServerConfig::from_env();
-    if !config.guests {
-        tracing::info!("gasten kunnen niet binnen; alleen accounts");
-    }
     let state = pixelplein_server::AppState::new(config, db.clone()).with_filter(filter);
     pixelplein_server::serve(listener, state, &web_dir).await?;
     db.close().await;
@@ -83,6 +91,40 @@ async fn set_admin() -> Result<(), Box<dyn std::error::Error>> {
         (Some(_), true) => println!("{name} is nu beheerder."),
         (Some(_), false) => println!("{name} is geen beheerder meer."),
         (None, _) => {
+            eprintln!("Er is geen account dat {name} heet.");
+            std::process::exit(1);
+        }
+    }
+    Ok(())
+}
+
+async fn print_log() -> Result<(), Box<dyn std::error::Error>> {
+    let count = std::env::args()
+        .nth(2)
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(50);
+    let db = pixelplein_server::Db::open(&pixelplein_server::db_url()).await?;
+    let lines = db.moderation_log(count).await?;
+    db.close().await;
+    for line in lines.iter().rev() {
+        println!("{}", pixelplein_server::moderatie::log_line(line));
+    }
+    Ok(())
+}
+
+async fn grant_knopen() -> Result<(), Box<dyn std::error::Error>> {
+    let mut args = std::env::args().skip(2);
+    let (Some(name), Some(Ok(amount))) = (args.next(), args.next().map(|a| a.parse::<u32>()))
+    else {
+        eprintln!("gebruik: pixelplein-server knopen NAAM AANTAL");
+        std::process::exit(2);
+    };
+    let db = pixelplein_server::Db::open(&pixelplein_server::db_url()).await?;
+    let balance = db.grant_knopen(&name, amount).await?;
+    db.close().await;
+    match balance {
+        Some(balance) => println!("{name} heeft nu {balance} Knopen."),
+        None => {
             eprintln!("Er is geen account dat {name} heet.");
             std::process::exit(1);
         }

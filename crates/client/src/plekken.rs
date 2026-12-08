@@ -10,6 +10,8 @@
 //!   door (open, on slot, with a password), how many visitors fit, the
 //!   colours of wall and floor, and who else may build. At the bottom you
 //!   throw the plek away (a second click makes sure).
+//!   "Plattegrond tekenen" opens the sheet to draw its floor plan (see
+//!   [`crate::tekenen`]).
 //! - A locked door offers "Aanbellen": whoever is inside and may build
 //!   there gets a question at the top of the screen and opens, or not.
 //!
@@ -30,11 +32,13 @@ use pixelplein_protocol::{
 use crate::net::{Incoming, Outgoing, Session};
 use crate::palette;
 use crate::room::{self, CurrentRoom, DestinationWanted, KeyboardTaken, PlekDetails};
+use crate::tekenen::OpenTekenen;
 use crate::ui_hit::{ButtonClicked, ClickButton, PointerOnUi, Solid, UiHitPlugin};
 use pixelplein_tekst::{Tekst, tekst};
 
-/// Lines in the Plattegrond list.
-pub const LIST_ROWS: usize = 7;
+/// Lines in the Plattegrond list: room for all of Pixelplein's own Plekken
+/// in the tab Het Plein.
+pub const LIST_ROWS: usize = 8;
 
 /// Names with rights shown in the settings.
 pub const RIGHTS_ROWS: usize = 5;
@@ -359,6 +363,8 @@ pub enum PlekButton {
     GiveRights,
     /// Take the rights of the name on this line.
     TakeRights(usize),
+    /// Open the sheet to draw the floor plan (see [`crate::tekenen`]).
+    DrawLayout,
     /// Throw the plek away; asks once more first.
     Delete,
     /// Ring the bell at the locked door.
@@ -420,6 +426,7 @@ impl Plugin for PlekkenPlugin {
         }
         app.add_message::<Incoming>()
             .add_message::<Outgoing>()
+            .add_message::<OpenTekenen>()
             .init_resource::<Plekken>()
             .add_systems(Startup, spawn_panels)
             .add_systems(
@@ -719,6 +726,12 @@ fn spawn_settings(panel: &mut ChildSpawnerCommands) {
         button(r, "", PlekButton::Wall, 170.0);
         button(r, "", PlekButton::Floor, 170.0);
     });
+    button(
+        panel,
+        Tekst::PlattegrondTekenen.tekst(),
+        PlekButton::DrawLayout,
+        200.0,
+    );
     panel.spawn(text(Tekst::WieBouwen.tekst(), 13.0, palette::PANEL_HINT));
     panel.spawn(row(6.0)).with_children(|r| {
         field(r, Field::RightsName, 230.0);
@@ -806,9 +819,7 @@ pub fn doorbell_text(bells: &[(UserId, String)]) -> String {
 }
 
 fn is_member(session: Option<&Session>) -> bool {
-    session
-        .and_then(|s| s.user.as_ref())
-        .is_some_and(|u| !u.guest)
+    session.and_then(|s| s.user.as_ref()).is_some()
 }
 
 /// Asks the server for the list of the current tab.
@@ -1052,6 +1063,7 @@ fn press_buttons(
     current: Res<CurrentRoom>,
     session: Option<Res<Session>>,
     mut outgoing: MessageWriter<Outgoing>,
+    mut draw: MessageWriter<OpenTekenen>,
 ) {
     for ButtonClicked(entity) in clicked.read() {
         let Ok(action) = buttons.get(*entity) else {
@@ -1137,6 +1149,11 @@ fn press_buttons(
                 if let Some(name) = details.rights.get(i) {
                     outgoing.write(Outgoing(ClientMsg::TakeRights { name: name.clone() }));
                 }
+            }
+            PlekButton::DrawLayout => {
+                p.settings_open = false;
+                p.focus = None;
+                draw.write(OpenTekenen);
             }
             PlekButton::Delete => {
                 if p.confirm_delete {

@@ -1,4 +1,5 @@
-//! Load test: many bots walk and talk in the Plein at the same time.
+//! Load test: many bots walk and talk in the Plein at the same time. Each
+//! bot logs in to its own account, made on the first run.
 //!
 //! Every bot stays within the server's limits (it walks at most every
 //! 0.5 s and chats at most every 2 s), so any `Error` from the server or
@@ -102,7 +103,28 @@ async fn run_bot(
     let room = bot.join(config.room).await?;
     report.joined += 1;
     let me = bot.avatar();
-    let tiles: Vec<TilePos> = room.layout.tiles().map(|(pos, _)| pos).collect();
+    // Free floor only: spul is in the way, and a deurmat or teleport plate
+    // would take the bot out of the room.
+    let catalogue = pixelplein_protocol::Catalogue::builtin();
+    let covered: std::collections::HashSet<TilePos> = room
+        .items
+        .iter()
+        .filter_map(|item| {
+            let def = catalogue.get(&item.def)?;
+            Some(pixelplein_world::footprint(
+                &def.shape(),
+                item.pos,
+                item.rot,
+            ))
+        })
+        .flatten()
+        .collect();
+    let tiles: Vec<TilePos> = room
+        .layout
+        .tiles()
+        .map(|(pos, _)| pos)
+        .filter(|pos| !covered.contains(pos))
+        .collect();
 
     // Everyone keeps going until the same moment, however late they joined.
     let end = start + config.duration;

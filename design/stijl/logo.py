@@ -105,6 +105,9 @@ os.makedirs('logo', exist_ok=True)
 ww, wh = word_size()
 cv = Canvas(ww + 16, wh + 16, BG); wordmark(cv, 8, 8); save(cv, 'logo/woordmerk.png', 4)
 cv = Canvas(ww + 16, wh + 16, C['inkt']); wordmark(cv, 8, 8); save(cv, 'logo/woordmerk-donker.png', 4)
+# Doorzichtig en op ware grootte, voor het laadscherm (de browser vergroot het scherp).
+cv = Canvas(ww + 2, wh + 2, (0, 0, 0)); cv.im = Image.new('RGBA', (cv.w, cv.h), (0, 0, 0, 0)); cv.p = cv.im.load()
+wordmark(cv, 1, 1); cv.im.save('logo/woordmerk-1x.png'); print('logo/woordmerk-1x.png', cv.im.size)
 
 # 2. Liggend: twee figuren op een stukje plein, woordmerk ernaast
 W, Hh = ww + 136, 120

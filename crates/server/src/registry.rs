@@ -8,6 +8,7 @@ use dashmap::mapref::entry::Entry;
 use pixelplein_protocol::{ErrorCode, RoomId};
 use pixelplein_world::RoomLayout;
 
+use crate::automod::Automod;
 use crate::db::Db;
 use crate::plein::{RoomDef, builtin_room, stored_room};
 use crate::room::{self, RoomHandle, RoomTiming};
@@ -23,6 +24,8 @@ struct Inner {
     rooms: DashMap<RoomId, RoomHandle>,
     timing: RoomTiming,
     next_generation: AtomicU64,
+    /// Automatic mutes, which hold in every Plek.
+    automod: Automod,
 }
 
 impl RoomRegistry {
@@ -32,8 +35,14 @@ impl RoomRegistry {
                 rooms: DashMap::new(),
                 timing,
                 next_generation: AtomicU64::new(1),
+                automod: Automod::default(),
             }),
         }
+    }
+
+    /// Strikes and automatic mutes, shared by every Plek and session.
+    pub fn automod(&self) -> &Automod {
+        &self.inner.automod
     }
 
     /// The handle of a running Plek, if it runs.

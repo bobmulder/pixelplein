@@ -9,8 +9,8 @@ use pixelplein_protocol::{AvatarId, ErrorCode, ModAction, ReportReason, ServerMs
 use tokio::sync::oneshot;
 
 use super::{Reply, Session, internal, not_in_room, too_fast};
-use crate::GUEST_ID_BASE;
 use crate::db::unix_now;
+use crate::moderatie::LogEntry;
 use crate::room::RoomCmd;
 use pixelplein_tekst::{Tekst, tekst};
 
@@ -107,53 +107,53 @@ impl Session {
             );
         }
         let until = (days > 0).then(|| unix_now().saturating_add(i64::from(days) * DAY));
-        let guest = user.0 >= GUEST_ID_BASE;
-        let mut name = None;
-        if !guest {
-            match self.state.db.ban_account(user, until).await {
-                Ok(Some(found)) => name = Some(found),
-                Ok(None) => {
-                    return Reply::error(
-                        ErrorCode::UnknownPlayer,
-                        Tekst::SpelerBestaat.tekst().to_owned(),
-                    );
-                }
-                Err(err) => {
-                    tracing::error!(%err, "ban opslaan mislukt");
-                    return internal();
-                }
-            }
-            if until.is_some() {
-                self.state.presence.send(
-                    user,
-                    ServerMsg::Error {
-                        code: ErrorCode::BannedEverywhere,
-                        message: Tekst::BeheerderHeeftVerbannenPixelplein.tekst().to_owned(),
-                    },
+        let name = match self.state.db.ban_account(user, until).await {
+            Ok(Some(found)) => found,
+            Ok(None) => {
+                return Reply::error(
+                    ErrorCode::UnknownPlayer,
+                    Tekst::SpelerBestaat.tekst().to_owned(),
                 );
             }
-        }
-        if let Some(until) = until
-            && let Some(handle) = self.room.as_ref().map(|r| r.handle.clone())
-        {
-            let (reply, answer) = oneshot::channel();
-            if handle.send(RoomCmd::SendAway { user, reply }).await.is_ok()
-                && let Ok(Some((found, was_guest))) = answer.await
-            {
-                if was_guest {
-                    self.state.ban_guest_name(&found, until);
+            Err(err) => {
+                tracing::error!(%err, "ban opslaan mislukt");
+                return internal();
+            }
+        };
+        if until.is_some() {
+            self.state.presence.send(
+                user,
+                ServerMsg::Error {
+                    code: ErrorCode::BannedEverywhere,
+                    message: Tekst::BeheerderHeeftVerbannenPixelplein.tekst().to_owned(),
+                },
+            );
+            // Out of the Plek we are in too, if they are here.
+            if let Some(handle) = self.room.as_ref().map(|r| r.handle.clone()) {
+                let (reply, answer) = oneshot::channel();
+                if handle.send(RoomCmd::SendAway { user, reply }).await.is_ok() {
+                    let _ = answer.await;
                 }
-                name.get_or_insert(found);
             }
         }
-        let Some(name) = name else {
-            return Reply::error(
-                ErrorCode::BadTarget,
-                Tekst::GastMeerDezePlek.tekst().to_owned(),
-            );
-        };
         let by = self.user.as_ref().map(|u| u.info.id).unwrap_or_default();
         tracing::info!(%by, target = %user, days, "ban overal");
+        self.state
+            .db
+            .log_moderation(&LogEntry {
+                target: Some(user),
+                target_name: name.clone(),
+                action: if days > 0 {
+                    "ban_overal"
+                } else {
+                    "ban_opgeheven"
+                },
+                reason: "",
+                minutes: (days > 0).then(|| u64::from(days) * 24 * 60),
+                room_name: String::new(),
+                by: self.account_name(),
+            })
+            .await;
         let text = if days > 0 {
             tekst!(VerbannenPixelpleinDagen, name, days)
         } else {
@@ -180,9 +180,23 @@ impl Session {
             return too_fast();
         }
         let by = self.user.as_ref().map(|u| u.info.id).unwrap_or_default();
-        if let Err(err) = self.state.db.handle_report(id, by).await {
-            tracing::error!(%err, "melding afhandelen mislukt");
-            return internal();
+        match self.state.db.handle_report(id, by).await {
+            Ok(true) => {
+                self.state
+                    .db
+                    .log_moderation(&LogEntry {
+                        action: "melding_afgehandeld",
+                        target_name: format!("#{id}"),
+                        by: self.account_name(),
+                        ..LogEntry::default()
+                    })
+                    .await;
+            }
+            Ok(false) => {}
+            Err(err) => {
+                tracing::error!(%err, "melding afhandelen mislukt");
+                return internal();
+            }
         }
         self.reports().await
     }

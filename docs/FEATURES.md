@@ -1,6 +1,6 @@
 # Pixelplein — featurelijst
 
-*Bijgewerkt 8 december 2026 · gecontroleerd tegen `main` op commit `4d6d33c`*
+*Bijgewerkt 8 december 2026 · gecontroleerd tegen `main` op commit `ace448e`*
 
 Wat je kunt testen, wat in aanbouw is en wat gewenst is, staat ook op de [overzichtspagina](https://claude.ai/artifact/C4a7VYvW59DFqw68AmPjum), die bij elke merge wordt bijgewerkt.
 
@@ -31,6 +31,7 @@ Maat van een idee: **S** is een middag, **M** is een mijlpaal van gewone grootte
 | ✅ | Browserclient (Bevy naar WebAssembly) en native client, offline-modus zonder server | M4, M5 |
 | ✅ | Camera slepen en zoomen, avatars bewegen vloeiend tussen tegels | M4, M5 |
 | ✅ | Verbindingsstatus en zelf opnieuw verbinden (1, 2, 4 … tot 10 s) | M5 |
+| ✅ | Bediening op telefoon en tablet: tikken om te lopen en op knoppen, slepen om te schuiven, knijpen om te zoomen; het toetsenbord van de telefoon opent met een tik op de chatbalk, of in een open formulier (inloggen, Plattegrond, Buren) met een tik in dat formulier. Op een smal scherm staan de status en de chatbalk onderin, past de plek op het scherm en passen de panelen; de chatbalk wijkt voor **Uiterlijk** en de rugzak | PR #35, `crates/client/src/touch.rs`, `toetsenbord.rs`, `mobiel.rs` |
 | ✅ | Geluid: veertien korte synthgeluiden die in de code worden gemaakt (chat, roepen, fluisteren, deur, bel, bericht, kopen, spul neerzetten en oppakken, lamp, dobbelsteen, Kleurvlak, fout); knop **Geluid aan/uit** linksboven, de keuze wordt onthouden | PR #28, `crates/client/src/geluid.rs` |
 
 ### Praten en avatars
@@ -42,39 +43,51 @@ Maat van een idee: **S** is een middag, **M** is een mijlpaal van gewone grootte
 | ✅ | Naamlabels boven avatars | M5 |
 | ✅ | Avatar aanpassen: huid, kleur, patroon, hoofddeksel, ogen; anderen zien het meteen | M6 |
 | ✅ | Gebaren: zwaaien, dansen, zitten | M6 |
-| ✅ | Uiterlijk bewaard in de browser (gast) of in het account | M6, M8 |
+| ✅ | Uiterlijk bewaard in het account (een nieuw account neemt het uiterlijk uit de editor mee) | M6, M8 |
 | ✅ | Beeldstijl "Grote koppen": pixelweergave, figuren, spul en muren uit blokken | PR #19 |
+| ✅ | Visitekaartje: klik op een avatar (zonder dat je erheen loopt) en je ziet naam, eigen zin, sinds wanneer en aantal plekken, met **Buur vragen**, **Bericht**, **Fluister**, **Ruil** en **Meld**; eigenaars en beheerders ook **Demp**, **Stuur weg** en **Ban**. Op je eigen kaartje schrijf je je zin (hoogstens 60 tekens, door het woordfilter) | PR #39 |
 
 ### Spul en plekken
 
 | | Feature | Waar |
 |---|---|---|
-| ✅ | 15 soorten spul, procedureel getekend (`assets/data/spul.ron`) | M7, M13 |
+| ✅ | 64 soorten spul, procedureel getekend (`assets/data/spul.ron`); 49 daarvan komen rechtstreeks uit het design system "Grote koppen" (`design/stijl/ds_naar_rust.py` zet ze om), alles te koop op de Markt (elf pagina's) | M7, M13, PR #25 |
 | ✅ | Bouwen: plaatsen, draaien, verplaatsen, oppakken, stapelen op tafel, kast, kleed en tegelvloer; rood als het niet past | M7 |
-| ✅ | Zitten op stoel, kruk, bank en bed | M7 |
+| ✅ | **Bouwhulp**: knop **Ongedaan** (of Ctrl+Z) neemt de laatste bouwstap terug; Shift-klik zet een hele rij neer vanaf het vorige stuk (tot acht tegelijk); de eigenaar pakt met **Alles oppakken** (twee keer klikken) al het spul in één keer op, terug naar ieders rugzak | PR #41 |
+| ✅ | Zitten op stoel, kruk, barkruk, bank, parkbank, fauteuil, bed en wc | M7, PR #43 |
 | ✅ | De Proefplek: iedereen bouwt gratis, begint na een minuut leeg weer zoals nieuw | M7 |
-| ✅ | Eigen plekken maken uit zes plattegronden, hoogstens tien per account | M9 |
+| ✅ | Eigen plekken maken uit zes plattegronden of een klein tekenvel, hoogstens tien per account | M9, PR #37 |
+| ✅ | Eigen plattegrond tekenen: tegels aan/uit, hoogte en deur in een tekenvel van bovenaf (hoogstens 24×24); onbereikbare tegels kleuren rood, de server controleert met `RoomLayout::parse`. Spul op weggehaalde tegels gaat terug naar de rugzak, wie daar stond gaat naar de deur, iedereen in de plek ziet de nieuwe vorm meteen | PR #37, `crates/client/src/tekenen.rs` |
 | ✅ | Plekinstellingen: naam, omschrijving, deur (open, op slot, wachtwoord), max. bezoekers, muur- en vloerkleur | M9 |
 | ✅ | Bouwrechten geven en afnemen | M9 |
 | ✅ | Plattegrond: Pleinplekken, populair, mijn plekken, zoeken | M9 |
+| ✅ | **Pleinplekken**: vijf publieke plekken die Pixelplein zelf inricht en die er altijd zijn: Koffiehuis Het Kopje, Het Stadspark, De Lounge, De Speelhal (met de mat naar Kleurvlak) en De Leeszaal. Ze staan in de Plattegrond onder *Het Plein*; op het terras van Het Plein ligt een deurmat naar elk van hen, en in elke plek een mat terug | PR #25 |
 | ✅ | Plek weggooien (met een tweede klik): iedereen gaat naar Het Plein, spul gaat terug naar de rugzak van wie het neerzette | PR #22 |
 | ✅ | Aanbellen bij een deur op slot: wie binnen is en mag bouwen, doet open (één keer naar binnen) of niet; is er niemand, dan hoor je dat meteen | PR #22 |
 | ✅ | Interactief spul: lamp aan/uit, dobbelsteen (server kiest), teleportplaten die vanzelf koppelen, deurmat naar een andere plek | M13 |
+| ✅ | **Meer interactief spul**: lantaarn, bijzettafel en arcadekast aan/uit; jukebox en platenspeler spelen elk een eigen synthdeuntje zolang ze aan staan; koffiemachine (pruttelt, damp), fornuis (sist, damp boven de pan), douche (water op de deur) en fontein (straal aan/uit) met eigen geluid en beeld | PR #43 |
 | ✅ | Spul en toestanden blijven bewaard na een herstart | M9, M13 |
 
 ### Economie en sociaal
 
 | | Feature | Waar |
 |---|---|---|
-| ✅ | Accounts met naam en wachtwoord (argon2), sessie van 30 dagen, gasten blijven mogelijk | M8 |
+| ✅ | Alleen ingelogd spelen: geen gasten meer. Zonder account verbindt de client niet en staat het inlogscherm open | M8, PR #32 |
+| ✅ | Accounts met naam, e-mailadres (uniek, gecontroleerd) en wachtwoord (argon2), sessie van 30 dagen; inloggen met naam of e-mailadres | M8, PR #32 |
+| ✅ | Leeftijdsbevestiging bij registreren: vinkje "Ik ben 16 jaar of ouder" (verplicht, moment wordt bewaard) | PR #32 |
+| ✅ | E-mailadres wijzigen in **Account** (met wachtwoord); oude accounts zonder e-mailadres krijgen na het inloggen de vraag het in te vullen | PR #32 |
 | ✅ | Wachtwoord wijzigen (het oude wordt nog eens gevraagd, andere apparaten worden uitgelogd) | PR #22 |
 | ✅ | Account verwijderen: plekken, spul, Knopen, Buren en berichten gaan mee; spul van anderen gaat terug naar hun rugzak. Meldingen blijven voor de beheerders | PR #22 |
 | ✅ | Knopen: 200 bij de start, 25 per dag dat je langskomt, auditregel per mutatie | M10 |
 | ✅ | De Markt met vier pagina's (`assets/data/markt.ron`), kopen is één keer per klik, saldo nooit onder nul | M10 |
+| ✅ | Geld dat voelt: saldo altijd in beeld naast de statusregel (met "+5" of "-10" na een wijziging), te dure aanbiedingen gedimd met wat er nog ontbreekt, de Markt zegt hoe je Knopen verdient | PR #36 |
+| ✅ | Knopen verdienen door er te zijn: 5 per 10 minuten in een plek met een account, hoogstens 30 per dag (auditregel `aanwezig`) | PR #36 |
+| ✅ | Bouwpaneel in de Proefplek heet **Proberen (gratis)** en zegt dat het spul weer verdwijnt; alleen in je eigen plek is het je **Rugzak** | PR #36 |
 | ✅ | Rugzak: gekocht en opgepakt spul, plaatsen vanuit de rugzak | M10 |
+| ✅ | Plaatjes van het spul zelf in de Markt (kaartjes met naam, prijs en hoeveel je er al hebt), de rugzak (scrollt als hij vol is) en het ruilpaneel (wat jij en de ander geven). Getekend met dezelfde code als in de plek | PR #33 |
 | ✅ | Buren: verzoek, ja/nee, online-status en plek, volgen | M11 |
 | ✅ | Privéberichten, ook aan Buren die offline zijn; teller op de knop | M11 |
-| ✅ | Ruilen met een Buur in dezelfde plek: akkoord en bevestigen door beiden, alles of niets | M12 |
+| ✅ | Ruilen met iedereen met een account in dezelfde plek (vanaf het visitekaartje of de Burenlijst): akkoord en bevestigen door beiden, alles of niets | M12, PR #39 |
 | ✅ | Minispel Kleurvlak: 2–4 teams, 90 s, scorebord, 15 Knopen voor het winnende team | M14 |
 
 ### Moderatie en beheer
@@ -86,7 +99,7 @@ Maat van een idee: **S** is een middag, **M** is een mijlpaal van gewone grootte
 | ✅ | Eigenaar kan dempen (5 min), wegsturen en bannen uit de eigen plek | M15 |
 | ✅ | Beheerdersrol: overal modereren, ban van 7 dagen uit heel Pixelplein, meldingen afhandelen | M15 |
 | ✅ | Limieten op chat, lopen, bouwen, inloggen, registreren, melden en herhalen | M3, M15 |
-| ✅ | Alleen accounts toelaten met `PIXELPLEIN_GASTEN=uit` | M15 |
+| 🟡 | Automatische moderatie: zelf dempen bij herhaald filtergebruik, spam en meldingen van drie spelers, met een melding voor de beheerders en een moderatielogboek (`pixelplein-server logboek`); zie [SECURITY.md](SECURITY.md) | security |
 
 ### Techniek en uitrol
 
@@ -94,10 +107,12 @@ Maat van een idee: **S** is een middag, **M** is een mijlpaal van gewone grootte
 |---|---|---|
 | ✅ | Docker-image met server en browserclient, `docker compose up`, volume voor SQLite, healthcheck op `/health` | M16 |
 | ✅ | Online testserver op pixelplein.madebybob.dev (DigitalOcean), elke push naar `main` rolt automatisch uit | `deploy/` |
-| ✅ | Testbot en loadtest (`pixelplein-bot --users 50 --seconds 60`) | M3 |
+| ✅ | Testbot en loadtest (`pixelplein-bot --users 50 --seconds 60`); elke bot maakt een eigen account (`PIXELPLEIN_NIEUWE_ACCOUNTS=1000` op de server voor veel bots) | M3, PR #32 |
 | ✅ | Controles in `scripts/check.sh`: fmt, clippy, tests, wasm-build, trunk | M0 |
 | ✅ | Snapshot- en roundtriptests voor elk protocolbericht | M2 |
 | ✅ | Alle teksten voor spelers in één tabel (`crates/tekst`): Nederlands nu, Engels per regel erbij; een test bewaakt dat er geen losse teksten in de code komen en dat elke `{naam}` wordt ingevuld | PR #27 |
+| ✅ | Laadscherm in de stijl Grote koppen: voortgangsbalk met MB's tijdens het ophalen, "Spel starten…" tot de game tekent, en een duidelijke foutmelding met **Opnieuw proberen** als het laden mislukt | PR #34 |
+| ✅ | Kleinere wasm-download: 38,6 MB werd 20,2 MB (fat LTO, `opt-level = "z"`, wasm-opt `-Oz`), en de server stuurt hem met brotli als 4,1 MB (`scripts/comprimeer.sh`) | PR #34 |
 
 ---
 
@@ -108,7 +123,7 @@ Dingen die het ontwerp noemt of die bij een gebouwde feature horen, maar die nog
 | | Gat | Toelichting | Maat |
 |---|---|---|---|
 | ⬜ | Engels | Alle teksten staan in één tabel (`crates/tekst/src/tabel.rs`), klaar voor Engels. Nog te doen: de Engelse tekst per regel invullen, een taalkeuze in de client (of de taal van de browser), en de taal meesturen naar de server zodat die zijn meldingen per speler in de juiste taal stuurt. Namen van spul in `spul.ron` en `markt.ron` en van de Pleinplekken zijn nog alleen Nederlands. | M |
-| 🟡 | Bediening op telefoon en tablet | Wordt gebouwd: tikken, knijpen om te zoomen, toetsenbord op het scherm, panelen op een klein scherm. | M |
+| ⬜ | E-mail versturen | Het datamodel staat klaar (`email_verified_at`, tabel `email_tokens`), maar er is nog geen mailprovider. Nodig voor e-mailadres bevestigen en wachtwoord vergeten. Bob koos: geen extra uitgaven, dus alleen een gratis oplossing of voorlopig niet. | M |
 | ⬜ | Knopengeschiedenis in beeld | De server houdt elke mutatie bij (`transactions`), de speler ziet die niet. | S |
 | ⬜ | Postgres | Het ontwerp houdt Postgres open voor later; nu alleen SQLite. Nodig zodra één server niet meer genoeg is. | M |
 | ⬜ | CI die vanzelf draait | De workflow start alleen met de hand, om minuten te sparen. Een lichte variant (fmt, clippy, tests zonder trunk) op elke PR zou fouten vroeger vangen. | S |
@@ -125,10 +140,13 @@ Verzoeken die Bob zelf deed, met hun stand. Een wens die gebouwd is, gaat naar *
 | ✅ | Eigen visuele stijl | Gebouwd: stijl Grote koppen (PR #19) |
 | ✅ | Featurelijst met bouwstatus | Gebouwd: dit document (PR #20) |
 | ✅ | Online testen op een kleine DigitalOcean-server, met automatische uitrol | Gebouwd: https://pixelplein.madebybob.dev, main rolt vanzelf uit (PR #23) |
-| 🟡 | Markt mooier, met plaatjes van het spul zelf | Wordt gebouwd |
-| 🟡 | Logo (naam blijft Pixelplein) | Schets klaar (PR #31), wacht op Bob |
-| 🟡 | Publieke plekken standaard ingericht | Wordt gebouwd |
-| ⬜ | Meer meubels | 55 objecten ontworpen in de stijlgids; in het spel staan er nog 15 |
+| ✅ | Markt, rugzak en ruilen mooier, met plaatjes van het spul zelf | Gebouwd: kaartjes en tegels met plaatjes (PR #33) |
+| ✅ | Geldsysteem: kopen op de Markt moet echt iets kosten | Gebouwd: saldo in beeld, verdienen door er te zijn, Proefplek duidelijk als gratis proefruimte. Echt geld betalen hoort er niet bij |
+| ✅ | Meer meubels | Gebouwd: alle 55 objecten uit de stijlgids staan in het spel en op de Markt (PR #25) |
+| ✅ | Standaard ingerichte publieke kamers | Gebouwd: de vijf Pleinplekken (PR #25) |
+| ✅ | Geen gasten: alleen ingelogd, registreren met e-mailadres, 16+ | Gebouwd (PR #32) |
+| ✅ | Eigenaars tekenen zelf de vorm van hun plek (geen vaste plattegronden alleen) | Gebouwd: Plattegrond tekenen (PR #37) |
+| ✅ | Logo (naam blijft Pixelplein) | Gebouwd: woordmerk op het laadscherm en app-icoon als favicon (PR #31) |
 
 ---
 
@@ -140,7 +158,6 @@ Gegroepeerd per thema. Elk idee heeft een maat en de mijlpalen waar het op leunt
 
 | | Idee | Wat | Maat | Leunt op |
 |---|---|---|---|---|
-| ⬜ | **Visitekaartje** | Klik op een avatar: naam, een korte eigen zin, sinds wanneer, aantal plekken, knoppen Buur vragen, Bericht, Ruil, Meld. | S | M8, M11 |
 | ⬜ | **Uitnodigen** | Nodig een Buur uit naar je plek; die krijgt een melding met **Ga erheen**. | S | M11 |
 | ⬜ | **Verenigingen** | Groepen van spelers met een naam, een eigen kleur en een clubplek. Leden zien elkaar in een eigen lijst en hebben een groepschat. | L | M9, M11 |
 | ⬜ | **Prikbord op het Plein** | Spelers zetten er een activiteit op ("Kleurvlak om 20:00 in …"). Verloopt vanzelf. Gefilterd en te melden. | M | M15 |
@@ -151,7 +168,6 @@ Gegroepeerd per thema. Elk idee heeft een maat en de mijlpalen waar het op leunt
 
 | | Idee | Wat | Maat | Leunt op |
 |---|---|---|---|---|
-| ⬜ | **Eigen plattegrond tekenen** | Een tegeleditor: tegels aan/uit, hoogte, deur verplaatsen. Gebruikt de bestaande `RoomLayout::parse`-controle. | M | M9 |
 | ⬜ | **Duimpje voor een plek** | Bezoekers geven een plek één duimpje. Plattegrond krijgt een tab **Gewaardeerd**. | S | M9 |
 | ⬜ | **Favoriete plekken** | Een ster bij een plek; een tab **Favorieten** in de Plattegrond. | S | M9 |
 | ⬜ | **Soorten plekken** | Eigenaar kiest een soort (chatten, spel, feest, rust, bouwen); de Plattegrond filtert erop. | S | M9 |
@@ -168,7 +184,7 @@ Gegroepeerd per thema. Elk idee heeft een maat en de mijlpalen waar het op leunt
 | ⬜ | **Kleur kiezen bij kopen** | Hetzelfde spul in een paar kleuren uit het palet. | S | M10 |
 | ⬜ | **Schakelaars** | Eenvoudige logica die eigenaars zelf koppelen: een drukplaat of knop zet een lamp aan, opent een poortje of telt bezoekers. Maakt zelfgebouwde spelletjes en doolhoven mogelijk. Eigen namen en eigen ontwerp, geen kopie van bestaande systemen. | L | M13 |
 | ⬜ | **Zeldzaam spul** | Spul dat maar een tijdje of in beperkte aantallen te koop is, genummerd. Maakt ruilen interessanter. | M | M10, M12 |
-| ⬜ | **Bouwhulp** | Ongedaan maken, een rij spul in één keer neerzetten, alles in de plek in één keer oppakken. | S | M7 |
+| ✅ | **Bouwhulp** | Gebouwd (PR #41): ongedaan maken, een rij met Shift-klik, alles oppakken. | S | M7 |
 
 ### 3.4 Knopen en de Markt
 
@@ -208,7 +224,7 @@ Gegroepeerd per thema. Elk idee heeft een maat en de mijlpalen waar het op leunt
 | ⬜ | **Metrieken** | Aantal spelers, plekken en berichten per minuut op een `/metrics`-adres, voor monitoring. | S | M3 |
 | ⬜ | **Back-ups** | Elke nacht een kopie van de SQLite-database, met een script om terug te zetten. | S | M16 |
 | ⬜ | **Meerdere servers** | Plekken verdelen over meerdere processen; vraagt Postgres en een gedeelde berichtenbus. | L | Postgres |
-| ⬜ | **Kleinere wasm-download** | Bouwgrootte meten en verkleinen (wasm-opt, alleen de Bevy-onderdelen die we gebruiken), laadscherm met voortgang. | M | M5 |
+| ⬜ | **Nog kleinere wasm-download** | Laadscherm, compressie en zuinige build zijn gebouwd (PR #34). Wat rest: alleen de Bevy-onderdelen meenemen die we gebruiken, en hashbestanden lang laten cachen. | S | PR #34 |
 
 ---
 
@@ -216,9 +232,9 @@ Gegroepeerd per thema. Elk idee heeft een maat en de mijlpalen waar het op leunt
 
 Een volgorde die eerst de gaten dicht en daarna spelers langer laat blijven:
 
-1. **Beeldstijl afmaken**: Grote koppen staat (PR #19); de UI-panelen en meer meubels in die stijl volgen.
+1. **Beeldstijl afmaken**: Grote koppen staat (PR #19) en alle meubels staan in het spel; de UI-panelen in die stijl volgen.
 2. **Kleine gaten**: klaar. Fluisteren in de client (PR #21); plek verwijderen, wachtwoord wijzigen, account verwijderen en aanbellen (PR #22).
-3. **Visitekaartje, uitnodigen en meer gebaren**: maakt het samen zijn rijker zonder nieuwe systemen.
+3. **Uitnodigen en meer gebaren**: maakt het samen zijn rijker zonder nieuwe systemen. Het visitekaartje staat (PR #39).
 4. **Dagopdrachten en een spulreeks**: een reden om terug te komen en iets om Knopen aan uit te geven.
-5. **Telefoon en tablet**: veel spelers in het genre spelen op een telefoon.
-6. **Eigen plattegrond tekenen en Schakelaars**: spelers bouwen zelf spellen; de grootste stap, en wat het spel lang leuk houdt.
+5. ~~**Telefoon en tablet**~~: klaar (PR #35). Getest in een nagebootste telefoon (Chromium), nog niet op een echt toestel.
+6. **Schakelaars**: spelers bouwen zelf spellen; de grootste stap, en wat het spel lang leuk houdt. Eigen plattegrond tekenen staat al (PR #37).

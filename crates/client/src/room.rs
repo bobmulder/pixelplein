@@ -149,6 +149,8 @@ pub enum BuildRequest {
     Pickup {
         id: u64,
     },
+    /// Pick up all spul in the plek (the owner, or where everyone builds).
+    PickupAll,
     /// Put item `id` from the rugzak down (in a player's plek, design M10).
     PlaceOwned {
         id: u64,
@@ -195,6 +197,15 @@ impl MyRugzak {
     pub fn first(&self, def: &str) -> Option<u64> {
         self.0.iter().find(|i| i.def == def).map(|i| i.id.0)
     }
+
+    /// All items of kind `def`, oldest first.
+    pub fn all(&self, def: &str) -> Vec<u64> {
+        self.0
+            .iter()
+            .filter(|i| i.def == def)
+            .map(|i| i.id.0)
+            .collect()
+    }
 }
 
 /// The player wants to choose where a deurmat goes: the Plattegrond opens
@@ -216,11 +227,13 @@ pub struct KeyboardTaken {
     pub plekken: bool,
     /// The Buren panel.
     pub buren: bool,
+    /// The zin on your own visitekaartje.
+    pub kaartje: bool,
 }
 
 impl KeyboardTaken {
     pub fn any(&self) -> bool {
-        self.account || self.plekken || self.buren
+        self.account || self.plekken || self.buren || self.kaartje
     }
 }
 

@@ -12,7 +12,7 @@
 use std::sync::OnceLock;
 
 use bevy::prelude::*;
-use pixelplein_protocol::{Catalogue, DICE_ROLLING, ItemDef};
+use pixelplein_protocol::{Catalogue, DICE_ROLLING, Interaction, ItemDef};
 use pixelplein_world::{HALF_STEP_PIXELS, Item, TILE_HEIGHT, TILE_WIDTH, TilePos, footprint};
 
 use crate::blok::{self, Blok, blok};
@@ -20,6 +20,7 @@ use crate::iso::{layer, tile_depth, tile_translation};
 use crate::palette;
 use crate::room::{self, CurrentRoom, RoomSpul};
 use crate::shape::ShapeBuilder;
+use crate::spul_ds;
 
 const HALF_W: f32 = (TILE_WIDTH / 2) as f32;
 const HALF_H: f32 = (TILE_HEIGHT / 2) as f32;
@@ -101,6 +102,99 @@ fn pips(number: u8) -> &'static [(f32, f32)] {
         6 => &[A, D, (-1.0, 0.0), (1.0, 0.0), E, B],
         _ => &[],
     }
+}
+
+/// Colours of the generated design system that show whether an item is
+/// on: the glow of a lamp, the lights of a jukebox, the screen of an
+/// arcade cabinet, the oven window. The tables draw everything on; off
+/// swaps these.
+fn ds_off_colour(key: &str, rgb: u32) -> u32 {
+    const OFF_LIGHT: u32 = 0xC9C3B8;
+    const DARK: u32 = 0x4A4560;
+    match (key, rgb) {
+        ("lantaarn", 0xFFE9A8) | ("bijzettafel", 0xFFF4D0) => OFF_LIGHT,
+        ("jukebox", 0xFF6A8A | 0xFFD84A | 0x8ADCF0 | 0x4AC07A) => DARK,
+        ("koffiemachine", 0xFFD84A | 0x4AC07A) => DARK,
+        ("arcadekast", 0x3A8AE0) | ("platenspeler" | "fornuis", 0xF0A030) => DARK,
+        _ => rgb,
+    }
+}
+
+/// Whether a block of the design system only shows while the item is on:
+/// the jet of the fountain.
+fn ds_only_when_on(key: &str, (_, _, _, _, h0, _, _): spul_ds::DsPiece) -> bool {
+    key == "fontein" && h0 >= 34.0
+}
+
+/// Steam: three small puffs rising from `(u, v)` at height `h`.
+fn steam(u: f32, v: f32, h: f32) -> Vec<Piece> {
+    const STEAM: Color = Color::srgb(0.965, 0.949, 0.918);
+    [(0.0, 0.0, 0.0), (0.06, 0.03, 6.0), (-0.02, 0.06, 12.0)]
+        .into_iter()
+        .map(|(du, dv, dh)| {
+            let (u, v) = (u + du, v + dv);
+            b((u, u + 0.08), (v, v + 0.08), (h + dh, h + dh + 4.0), STEAM)
+        })
+        .collect()
+}
+
+/// What an item that is on adds on top of its drawing: notes above music,
+/// steam above coffee and a pan, water running down the shower door.
+fn on_extras(key: &str, state: u8) -> Option<Vec<Piece>> {
+    if state == 0 {
+        return None;
+    }
+    let note = |u: f32, h: f32| {
+        [
+            b((u, u + 0.1), (0.5, 0.6), (h, h + 3.0), palette::ACCENT),
+            b(
+                (u + 0.07, u + 0.1),
+                (0.5, 0.53),
+                (h + 3.0, h + 10.0),
+                palette::ACCENT,
+            ),
+        ]
+    };
+    match key {
+        "jukebox" | "platenspeler" => {
+            let top = if key == "jukebox" { 64.0 } else { 32.0 };
+            let mut p = note(0.22, top + 4.0).to_vec();
+            p.extend(note(0.6, top + 9.0));
+            Some(p)
+        }
+        "koffiemachine" => Some(steam(0.45, 0.4, 55.0)),
+        "fornuis" => Some(steam(0.28, 0.28, 37.0)),
+        "douche" => {
+            const WATER: Color = Color::srgb(0.416, 0.784, 0.910);
+            Some(
+                [(0.3, 54.0), (0.5, 46.0), (0.7, 50.0)]
+                    .into_iter()
+                    .map(|(u, h)| b((u, u + 0.04), (0.95, 0.96), (h - 30.0, h), WATER))
+                    .collect(),
+            )
+        }
+        _ => None,
+    }
+}
+
+/// A box from the generated tables of the design system, for an item of
+/// kind `key` showing `state`.
+fn ds_piece(key: &str, state: u8, (u0, u1, v0, v1, h0, h1, rgb): spul_ds::DsPiece) -> Piece {
+    let toggles = catalogue()
+        .get(key)
+        .is_some_and(|def| def.interaction == Interaction::Toggle);
+    let rgb = if toggles && state == 0 {
+        ds_off_colour(key, rgb)
+    } else {
+        rgb
+    };
+    let channel = |shift: u32| ((rgb >> shift) & 0xFF) as u8;
+    b(
+        (u0, u1),
+        (v0, v1),
+        (h0, h1),
+        Color::srgb_u8(channel(16), channel(8), channel(0)),
+    )
 }
 
 /// The pieces of an item showing `state`, facing `+v` (rotation 0).
@@ -272,9 +366,27 @@ fn pieces(key: &str, state: u8) -> Groups {
             b((0.2, 0.75), (0.53, 0.54), (58.0, 61.0), FABRIC),
             b((0.2, 0.5), (0.53, 0.54), (51.0, 54.0), LEAF),
         ]],
+        // The rest of the design system, generated from its scripts.
         // Anything new in the catalogue without a drawing: no pieces, and
         // `item_shape` draws a plain box.
-        _ => Vec::new(),
+        _ => {
+            let mut groups: Groups = spul_ds::pieces(key)
+                .map(|groups| {
+                    groups
+                        .iter()
+                        .map(|group| {
+                            group
+                                .iter()
+                                .filter(|&&p| state != 0 || !ds_only_when_on(key, p))
+                                .map(|&p| ds_piece(key, state, p))
+                                .collect()
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            groups.extend(on_extras(key, state));
+            groups
+        }
     }
 }
 
@@ -595,6 +707,29 @@ mod tests {
         for n in 1..=6 {
             assert_eq!(pips(n).len(), usize::from(n));
         }
+    }
+
+    #[test]
+    fn switchable_design_spul_looks_different_when_on() {
+        let colours = |key, state| {
+            pieces(key, state)
+                .into_iter()
+                .flatten()
+                .map(|p| format!("{:?}", p.color))
+                .collect::<Vec<_>>()
+        };
+        for def in catalogue().iter() {
+            if def.interaction == Interaction::Toggle {
+                assert_ne!(
+                    colours(&def.key, 0),
+                    colours(&def.key, 1),
+                    "{} looks the same on and off",
+                    def.key
+                );
+            }
+        }
+        // Spul that does not switch ignores the state.
+        assert_eq!(colours("piano", 0), colours("piano", 1));
     }
 
     #[test]

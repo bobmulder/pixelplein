@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::buren::{Buur, BuurRequest, PrivateMessage};
 use crate::ids::{AvatarId, ItemId, RoomId, UserId};
+use crate::kaartje::Kaartje;
 use crate::kleurvlak::{ColouredTile, KleurvlakState};
 use crate::markt::RugzakItem;
 use crate::moderatie::{ModAction, Report, ReportReason};
@@ -25,12 +26,11 @@ pub enum ClientMsg {
     Hello {
         /// The [`PROTOCOL_VERSION`](crate::PROTOCOL_VERSION) the client speaks.
         version: u32,
-        /// Session token of a logged-in player (from milestone M8).
+        /// Session token of the player's account. Without one the server
+        /// answers [`ErrorCode::NotLoggedIn`](crate::ErrorCode::NotLoggedIn):
+        /// only players with an account come in.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         token: Option<String>,
-        /// Name to play under as a guest, when there is no token.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        guest_name: Option<String>,
     },
     /// Enter a Plek, leaving the current one if any.
     JoinRoom {
@@ -58,6 +58,10 @@ pub enum ClientMsg {
     RotateItem { id: ItemId },
     /// Pick a placed item up, back into the rugzak.
     PickupItem { id: ItemId },
+    /// Pick up all spul in the Plek at once, back into the rugzakken of
+    /// their owners. Only the owner of the Plek, or anyone where everyone
+    /// builds.
+    PickupAll,
     /// Use an item: switch a lamp, roll a dice, take a teleport plate
     /// (walking onto it first). See [`Interaction`](crate::Interaction).
     UseItem { id: ItemId },
@@ -85,6 +89,13 @@ pub enum ClientMsg {
     CreateRoom { name: String, layout: String },
     /// Change the settings of the Plek you are in and own.
     UpdateRoom { settings: RoomSettings },
+    /// Give the Plek you are in and own a floor plan you drew, in the text
+    /// format of `pixelplein-world` (see
+    /// [`check_drawn_layout`](crate::rooms::check_drawn_layout)). Spul
+    /// that no longer fits goes back into its owner's rugzak; whoever
+    /// stood on a tile that is gone goes to the door. Everyone inside gets
+    /// a new [`ServerMsg::RoomSnapshot`].
+    SaveLayout { layout: String },
     /// Let a player build in the Plek you are in and own.
     GiveRights { name: String },
     /// Take building rights away again.
@@ -112,7 +123,7 @@ pub enum ClientMsg {
     /// Send your Buur `to` a private message. It waits for them if they
     /// are offline.
     SendPrivate { to: UserId, text: String },
-    /// Ask your Buur `user`, in the same Plek, to ruil.
+    /// Ask `user`, a player with an account in the same Plek, to ruil.
     RuilAsk { user: UserId },
     /// Answer a request to ruil; yes opens the ruil for both.
     RuilAnswer { user: UserId, accept: bool },
@@ -136,13 +147,20 @@ pub enum ClientMsg {
         reason: ReportReason,
     },
     /// Beheerders only: keep an account out of all of Pixelplein for
-    /// `days` days (0 lifts the ban). A guest is sent away.
+    /// `days` days (0 lifts the ban).
     GlobalBan { user: UserId, days: u16 },
     /// Beheerders only: ask for the open reports; the server answers
     /// [`ServerMsg::Reports`].
     ListReports,
     /// Beheerders only: mark a report as handled.
     HandleReport { id: u64 },
+    /// Ask for the visitekaartje of `user`, a player with an account; the
+    /// server answers [`ServerMsg::Kaartje`].
+    Kaartje { user: UserId },
+    /// Change the short line on your own visitekaartje (needs an account).
+    /// An empty zin clears it. The server answers with your new
+    /// [`ServerMsg::Kaartje`].
+    SetZin { zin: String },
     /// Keep-alive and latency check; the server answers [`ServerMsg::Pong`].
     Ping { nonce: u32 },
 }
@@ -258,7 +276,7 @@ pub enum ServerMsg {
     /// A private message to you, or one of yours that went out. Messages
     /// that waited while you were offline come after [`ServerMsg::Buren`].
     PrivateMsg { msg: PrivateMessage },
-    /// Your Buur `user` asks to ruil.
+    /// `user`, in the same Plek, asks to ruil.
     RuilAsked { user: UserId, name: String },
     /// The ruil as it stands now; sent on every change.
     RuilState { ruil: RuilView },
@@ -282,6 +300,8 @@ pub enum ServerMsg {
     RoomBans { names: Vec<String> },
     /// The open reports, newest first; only sent to beheerders.
     Reports { reports: Vec<Report> },
+    /// The visitekaartje of a player with an account.
+    Kaartje { kaartje: Kaartje },
     /// A request was refused or failed. `message` is shown to the player.
     Error { code: ErrorCode, message: String },
     /// Answer to [`ClientMsg::Ping`] with the same nonce.

@@ -18,7 +18,10 @@ pub struct StoredRoom {
     pub owner_name: String,
     pub name: String,
     pub description: String,
+    /// The key of the floor plan it was made from.
     pub layout: String,
+    /// The floor plan the owner drew, if they did.
+    pub layout_text: Option<String>,
     pub door: DoorMode,
     pub password_hash: Option<String>,
     pub max_users: u16,
@@ -72,7 +75,7 @@ macro_rules! select_rooms {
         concat!(
             "SELECT rooms.id, rooms.owner_id, users.name, rooms.name, rooms.description, \
              rooms.layout_key, rooms.door_mode, rooms.password_hash, rooms.max_users, \
-             rooms.wall_color, rooms.floor_color \
+             rooms.wall_color, rooms.floor_color, rooms.layout_text \
              FROM rooms JOIN users ON users.id = rooms.owner_id ",
             $rest
         )
@@ -96,6 +99,7 @@ fn room_from_row(row: &sqlx::sqlite::SqliteRow) -> Result<StoredRoom, DbError> {
         max_users: u16::try_from(max_users).unwrap_or(1),
         wall: u8::try_from(wall).unwrap_or(0),
         floor: u8::try_from(floor).unwrap_or(0),
+        layout_text: row.try_get(11)?,
     })
 }
 
@@ -272,6 +276,65 @@ impl Db {
         .execute(&self.pool)
         .await?;
         Ok(())
+    }
+
+    /// Gives Plek `id` the floor plan `text` the owner drew. In the same
+    /// go, spul `removed` leaves the Plek (back into its owner's rugzak,
+    /// or gone if it has no owner) and spul in `heights` gets its new
+    /// height. Returns the spul that went back, by owner.
+    pub async fn save_room_layout(
+        &self,
+        id: RoomId,
+        text: &str,
+        removed: &[u64],
+        heights: &[(u64, i16)],
+    ) -> Result<Vec<(UserId, RugzakItem)>, DbError> {
+        let room = room_db_id(id);
+        let mut tx = self.write().await?;
+        sqlx::query("UPDATE rooms SET layout_text = ? WHERE id = ?")
+            .bind(text)
+            .bind(room)
+            .execute(&mut *tx)
+            .await?;
+        let mut back = Vec::new();
+        for &item in removed {
+            let item_id = i64::try_from(item).unwrap_or(-1);
+            let row: Option<(i64, String)> = sqlx::query_as(
+                "UPDATE items SET room_id = NULL, state = NULL, target_room = NULL \
+                 WHERE id = ? AND room_id = ? AND owner_id IS NOT NULL \
+                 RETURNING owner_id, def_key",
+            )
+            .bind(item_id)
+            .bind(room)
+            .fetch_optional(&mut *tx)
+            .await?;
+            match row {
+                Some((owner, def)) => back.push((
+                    user_id(owner),
+                    RugzakItem {
+                        id: ItemId(item),
+                        def,
+                    },
+                )),
+                None => {
+                    sqlx::query("DELETE FROM items WHERE id = ? AND room_id = ?")
+                        .bind(item_id)
+                        .bind(room)
+                        .execute(&mut *tx)
+                        .await?;
+                }
+            }
+        }
+        for &(item, z) in heights {
+            sqlx::query("UPDATE items SET z = ? WHERE id = ? AND room_id = ?")
+                .bind(i64::from(z))
+                .bind(i64::try_from(item).unwrap_or(-1))
+                .bind(room)
+                .execute(&mut *tx)
+                .await?;
+        }
+        tx.commit().await?;
+        Ok(back)
     }
 
     /// The account with this name (ignoring case), with its exact name.
@@ -470,7 +533,10 @@ mod tests {
 
     async fn db_with_owner() -> (Db, UserId) {
         let db = Db::memory().await.expect("database");
-        let session = db.register("Eigenaar", "geheimpje").await.expect("account");
+        let session = db
+            .register("Eigenaar", "eigenaar@example.nl", "geheimpje")
+            .await
+            .expect("account");
         (db, session.account.id)
     }
 
@@ -501,7 +567,10 @@ mod tests {
     #[tokio::test]
     async fn settings_rights_and_items_are_kept() {
         let (db, owner) = db_with_owner().await;
-        let friend = db.register("Vriendje", "geheimpje").await.expect("account");
+        let friend = db
+            .register("Vriendje", "vriendje@example.nl", "geheimpje")
+            .await
+            .expect("account");
         let room = db
             .create_room(owner, "Kelder", "kamertje", 25)
             .await
@@ -635,7 +704,10 @@ mod tests {
     #[tokio::test]
     async fn a_deleted_room_gives_its_spul_back() {
         let (db, owner) = db_with_owner().await;
-        let friend = db.register("Vriendje", "geheimpje").await.expect("account");
+        let friend = db
+            .register("Vriendje", "vriendje@example.nl", "geheimpje")
+            .await
+            .expect("account");
         let friend = friend.account.id;
         let room = db
             .create_room(owner, "Kelder", "kamertje", 25)

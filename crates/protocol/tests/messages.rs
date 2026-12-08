@@ -30,19 +30,10 @@ fn avatar(id: u32, name: &str) -> AvatarState {
 fn client_samples() -> Vec<(&'static str, ClientMsg)> {
     vec![
         (
-            "hello_guest",
-            ClientMsg::Hello {
-                version: PROTOCOL_VERSION,
-                token: None,
-                guest_name: Some("Tegelfan".into()),
-            },
-        ),
-        (
             "hello_token",
             ClientMsg::Hello {
                 version: PROTOCOL_VERSION,
                 token: Some("abc123".into()),
-                guest_name: None,
             },
         ),
         (
@@ -114,6 +105,7 @@ fn client_samples() -> Vec<(&'static str, ClientMsg)> {
         ),
         ("rotate_item", ClientMsg::RotateItem { id: ItemId(12) }),
         ("pickup_item", ClientMsg::PickupItem { id: ItemId(12) }),
+        ("pickup_all", ClientMsg::PickupAll),
         ("use_item", ClientMsg::UseItem { id: ItemId(12) }),
         (
             "place_owned",
@@ -171,6 +163,12 @@ fn client_samples() -> Vec<(&'static str, ClientMsg)> {
                     wall: 3,
                     floor: 1,
                 },
+            },
+        ),
+        (
+            "save_layout",
+            ClientMsg::SaveLayout {
+                layout: "xxxx\nd000\nx011\n".into(),
             },
         ),
         (
@@ -284,6 +282,13 @@ fn client_samples() -> Vec<(&'static str, ClientMsg)> {
         ),
         ("list_reports", ClientMsg::ListReports),
         ("handle_report", ClientMsg::HandleReport { id: 3 }),
+        ("kaartje", ClientMsg::Kaartje { user: UserId(12) }),
+        (
+            "set_zin",
+            ClientMsg::SetZin {
+                zin: "Altijd in voor Kleurvlak".into(),
+            },
+        ),
     ]
 }
 
@@ -298,7 +303,6 @@ fn server_samples() -> Vec<(&'static str, ServerMsg)> {
                 user: UserInfo {
                     id: UserId(1001),
                     name: "Tegelfan".into(),
-                    guest: true,
                 },
                 protocol: PROTOCOL_VERSION,
                 admin: false,
@@ -310,7 +314,6 @@ fn server_samples() -> Vec<(&'static str, ServerMsg)> {
                 user: UserInfo {
                     id: UserId(1),
                     name: "Beheer".into(),
-                    guest: false,
                 },
                 protocol: PROTOCOL_VERSION,
                 admin: true,
@@ -767,6 +770,18 @@ fn server_samples() -> Vec<(&'static str, ServerMsg)> {
             },
         ),
         (
+            "kaartje",
+            ServerMsg::Kaartje {
+                kaartje: Kaartje {
+                    user: UserId(12),
+                    name: "Mira".into(),
+                    zin: "Altijd in voor Kleurvlak".into(),
+                    since: 1_700_000_000,
+                    plekken: 2,
+                },
+            },
+        ),
+        (
             "ruil_done",
             ServerMsg::RuilDone {
                 gave: vec![ItemId(40)],
@@ -794,6 +809,7 @@ fn client_kind(msg: &ClientMsg) -> &'static str {
         ClientMsg::MoveItem { .. } => "move_item",
         ClientMsg::RotateItem { .. } => "rotate_item",
         ClientMsg::PickupItem { .. } => "pickup_item",
+        ClientMsg::PickupAll => "pickup_all",
         ClientMsg::UseItem { .. } => "use_item",
         ClientMsg::SetItemTarget { .. } => "set_item_target",
         ClientMsg::PlaceOwned { .. } => "place_owned",
@@ -802,6 +818,7 @@ fn client_kind(msg: &ClientMsg) -> &'static str {
         ClientMsg::ListRooms { .. } => "list_rooms",
         ClientMsg::CreateRoom { .. } => "create_room",
         ClientMsg::UpdateRoom { .. } => "update_room",
+        ClientMsg::SaveLayout { .. } => "save_layout",
         ClientMsg::GiveRights { .. } => "give_rights",
         ClientMsg::TakeRights { .. } => "take_rights",
         ClientMsg::DeleteRoom { .. } => "delete_room",
@@ -824,6 +841,8 @@ fn client_kind(msg: &ClientMsg) -> &'static str {
         ClientMsg::GlobalBan { .. } => "global_ban",
         ClientMsg::ListReports => "list_reports",
         ClientMsg::HandleReport { .. } => "handle_report",
+        ClientMsg::Kaartje { .. } => "kaartje",
+        ClientMsg::SetZin { .. } => "set_zin",
         ClientMsg::Ping { .. } => "ping",
     }
 }
@@ -839,6 +858,7 @@ const CLIENT_KINDS: &[&str] = &[
     "move_item",
     "rotate_item",
     "pickup_item",
+    "pickup_all",
     "use_item",
     "set_item_target",
     "place_owned",
@@ -847,6 +867,7 @@ const CLIENT_KINDS: &[&str] = &[
     "list_rooms",
     "create_room",
     "update_room",
+    "save_layout",
     "give_rights",
     "take_rights",
     "delete_room",
@@ -869,6 +890,8 @@ const CLIENT_KINDS: &[&str] = &[
     "global_ban",
     "list_reports",
     "handle_report",
+    "kaartje",
+    "set_zin",
     "ping",
 ];
 
@@ -913,6 +936,7 @@ fn server_kind(msg: &ServerMsg) -> &'static str {
         ServerMsg::Notice { .. } => "notice",
         ServerMsg::RoomBans { .. } => "room_bans",
         ServerMsg::Reports { .. } => "reports",
+        ServerMsg::Kaartje { .. } => "kaartje",
         ServerMsg::Error { .. } => "error",
         ServerMsg::Pong { .. } => "pong",
     }
@@ -957,6 +981,7 @@ const SERVER_KINDS: &[&str] = &[
     "notice",
     "room_bans",
     "reports",
+    "kaartje",
     "error",
     "pong",
 ];
@@ -1037,7 +1062,6 @@ fn optional_fields_may_be_left_out() {
         ClientMsg::Hello {
             version: 1,
             token: None,
-            guest_name: None
         }
     );
     let msg: ServerMsg = decode(

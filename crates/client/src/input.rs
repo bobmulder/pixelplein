@@ -1,4 +1,5 @@
 //! Pointer input: which tile is under the cursor, and clicks on tiles.
+//! On a touch screen a finger is the cursor (see [`crate::touch`]).
 //!
 //! A press and release of the left button that stays within
 //! [`CLICK_SLOP`] pixels is a click; a longer drag pans the camera instead
@@ -9,14 +10,19 @@
 //! spul there (design M13): switch a lamp, roll a dice, go through a
 //! teleport. A click on spul you cannot walk onto but can use does not
 //! walk.
+//!
+//! Online, a click on an avatar opens its visitekaartje
+//! ([`crate::kaartje`]) instead of walking: see [`AvatarClicked`].
 
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use pixelplein_world::TilePos;
 
+use crate::avatar::{AvatarView, HEAD_TOP};
 use crate::camera::WorldCamera;
 use crate::iso::world_to_screen;
 use crate::room::{self, BuildRequest, CurrentRoom, RoomSpul};
+use crate::touch::{TouchPointer, pointer};
 use crate::ui_hit::PointerOnUi;
 
 /// How far, in logical pixels, the pointer may move between press and
@@ -35,6 +41,38 @@ pub struct TileClicked(pub TilePos);
 /// ([`crate::build::Building::open`]): not to walk there.
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BuildClicked(pub TilePos);
+
+/// The player clicked on an avatar, while [`AvatarsClickable`] is there.
+/// `cursor` is where, in logical pixels from the top left of the window.
+#[derive(Message, Clone, Copy, Debug, PartialEq)]
+pub struct AvatarClicked {
+    pub id: u32,
+    pub cursor: Vec2,
+}
+
+/// While this resource exists, a click on an avatar sends
+/// [`AvatarClicked`] and does not walk. Offline there is nothing to show,
+/// so the click walks as before.
+#[derive(Resource, Default)]
+pub struct AvatarsClickable;
+
+/// Half the width of the area around an avatar that takes a click.
+pub const AVATAR_HALF_WIDTH: f32 = 13.0;
+
+/// The avatar drawn at `world` (a Bevy world point), from avatars at
+/// their feet's translations. Where two overlap, the one in front (the
+/// highest `z`) wins.
+pub fn avatar_at(world: Vec2, avatars: impl IntoIterator<Item = (u32, Vec3)>) -> Option<u32> {
+    avatars
+        .into_iter()
+        .filter(|(_, at)| {
+            (world.x - at.x).abs() <= AVATAR_HALF_WIDTH
+                && world.y >= at.y - 4.0
+                && world.y <= at.y + HEAD_TOP
+        })
+        .max_by(|a, b| a.1.z.total_cmp(&b.1.z))
+        .map(|(id, _)| id)
+}
 
 /// Where the left button went down, while it is held.
 #[derive(Resource, Default)]
@@ -91,6 +129,7 @@ impl Plugin for InputPlugin {
             .init_resource::<LastClick>()
             .add_message::<TileClicked>()
             .add_message::<BuildClicked>()
+            .add_message::<AvatarClicked>()
             .add_systems(
                 PreUpdate,
                 (hover_tile, click_tile)
@@ -111,9 +150,13 @@ pub fn cursor_to_world(cursor: Vec2, window_size: Vec2, camera: Vec2, scale: f32
     camera + from_centre * scale
 }
 
-/// The cursor in world space, if it is over the window.
-fn cursor_world(window: &Window, camera: (&GlobalTransform, &Projection)) -> Option<Vec2> {
-    let cursor = window.cursor_position()?;
+/// The pointer (cursor or finger) in world space, if it is over the window.
+fn cursor_world(
+    window: &Window,
+    touch: Option<&TouchPointer>,
+    camera: (&GlobalTransform, &Projection),
+) -> Option<Vec2> {
+    let cursor = pointer(window, touch)?;
     let (transform, projection) = camera;
     let scale = match projection {
         Projection::Orthographic(ortho) => ortho.scale,
@@ -130,6 +173,7 @@ fn cursor_world(window: &Window, camera: (&GlobalTransform, &Projection)) -> Opt
 fn hover_tile(
     windows: Query<&Window, With<PrimaryWindow>>,
     cameras: Query<(&GlobalTransform, &Projection), WorldCamera>,
+    touch: Option<Res<TouchPointer>>,
     current: Res<CurrentRoom>,
     mut hovered: ResMut<HoveredTile>,
 ) {
@@ -137,16 +181,29 @@ fn hover_tile(
         .single()
         .ok()
         .zip(cameras.single().ok())
-        .and_then(|(window, camera)| cursor_world(window, camera))
+        .and_then(|(window, camera)| cursor_world(window, touch.as_deref(), camera))
         .and_then(|world| current.layout.as_ref()?.pick(world_to_screen(world)));
     hovered.set_if_neq(HoveredTile(tile));
 }
+
+/// The avatars on screen and where their feet are.
+type AvatarSpots<'w, 's> = Query<'w, 's, (&'static AvatarView, &'static Transform)>;
+
+/// What [`click_tile`] needs to find a clicked avatar.
+type AvatarClicking<'w, 's> = (
+    Query<'w, 's, (&'static GlobalTransform, &'static Projection), WorldCamera>,
+    Option<Res<'w, AvatarsClickable>>,
+    AvatarSpots<'w, 's>,
+    MessageWriter<'w, AvatarClicked>,
+);
 
 #[allow(clippy::too_many_arguments)]
 fn click_tile(
     ui: Option<Res<PointerOnUi>>,
     buttons: Res<ButtonInput<MouseButton>>,
     windows: Query<&Window, With<PrimaryWindow>>,
+    (cameras, clickable, avatars, mut avatar_clicks): AvatarClicking,
+    touch: Option<Res<TouchPointer>>,
     hovered: Res<HoveredTile>,
     mut press: ResMut<PressStart>,
     building: Option<Res<crate::build::Building>>,
@@ -157,7 +214,10 @@ fn click_tile(
     mut build_clicks: MessageWriter<BuildClicked>,
     mut uses: MessageWriter<BuildRequest>,
 ) {
-    let cursor = windows.single().ok().and_then(Window::cursor_position);
+    let cursor = windows
+        .single()
+        .ok()
+        .and_then(|w| pointer(w, touch.as_deref()));
     if buttons.just_pressed(MouseButton::Left) {
         press.0 = cursor;
     }
@@ -169,11 +229,31 @@ fn click_tile(
         };
         // A click on a button or panel is not meant for the floor.
         let on_ui = ui.is_some_and(|ui| ui.any);
+        let building = building.is_some_and(|b| b.open);
+        // A click on an avatar shows who that is, and does not walk.
+        if is_click
+            && !on_ui
+            && !building
+            && clickable.is_some()
+            && let Some(cursor) = cursor
+            && let Some(world) = windows
+                .single()
+                .ok()
+                .zip(cameras.single().ok())
+                .and_then(|(window, camera)| cursor_world(window, touch.as_deref(), camera))
+            && let Some(id) = avatar_at(
+                world,
+                avatars.iter().map(|(view, at)| (view.id, at.translation)),
+            )
+        {
+            avatar_clicks.write(AvatarClicked { id, cursor });
+            return;
+        }
         if is_click
             && !on_ui
             && let Some(tile) = hovered.0
         {
-            if building.is_some_and(|b| b.open) {
+            if building {
                 build_clicks.write(BuildClicked(tile));
             } else {
                 let now = time.map_or(0.0, |t| t.elapsed_secs_f64());
@@ -251,6 +331,24 @@ mod tests {
             floor_click(&mut last, &spul, chair, 8.1),
             Some(FloorAction::Walk)
         );
+    }
+
+    #[test]
+    fn a_click_finds_the_avatar_in_front() {
+        let avatars = [
+            (1, Vec3::new(0.0, 0.0, 3.0)),
+            (2, Vec3::new(8.0, -6.0, 5.0)),
+        ];
+        // On the head of the first only.
+        assert_eq!(
+            avatar_at(Vec2::new(-10.0, HEAD_TOP - 1.0), avatars),
+            Some(1)
+        );
+        // Where both stand, the one in front.
+        assert_eq!(avatar_at(Vec2::new(4.0, 10.0), avatars), Some(2));
+        // Beside them, or above the heads: nobody.
+        assert_eq!(avatar_at(Vec2::new(40.0, 10.0), avatars), None);
+        assert_eq!(avatar_at(Vec2::new(0.0, HEAD_TOP + 2.0), avatars), None);
     }
 
     #[test]

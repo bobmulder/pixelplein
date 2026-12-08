@@ -6,8 +6,8 @@ use std::net::SocketAddr;
 use std::time::Duration;
 
 use pixelplein_bot::{Bot, BotError, post_json};
-use pixelplein_protocol::auth::{Credentials, LOGIN_PATH, LoggedIn, REGISTER_PATH};
-use pixelplein_protocol::markt::{DAY_BONUS, START_KNOPEN};
+use pixelplein_protocol::auth::{LOGIN_PATH, LoggedIn, REGISTER_PATH, Registration};
+use pixelplein_protocol::markt::{DAY_BONUS, PAY, START_KNOPEN};
 use pixelplein_protocol::{
     ClientMsg, ErrorCode, ItemId, ItemState, PROEFPLEK_ID, RoomSummary, RugzakItem, ServerMsg,
     TilePos,
@@ -20,7 +20,12 @@ type TestResult = Result<(), BotError>;
 const WAIT: Duration = Duration::from_secs(5);
 
 async fn server() -> String {
+    server_paying_every(Duration::from_secs(600)).await
+}
+
+async fn server_paying_every(pay_interval: Duration) -> String {
     let config = ServerConfig {
+        pay_interval,
         timing: RoomTiming {
             tick: Duration::from_millis(50),
             idle_timeout: Duration::from_millis(300),
@@ -41,9 +46,11 @@ async fn player(
     name: &str,
     path: &str,
 ) -> Result<(Bot, (u32, u32), Vec<RugzakItem>), BotError> {
-    let creds = Credentials {
+    let creds = Registration {
         name: name.to_owned(),
+        email: format!("{}@example.nl", name).to_lowercase(),
         password: "geheimpje".to_owned(),
+        age_confirmed: true,
     };
     let (status, body) = post_json(addr, path, &creds).await?;
     assert_eq!(status, 200, "{body}");
@@ -130,6 +137,27 @@ async fn the_daily_bonus_comes_once_a_day() -> TestResult {
 }
 
 #[tokio::test]
+async fn time_in_a_plek_earns_knopen() -> TestResult {
+    let addr = server_paying_every(Duration::from_millis(300)).await;
+    let (mut bot, (start, _), _) = player(&addr, "Blijver", REGISTER_PATH).await?;
+    bot.send(&ClientMsg::JoinRoom {
+        room_id: PROEFPLEK_ID,
+        password: None,
+    })
+    .await?;
+    assert_eq!(wallet(&mut bot).await?, (start + PAY, 0));
+    let notice = bot
+        .expect(WAIT, |msg| match msg {
+            ServerMsg::Notice { text } => Some(text.clone()),
+            _ => None,
+        })
+        .await?;
+    assert!(notice.contains("Knopen erbij"), "{notice}");
+    assert_eq!(wallet(&mut bot).await?, (start + 2 * PAY, 0));
+    Ok(())
+}
+
+#[tokio::test]
 async fn a_double_click_buys_once() -> TestResult {
     let addr = server().await;
     let (mut bot, (start, _), _) = player(&addr, "Dubbel", REGISTER_PATH).await?;
@@ -152,12 +180,8 @@ async fn a_double_click_buys_once() -> TestResult {
 }
 
 #[tokio::test]
-async fn guests_and_odd_purchases_are_refused_and_knopen_never_go_below_zero() -> TestResult {
+async fn odd_purchases_are_refused_and_knopen_never_go_below_zero() -> TestResult {
     let addr = server().await;
-    let mut guest = Bot::login(&format!("ws://{addr}/ws"), "Gastje").await?;
-    buy(&mut guest, "stoel", 1).await?;
-    guest.expect_error(ErrorCode::NotLoggedIn).await?;
-    assert!(rugzak(&mut guest).await?.is_empty());
 
     let (mut bot, (start, _), _) = player(&addr, "Zuinig", REGISTER_PATH).await?;
     buy(&mut bot, "kasteel", 1).await?;

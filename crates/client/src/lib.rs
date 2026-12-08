@@ -12,7 +12,10 @@
 //! | [`avatar::AvatarPlugin`] | Avatars with name labels, gliding from tile to tile. |
 //! | [`camera::CameraPlugin`] | Drag to pan, scroll to zoom. |
 //! | [`input::InputPlugin`] | Cursor to tile, clicks on tiles. |
+//! | [`touch::TouchPlugin`] | Tap, drag and pinch on a touch screen. |
+//! | [`toetsenbord::ToetsenbordPlugin`] | The on-screen keyboard of a phone (browser only). |
 //! | [`chat::ChatPlugin`] | Chat bar and balloons. |
+//! | [`mobiel::MobielPlugin`] | The layout on a phone: nothing on top of each other. |
 //! | [`hud::HudPlugin`] | Status line: connection, plek, who is there. |
 //! | [`editor::EditorPlugin`] | The look editor and gesture buttons. |
 //! | [`spul::SpulPlugin`] | Spul, drawn from boxes and blobs in code. |
@@ -20,10 +23,12 @@
 //! | [`geluid::GeluidPlugin`] | Sound effects made in code, and the button to turn them off. |
 //! | [`account::AccountPlugin`] | Log in or make an account (online only). |
 //! | [`plekken::PlekkenPlugin`] | The Plattegrond and the settings of your own plek (online only). |
+//! | [`tekenen::TekenenPlugin`] | Draw the floor plan of your own plek (online only). |
 //! | [`markt::MarktPlugin`] | The Markt: buy spul with Knopen (online only). |
 //! | [`buren::BurenPlugin`] | Buren, following them and private messages (online only). |
 //! | [`ruil::RuilPlugin`] | Ruilen spul with a Buur in the same plek (online only). |
 //! | [`kleurvlak::KleurvlakPlugin`] | The minigame Kleurvlak: coloured tiles and scoreboard (online only). |
+//! | [`kaartje::KaartjePlugin`] | Click an avatar: its visitekaartje with what you can do (online only). |
 //! | [`moderatie::ModeratiePlugin`] | People in the plek: report, mute, send away, ban; reports for beheerders (online only). |
 //! | [`net::NetPlugin`] | The connection to the server, with reconnecting. |
 //! | [`offline::OfflinePlugin`] | The local room: route on click, tick every 500 ms. |
@@ -41,10 +46,13 @@ pub mod editor;
 pub mod figuur;
 pub mod geluid;
 pub mod hud;
+pub mod icoon;
 pub mod input;
 pub mod iso;
+pub mod kaartje;
 pub mod kleurvlak;
 pub mod markt;
+pub mod mobiel;
 pub mod moderatie;
 pub mod net;
 pub mod offline;
@@ -55,10 +63,14 @@ pub mod room;
 pub mod ruil;
 pub mod shape;
 pub mod spul;
+pub mod spul_ds;
 pub mod storage;
+pub mod tekenen;
+pub mod toetsenbord;
+pub mod touch;
 pub mod ui_hit;
 
-use net::{NetConfig, clean_name};
+use net::NetConfig;
 use pixelplein_protocol::Appearance;
 
 pub use palette::BACKGROUND;
@@ -77,47 +89,40 @@ pub enum Mode {
 }
 
 impl Mode {
-    /// From command-line arguments: `--offline`, `--server <ws-url>`,
-    /// `--naam <naam>`.
+    /// From command-line arguments: `--offline`, `--server <ws-url>`.
     pub fn from_args(args: impl IntoIterator<Item = String>) -> Self {
         let mut args = args.into_iter();
         let mut url = DEFAULT_SERVER.to_owned();
-        let mut name = None;
         while let Some(arg) = args.next() {
             match arg.as_str() {
                 "--offline" => return Self::Offline,
                 "--server" => url = args.next().unwrap_or(url),
-                "--naam" | "--name" => name = args.next(),
                 other => warn!("onbekende optie {other}"),
             }
         }
-        Self::online(url, name.as_deref())
+        Self::online(url)
     }
 
     /// From the query string of a page address, such as
-    /// `?naam=Mira&server=ws://example.org/ws` or `?offline`.
-    /// `default_url` is used when there is no `server`.
+    /// `?server=ws://example.org/ws` or `?offline`. `default_url` is used
+    /// when there is no `server`.
     pub fn from_query(query: &str, default_url: &str) -> Self {
         let mut url = default_url.to_owned();
-        let mut name = None;
         for pair in query.trim_start_matches('?').split('&') {
             let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
             match key {
                 "offline" => return Self::Offline,
                 "server" => url = value.to_owned(),
-                "naam" | "name" => name = Some(value.to_owned()),
                 _ => {}
             }
         }
-        Self::online(url, name.as_deref())
+        Self::online(url)
     }
 
-    fn online(url: String, name: Option<&str>) -> Self {
-        let fallback = random_guest_name();
-        let guest_name = name.map_or_else(|| fallback.clone(), |n| clean_name(n, &fallback));
+    /// Online at `url`, logged in if the browser kept a session token.
+    fn online(url: String) -> Self {
         Self::Online(NetConfig {
             url,
-            guest_name,
             token: storage::load_token(),
         })
     }
@@ -135,11 +140,6 @@ impl Mode {
         let default_url = format!("{scheme}://{host}/ws");
         Self::from_query(&location.search().unwrap_or_default(), &default_url)
     }
-}
-
-/// A guest name such as `Gast4821`.
-pub fn random_guest_name() -> String {
-    format!("Gast{:04}", random_below(10_000))
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -169,12 +169,15 @@ impl Plugin for PixelpleinPlugin {
             .insert_resource(room::MyLook(look))
             .add_plugins((
                 input::InputPlugin,
+                touch::TouchPlugin,
+                toetsenbord::ToetsenbordPlugin,
                 camera::CameraPlugin,
                 render::IsoRenderPlugin,
                 avatar::AvatarPlugin,
                 chat::ChatPlugin,
                 chat::ChatBarPlugin,
                 hud::HudPlugin,
+                mobiel::MobielPlugin,
                 editor::EditorPlugin,
                 spul::SpulPlugin,
                 build::BuildPlugin,
@@ -189,11 +192,13 @@ impl Plugin for PixelpleinPlugin {
                     net::NetPlugin,
                     account::AccountPlugin,
                     plekken::PlekkenPlugin,
+                    tekenen::TekenenPlugin,
                     markt::MarktPlugin,
                     buren::BurenPlugin,
                     ruil::RuilPlugin,
                     kleurvlak::KleurvlakPlugin,
                     moderatie::ModeratiePlugin,
+                    kaartje::KaartjePlugin,
                 ));
             }
         }
@@ -215,17 +220,40 @@ pub fn app(mode: Mode) -> App {
         ..default()
     }))
     .add_plugins(PixelpleinPlugin { mode });
+    #[cfg(target_arch = "wasm32")]
+    app.add_systems(Last, tell_page_ready);
     app
+}
+
+/// Frames the game draws before the page hears that it is ready: by then
+/// the first frame is on the canvas, so the loading screen can go.
+#[cfg(target_arch = "wasm32")]
+const READY_AFTER_FRAMES: u32 = 2;
+
+/// Name of the event that tells `web/index.html` the game is running.
+#[cfg(target_arch = "wasm32")]
+const READY_EVENT: &str = "pixelplein-klaar";
+
+/// Sends [`READY_EVENT`] to the page once, after [`READY_AFTER_FRAMES`]
+/// frames, so it takes its loading screen away.
+#[cfg(target_arch = "wasm32")]
+fn tell_page_ready(mut frames: Local<u32>) {
+    *frames = frames.saturating_add(1);
+    if *frames != READY_AFTER_FRAMES {
+        return;
+    }
+    if let (Some(window), Ok(event)) = (web_sys::window(), web_sys::Event::new(READY_EVENT)) {
+        let _ = window.dispatch_event(&event);
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn online(url: &str, name: &str) -> Mode {
+    fn online(url: &str) -> Mode {
         Mode::Online(NetConfig {
             url: url.to_owned(),
-            guest_name: name.to_owned(),
             token: None,
         })
     }
@@ -235,26 +263,21 @@ mod tests {
         let args = |a: &[&str]| a.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
         assert_eq!(Mode::from_args(args(&["--offline"])), Mode::Offline);
         assert_eq!(
-            Mode::from_args(args(&["--server", "ws://example.org/ws", "--naam", "Mira"])),
-            online("ws://example.org/ws", "Mira")
+            Mode::from_args(args(&["--server", "ws://example.org/ws"])),
+            online("ws://example.org/ws")
         );
-        match Mode::from_args(args(&[])) {
-            Mode::Online(config) => {
-                assert_eq!(config.url, DEFAULT_SERVER);
-                assert!(config.guest_name.starts_with("Gast"));
-            }
-            Mode::Offline => panic!("online is the default"),
-        }
+        assert_eq!(Mode::from_args(args(&[])), online(DEFAULT_SERVER));
     }
 
     #[test]
     fn mode_from_query() {
         let page = "ws://localhost:8080/ws";
         assert_eq!(Mode::from_query("?offline", page), Mode::Offline);
-        assert_eq!(Mode::from_query("?naam=Mira", page), online(page, "Mira"));
+        // An old link with a name still works; there are no guest names.
+        assert_eq!(Mode::from_query("?naam=Mira", page), online(page));
         assert_eq!(
-            Mode::from_query("?server=ws://x/ws&naam=Jan%20", page),
-            online("ws://x/ws", "Jan20")
+            Mode::from_query("?server=ws://x/ws&naam=Jan", page),
+            online("ws://x/ws")
         );
     }
 }

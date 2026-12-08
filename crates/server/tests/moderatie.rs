@@ -6,7 +6,7 @@ use std::net::SocketAddr;
 use std::time::Duration;
 
 use pixelplein_bot::{Bot, BotError, post_json};
-use pixelplein_protocol::auth::{Credentials, LOGIN_PATH, LoggedIn, REGISTER_PATH};
+use pixelplein_protocol::auth::{LOGIN_PATH, LoggedIn, REGISTER_PATH, Registration};
 use pixelplein_protocol::{
     AvatarId, ChatMode, ClientMsg, ErrorCode, ModAction, PLEIN_ID, PROEFPLEK_ID, Report,
     ReportReason, RoomId, ServerMsg, UserId,
@@ -47,10 +47,12 @@ fn ws(addr: &str) -> String {
     format!("ws://{addr}/ws")
 }
 
-fn creds(name: &str) -> Credentials {
-    Credentials {
+fn creds(name: &str) -> Registration {
+    Registration {
         name: name.to_owned(),
+        email: format!("{}@example.nl", name).to_lowercase(),
         password: "geheimpje".to_owned(),
+        age_confirmed: true,
     }
 }
 
@@ -176,16 +178,6 @@ async fn chat_is_filtered_with_the_configured_list() -> TestResult {
 #[tokio::test]
 async fn names_with_filtered_words_are_refused() -> TestResult {
     let (addr, _) = server().await;
-    let mut guest = Bot::connect(&ws(&addr)).await?;
-    guest
-        .send(&ClientMsg::Hello {
-            version: pixelplein_bot::protocol_version(),
-            token: None,
-            guest_name: Some("Kut_Kop".into()),
-        })
-        .await?;
-    assert_eq!(closed(&mut guest).await, Some(ErrorCode::BadName));
-
     let (status, body) = post_json(&addr, REGISTER_PATH, &creds("DeKankerKoning")).await?;
     assert_eq!(status, 400, "{body}");
     assert!(body.contains("bad_name"), "{body}");
@@ -343,7 +335,6 @@ async fn reports_are_kept_with_the_chat_for_beheerders() -> TestResult {
         .send(&ClientMsg::Hello {
             version: pixelplein_bot::protocol_version(),
             token: Some(session.token),
-            guest_name: None,
         })
         .await?;
     let is_admin = admin
@@ -359,7 +350,7 @@ async fn reports_are_kept_with_the_chat_for_beheerders() -> TestResult {
     let first = open.last().expect("first report");
     assert_eq!(first.reporter, "Mira");
     assert_eq!(first.target, "Gast777");
-    assert!(first.target_guest);
+    assert!(!first.target_guest, "there are no guests");
     assert_eq!(first.room, "Het Plein");
     assert_eq!(first.reason, ReportReason::Bullying);
     assert_eq!(first.chat, vec!["Gast777: ga weg jij".to_owned()]);
@@ -419,12 +410,11 @@ async fn a_beheerder_bans_from_all_of_pixelplein() -> TestResult {
         .send(&ClientMsg::Hello {
             version: pixelplein_bot::protocol_version(),
             token: Some(pim_token),
-            guest_name: None,
         })
         .await?;
     again.expect_error(ErrorCode::BadToken).await?;
 
-    // A guest in the same Plek: sent away, and the name stays out.
+    // Someone in the same Plek is sent away, and cannot log in again.
     let mut gast = Bot::login(&ws(&addr), "Gast99").await?;
     gast.join(PLEIN_ID).await?;
     let gast_id = gast.user().expect("welcome").id;
@@ -436,14 +426,11 @@ async fn a_beheerder_bans_from_all_of_pixelplein() -> TestResult {
         .await?;
     notice(&mut admin).await?;
     assert_eq!(closed(&mut gast).await, Some(ErrorCode::BannedEverywhere));
-    let mut gast = Bot::connect(&ws(&addr)).await?;
-    gast.send(&ClientMsg::Hello {
-        version: pixelplein_bot::protocol_version(),
-        token: None,
-        guest_name: Some("gast99".into()),
-    })
-    .await?;
-    assert_eq!(closed(&mut gast).await, Some(ErrorCode::BannedEverywhere));
+    let refused = pixelplein_bot::account_token(&ws(&addr), "Gast99").await;
+    assert!(
+        matches!(&refused, Err(BotError::Http(why)) if why.contains("403")),
+        "{refused:?}"
+    );
 
     // Lifted: Pim can log in again.
     admin
@@ -523,30 +510,126 @@ async fn a_connection_must_say_hello_in_time() -> TestResult {
 }
 
 #[tokio::test]
-async fn guests_can_be_turned_away_and_new_accounts_are_limited() -> TestResult {
+async fn new_accounts_are_limited() -> TestResult {
     let state = AppState::new(
         ServerConfig {
-            guests: false,
             new_accounts: 2,
             ..config()
         },
         Db::memory().await.expect("database"),
     );
     let addr = start(state).await;
-    let mut guest = Bot::connect(&ws(&addr)).await?;
-    guest
-        .send(&ClientMsg::Hello {
-            version: pixelplein_bot::protocol_version(),
-            token: None,
-            guest_name: Some("Gast1".into()),
-        })
-        .await?;
-    guest.expect_error(ErrorCode::NotLoggedIn).await?;
 
     let mut first = player(&addr, "Eerste").await?;
     first.join(PLEIN_ID).await?;
     register(&addr, "Tweede").await?;
     let (status, body) = post_json(&addr, REGISTER_PATH, &creds("Derde")).await?;
     assert_eq!(status, 429, "{body}");
+    Ok(())
+}
+
+/// Waits for an automatic mute notice and returns it; refusals on the
+/// way there are what led to it.
+async fn auto_muted(bot: &mut Bot) -> Result<String, BotError> {
+    loop {
+        match bot.recv_timeout(WAIT).await? {
+            Some(ServerMsg::Notice { text }) if text.contains("automatisch gedempt") => {
+                return Ok(text);
+            }
+            Some(_) => {}
+            None => return Err(BotError::Timeout),
+        }
+    }
+}
+
+/// After an automatic mute, chat is refused.
+async fn expect_muted(bot: &mut Bot) -> TestResult {
+    say(bot, "mag ik weer?").await?;
+    let text = bot.expect_error(ErrorCode::Muted).await?;
+    assert!(text.contains("automatisch gedempt"), "{text}");
+    Ok(())
+}
+
+#[tokio::test]
+async fn swearing_again_and_again_mutes_automatically() -> TestResult {
+    let (addr, db) = server().await;
+    let mut anna = player(&addr, "Anna").await?;
+    anna.join(PLEIN_ID).await?;
+    for line in ["kut", "echt kut", "zo kut dit"] {
+        say(&mut anna, line).await?;
+    }
+    let text = auto_muted(&mut anna).await?;
+    assert!(text.contains("5 minuten"), "{text}");
+    expect_muted(&mut anna).await?;
+
+    let log = db.moderation_log(10).await.expect("log");
+    let line = log.first().expect("a line in the log");
+    assert_eq!(
+        (
+            line.action.as_str(),
+            line.reason.as_str(),
+            line.target_name.as_str()
+        ),
+        ("demp", "filter", "Anna")
+    );
+    assert_eq!(line.minutes, Some(5));
+    assert_eq!(line.by_name, "", "the server did it by itself");
+
+    // The beheerders find it with their reports, with the chat.
+    let mut admin = beheerder(&addr, &db).await?;
+    admin.send(&ClientMsg::ListReports).await?;
+    let open = reports(&mut admin).await?;
+    let report = open.first().expect("an automatic report");
+    assert_eq!(report.reporter, "Pixelplein (automatisch)");
+    assert_eq!(report.target, "Anna");
+    assert_eq!(report.reason, ReportReason::Language);
+    assert_eq!(report.chat.len(), 2, "{:?}", report.chat);
+
+    // A beheerder can lift the automatic mute, in any Plek.
+    let anna_avatar = anna.avatar().expect("avatar");
+    moderate(&mut admin, anna_avatar, ModAction::Unmute).await?;
+    notice(&mut anna).await?;
+    say(&mut anna, "sorry").await?;
+    assert_eq!(heard(&mut anna).await?, "sorry");
+    Ok(())
+}
+
+#[tokio::test]
+async fn spamming_mutes_automatically() -> TestResult {
+    let (addr, db) = server().await;
+    let mut spammer = player(&addr, "Spammer").await?;
+    spammer.join(PLEIN_ID).await?;
+    for i in 0..9 {
+        say(&mut spammer, &format!("koop nu {i}")).await?;
+    }
+    auto_muted(&mut spammer).await?;
+    expect_muted(&mut spammer).await?;
+    let log = db.moderation_log(10).await.expect("log");
+    assert_eq!(log.first().map(|l| l.reason.as_str()), Some("spam"));
+    Ok(())
+}
+
+#[tokio::test]
+async fn reports_by_three_players_mute_automatically() -> TestResult {
+    let (addr, db) = server().await;
+    let mut pestkop = player(&addr, "Pestkop").await?;
+    pestkop.join(PLEIN_ID).await?;
+    let target = pestkop.avatar().expect("avatar");
+    for name in ["Een", "Twee", "Drie"] {
+        let mut reporter = player(&addr, name).await?;
+        reporter.join(PLEIN_ID).await?;
+        reporter
+            .send(&ClientMsg::Report {
+                avatar: target,
+                reason: ReportReason::Bullying,
+            })
+            .await?;
+        notice(&mut reporter).await?;
+    }
+    let text = auto_muted(&mut pestkop).await?;
+    assert!(text.contains("gemeld"), "{text}");
+    expect_muted(&mut pestkop).await?;
+    let log = db.moderation_log(10).await.expect("log");
+    assert_eq!(log.first().map(|l| l.reason.as_str()), Some("meldingen"));
     Ok(())
 }

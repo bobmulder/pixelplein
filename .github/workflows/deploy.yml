@@ -9,9 +9,12 @@ on:
     branches: [main]
   workflow_dispatch:
 
+# Een lopende uitrol maakt zijn werk af; van wat er intussen binnenkomt
+# wacht alleen de nieuwste. Zo komt er ook bij veel merges achter elkaar
+# steeds een versie live, in plaats van dat elke run de vorige afbreekt.
 concurrency:
   group: deploy
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 permissions:
   contents: write
@@ -43,6 +46,10 @@ jobs:
         run: cargo build --release --locked -p pixelplein-server
       - name: Build browser client
         run: trunk build --release
+      - name: Compress browser client
+        run: |
+          command -v brotli || (sudo apt-get update && sudo apt-get install -y --no-install-recommends brotli)
+          scripts/comprimeer.sh dist
       - name: Package
         run: |
           mkdir -p out

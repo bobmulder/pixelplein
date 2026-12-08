@@ -15,6 +15,15 @@ pub const START_KNOPEN: u32 = 200;
 /// Knopen for the first visit of each day (UTC) with an account.
 pub const DAY_BONUS: u32 = 25;
 
+/// Knopen for every [`PAY_INTERVAL_SECS`] an account spends in a plek.
+pub const PAY: u32 = 5;
+
+/// How long an account stays in a plek for one [`PAY`]: ten minutes.
+pub const PAY_INTERVAL_SECS: u64 = 600;
+
+/// Most [`PAY`]s one account earns per day (UTC), so 30 Knopen a day.
+pub const PAYS_PER_DAY: u32 = 6;
+
 /// Most Knopen one account can hold.
 pub const MAX_KNOPEN: u32 = 1_000_000;
 
