@@ -56,7 +56,7 @@ pub mod spul;
 pub mod storage;
 pub mod ui_hit;
 
-use net::{NetConfig, clean_name};
+use net::NetConfig;
 use pixelplein_protocol::Appearance;
 
 pub use palette::BACKGROUND;
@@ -75,47 +75,40 @@ pub enum Mode {
 }
 
 impl Mode {
-    /// From command-line arguments: `--offline`, `--server <ws-url>`,
-    /// `--naam <naam>`.
+    /// From command-line arguments: `--offline`, `--server <ws-url>`.
     pub fn from_args(args: impl IntoIterator<Item = String>) -> Self {
         let mut args = args.into_iter();
         let mut url = DEFAULT_SERVER.to_owned();
-        let mut name = None;
         while let Some(arg) = args.next() {
             match arg.as_str() {
                 "--offline" => return Self::Offline,
                 "--server" => url = args.next().unwrap_or(url),
-                "--naam" | "--name" => name = args.next(),
                 other => warn!("onbekende optie {other}"),
             }
         }
-        Self::online(url, name.as_deref())
+        Self::online(url)
     }
 
     /// From the query string of a page address, such as
-    /// `?naam=Mira&server=ws://example.org/ws` or `?offline`.
-    /// `default_url` is used when there is no `server`.
+    /// `?server=ws://example.org/ws` or `?offline`. `default_url` is used
+    /// when there is no `server`.
     pub fn from_query(query: &str, default_url: &str) -> Self {
         let mut url = default_url.to_owned();
-        let mut name = None;
         for pair in query.trim_start_matches('?').split('&') {
             let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
             match key {
                 "offline" => return Self::Offline,
                 "server" => url = value.to_owned(),
-                "naam" | "name" => name = Some(value.to_owned()),
                 _ => {}
             }
         }
-        Self::online(url, name.as_deref())
+        Self::online(url)
     }
 
-    fn online(url: String, name: Option<&str>) -> Self {
-        let fallback = random_guest_name();
-        let guest_name = name.map_or_else(|| fallback.clone(), |n| clean_name(n, &fallback));
+    /// Online at `url`, logged in if the browser kept a session token.
+    fn online(url: String) -> Self {
         Self::Online(NetConfig {
             url,
-            guest_name,
             token: storage::load_token(),
         })
     }
@@ -133,11 +126,6 @@ impl Mode {
         let default_url = format!("{scheme}://{host}/ws");
         Self::from_query(&location.search().unwrap_or_default(), &default_url)
     }
-}
-
-/// A guest name such as `Gast4821`.
-pub fn random_guest_name() -> String {
-    format!("Gast{:04}", random_below(10_000))
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -219,10 +207,9 @@ pub fn app(mode: Mode) -> App {
 mod tests {
     use super::*;
 
-    fn online(url: &str, name: &str) -> Mode {
+    fn online(url: &str) -> Mode {
         Mode::Online(NetConfig {
             url: url.to_owned(),
-            guest_name: name.to_owned(),
             token: None,
         })
     }
@@ -232,26 +219,21 @@ mod tests {
         let args = |a: &[&str]| a.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
         assert_eq!(Mode::from_args(args(&["--offline"])), Mode::Offline);
         assert_eq!(
-            Mode::from_args(args(&["--server", "ws://example.org/ws", "--naam", "Mira"])),
-            online("ws://example.org/ws", "Mira")
+            Mode::from_args(args(&["--server", "ws://example.org/ws"])),
+            online("ws://example.org/ws")
         );
-        match Mode::from_args(args(&[])) {
-            Mode::Online(config) => {
-                assert_eq!(config.url, DEFAULT_SERVER);
-                assert!(config.guest_name.starts_with("Gast"));
-            }
-            Mode::Offline => panic!("online is the default"),
-        }
+        assert_eq!(Mode::from_args(args(&[])), online(DEFAULT_SERVER));
     }
 
     #[test]
     fn mode_from_query() {
         let page = "ws://localhost:8080/ws";
         assert_eq!(Mode::from_query("?offline", page), Mode::Offline);
-        assert_eq!(Mode::from_query("?naam=Mira", page), online(page, "Mira"));
+        // An old link with a name still works; there are no guest names.
+        assert_eq!(Mode::from_query("?naam=Mira", page), online(page));
         assert_eq!(
-            Mode::from_query("?server=ws://x/ws&naam=Jan%20", page),
-            online("ws://x/ws", "Jan20")
+            Mode::from_query("?server=ws://x/ws&naam=Jan", page),
+            online("ws://x/ws")
         );
     }
 }

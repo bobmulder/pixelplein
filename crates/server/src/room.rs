@@ -198,11 +198,10 @@ pub enum RoomCmd {
         reason: ReportReason,
     },
     /// A beheerder banned this player from Pixelplein: close their
-    /// connection if they are here. Answers with their name and whether
-    /// they are a guest.
+    /// connection if they are here. Answers with their name.
     SendAway {
         user: UserId,
-        reply: oneshot::Sender<Option<(String, bool)>>,
+        reply: oneshot::Sender<Option<String>>,
     },
     /// The Plek was thrown away: send everyone to Het Plein with `why`
     /// and stop.
@@ -802,7 +801,7 @@ impl RoomActor {
                     let here: Vec<AvatarId> = self
                         .members
                         .iter()
-                        .filter(|(_, m)| m.user.id == owner && !m.user.guest)
+                        .filter(|(_, m)| m.user.id == owner)
                         .map(|(&a, _)| a)
                         .collect();
                     for avatar in here {
@@ -1215,12 +1214,7 @@ impl RoomActor {
             self.broadcast(&ServerMsg::Kleurvlak { game });
         }
         for avatar in tick.winners.unwrap_or_default() {
-            let Some(user) = self
-                .members
-                .get(&avatar)
-                .filter(|m| !m.user.guest)
-                .map(|m| m.user.id)
-            else {
+            let Some(user) = self.members.get(&avatar).map(|m| m.user.id) else {
                 continue;
             };
             match self.db.reward(user, REWARD, "kleurvlak").await {

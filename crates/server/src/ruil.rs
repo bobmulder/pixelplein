@@ -278,7 +278,9 @@ mod tests {
     }
 
     async fn account(db: &Db, name: &str) -> UserId {
-        db.register(name, "geheimpje").await.expect("register");
+        db.register(name, &format!("{}@example.nl", name), "geheimpje")
+            .await
+            .expect("register");
         db.user_by_name(name).await.expect("db").expect("user").0
     }
 

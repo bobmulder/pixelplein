@@ -41,7 +41,7 @@ Maat van een idee: **S** is een middag, **M** is een mijlpaal van gewone grootte
 | ✅ | Naamlabels boven avatars | M5 |
 | ✅ | Avatar aanpassen: huid, kleur, patroon, hoofddeksel, ogen; anderen zien het meteen | M6 |
 | ✅ | Gebaren: zwaaien, dansen, zitten | M6 |
-| ✅ | Uiterlijk bewaard in de browser (gast) of in het account | M6, M8 |
+| ✅ | Uiterlijk bewaard in het account (een nieuw account neemt het uiterlijk uit de editor mee) | M6, M8 |
 | ✅ | Beeldstijl "Grote koppen": pixelweergave, figuren, spul en muren uit blokken | PR #19 |
 
 ### Spul en plekken
@@ -65,7 +65,10 @@ Maat van een idee: **S** is een middag, **M** is een mijlpaal van gewone grootte
 
 | | Feature | Waar |
 |---|---|---|
-| ✅ | Accounts met naam en wachtwoord (argon2), sessie van 30 dagen, gasten blijven mogelijk | M8 |
+| ✅ | Alleen ingelogd spelen: geen gasten meer. Zonder account verbindt de client niet en staat het inlogscherm open | M8, PR #27 |
+| ✅ | Accounts met naam, e-mailadres (uniek, gecontroleerd) en wachtwoord (argon2), sessie van 30 dagen; inloggen met naam of e-mailadres | M8, PR #27 |
+| ✅ | Leeftijdsbevestiging bij registreren: vinkje "Ik ben 16 jaar of ouder" (verplicht, moment wordt bewaard) | PR #27 |
+| ✅ | E-mailadres wijzigen in **Account** (met wachtwoord); oude accounts zonder e-mailadres krijgen na het inloggen de vraag het in te vullen | PR #27 |
 | ✅ | Wachtwoord wijzigen (het oude wordt nog eens gevraagd, andere apparaten worden uitgelogd) | PR #22 |
 | ✅ | Account verwijderen: plekken, spul, Knopen, Buren en berichten gaan mee; spul van anderen gaat terug naar hun rugzak. Meldingen blijven voor de beheerders | PR #22 |
 | ✅ | Knopen: 200 bij de start, 25 per dag dat je langskomt, auditregel per mutatie | M10 |
@@ -85,7 +88,6 @@ Maat van een idee: **S** is een middag, **M** is een mijlpaal van gewone grootte
 | ✅ | Eigenaar kan dempen (5 min), wegsturen en bannen uit de eigen plek | M15 |
 | ✅ | Beheerdersrol: overal modereren, ban van 7 dagen uit heel Pixelplein, meldingen afhandelen | M15 |
 | ✅ | Limieten op chat, lopen, bouwen, inloggen, registreren, melden en herhalen | M3, M15 |
-| ✅ | Alleen accounts toelaten met `PIXELPLEIN_GASTEN=uit` | M15 |
 
 ### Techniek en uitrol
 
@@ -93,7 +95,7 @@ Maat van een idee: **S** is een middag, **M** is een mijlpaal van gewone grootte
 |---|---|---|
 | ✅ | Docker-image met server en browserclient, `docker compose up`, volume voor SQLite, healthcheck op `/health` | M16 |
 | ✅ | Online testserver op pixelplein.madebybob.dev (DigitalOcean), elke push naar `main` rolt automatisch uit | `deploy/` |
-| ✅ | Testbot en loadtest (`pixelplein-bot --users 50 --seconds 60`) | M3 |
+| ✅ | Testbot en loadtest (`pixelplein-bot --users 50 --seconds 60`); elke bot maakt een eigen account (`PIXELPLEIN_NIEUWE_ACCOUNTS=1000` op de server voor veel bots) | M3, PR #27 |
 | ✅ | Controles in `scripts/check.sh`: fmt, clippy, tests, wasm-build, trunk | M0 |
 | ✅ | Snapshot- en roundtriptests voor elk protocolbericht | M2 |
 
@@ -108,6 +110,7 @@ Dingen die het ontwerp noemt of die bij een gebouwde feature horen, maar die nog
 | 🟡 | Teksten in één tabel, Engels | Wordt gebouwd. Het ontwerp (2.1) wil alle teksten in één tabel zodat Engels kan. Nu staan ze verspreid in de code. | M |
 | 🟡 | Geluid | Wordt gebouwd. Ontwerp 2.2 noemt zelfgemaakte synthgeluiden als optie. Er is nog geen geluid. | M |
 | 🟡 | Bediening op telefoon en tablet | Wordt gebouwd: tikken, knijpen om te zoomen, toetsenbord op het scherm, panelen op een klein scherm. | M |
+| ⬜ | E-mail versturen | Het datamodel staat klaar (`email_verified_at`, tabel `email_tokens`), maar er is nog geen mailprovider. Nodig voor e-mailadres bevestigen en wachtwoord vergeten. Kiezen welke dienst (en wat die kost) is aan Bob. | M |
 | ⬜ | Knopengeschiedenis in beeld | De server houdt elke mutatie bij (`transactions`), de speler ziet die niet. | S |
 | ⬜ | Postgres | Het ontwerp houdt Postgres open voor later; nu alleen SQLite. Nodig zodra één server niet meer genoeg is. | M |
 | ⬜ | CI die vanzelf draait | De workflow start alleen met de hand, om minuten te sparen. Een lichte variant (fmt, clippy, tests zonder trunk) op elke PR zou fouten vroeger vangen. | S |
@@ -126,6 +129,7 @@ Verzoeken die Bob zelf deed, met hun stand. Een wens die gebouwd is, gaat naar *
 | ✅ | Online testen op een kleine DigitalOcean-server, met automatische uitrol | Gebouwd: https://pixelplein.madebybob.dev, main rolt vanzelf uit (PR #23) |
 | 🟡 | Markt mooier, met plaatjes van het spul zelf | Wordt gebouwd |
 | 🟡 | Publieke plekken standaard ingericht | Wordt gebouwd |
+| ✅ | Geen gasten: alleen ingelogd, registreren met e-mailadres, 16+ | Gebouwd (PR #27) |
 | ⬜ | Meer meubels | 55 objecten ontworpen in de stijlgids; in het spel staan er nog 15 |
 
 ---

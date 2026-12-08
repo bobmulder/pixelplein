@@ -15,7 +15,7 @@ use pixelplein_client::chat::{Balloon, ChatInput, ChatPlugin};
 use pixelplein_client::input::TileClicked;
 use pixelplein_client::net::{Incoming, NetConfig, NetLogicPlugin, NetPlugin, Outgoing};
 use pixelplein_client::room::{
-    BuildRequest, ChatTyped, CurrentRoom, GestureChosen, LookChosen, MyLook, RoomChosen, RoomSpul,
+    BuildRequest, ChatTyped, CurrentRoom, GestureChosen, LookChosen, RoomChosen, RoomSpul,
     StatusLine, TICK_SECONDS,
 };
 use pixelplein_protocol::{
@@ -96,24 +96,19 @@ fn enter_room(app: &mut App) {
             user: UserInfo {
                 id: UserId(10),
                 name: "Mira".to_owned(),
-                guest: true,
             },
             protocol: PROTOCOL_VERSION,
             admin: false,
         },
     );
     app.update();
-    // Our look goes first, then we enter the Plein.
-    let look = app.world().resource::<MyLook>().0;
+    // An account has its saved look: we go straight into the Plein.
     assert_eq!(
         sent(app),
-        vec![
-            ClientMsg::SetAppearance { appearance: look },
-            ClientMsg::JoinRoom {
-                room_id: PLEIN_ID,
-                password: None
-            }
-        ]
+        vec![ClientMsg::JoinRoom {
+            room_id: PLEIN_ID,
+            password: None
+        }]
     );
     receive(
         app,
@@ -423,14 +418,15 @@ fn client_and_bot_see_each_other_walk_and_talk() {
         bot
     });
     let robot = bot.avatar().expect("bot has an avatar").0;
+    let token = rt
+        .block_on(pixelplein_bot::account_token(&url, "Mens"))
+        .expect("an account for the client");
 
     let mut app = App::new();
     app.add_plugins(MinimalPlugins)
         .insert_resource(NetConfig {
             url: url.clone(),
-            // Taken by the bot: the client must pick another name itself.
-            guest_name: "robot".to_owned(),
-            token: None,
+            token: Some(token),
         })
         .add_plugins((NetPlugin, AvatarPlugin, ChatPlugin));
 
@@ -443,11 +439,6 @@ fn client_and_bot_see_each_other_walk_and_talk() {
         .own
         .expect("own avatar");
     assert!(avatar_ids(&mut app).contains(&robot));
-    assert_eq!(
-        app.world().resource::<NetConfig>().guest_name,
-        "robot_1",
-        "a taken name gets a number"
-    );
 
     // The bot talks and walks; the client sees both.
     let goal = TilePos::new(5, 12);
@@ -542,7 +533,6 @@ fn spul_arrives_moves_and_goes_and_building_becomes_messages() {
             user: UserInfo {
                 id: UserId(10),
                 name: "Mira".to_owned(),
-                guest: true,
             },
             protocol: PROTOCOL_VERSION,
             admin: false,
@@ -640,67 +630,108 @@ fn spul_arrives_moves_and_goes_and_building_becomes_messages() {
 }
 
 #[test]
-fn registering_in_the_form_reconnects_as_the_account() {
-    use pixelplein_client::account::{AccountButton, AccountForm, AccountPlugin};
-    use pixelplein_client::net::Session;
-    use pixelplein_client::ui_hit::ButtonClicked;
+fn without_an_account_the_form_asks_to_log_in_or_register() {
+    use pixelplein_client::account::{AccountButton, AccountForm, AccountPlugin, Mode};
+    use pixelplein_client::net::{LOG_IN_FIRST, Session};
+    use pixelplein_client::room::StatusLine;
 
     let rt = tokio::runtime::Runtime::new().expect("runtime");
     let url = start_server(&rt);
     let mut app = App::new();
     app.add_plugins(MinimalPlugins)
-        .insert_resource(NetConfig {
-            url,
-            guest_name: "Gastje".to_owned(),
-            token: None,
-        })
+        .insert_resource(NetConfig { url, token: None })
         .add_plugins((NetPlugin, AccountPlugin, AvatarPlugin, ChatPlugin));
     let user = |app: &App| app.world().resource::<Session>().user.clone();
-    run_until(&mut app, "entering as a guest", |app| {
-        user(app).is_some_and(|u| u.guest) && app.world().resource::<CurrentRoom>().own.is_some()
-    });
 
+    // No guests: without a token nobody connects, and the form is open.
+    for _ in 0..20 {
+        app.update();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(user(&app).is_none());
+    assert_eq!(app.world().resource::<StatusLine>().0, LOG_IN_FIRST);
+    {
+        let form = app.world().resource::<AccountForm>();
+        assert!(form.open && form.mode == Mode::LogIn);
+    }
+    // It cannot be closed while logged out.
+    click(&mut app, AccountButton::Toggle);
+    assert!(app.world().resource::<AccountForm>().open);
+
+    // A new account, with an e-mailadres.
+    click(&mut app, AccountButton::Show(Mode::Register));
     {
         let mut form = app.world_mut().resource_mut::<AccountForm>();
-        form.open = true;
+        assert_eq!(form.mode, Mode::Register);
         form.name = "Formfan".to_owned();
+        form.email = "geen-adres".to_owned();
         form.password = "geheimpje".to_owned();
     }
-    let register = app
-        .world_mut()
-        .query::<(Entity, &AccountButton)>()
-        .iter(app.world())
-        .find(|(_, b)| **b == AccountButton::Register)
-        .map(|(e, _)| e)
-        .expect("register button");
-    app.world_mut().write_message(ButtonClicked(register));
+    click(&mut app, AccountButton::Register);
+    assert!(
+        app.world()
+            .resource::<AccountForm>()
+            .message
+            .contains("e-mailadres"),
+        "checked before it goes"
+    );
+    app.world_mut().resource_mut::<AccountForm>().email = "Formfan@Example.nl".to_owned();
+    click(&mut app, AccountButton::Register);
+    assert!(
+        app.world()
+            .resource::<AccountForm>()
+            .message
+            .contains("16 jaar"),
+        "the age is asked"
+    );
+    click(&mut app, AccountButton::ConfirmAge);
+    assert!(app.world().resource::<AccountForm>().age_confirmed);
+    click(&mut app, AccountButton::Register);
     run_until(&mut app, "playing as the new account", |app| {
-        user(app).is_some_and(|u| !u.guest && u.name == "Formfan")
+        user(app).is_some_and(|u| u.name == "Formfan")
             && app.world().resource::<CurrentRoom>().own.is_some()
     });
     let config = app.world().resource::<NetConfig>();
     assert!(config.token.as_ref().is_some_and(|t| t.len() == 64));
-    assert!(!app.world().resource::<AccountForm>().open);
+    run_until(&mut app, "the account details", |app| {
+        app.world().resource::<AccountForm>().known_email() == Some("formfan@example.nl")
+    });
+    assert!(
+        !app.world().resource::<AccountForm>().open,
+        "an account with an address is not asked again"
+    );
+
+    // Logging out leaves the plek and opens the form again.
+    click(&mut app, AccountButton::Toggle);
+    click(&mut app, AccountButton::LogOut);
+    run_until(&mut app, "logged out", |app| {
+        user(app).is_none() && app.world().resource::<AccountForm>().mode == Mode::LogIn
+    });
+    assert!(app.world().resource::<AccountForm>().open);
+    assert!(app.world().resource::<NetConfig>().token.is_none());
 
     // A wrong password shows why.
-    let login = app
-        .world_mut()
-        .query::<(Entity, &AccountButton)>()
-        .iter(app.world())
-        .find(|(_, b)| **b == AccountButton::LogIn)
-        .map(|(e, _)| e)
-        .expect("login button");
     {
         let mut form = app.world_mut().resource_mut::<AccountForm>();
+        form.login = "formfan@example.nl".to_owned();
         form.password = "verkeerd!!".to_owned();
     }
-    app.world_mut().write_message(ButtonClicked(login));
+    click(&mut app, AccountButton::LogIn);
     run_until(&mut app, "the refusal", |app| {
         app.world()
             .resource::<AccountForm>()
             .message
             .contains("klopt niet")
     });
+
+    // Logging in with the e-mailadres works.
+    app.world_mut().resource_mut::<AccountForm>().password = "geheimpje".to_owned();
+    click(&mut app, AccountButton::LogIn);
+    run_until(&mut app, "back as the account", |app| {
+        user(app).is_some_and(|u| u.name == "Formfan")
+            && app.world().resource::<CurrentRoom>().own.is_some()
+    });
+    assert!(!app.world().resource::<AccountForm>().open);
 }
 
 fn click<B: Component + PartialEq>(app: &mut App, button: B) {
@@ -957,8 +988,7 @@ fn knopen_rugzak_and_the_markt_follow_the_server() {
         .add_plugins((NetLogicPlugin, AvatarPlugin, ChatPlugin, MarktPlugin));
     app.update();
 
-    // A guest cannot buy: no message goes out.
-    enter_room(&mut app);
+    // Before the server said welcome, nobody can buy: no message goes out.
     click(&mut app, MarktButton::Toggle);
     assert!(app.world().resource::<MarktUi>().open);
     click(&mut app, MarktButton::Offer(0));
@@ -968,6 +998,7 @@ fn knopen_rugzak_and_the_markt_follow_the_server() {
             .any(|m| matches!(m, ClientMsg::Buy { .. }))
     );
     assert!(app.world().resource::<MarktUi>().message.contains("Log in"));
+    enter_room(&mut app);
 
     // A member gets a wallet and a rugzak.
     receive(
@@ -976,7 +1007,6 @@ fn knopen_rugzak_and_the_markt_follow_the_server() {
             user: UserInfo {
                 id: UserId(10),
                 name: "Mira".to_owned(),
-                guest: false,
             },
             protocol: PROTOCOL_VERSION,
             admin: false,
@@ -1088,7 +1118,6 @@ fn buren_and_private_messages_follow_the_server() {
             user: UserInfo {
                 id: UserId(10),
                 name: "Mira".to_owned(),
-                guest: false,
             },
             protocol: PROTOCOL_VERSION,
             admin: false,

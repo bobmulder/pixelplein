@@ -961,7 +961,6 @@ mod tests {
                 user: UserInfo {
                     id: UserId(1),
                     name: "Eva".into(),
-                    guest: false,
                 },
                 protocol: PROTOCOL_VERSION,
                 admin,

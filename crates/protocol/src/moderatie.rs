@@ -83,9 +83,10 @@ pub struct Report {
     pub reporter: String,
     /// Name of who was reported.
     pub target: String,
-    /// The account or guest that was reported.
+    /// The account that was reported.
     pub target_user: UserId,
-    /// `true` if the reported player was a guest.
+    /// `true` if the reported player was a guest, from when Pixelplein
+    /// still let guests in. New reports are always about an account.
     #[serde(default, skip_serializing_if = "is_false")]
     pub target_guest: bool,
     /// Name of the Plek it happened in.

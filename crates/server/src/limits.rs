@@ -53,12 +53,6 @@ pub const REPEAT_LIMIT: usize = 2;
 /// Window of the repeat limit.
 pub const REPEAT_WINDOW: Duration = Duration::from_secs(30);
 
-/// Checks a guest name: 3 to 16 characters from `A-Z a-z 0-9 _ -`, the
-/// same rules as for accounts.
-pub fn valid_guest_name(name: &str) -> bool {
-    pixelplein_protocol::auth::valid_name(name)
-}
-
 /// Cleans a chat message: drops control characters and trims spaces.
 /// Returns `None` if nothing is left or it is longer than
 /// [`MAX_CHAT_CHARS`].
@@ -170,16 +164,6 @@ impl Repeats {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn guest_names() {
-        for ok in ["Bob", "tegel_fan", "A-1", "abcdefghijklmnop"] {
-            assert!(valid_guest_name(ok), "{ok}");
-        }
-        for bad in ["", "ab", "abcdefghijklmnopq", "met spatie", "émile", "a.b"] {
-            assert!(!valid_guest_name(bad), "{bad}");
-        }
-    }
 
     #[test]
     fn chat_is_cleaned_and_limited() {

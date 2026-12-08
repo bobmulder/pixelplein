@@ -1,7 +1,10 @@
 //! Headless Pixelplein test client.
 //!
 //! [`Bot`] is one player on a WebSocket connection, used by the server's
-//! integration tests. [`load`] runs many bots at once as a load test; the
+//! integration tests. Pixelplein has no guests, so a bot plays with an
+//! account: [`Bot::login`] makes one (or logs in to it) over the account
+//! endpoints first, with an address under `bots.invalid` and
+//! [`BOT_PASSWORD`]. [`load`] runs many bots at once as a load test; the
 //! `pixelplein-bot` binary is its command line.
 
 pub mod load;
@@ -18,6 +21,54 @@ use pixelplein_world::{LayoutError, RoomLayout};
 use tokio::net::TcpStream;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async};
+
+/// Password of every account a bot makes.
+pub const BOT_PASSWORD: &str = "bot-wachtwoord";
+
+/// The e-mailadres a bot registers `name` with. `.invalid` is reserved,
+/// so no mail can ever go there.
+pub fn bot_email(name: &str) -> String {
+    format!("{}@bots.invalid", name.to_ascii_lowercase())
+}
+
+/// The HTTP address (`host:port`) behind a plain `ws://host:port/ws`.
+pub fn http_addr(ws_url: &str) -> Result<String, BotError> {
+    ws_url
+        .strip_prefix("ws://")
+        .and_then(|rest| rest.split('/').next())
+        .filter(|host| !host.is_empty())
+        .map(str::to_owned)
+        .ok_or_else(|| BotError::Http(format!("bots spreken alleen ws://, niet {ws_url}")))
+}
+
+/// A session token for the account `name`: registers it, or logs in when
+/// it exists already (with [`BOT_PASSWORD`]).
+pub async fn account_token(ws_url: &str, name: &str) -> Result<String, BotError> {
+    use pixelplein_protocol::auth::{
+        Credentials, LOGIN_PATH, LoggedIn, REGISTER_PATH, Registration,
+    };
+    let addr = http_addr(ws_url)?;
+    let registration = Registration {
+        name: name.to_owned(),
+        email: bot_email(name),
+        password: BOT_PASSWORD.to_owned(),
+        age_confirmed: true,
+    };
+    let (mut status, mut body) = post_json(&addr, REGISTER_PATH, &registration).await?;
+    if status == 409 {
+        let credentials = Credentials {
+            login: name.to_owned(),
+            password: BOT_PASSWORD.to_owned(),
+        };
+        (status, body) = post_json(&addr, LOGIN_PATH, &credentials).await?;
+    }
+    if status != 200 {
+        return Err(BotError::Http(format!("{name}: {status} {body}")));
+    }
+    serde_json::from_str::<LoggedIn>(&body)
+        .map(|login| login.token)
+        .map_err(|e| BotError::Http(e.to_string()))
+}
 
 /// How long the helpers wait for an expected message by default.
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(5);
@@ -104,11 +155,11 @@ impl Bot {
         })
     }
 
-    /// Connects and logs in as the guest `name`.
+    /// Connects and logs in to the account `name`, made first if needed
+    /// (see [`account_token`]).
     pub async fn login(url: &str, name: &str) -> Result<Self, BotError> {
-        let mut bot = Self::connect(url).await?;
-        bot.hello(name).await?;
-        Ok(bot)
+        let token = account_token(url, name).await?;
+        Self::login_token(url, &token).await
     }
 
     /// The player this bot is logged in as.
@@ -124,25 +175,15 @@ impl Bot {
     /// Connects and logs in with the session token of an account.
     pub async fn login_token(url: &str, token: &str) -> Result<Self, BotError> {
         let mut bot = Self::connect(url).await?;
-        bot.hello_with(Some(token.to_owned()), None).await?;
+        bot.hello(token).await?;
         Ok(bot)
     }
 
-    /// Sends `Hello` as a guest and waits for `Welcome`.
-    pub async fn hello(&mut self, name: &str) -> Result<&UserInfo, BotError> {
-        self.hello_with(None, Some(name.to_owned())).await
-    }
-
-    /// Sends `Hello` with a token or guest name and waits for `Welcome`.
-    pub async fn hello_with(
-        &mut self,
-        token: Option<String>,
-        guest_name: Option<String>,
-    ) -> Result<&UserInfo, BotError> {
+    /// Sends `Hello` with a session token and waits for `Welcome`.
+    pub async fn hello(&mut self, token: &str) -> Result<&UserInfo, BotError> {
         self.send(&ClientMsg::Hello {
             version: PROTOCOL_VERSION,
-            token,
-            guest_name,
+            token: Some(token.to_owned()),
         })
         .await?;
         let user = self
@@ -317,5 +358,18 @@ mod tests {
     #[test]
     fn speaks_current_protocol() {
         assert_eq!(protocol_version(), PROTOCOL_VERSION);
+    }
+
+    #[test]
+    fn accounts_of_bots() {
+        assert_eq!(bot_email("Bot_0001"), "bot_0001@bots.invalid");
+        assert!(pixelplein_protocol::auth::valid_email(&bot_email(
+            "bot_0001"
+        )));
+        assert_eq!(
+            http_addr("ws://127.0.0.1:8080/ws").ok().as_deref(),
+            Some("127.0.0.1:8080")
+        );
+        assert!(http_addr("wss://pixelplein.nl/ws").is_err());
     }
 }

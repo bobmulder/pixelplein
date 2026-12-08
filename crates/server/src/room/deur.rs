@@ -23,7 +23,7 @@ impl RoomActor {
         let access = self.access();
         self.members
             .iter()
-            .filter(|(_, m)| !m.user.guest && access.may_build(m.user.id))
+            .filter(|(_, m)| access.may_build(m.user.id))
             .map(|(&id, _)| id)
             .collect()
     }
@@ -64,7 +64,7 @@ impl RoomActor {
         let Some(member) = self.members.get(&avatar) else {
             return;
         };
-        if member.user.guest || !self.access().may_build(member.user.id) {
+        if !self.access().may_build(member.user.id) {
             self.send_error(
                 avatar,
                 ErrorCode::NoRights,
