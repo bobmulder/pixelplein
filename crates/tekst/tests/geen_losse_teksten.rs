@@ -75,6 +75,8 @@ const MAG_LOS: &[&str] = &[
     "Kasten vol spelletjes, muziek, en de ingang van Kleurvlak.",
     "De Leeszaal",
     "Boeken, een globe en een rustig plekje om te praten.",
+    "Buitenbad De Plons",
+    "Omkleden, in de rij, springen. De kant geeft cijfers.",
 ];
 
 const MAPPEN: &[&str] = &["client/src", "server/src", "protocol/src"];

@@ -493,7 +493,7 @@ fn spawn_panel(mut commands: Commands) {
                             },
                         ))
                         .with_children(|grid| {
-                            for def in catalogue().iter_all() {
+                            for def in catalogue().iter_all().filter(|d| !d.pool_only) {
                                 spawn_pick(grid, &def.key, &def.name);
                             }
                         });

@@ -283,7 +283,10 @@ fn handle_incoming(
             | ServerMsg::Notice { .. }
             | ServerMsg::RoomBans { .. }
             | ServerMsg::Reports { .. }
-            | ServerMsg::Kaartje { .. } => {}
+            | ServerMsg::Kaartje { .. }
+            | ServerMsg::Springplank { .. }
+            | ServerMsg::Dived { .. }
+            | ServerMsg::ScoreCard { .. } => {}
             ServerMsg::Error { code, message } => {
                 if *code == ErrorCode::BannedEverywhere {
                     session.banned = true;

@@ -303,6 +303,7 @@ fn crowned() -> Appearance {
         pattern: Pattern::Stripes,
         hat: Hat::Crown,
         eyes: Eyes::Happy,
+        swim: false,
     }
 }
 

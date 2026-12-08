@@ -31,6 +31,15 @@ const PANEL_INSET: f32 = 0.12;
 /// Height of the door opening.
 const DOOR_HEIGHT: f32 = 50.0;
 
+/// How much lower the water lies than the edge of the pool.
+pub const WATER_SINK: f32 = 7.0;
+const WATER: Color = Color::srgb(0.478, 0.765, 0.898);
+const WATER_LIGHT: Color = Color::srgb(0.561, 0.816, 0.925);
+const GLINT: Color = Color::srgb(0.839, 0.949, 0.980);
+/// The inside walls of the pool, under the edge: light tiles.
+const POOL_WALL_LEFT: Color = Color::srgb(0.749, 0.878, 0.961);
+const POOL_WALL_RIGHT: Color = Color::srgb(0.843, 0.925, 0.973);
+
 /// Corners of a tile's top face around its centre, in world space (`y` up):
 /// top, right, bottom, left.
 pub fn diamond(scale: f32) -> [Vec2; 4] {
@@ -73,6 +82,44 @@ pub fn floor_tile_mesh(z: Height, odd: bool, colours: &palette::FloorColours) ->
             at(u, v + 0.5),
             if even { colours.top } else { colours.checker },
         );
+    }
+    shape
+}
+
+/// A water tile at height `z`: the slab sides of a floor tile, the
+/// water [`WATER_SINK`] lower than the floor around it, and the pool's
+/// inside wall along each back edge whose neighbour is no water. The
+/// floor in front covers the lower front edges, so the water looks
+/// sunken. `light` tiles are a tone lighter, `glint` ones catch the sun.
+pub fn water_tile_mesh(z: Height, inside: Walls, light: bool, glint: bool) -> ShapeBuilder {
+    let mut shape = ShapeBuilder::new();
+    let [top, right, bottom, left] = diamond(1.0);
+    let down = Vec2::new(0.0, -(SLAB + f32::from(z.max(0)) * STEP));
+    let sink = Vec2::new(0.0, -WATER_SINK);
+    shape.quad(left, bottom, bottom + down, left + down, POOL_WALL_LEFT);
+    shape.quad(bottom, right, right + down, bottom + down, POOL_WALL_RIGHT);
+    shape.quad(
+        top + sink,
+        right + sink,
+        bottom + sink,
+        left + sink,
+        if light { WATER_LIGHT } else { WATER },
+    );
+    if glint {
+        let c = sink + Vec2::new(-4.0, 2.0);
+        shape.quad(
+            c + Vec2::new(-7.0, 0.0),
+            c + Vec2::new(0.0, 1.5),
+            c + Vec2::new(7.0, 0.0),
+            c + Vec2::new(0.0, -1.5),
+            GLINT,
+        );
+    }
+    if inside.left {
+        shape.quad(left, top, top + sink, left + sink, POOL_WALL_LEFT);
+    }
+    if inside.right {
+        shape.quad(top, right, right + sink, top + sink, POOL_WALL_RIGHT);
     }
     shape
 }
@@ -221,7 +268,20 @@ fn rebuild_room(
 
     for (pos, z) in layout.tiles() {
         let odd = (i32::from(pos.x) + i32::from(pos.y)) % 2 == 1;
-        let mesh = meshes.add(floor_tile_mesh(z, odd, &floor_colours).build());
+        let mesh = if layout.is_water(pos) {
+            let dry = |x: i32, y: i32| {
+                x < 0 || y < 0 || !layout.is_water(TilePos::new(x as i16, y as i16))
+            };
+            let (x, y) = (i32::from(pos.x), i32::from(pos.y));
+            let inside = Walls {
+                left: dry(x - 1, y),
+                right: dry(x, y - 1),
+            };
+            let glint = (x * 7 + y * 3) % 5 == 0;
+            meshes.add(water_tile_mesh(z, inside, (x * 3 + y) % 5 == 0, glint).build())
+        } else {
+            meshes.add(floor_tile_mesh(z, odd, &floor_colours).build())
+        };
         commands.spawn((
             RoomPiece,
             Mesh2d(mesh),

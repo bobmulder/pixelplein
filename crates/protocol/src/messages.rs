@@ -14,6 +14,7 @@ use crate::types::{
     Appearance, AvatarState, AvatarStep, ChatMode, ErrorCode, GestureKind, ItemState, RoomInfo,
     TilePos, UserInfo,
 };
+use crate::zwembad::{DiveMove, Springplank};
 
 /// A message from a client to the server.
 ///
@@ -136,6 +137,14 @@ pub enum ClientMsg {
     RuilStop,
     /// Start a game of Kleurvlak in the Kleurvlak plek.
     KleurvlakStart,
+    /// Join (or leave) the queue for the springplank in the zwembad.
+    /// Needs swimwear.
+    DiveQueue { join: bool },
+    /// Jump off the springplank with these moves (at most
+    /// [`MAX_MOVES`](crate::zwembad::MAX_MOVES)); only for whoever stands on it.
+    Dive { moves: Vec<DiveMove> },
+    /// Hold up a score from 1 to 10 for the jump the jury scores now.
+    DiveScore { score: u8 },
     /// Mute, send away or ban a visitor of the Plek you are in. Needs to
     /// be the owner of the Plek, or a beheerder.
     Moderate { avatar: AvatarId, action: ModAction },
@@ -293,6 +302,19 @@ pub enum ServerMsg {
     /// Tiles that took a team's colour this tick. Sent with all coloured
     /// tiles on entering during a game. A new game starts uncoloured.
     TilesColoured { tiles: Vec<ColouredTile> },
+    /// How the springplank in the zwembad stands; sent on entering the
+    /// zwembad and whenever it changes.
+    Springplank { plank: Springplank },
+    /// `avatar` jumped off the springplank: it flies from the plank on
+    /// item `plank` to `to` in the water, with these moves.
+    Dived {
+        avatar: AvatarId,
+        plank: ItemId,
+        moves: Vec<DiveMove>,
+        to: TilePos,
+    },
+    /// `avatar` holds up a score for the jump.
+    ScoreCard { avatar: AvatarId, score: u8 },
     /// Something the player should know, such as that a report was sent
     /// or that the owner muted them.
     Notice { text: String },

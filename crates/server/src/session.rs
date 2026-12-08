@@ -468,6 +468,36 @@ impl Session {
                 self.send_to_room(|avatar| RoomCmd::KleurvlakStart { avatar })
                     .await
             }
+            ClientMsg::DiveQueue { join } => {
+                if self.room.is_none() {
+                    return not_in_room();
+                }
+                if !self.build_limit.allow(Instant::now()) {
+                    return too_fast();
+                }
+                self.send_to_room(|avatar| RoomCmd::DiveQueue { avatar, join })
+                    .await
+            }
+            ClientMsg::Dive { moves } => {
+                if self.room.is_none() {
+                    return not_in_room();
+                }
+                if !self.build_limit.allow(Instant::now()) {
+                    return too_fast();
+                }
+                self.send_to_room(|avatar| RoomCmd::Dive { avatar, moves })
+                    .await
+            }
+            ClientMsg::DiveScore { score } => {
+                if self.room.is_none() {
+                    return not_in_room();
+                }
+                if !self.build_limit.allow(Instant::now()) {
+                    return too_fast();
+                }
+                self.send_to_room(|avatar| RoomCmd::DiveScore { avatar, score })
+                    .await
+            }
         }
     }
 

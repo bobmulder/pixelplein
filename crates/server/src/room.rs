@@ -28,6 +28,9 @@ use crate::db::Db;
 use crate::kleurvlak::Kleurvlak;
 use crate::plein::{Access, Entry, RoomDef};
 use crate::registry::RoomRegistry;
+use crate::zwembad::Bad;
+use pixelplein_protocol::DiveMove;
+use pixelplein_protocol::zwembad::landing;
 use pixelplein_tekst::{Tekst, tekst};
 
 /// Messages one member's outbox can hold. A client that falls this far
@@ -196,6 +199,21 @@ pub enum RoomCmd {
     KleurvlakStart {
         avatar: AvatarId,
     },
+    /// Join or leave the queue for the springplank.
+    DiveQueue {
+        avatar: AvatarId,
+        join: bool,
+    },
+    /// Jump off the springplank.
+    Dive {
+        avatar: AvatarId,
+        moves: Vec<DiveMove>,
+    },
+    /// A score for the jump the jury scores now.
+    DiveScore {
+        avatar: AvatarId,
+        score: u8,
+    },
     /// Mute, send away or ban a visitor. `admin` says the avatar's player
     /// is a beheerder, who may do this in every Plek.
     Moderate {
@@ -343,6 +361,7 @@ pub fn spawn(
         users: AtomicU16::new(0),
         access: RwLock::new(def.access),
     });
+    let bad = layout.has_water().then(Bad::default);
     let mut actor = RoomActor {
         info: def.info,
         layout_text: def.layout,
@@ -356,6 +375,7 @@ pub fn spawn(
         rolling: BTreeMap::new(),
         db,
         game: def.game.then(Kleurvlak::default),
+        bad,
         muted: BTreeMap::new(),
         chat_log: VecDeque::new(),
         bells: BTreeMap::new(),
@@ -425,6 +445,8 @@ struct RoomActor {
     db: Db,
     /// The game of the Kleurvlak plek.
     game: Option<Kleurvlak>,
+    /// The springplank of a plek with water.
+    bad: Option<Bad>,
     /// Players who may not chat here, until when.
     muted: BTreeMap<UserId, Instant>,
     /// The last lines of chat, for reports.
@@ -546,6 +568,9 @@ impl RoomActor {
                 self.set_item_target(avatar, id.0, target).await;
             }
             RoomCmd::KleurvlakStart { avatar } => self.start_game(avatar),
+            RoomCmd::DiveQueue { avatar, join } => self.dive_queue(avatar, join),
+            RoomCmd::Dive { avatar, moves } => self.dive(avatar, moves),
+            RoomCmd::DiveScore { avatar, score } => self.dive_score(avatar, score),
             RoomCmd::Moderate {
                 avatar,
                 target,
@@ -684,6 +709,10 @@ impl RoomActor {
             return;
         }
         if !self.has_room_for_more(avatar) {
+            return;
+        }
+        if catalogue().get(def).is_some_and(|d| d.pool_only) {
+            self.placement_error(avatar, PlaceError::Unknown);
             return;
         }
         let id = self.local_id();
@@ -947,7 +976,10 @@ impl RoomActor {
             id,
             Member {
                 user,
-                appearance,
+                appearance: Appearance {
+                    swim: false,
+                    ..appearance
+                },
                 dir: Direction::default(),
                 gesture: None,
                 on_seat: false,
@@ -964,6 +996,10 @@ impl RoomActor {
             if !tiles.is_empty() {
                 self.send_to(id, ServerMsg::TilesColoured { tiles });
             }
+        }
+        if let Some(bad) = &self.bad {
+            let plank = bad.state();
+            self.send_to(id, ServerMsg::Springplank { plank });
         }
         if let Some(avatar) = self.avatar_state(id) {
             self.broadcast_except(id, &ServerMsg::AvatarJoined { avatar });
@@ -1009,6 +1045,9 @@ impl RoomActor {
             return;
         }
         self.room.remove_avatar(id);
+        if self.bad.as_mut().is_some_and(|bad| bad.gone(id)) {
+            self.send_plank();
+        }
         self.count_users();
         self.broadcast(&ServerMsg::AvatarLeft { id });
         self.check_bells();
@@ -1017,6 +1056,19 @@ impl RoomActor {
 
     fn walk_to(&mut self, id: AvatarId, pos: TilePos) {
         if !self.members.contains_key(&id) {
+            return;
+        }
+        if self.bad.as_ref().is_some_and(|bad| bad.is_busy(id)) {
+            // On the springplank: the only way down is jumping.
+            return;
+        }
+        let swims = self.room.avatar(id).is_some_and(|a| a.swims());
+        if self.room.layout().is_water(pos) && !swims {
+            self.send_error(
+                id,
+                ErrorCode::BadTile,
+                Tekst::EerstZwemkleding.tekst().to_owned(),
+            );
             return;
         }
         if !self.room.layout().is_tile(pos) || self.room.walk_to(id, pos).is_err() {
@@ -1267,6 +1319,11 @@ impl RoomActor {
         let Some(member) = self.members.get_mut(&id) else {
             return;
         };
+        // Swimwear comes from the kleedhokje, not from the editor.
+        let appearance = Appearance {
+            swim: member.appearance.swim,
+            ..appearance
+        };
         if member.appearance == appearance {
             return;
         }
@@ -1296,6 +1353,7 @@ impl RoomActor {
         self.roll_dice().await;
         self.walk().await;
         self.play().await;
+        self.springplank();
     }
 
     /// Moves everyone who walks one step.
@@ -1427,6 +1485,16 @@ impl RoomActor {
             self.teleport(avatar, plate).await;
             return;
         }
+        let on = self
+            .room
+            .furniture()
+            .top_at(pos, None)
+            .and_then(|(id, _)| self.items.get(&id))
+            .map(|p| p.interaction);
+        if on == Some(Interaction::Kleedhokje) {
+            self.change_clothes(avatar);
+            return;
+        }
         let mat = self
             .room
             .furniture()
@@ -1551,7 +1619,8 @@ impl RoomActor {
                 self.rolling.insert(id, DICE_TICKS);
                 self.set_state(id, DICE_ROLLING).await;
             }
-            Interaction::Teleport | Interaction::Doormat => {
+            Interaction::Springplank => self.dive_queue(avatar, true),
+            Interaction::Teleport | Interaction::Doormat | Interaction::Kleedhokje => {
                 let teleport = placed.interaction == Interaction::Teleport;
                 if teleport && self.stands_on(avatar, id) {
                     self.teleport(avatar, id).await;
@@ -1619,6 +1688,175 @@ impl RoomActor {
         }
         if let Some(item) = self.item_state(id) {
             self.broadcast(&ServerMsg::ItemMoved { item });
+        }
+    }
+
+    /// Tells everyone how the springplank stands.
+    fn send_plank(&mut self) {
+        if let Some(bad) = &self.bad {
+            let plank = bad.state();
+            self.broadcast(&ServerMsg::Springplank { plank });
+        }
+    }
+
+    /// The springplank of this plek: its id, tile and rotation.
+    fn plank_item(&self) -> Option<(u64, TilePos, u8)> {
+        let (&id, _) = self
+            .items
+            .iter()
+            .find(|(_, p)| p.interaction == Interaction::Springplank)?;
+        let item = self.room.furniture().get(id)?;
+        Some((id, item.pos, item.rot))
+    }
+
+    /// An avatar stepped into a kleedhokje: it comes out in swimwear, or
+    /// dressed again.
+    fn change_clothes(&mut self, avatar: AvatarId) {
+        if self.bad.is_none() {
+            return;
+        }
+        let Some(member) = self.members.get_mut(&avatar) else {
+            return;
+        };
+        let swim = !member.appearance.swim;
+        member.appearance.swim = swim;
+        let appearance = member.appearance;
+        let _ = self.room.set_swims(avatar, swim);
+        self.broadcast(&ServerMsg::AvatarAppearance {
+            id: avatar,
+            appearance,
+        });
+        let text = if swim {
+            Tekst::ZwemkledingAan
+        } else {
+            Tekst::WeerAangekleed
+        };
+        self.send_to(
+            avatar,
+            ServerMsg::Notice {
+                text: text.tekst().to_owned(),
+            },
+        );
+        if !swim && self.bad.as_mut().is_some_and(|bad| bad.leave(avatar)) {
+            self.send_plank();
+        }
+    }
+
+    fn dive_queue(&mut self, avatar: AvatarId, join: bool) {
+        if !self.members.contains_key(&avatar) {
+            return;
+        }
+        if self.bad.is_none() || self.plank_item().is_none() {
+            self.send_error(
+                avatar,
+                ErrorCode::CannotUse,
+                Tekst::HierGeenSpel.tekst().to_owned(),
+            );
+            return;
+        }
+        let swims = self.room.avatar(avatar).is_some_and(|a| a.swims());
+        let Some(bad) = self.bad.as_mut() else {
+            return;
+        };
+        let result = if !join {
+            bad.leave(avatar);
+            Ok(())
+        } else if !swims {
+            Err(Tekst::EerstZwemkleding.tekst().to_owned())
+        } else {
+            bad.join(avatar)
+        };
+        match result {
+            Ok(()) => self.send_plank(),
+            Err(why) => self.send_error(avatar, ErrorCode::CannotUse, why),
+        }
+    }
+
+    fn dive(&mut self, avatar: AvatarId, moves: Vec<DiveMove>) {
+        let Some(bad) = self.bad.as_mut() else {
+            return;
+        };
+        match bad.dive(avatar, moves) {
+            Ok(()) => self.dived(avatar),
+            Err(why) => self.send_error(avatar, ErrorCode::CannotUse, why),
+        }
+    }
+
+    fn dive_score(&mut self, avatar: AvatarId, score: u8) {
+        if !self.members.contains_key(&avatar) {
+            return;
+        }
+        let Some(bad) = self.bad.as_mut() else {
+            return;
+        };
+        match bad.score(avatar, score) {
+            Ok(()) => self.broadcast(&ServerMsg::ScoreCard { avatar, score }),
+            Err(why) => self.send_error(avatar, ErrorCode::CannotUse, why),
+        }
+    }
+
+    /// Tells everyone that `avatar` jumps, with the moves it chose.
+    fn dived(&mut self, avatar: AvatarId) {
+        let Some(moves) = self.bad.as_ref().and_then(|bad| bad.flying(avatar)) else {
+            return;
+        };
+        let Some((plank, pos, rot)) = self.plank_item() else {
+            return;
+        };
+        let to = landing(pos, rot).unwrap_or(pos);
+        self.broadcast(&ServerMsg::Dived {
+            avatar,
+            plank: ItemId(plank),
+            moves,
+            to,
+        });
+        self.send_plank();
+    }
+
+    /// One tick of the springplank: call the next one up, jump for who
+    /// waited too long, land.
+    fn springplank(&mut self) {
+        let members = &self.members;
+        let Some(bad) = self.bad.as_mut() else {
+            return;
+        };
+        let tick = bad.tick(|a| members.get(&a).map(|m| m.user.name.clone()));
+        if let Some(avatar) = tick.on_plank {
+            self.onto_plank(avatar);
+        }
+        if let Some((avatar, _)) = tick.jumped {
+            self.dived(avatar);
+        }
+        if tick.changed {
+            self.send_plank();
+        }
+    }
+
+    /// `avatar` is up: it stands on the plank. In the room it already
+    /// waits in the water where it will land, so nobody takes that spot;
+    /// clients draw it on the plank until it jumps.
+    fn onto_plank(&mut self, avatar: AvatarId) {
+        let Some((_, pos, rot)) = self.plank_item() else {
+            return;
+        };
+        let to = landing(pos, rot).unwrap_or(pos);
+        if self.room.place_avatar(avatar, to).is_err() {
+            return;
+        }
+        let ended = self.members.get_mut(&avatar).is_some_and(|m| {
+            m.on_seat = false;
+            m.pending_use = None;
+            m.gesture.take().is_some()
+        });
+        if ended {
+            self.broadcast(&ServerMsg::AvatarGesture {
+                id: avatar,
+                kind: None,
+            });
+        }
+        self.broadcast(&ServerMsg::AvatarLeft { id: avatar });
+        if let Some(state) = self.avatar_state(avatar) {
+            self.broadcast(&ServerMsg::AvatarJoined { avatar: state });
         }
     }
 

@@ -6,8 +6,10 @@
 // lopen. stackable: er kan ander spul op. interaction (ontwerp M13): wat er
 // gebeurt als je erop dubbelklikt: Toggle (aan/uit), Dice (dobbelen),
 // Teleport (naar de gekoppelde plaat), Doormat (stap erop en je gaat naar
-// de bestemming). wall: hangt aan een achterste muur in plaats van op de
-// vloer te staan (lengte 1, hoogte 0).
+// de bestemming), Kleedhokje (stap erin en je komt er in zwemkleding uit, of
+// weer aangekleed), Springplank (in de rij om eraf te springen). pool_only:
+// alleen voor het zwembad, niet op de Markt. wall: hangt aan een achterste
+// muur in plaats van op de vloer te staan (lengte 1, hoogte 0).
 [
     (key: "stoel", name: "Stoel", width: 1, length: 1, height: 1, sittable: true, colours: 4),
     (key: "kruk", name: "Kruk", width: 1, length: 1, height: 1, sittable: true, colours: 4),
@@ -83,4 +85,9 @@
     (key: "klok", name: "Klok", width: 1, length: 1, height: 0, wall: true),
     (key: "lichtslinger", name: "Lichtslinger", width: 2, length: 1, height: 0, wall: true, interaction: Toggle),
     (key: "prikbord", name: "Prikbord", width: 2, length: 1, height: 0, wall: true),
+    // Voor Buitenbad De Plons (design/stijl/zwembad.py).
+    (key: "kleedhokje", name: "Kleedhokje", width: 1, length: 1, height: 0, walkable: true, interaction: Kleedhokje, pool_only: true),
+    (key: "springplank", name: "Springplank", width: 1, length: 2, height: 5, interaction: Springplank, pool_only: true),
+    (key: "ligbed", name: "Ligbed", width: 1, length: 2, height: 1, sittable: true, pool_only: true),
+    (key: "reddingsboei", name: "Reddingsboei", width: 1, length: 1, height: 4, pool_only: true),
 ]
