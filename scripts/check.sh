@@ -6,6 +6,9 @@ cd "$(git rev-parse --show-toplevel)"
 
 step() { printf '\n==> %s\n' "$*"; }
 
+step "migratienummers"
+scripts/migraties.sh
+
 step "cargo fmt --check"
 cargo fmt --all --check
 
@@ -14,6 +17,10 @@ cargo clippy --workspace --all-targets -- -D warnings
 
 step "cargo test"
 cargo test --workspace
+
+step "server start op een lege database"
+cargo build -p pixelplein-server
+scripts/rooktest.sh target/debug/pixelplein-server
 
 step "wasm32 build van de client"
 cargo build -p pixelplein-client --target wasm32-unknown-unknown
