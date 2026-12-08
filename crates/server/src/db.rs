@@ -467,31 +467,93 @@ fn new_token() -> Result<String, DbError> {
     Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }
 
+/// Password hashes computed at once. Each Argon2 hash takes about 19 MiB
+/// and a core for a moment; without a bound, a flood of logins starts
+/// hundreds at once and the server runs out of memory.
+fn hashing() -> &'static tokio::sync::Semaphore {
+    static HASHING: std::sync::OnceLock<tokio::sync::Semaphore> = std::sync::OnceLock::new();
+    HASHING.get_or_init(|| tokio::sync::Semaphore::new(hashing_permits()))
+}
+
+/// How many hashes may run at once: one per core, at least two.
+pub fn hashing_permits() -> usize {
+    std::thread::available_parallelism().map_or(2, |n| n.get().max(2))
+}
+
+/// Runs `work` on a blocking thread once a hashing permit is free.
+async fn with_hashing<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, DbError> + Send + 'static,
+) -> Result<T, DbError> {
+    let _permit = hashing()
+        .acquire()
+        .await
+        .map_err(|e| DbError::Internal(e.to_string()))?;
+    #[cfg(test)]
+    let _busy = tests::Busy::start();
+    tokio::task::spawn_blocking(work)
+        .await
+        .map_err(|e| DbError::Internal(e.to_string()))?
+}
+
 pub(crate) async fn hash_password(password: String) -> Result<String, DbError> {
-    tokio::task::spawn_blocking(move || {
+    with_hashing(move || {
         Argon2::default()
             .hash_password(password.as_bytes())
             .map(|h| h.to_string())
             .map_err(|e| DbError::Internal(e.to_string()))
     })
     .await
-    .map_err(|e| DbError::Internal(e.to_string()))?
 }
 
 pub(crate) async fn verify_password(password: String, hash: String) -> Result<bool, DbError> {
-    tokio::task::spawn_blocking(move || {
+    with_hashing(move || {
         let parsed = PasswordHash::new(&hash).map_err(|e| DbError::Internal(e.to_string()))?;
         Ok(Argon2::default()
             .verify_password(password.as_bytes(), &parsed)
             .is_ok())
     })
     .await
-    .map_err(|e| DbError::Internal(e.to_string()))?
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    static BUSY: AtomicUsize = AtomicUsize::new(0);
+    static PEAK: AtomicUsize = AtomicUsize::new(0);
+
+    /// Counts hashes running, while it lives.
+    pub(super) struct Busy;
+
+    impl Busy {
+        pub(super) fn start() -> Self {
+            let now = BUSY.fetch_add(1, Ordering::SeqCst) + 1;
+            PEAK.fetch_max(now, Ordering::SeqCst);
+            Self
+        }
+    }
+
+    impl Drop for Busy {
+        fn drop(&mut self) {
+            BUSY.fetch_sub(1, Ordering::SeqCst);
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_flood_of_logins_hashes_a_few_at_a_time() {
+        let db = db().await;
+        let tries: Vec<_> = (0..hashing_permits() * 4)
+            .map(|i| {
+                let db = db.clone();
+                tokio::spawn(async move { db.login(&format!("niemand{i}"), "geheimpje").await })
+            })
+            .collect();
+        for attempt in tries {
+            assert!(attempt.await.expect("task").is_err());
+        }
+        assert!(PEAK.load(Ordering::SeqCst) <= hashing_permits());
+    }
 
     async fn db() -> Db {
         Db::memory().await.expect("database")
