@@ -169,3 +169,12 @@ pub fn wall_colours(index: u8) -> WallColours {
         top: lighter(left, 0.45),
     }
 }
+
+/// The team colours of Kleurvlak, in the order of
+/// [`TEAM_NAMES`](pixelplein_protocol::kleurvlak::TEAM_NAMES).
+pub const TEAM_COLOURS: [Color; 4] = [
+    Color::srgb(0.96, 0.58, 0.26),
+    Color::srgb(0.36, 0.58, 0.92),
+    Color::srgb(0.38, 0.76, 0.44),
+    Color::srgb(0.66, 0.46, 0.86),
+];

@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicU16, Ordering};
 use std::sync::{Arc, OnceLock, RwLock};
 use std::time::Duration;
 
+use pixelplein_protocol::kleurvlak::REWARD;
 use pixelplein_protocol::{
     Appearance, AvatarId, AvatarState, AvatarStep, Catalogue, ChatMode, DICE_ROLLING, Direction,
     DoorMode, ErrorCode, GestureKind, Interaction, ItemId, ItemState, Markt, RoomId, RoomInfo,
@@ -20,6 +21,7 @@ use tokio::sync::{mpsc, oneshot};
 use tokio::time::{Instant, MissedTickBehavior};
 
 use crate::db::Db;
+use crate::kleurvlak::Kleurvlak;
 use crate::plein::{Access, Entry, RoomDef};
 use crate::registry::RoomRegistry;
 
@@ -169,6 +171,10 @@ pub enum RoomCmd {
         id: ItemId,
         target: RoomId,
     },
+    /// Start a game of Kleurvlak.
+    KleurvlakStart {
+        avatar: AvatarId,
+    },
 }
 
 /// The Plek actor stopped; look it up in the registry again.
@@ -268,8 +274,10 @@ pub fn spawn(
         items: BTreeMap::new(),
         next_item: LOCAL_ITEM_IDS,
         shared: shared.clone(),
-        store: def.stored.then_some(db),
+        store: def.stored.then(|| db.clone()),
         rolling: BTreeMap::new(),
+        db,
+        game: def.game.then(Kleurvlak::default),
     };
     for item in def.spul {
         let id = item.id.unwrap_or_else(|| actor.local_id());
@@ -328,6 +336,10 @@ struct RoomActor {
     store: Option<Db>,
     /// Dice that are rolling, with the ticks they still roll.
     rolling: BTreeMap<u64, u8>,
+    /// For Knopen won in a game.
+    db: Db,
+    /// The game of the Kleurvlak plek.
+    game: Option<Kleurvlak>,
 }
 
 impl RoomActor {
@@ -430,6 +442,7 @@ impl RoomActor {
             RoomCmd::SetItemTarget { avatar, id, target } => {
                 self.set_item_target(avatar, id.0, target).await;
             }
+            RoomCmd::KleurvlakStart { avatar } => self.start_game(avatar),
         }
     }
 
@@ -797,6 +810,13 @@ impl RoomActor {
             let names = self.rights_names();
             self.send_to(id, ServerMsg::RoomRights { names });
         }
+        if let Some(game) = &self.game {
+            let (state, tiles) = (game.state(), game.tiles());
+            self.send_to(id, ServerMsg::Kleurvlak { game: state });
+            if !tiles.is_empty() {
+                self.send_to(id, ServerMsg::TilesColoured { tiles });
+            }
+        }
         if let Some(avatar) = self.avatar_state(id) {
             self.broadcast_except(id, &ServerMsg::AvatarJoined { avatar });
         }
@@ -1014,6 +1034,12 @@ impl RoomActor {
 
     async fn tick(&mut self) {
         self.roll_dice().await;
+        self.walk().await;
+        self.play().await;
+    }
+
+    /// Moves everyone who walks one step.
+    async fn walk(&mut self) {
         let steps = self.room.tick();
         if steps.is_empty() {
             return;
@@ -1044,6 +1070,63 @@ impl RoomActor {
             for id in arrived {
                 self.arrive(id).await;
             }
+        }
+    }
+
+    /// One tick of the game of Kleurvlak: colour tiles, tell the scores,
+    /// and reward the winners when it ends.
+    async fn play(&mut self) {
+        let Some(game) = self.game.as_mut() else {
+            return;
+        };
+        let present: Vec<(AvatarId, TilePos)> = self
+            .members
+            .keys()
+            .filter_map(|&id| self.room.avatar(id).map(|a| (id, a.pos())))
+            .collect();
+        let layout = self.room.layout();
+        let tick = game.tick(&present, |pos| layout.is_tile(pos) && pos != layout.door());
+        let state = tick.state.then(|| game.state());
+        if !tick.coloured.is_empty() {
+            self.broadcast(&ServerMsg::TilesColoured {
+                tiles: tick.coloured,
+            });
+        }
+        if let Some(game) = state {
+            self.broadcast(&ServerMsg::Kleurvlak { game });
+        }
+        for avatar in tick.winners.unwrap_or_default() {
+            let Some(user) = self
+                .members
+                .get(&avatar)
+                .filter(|m| !m.user.guest)
+                .map(|m| m.user.id)
+            else {
+                continue;
+            };
+            match self.db.reward(user, REWARD, "kleurvlak").await {
+                Ok(knopen) => self.send_to(avatar, ServerMsg::Wallet { knopen, bonus: 0 }),
+                Err(err) => tracing::error!(%err, %user, "beloning mislukt"),
+            }
+        }
+    }
+
+    fn start_game(&mut self, avatar: AvatarId) {
+        let players = self.members.len();
+        let Some(game) = self.game.as_mut() else {
+            self.send_error(
+                avatar,
+                ErrorCode::CannotUse,
+                "Hier is geen spel.".to_owned(),
+            );
+            return;
+        };
+        match game.start(players) {
+            Ok(()) => {
+                let game = game.state();
+                self.broadcast(&ServerMsg::Kleurvlak { game });
+            }
+            Err(why) => self.send_error(avatar, ErrorCode::CannotUse, why.to_owned()),
         }
     }
 

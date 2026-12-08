@@ -136,6 +136,26 @@ impl Db {
         Ok((knopen(balance), if given { DAY_BONUS } else { 0 }))
     }
 
+    /// Gives `user` `amount` Knopen for `reason`, up to the most one
+    /// account can hold. Returns the balance.
+    pub async fn reward(&self, user: UserId, amount: u32, reason: &str) -> Result<u32, DbError> {
+        let mut tx = self.write().await?;
+        let id = user_db_id(user);
+        sqlx::query("UPDATE users SET knopen = MIN(knopen + ?, ?) WHERE id = ?")
+            .bind(i64::from(amount))
+            .bind(i64::from(MAX_KNOPEN))
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        audit(&mut tx, id, i64::from(amount), reason, None, None).await?;
+        let (balance,): (i64,) = sqlx::query_as("SELECT knopen FROM users WHERE id = ?")
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(knopen(balance))
+    }
+
     /// Buys one `def` for `price` Knopen into the rugzak of `user`, in one
     /// transaction. A purchase whose `key` went through before is not
     /// charged again: its item comes back as it was bought.

@@ -211,7 +211,10 @@ async fn the_plattegrond_lists_plekken() -> TestResult {
 
     let plein = list(&mut visitor, RoomTab::Plein).await?;
     let ids: Vec<RoomId> = plein.iter().map(|r| r.id).collect();
-    assert_eq!(ids, [PLEIN_ID, PROEFPLEK_ID]);
+    assert_eq!(
+        ids,
+        [PLEIN_ID, PROEFPLEK_ID, pixelplein_protocol::KLEURVLAK_ID]
+    );
     assert!(plein.iter().all(|r| r.owner.is_none()));
 
     let kelder = create(&mut owner, "Kelderbar", "woonkamer").await?;

@@ -235,6 +235,7 @@ fn client_samples() -> Vec<(&'static str, ClientMsg)> {
         ),
         ("ruil_agree", ClientMsg::RuilAgree),
         ("ruil_stop", ClientMsg::RuilStop),
+        ("kleurvlak_start", ClientMsg::KleurvlakStart),
     ]
 }
 
@@ -618,6 +619,43 @@ fn server_samples() -> Vec<(&'static str, ServerMsg)> {
             },
         ),
         (
+            "kleurvlak",
+            ServerMsg::Kleurvlak {
+                game: KleurvlakState {
+                    phase: KleurvlakPhase::Result,
+                    ticks_left: 12,
+                    teams: vec![
+                        KleurvlakTeam {
+                            team: 0,
+                            score: 18,
+                            players: vec![AvatarId(1), AvatarId(3)],
+                        },
+                        KleurvlakTeam {
+                            team: 1,
+                            score: 7,
+                            players: vec![AvatarId(2), AvatarId(4)],
+                        },
+                    ],
+                    winners: vec![0],
+                },
+            },
+        ),
+        (
+            "kleurvlak_waiting",
+            ServerMsg::Kleurvlak {
+                game: KleurvlakState::default(),
+            },
+        ),
+        (
+            "tiles_coloured",
+            ServerMsg::TilesColoured {
+                tiles: vec![ColouredTile {
+                    pos: TilePos::new(3, 4),
+                    team: 1,
+                }],
+            },
+        ),
+        (
             "ruil_done",
             ServerMsg::RuilDone {
                 gave: vec![ItemId(40)],
@@ -665,6 +703,7 @@ fn client_kind(msg: &ClientMsg) -> &'static str {
         ClientMsg::RuilOffer { .. } => "ruil_offer",
         ClientMsg::RuilAgree => "ruil_agree",
         ClientMsg::RuilStop => "ruil_stop",
+        ClientMsg::KleurvlakStart => "kleurvlak_start",
         ClientMsg::Ping { .. } => "ping",
     }
 }
@@ -700,6 +739,7 @@ const CLIENT_KINDS: &[&str] = &[
     "ruil_offer",
     "ruil_agree",
     "ruil_stop",
+    "kleurvlak_start",
     "ping",
 ];
 
@@ -735,6 +775,8 @@ fn server_kind(msg: &ServerMsg) -> &'static str {
         ServerMsg::RuilState { .. } => "ruil_state",
         ServerMsg::RuilClosed { .. } => "ruil_closed",
         ServerMsg::RuilDone { .. } => "ruil_done",
+        ServerMsg::Kleurvlak { .. } => "kleurvlak",
+        ServerMsg::TilesColoured { .. } => "tiles_coloured",
         ServerMsg::Error { .. } => "error",
         ServerMsg::Pong { .. } => "pong",
     }
@@ -770,6 +812,8 @@ const SERVER_KINDS: &[&str] = &[
     "ruil_state",
     "ruil_closed",
     "ruil_done",
+    "kleurvlak",
+    "tiles_coloured",
     "error",
     "pong",
 ];

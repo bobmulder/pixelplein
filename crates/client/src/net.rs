@@ -263,7 +263,10 @@ fn handle_incoming(
             | ServerMsg::RuilAsked { .. }
             | ServerMsg::RuilState { .. }
             | ServerMsg::RuilClosed { .. }
-            | ServerMsg::RuilDone { .. } => {}
+            | ServerMsg::RuilDone { .. }
+            // And Kleurvlak these.
+            | ServerMsg::Kleurvlak { .. }
+            | ServerMsg::TilesColoured { .. } => {}
             ServerMsg::Error { code, message } => {
                 if *code == ErrorCode::BadToken
                     && session.user.is_none()

@@ -1,0 +1,5 @@
+---
+source: crates/protocol/tests/messages.rs
+expression: encode(&msg)
+---
+{"t":"kleurvlak","game":{"phase":"waiting","ticks_left":0}}

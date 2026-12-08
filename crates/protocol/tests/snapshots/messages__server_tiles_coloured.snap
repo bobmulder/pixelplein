@@ -1,0 +1,5 @@
+---
+source: crates/protocol/tests/messages.rs
+expression: encode(&msg)
+---
+{"t":"tiles_coloured","tiles":[{"pos":{"x":3,"y":4},"team":1}]}
