@@ -282,9 +282,7 @@ pub fn offer_text(def: &str, price: u32, owned: usize) -> String {
 }
 
 fn is_member(session: Option<&Session>) -> bool {
-    session
-        .and_then(|s| s.user.as_ref())
-        .is_some_and(|u| !u.guest)
+    session.and_then(|s| s.user.as_ref()).is_some()
 }
 
 fn receive(mut incoming: MessageReader<Incoming>, mut ui: ResMut<MarktUi>) {

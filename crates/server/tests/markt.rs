@@ -6,7 +6,7 @@ use std::net::SocketAddr;
 use std::time::Duration;
 
 use pixelplein_bot::{Bot, BotError, post_json};
-use pixelplein_protocol::auth::{Credentials, LOGIN_PATH, LoggedIn, REGISTER_PATH};
+use pixelplein_protocol::auth::{LOGIN_PATH, LoggedIn, REGISTER_PATH, Registration};
 use pixelplein_protocol::markt::{DAY_BONUS, PAY, START_KNOPEN};
 use pixelplein_protocol::{
     ClientMsg, ErrorCode, ItemId, ItemState, PROEFPLEK_ID, RoomSummary, RugzakItem, ServerMsg,
@@ -46,9 +46,11 @@ async fn player(
     name: &str,
     path: &str,
 ) -> Result<(Bot, (u32, u32), Vec<RugzakItem>), BotError> {
-    let creds = Credentials {
+    let creds = Registration {
         name: name.to_owned(),
+        email: format!("{}@example.nl", name).to_lowercase(),
         password: "geheimpje".to_owned(),
+        age_confirmed: true,
     };
     let (status, body) = post_json(addr, path, &creds).await?;
     assert_eq!(status, 200, "{body}");
@@ -178,12 +180,8 @@ async fn a_double_click_buys_once() -> TestResult {
 }
 
 #[tokio::test]
-async fn guests_and_odd_purchases_are_refused_and_knopen_never_go_below_zero() -> TestResult {
+async fn odd_purchases_are_refused_and_knopen_never_go_below_zero() -> TestResult {
     let addr = server().await;
-    let mut guest = Bot::login(&format!("ws://{addr}/ws"), "Gastje").await?;
-    buy(&mut guest, "stoel", 1).await?;
-    guest.expect_error(ErrorCode::NotLoggedIn).await?;
-    assert!(rugzak(&mut guest).await?.is_empty());
 
     let (mut bot, (start, _), _) = player(&addr, "Zuinig", REGISTER_PATH).await?;
     buy(&mut bot, "kasteel", 1).await?;

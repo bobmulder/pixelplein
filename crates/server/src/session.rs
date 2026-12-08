@@ -5,7 +5,6 @@ mod deur;
 mod moderatie;
 
 use std::collections::HashSet;
-use std::sync::atomic::Ordering;
 use std::time::Instant;
 
 use axum::extract::ws::{Message, WebSocket};
@@ -27,7 +26,7 @@ use tokio::sync::mpsc;
 use crate::AppState;
 use crate::buren::{Asked, DIRECT_CAPACITY};
 use crate::knopen::{BuyError, today};
-use crate::limits::{RateLimit, Repeats, clean_chat, valid_guest_name};
+use crate::limits::{RateLimit, Repeats, clean_chat};
 use crate::plein::{BUILTIN_ROOMS, Entry as Door, builtin_room};
 use crate::room::{OUTBOX_CAPACITY, RoomCmd, RoomEvent, RoomGone, RoomHandle, markt};
 use crate::ruil::{Ruil, Swap};
@@ -309,11 +308,7 @@ impl Session {
 
     async fn handle(&mut self, msg: ClientMsg) -> Reply {
         match msg {
-            ClientMsg::Hello {
-                version,
-                token,
-                guest_name,
-            } => self.hello(version, token, guest_name).await,
+            ClientMsg::Hello { version, token } => self.hello(version, token).await,
             ClientMsg::Ping { nonce } => Reply::send(ServerMsg::Pong { nonce }),
             _ if self.user.is_none() => Reply::error(
                 ErrorCode::NotLoggedIn,
@@ -434,12 +429,7 @@ impl Session {
         self.send_to_room(cmd).await
     }
 
-    async fn hello(
-        &mut self,
-        version: u32,
-        token: Option<String>,
-        guest_name: Option<String>,
-    ) -> Reply {
+    async fn hello(&mut self, version: u32, token: Option<String>) -> Reply {
         if let Err(mismatch) = check_version(version) {
             return Reply {
                 msgs: vec![mismatch.into()],
@@ -452,70 +442,17 @@ impl Session {
                 Tekst::BentAlBinnenHello.tekst().to_owned(),
             );
         }
-        if let Some(token) = token {
-            return self.hello_account(&token).await;
-        }
-        if !self.state.config.guests {
-            return Reply::error(
-                ErrorCode::NotLoggedIn,
-                Tekst::DezeServerSpeelAlleen.tekst().to_owned(),
-            );
-        }
-        let Some(name) = guest_name.filter(|n| valid_guest_name(n)) else {
-            return Reply::error(
-                ErrorCode::BadName,
-                Tekst::KiesNaamTotTekens.tekst().to_owned(),
-            );
-        };
-        if self.state.filter.catches_name(&name) {
-            return Reply {
+        match token {
+            Some(token) => self.hello_account(&token).await,
+            // Only players with an account come in.
+            None => Reply {
                 msgs: vec![ServerMsg::Error {
-                    code: ErrorCode::BadName,
-                    message: Tekst::NaamPixelpleinKiesAndere.tekst().to_owned(),
-                }],
-                // A number behind it does not make it better: stop here.
-                close: true,
-            };
-        }
-        if self.state.guest_name_banned(&name) {
-            return Reply {
-                msgs: vec![ServerMsg::Error {
-                    code: ErrorCode::BannedEverywhere,
-                    message: Tekst::BeheerderHeeftVerbannenPixelplein.tekst().to_owned(),
+                    code: ErrorCode::NotLoggedIn,
+                    message: Tekst::LogInOfMaakAccount.tekst().to_owned(),
                 }],
                 close: true,
-            };
+            },
         }
-        match self.state.db.name_taken(&name).await {
-            Ok(false) => {}
-            Ok(true) => {
-                return Reply::error(ErrorCode::BadName, tekst!(NaamHoortAccountKies, name));
-            }
-            Err(err) => {
-                tracing::error!(%err, "namen opzoeken mislukt");
-                return internal();
-            }
-        }
-        let Some(guard) = NameGuard::reserve(&self.state, &name) else {
-            return Reply::error(ErrorCode::BadName, tekst!(NaamAlGebruik, name));
-        };
-        let info = UserInfo {
-            id: UserId(self.state.next_user.fetch_add(1, Ordering::Relaxed)),
-            name,
-            guest: true,
-        };
-        tracing::info!(user = %info.id, name = %info.name, "gast binnen");
-        self.user = Some(LoggedIn {
-            info: info.clone(),
-            admin: false,
-            appearance: Appearance::from_seed(info.id.0),
-            _name: guard,
-        });
-        Reply::send(ServerMsg::Welcome {
-            user: info,
-            protocol: PROTOCOL_VERSION,
-            admin: false,
-        })
     }
 
     /// Logs in with the session token of an account.
@@ -868,7 +805,7 @@ impl Session {
     /// Tells our Buren who are online how we are now: online or not, and
     /// where.
     fn tell_buren(&self) {
-        let Some(me) = self.user.as_ref().filter(|u| !u.info.guest) else {
+        let Some(me) = self.user.as_ref() else {
             return;
         };
         let presence = &self.state.presence;
@@ -912,10 +849,7 @@ impl Session {
 
     /// Our name, for players with an account.
     fn account_name(&self) -> Option<(UserId, String)> {
-        self.user
-            .as_ref()
-            .filter(|u| !u.info.guest)
-            .map(|u| (u.info.id, u.info.name.clone()))
+        self.user.as_ref().map(|u| (u.info.id, u.info.name.clone()))
     }
 
     /// We and `other` are Buren now: both sides hear it.
@@ -1116,12 +1050,9 @@ impl Session {
         }
     }
 
-    /// The account the player is logged in with; `None` for guests.
+    /// The account the player is logged in with; `None` before `Hello`.
     fn account(&self) -> Option<UserId> {
-        self.user
-            .as_ref()
-            .filter(|u| !u.info.guest)
-            .map(|u| u.info.id)
+        self.user.as_ref().map(|u| u.info.id)
     }
 
     async fn buy(&mut self, def: &str, key: u32) -> Reply {
@@ -1316,7 +1247,7 @@ impl Session {
                 db.rooms_by_ids(&busy).await
             }
             RoomTab::Mine => match self.user.as_ref() {
-                Some(user) if !user.info.guest => db.rooms_of(user.info.id, MAX_LISTED_ROOMS).await,
+                Some(user) => db.rooms_of(user.info.id, MAX_LISTED_ROOMS).await,
                 _ => Ok(Vec::new()),
             },
             RoomTab::Search { query } => {
@@ -1342,12 +1273,7 @@ impl Session {
     }
 
     async fn create_room(&mut self, name: String, layout_key: &str) -> Reply {
-        let Some(owner) = self
-            .user
-            .as_ref()
-            .filter(|u| !u.info.guest)
-            .map(|u| u.info.id)
-        else {
+        let Some(owner) = self.user.as_ref().map(|u| u.info.id) else {
             return Reply::error(
                 ErrorCode::NotLoggedIn,
                 Tekst::MaakEerstAccountEigen.tekst().to_owned(),
@@ -1558,16 +1484,14 @@ impl Session {
         }
         if let Some(user) = self.user.as_mut() {
             user.appearance = appearance;
-            if !user.info.guest {
-                // Kept for the next visit; the game does not wait for it.
-                let db = self.state.db.clone();
-                let id = user.info.id;
-                tokio::spawn(async move {
-                    if let Err(err) = db.save_appearance(id, &appearance).await {
-                        tracing::warn!(%err, "uiterlijk opslaan mislukt");
-                    }
-                });
-            }
+            // Kept for the next visit; the game does not wait for it.
+            let db = self.state.db.clone();
+            let id = user.info.id;
+            tokio::spawn(async move {
+                if let Err(err) = db.save_appearance(id, &appearance).await {
+                    tracing::warn!(%err, "uiterlijk opslaan mislukt");
+                }
+            });
         }
         if self.room.is_none() {
             // Kept for the next plek.
@@ -1644,7 +1568,8 @@ fn room_error_text(code: ErrorCode) -> String {
     .to_owned()
 }
 
-/// Keeps a guest name taken while the session lives. Names are unique
+/// Keeps an account's name taken while the session lives, so it plays
+/// in one place at a time. Names are unique
 /// without regard to case.
 struct NameGuard {
     state: AppState,

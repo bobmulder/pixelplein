@@ -83,13 +83,25 @@ fn pill() -> Node {
 
 fn spawn_status(mut commands: Commands) {
     commands
-        .spawn(Node {
-            position_type: PositionType::Absolute,
-            top: Val::Px(12.0),
-            left: Val::Px(12.0),
-            column_gap: Val::Px(8.0),
-            ..default()
-        })
+        .spawn((
+            // On a phone: at the bottom, above the chat bar.
+            crate::mobiel::Verschuif::bottom(crate::mobiel::STATUS_BOTTOM_COMPACT),
+            // Under the panels, which on a phone can reach this far down,
+            // and out of sight when one does.
+            GlobalZIndex(-1),
+            crate::mobiel::StepsAside,
+            Node {
+                position_type: PositionType::Absolute,
+                top: Val::Px(12.0),
+                left: Val::Px(12.0),
+                // On a phone the line wraps instead of running off screen.
+                max_width: Val::Percent(94.0),
+                flex_wrap: FlexWrap::Wrap,
+                column_gap: Val::Px(8.0),
+                row_gap: Val::Px(6.0),
+                ..default()
+            },
+        ))
         .with_children(|row| {
             row.spawn((pill(), BackgroundColor(palette::PANEL)))
                 .with_children(|panel| {

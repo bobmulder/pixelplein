@@ -7,7 +7,7 @@ use std::net::SocketAddr;
 use std::time::Duration;
 
 use pixelplein_bot::{Bot, BotError, post_json};
-use pixelplein_protocol::auth::{Credentials, LOGIN_PATH, LoggedIn, REGISTER_PATH};
+use pixelplein_protocol::auth::{LOGIN_PATH, LoggedIn, REGISTER_PATH, Registration};
 use pixelplein_protocol::{
     Buur, BuurPlace, BuurRequest, ClientMsg, ErrorCode, PLEIN_ID, PROEFPLEK_ID, PrivateMessage,
     RoomId, ServerMsg, UserId,
@@ -44,9 +44,11 @@ struct Player {
 }
 
 async fn player(addr: &str, name: &str, path: &str) -> Result<Player, BotError> {
-    let creds = Credentials {
+    let creds = Registration {
         name: name.to_owned(),
+        email: format!("{}@example.nl", name).to_lowercase(),
         password: "geheimpje".to_owned(),
+        age_confirmed: true,
     };
     let (status, body) = post_json(addr, path, &creds).await?;
     assert_eq!(status, 200, "{body}");
@@ -266,10 +268,6 @@ async fn requests_and_messages_wait_for_offline_players() -> TestResult {
 #[tokio::test]
 async fn what_is_refused() -> TestResult {
     let addr = server().await;
-    let mut guest = Bot::login(&format!("ws://{addr}/ws"), "Gastje").await?;
-    ask(&mut guest, "Mira").await?;
-    guest.expect_error(ErrorCode::NotLoggedIn).await?;
-
     let mut mira = player(&addr, "Mira", REGISTER_PATH).await?;
     let mut noor = player(&addr, "Noor", REGISTER_PATH).await?;
     ask(&mut mira.bot, "Niemand").await?;

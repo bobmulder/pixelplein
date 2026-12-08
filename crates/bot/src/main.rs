@@ -5,6 +5,11 @@
 //! ```
 //!
 //! Exits with status 1 if any bot got an error or lost its connection.
+//!
+//! Every bot plays with its own account (`bot_0000`, `bot_0001`, ...),
+//! made on the first run. A server allows only a few new accounts per ten
+//! minutes; start it with `PIXELPLEIN_NIEUWE_ACCOUNTS=1000` for a load test
+//! with many bots.
 
 use std::process::ExitCode;
 use std::time::Duration;
