@@ -12,8 +12,8 @@ use dashmap::mapref::entry::Entry;
 use pixelplein_protocol::buren::{MAX_PRIVATE_CHARS, clean_private};
 use pixelplein_protocol::markt::PAY;
 use pixelplein_protocol::rooms::{
-    DEFAULT_ROOM_USERS, MAX_LISTED_ROOMS, MAX_OWN_ROOMS, MAX_SEARCH_CHARS, layout,
-    settings_problem, valid_room_name,
+    DEFAULT_ROOM_USERS, MAX_LISTED_ROOMS, MAX_OWN_ROOMS, MAX_SEARCH_CHARS, check_drawn_layout,
+    layout, settings_problem, valid_room_name,
 };
 use pixelplein_protocol::ruil::MAX_RUIL_ITEMS;
 use pixelplein_protocol::{
@@ -407,6 +407,7 @@ impl Session {
             ClientMsg::ListRooms { tab } => self.list_rooms(tab).await,
             ClientMsg::CreateRoom { name, layout } => self.create_room(name, &layout).await,
             ClientMsg::UpdateRoom { settings } => self.update_room(settings).await,
+            ClientMsg::SaveLayout { layout } => self.save_layout(&layout).await,
             ClientMsg::GiveRights { name } => self.set_rights(&name, true).await,
             ClientMsg::TakeRights { name } => self.set_rights(&name, false).await,
             ClientMsg::DeleteRoom { room_id } => self.delete_room(room_id).await,
@@ -1419,6 +1420,21 @@ impl Session {
             password_hash,
         })
         .await
+    }
+
+    async fn save_layout(&mut self, text: &str) -> Reply {
+        if self.room.is_none() {
+            return not_in_room();
+        }
+        let layout = match check_drawn_layout(text) {
+            Ok(layout) => layout,
+            Err(problem) => return Reply::error(ErrorCode::BadSettings, problem),
+        };
+        if !self.slow_limit.allow(Instant::now()) {
+            return too_fast();
+        }
+        self.send_to_room(|avatar| RoomCmd::SaveLayout { avatar, layout })
+            .await
     }
 
     async fn set_rights(&mut self, name: &str, give: bool) -> Reply {

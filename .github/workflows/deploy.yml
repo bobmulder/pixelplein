@@ -9,9 +9,12 @@ on:
     branches: [main]
   workflow_dispatch:
 
+# Een lopende uitrol maakt zijn werk af; van wat er intussen binnenkomt
+# wacht alleen de nieuwste. Zo komt er ook bij veel merges achter elkaar
+# steeds een versie live, in plaats van dat elke run de vorige afbreekt.
 concurrency:
   group: deploy
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 permissions:
   contents: write
