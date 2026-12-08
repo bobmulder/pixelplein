@@ -1013,7 +1013,7 @@ impl Plugin for GeluidPlugin {
                         chat_sounds,
                     )
                         .in_set(room::RoomSystems::Views),
-                    (press_button, show_button, colour_button),
+                    (press_button, show_button, colour_button, under_status_row),
                     (play, play_tunes).after(room::RoomSystems::Overlays),
                     music.after(room::RoomSystems::Overlays),
                 ),
@@ -1185,7 +1185,7 @@ fn spawn_button(mut commands: Commands, on: Res<SoundOn>) {
         crate::mobiel::Verschuif::top_right(46.0, 12.0),
         Node {
             position_type: PositionType::Absolute,
-            top: Val::Px(48.0),
+            top: Val::Px(BUTTON_TOP),
             left: Val::Px(12.0),
             width: Val::Px(104.0),
             height: Val::Px(28.0),
@@ -1201,6 +1201,38 @@ fn spawn_button(mut commands: Commands, on: Res<SoundOn>) {
             TextColor(palette::PANEL_TEXT),
         )],
     ));
+}
+
+/// Where the button sits on a wide screen: under the status row, which
+/// is `row_height` logical pixels high and wraps onto more lines when its
+/// text is long.
+pub fn button_top(row_height: f32) -> f32 {
+    (STATUS_TOP + row_height + GAP).max(BUTTON_TOP)
+}
+
+const STATUS_TOP: f32 = 12.0;
+const BUTTON_TOP: f32 = 48.0;
+const GAP: f32 = 8.0;
+
+/// Keeps the button under the status row, so a long notice there never
+/// falls over it. On a compact screen the button has its own corner.
+fn under_status_row(
+    compact: Option<Res<crate::mobiel::Compact>>,
+    rows: Query<&ComputedNode, With<crate::hud::StatusRow>>,
+    mut buttons: Query<&mut Node, With<SoundButton>>,
+) {
+    if compact.is_some_and(|c| c.0) {
+        return;
+    }
+    let Some(row) = rows.iter().next() else {
+        return;
+    };
+    let top = Val::Px(button_top(row.size().y * row.inverse_scale_factor()));
+    for mut node in &mut buttons {
+        if node.top != top {
+            node.top = top;
+        }
+    }
 }
 
 fn press_button(
@@ -1465,6 +1497,16 @@ mod tests {
         assert!(!last.allow(Sound::Chat, 1.05));
         assert!(last.allow(Sound::Bericht, 1.05), "another sound may");
         assert!(last.allow(Sound::Chat, 1.2));
+    }
+
+    #[test]
+    fn the_button_stays_under_the_status_row() {
+        // One line of status: the usual place.
+        assert_eq!(button_top(28.0), 48.0);
+        // A long notice wraps onto a second line, or the Knopen go to
+        // a row of their own: the button moves down along with it.
+        assert_eq!(button_top(62.0), 82.0);
+        assert_eq!(button_top(0.0), 48.0, "nothing to show yet");
     }
 
     #[test]
