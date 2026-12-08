@@ -53,6 +53,9 @@ pub enum Interaction {
     Teleport,
     /// Whoever steps on it goes to the plek it points to.
     Doormat,
+    /// Opens a drawing that everyone in the Plek can draw on, like a
+    /// whiteboard (see [`crate::tekening`]).
+    Draw,
 }
 
 impl Interaction {

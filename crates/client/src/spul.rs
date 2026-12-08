@@ -189,6 +189,43 @@ fn on_extras(key: &str, state: u8) -> Option<Vec<Piece>> {
 
 /// A box from the generated tables of the design system, for an item of
 /// kind `key` showing `state`.
+/// Colours of the balls in a ball pit, in the order the stijlgids uses.
+const BALLS: [u32; 5] = [0xFF6A8A, 0xFFD84A, 0x4AC07A, 0x3A8AE0, 0x8A6AF0];
+
+/// A block of the design system as spul in `state` shows it, from group
+/// `group`: the seat of a swing swung forward, a seesaw tipped the other
+/// way, the balls of a ball pit stirred, the mat of a trampoline bouncing.
+fn ds_move(key: &str, state: u8, group: usize, p: spul_ds::DsPiece) -> spul_ds::DsPiece {
+    let (u0, u1, v0, v1, h0, h1, rgb) = p;
+    match (key, state, group) {
+        (_, 0, _) => p,
+        ("schommel", _, 1) => {
+            let (dv, dh) = (0.3, 6.0);
+            let top = if h1 >= 70.0 { h1 } else { h1 + dh };
+            (u0, u1, v0 + dv, v1 + dv, h0 + dh, top, rgb)
+        }
+        // The seesaw is the same both ways round: mirror it along its width.
+        ("wip", _, _) => (2.0 - u1, 2.0 - u0, v0, v1, h0, h1, rgb),
+        ("ballenbak", _, 1) => {
+            let i = BALLS.iter().position(|&c| c == rgb).unwrap_or(0);
+            (
+                u0,
+                u1,
+                v0,
+                v1,
+                h0,
+                h1,
+                BALLS[(i + usize::from(state)) % BALLS.len()],
+            )
+        }
+        ("trampoline", _, _) if h0 >= 12.0 => {
+            let dh = if state % 2 == 1 { -4.0 } else { 3.0 };
+            (u0, u1, v0, v1, h0 + dh, h1 + dh, rgb)
+        }
+        _ => p,
+    }
+}
+
 /// How far a block of the design system rises while the item is on: the
 /// hat of a snowman raised to greet, the lid of a present lifted off.
 fn ds_lift(key: &str, h0: f32) -> f32 {
@@ -678,11 +715,12 @@ fn pieces(key: &str, state: u8) -> Groups {
                 .map(|groups| {
                     groups
                         .iter()
-                        .map(|group| {
+                        .enumerate()
+                        .map(|(g, group)| {
                             group
                                 .iter()
                                 .filter(|&&p| state != 0 || !ds_only_when_on(key, p))
-                                .map(|&p| ds_piece(key, state, p))
+                                .map(|&p| ds_piece(key, state, ds_move(key, state, g, p)))
                                 .collect()
                         })
                         .collect()
@@ -836,6 +874,61 @@ pub fn item_shape(def: &ItemDef, rot: u8, state: u8) -> ShapeBuilder {
         }
     }
     shape
+}
+
+/// Where the drawing goes on a whiteboard, in item space: `u` across,
+/// `v` the plane just in front of the white face, `h` from top to bottom
+/// in pixels. Matches the white piece of `WHITEBOARD` in [`spul_ds`].
+const BOARD_FACE_U: (f32, f32) = (0.12, 1.88);
+const BOARD_FACE_V: f32 = 0.475;
+const BOARD_FACE_H: (f32, f32) = (56.0, 24.0);
+
+/// The drawing on a whiteboard of kind `def` turned to `rot`, as a mesh
+/// to draw just in front of the item. `None` when there is nothing to
+/// see: an empty drawing, another kind of spul, or a board turned with
+/// its back to us.
+pub fn drawing_shape(
+    def: &ItemDef,
+    rot: u8,
+    drawing: &pixelplein_protocol::tekening::Drawing,
+) -> Option<ShapeBuilder> {
+    use pixelplein_protocol::tekening::{COLOURS, HEIGHT, WIDTH};
+    if def.key != "whiteboard" || !matches!(rot, 0 | 6) || drawing.is_empty() {
+        return None;
+    }
+    let (w, l) = (f32::from(def.width), f32::from(def.length));
+    let du = (BOARD_FACE_U.1 - BOARD_FACE_U.0) / WIDTH as f32;
+    let dh = (BOARD_FACE_H.0 - BOARD_FACE_H.1) / HEIGHT as f32;
+    let at = |u: f32, h: f32| {
+        let (x, y) = turn(u, BOARD_FACE_V, w, l, rot);
+        point(x, y, h)
+    };
+    let mut shape = ShapeBuilder::new();
+    for py in 0..HEIGHT {
+        let mut px = 0;
+        while px < WIDTH {
+            let c = drawing.get(px, py);
+            // One quad for a run of the same colour.
+            let start = px;
+            while px < WIDTH && drawing.get(px, py) == c {
+                px += 1;
+            }
+            if c == 0 {
+                continue;
+            }
+            let (u0, u1) = (
+                BOARD_FACE_U.0 + start as f32 * du,
+                BOARD_FACE_U.0 + px as f32 * du,
+            );
+            let (h0, h1) = (
+                BOARD_FACE_H.0 - py as f32 * dh,
+                BOARD_FACE_H.0 - (py + 1) as f32 * dh,
+            );
+            let colour = palette::hex(COLOURS[usize::from(c)]);
+            shape.quad(at(u0, h1), at(u1, h1), at(u1, h0), at(u0, h0), colour);
+        }
+    }
+    Some(shape)
 }
 
 /// The mesh of a wall item: its pieces are drawn in wall space, `x` along
@@ -1252,6 +1345,17 @@ mod tests {
             look("ijskar", 1),
             "an ice cream comes out"
         );
+        assert_ne!(
+            look("ballenbak", 1),
+            look("ballenbak", 2),
+            "the balls are stirred"
+        );
+        assert_ne!(
+            look("trampoline", 1),
+            look("trampoline", 2),
+            "the mat bounces"
+        );
+        assert_ne!(look("wip", 0), look("wip", 1), "the seesaw tips over");
         let balls: Vec<String> = (0..=3).map(|s| look("strandbal", s)).collect();
         for (i, a) in balls.iter().enumerate() {
             assert!(

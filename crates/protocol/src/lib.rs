@@ -35,6 +35,7 @@ mod messages;
 pub mod moderatie;
 pub mod rooms;
 pub mod ruil;
+pub mod tekening;
 mod types;
 
 pub use buren::{Buur, BuurPlace, BuurRequest, ChatSummary, PrivateMessage};

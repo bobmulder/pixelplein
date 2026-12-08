@@ -112,4 +112,12 @@
         (def: "skirek", price: 18),
         (def: "iglo", price: 35),
     ]),
+    (name: "Speeltuin", offers: [
+        (def: "schommel", price: 20),
+        (def: "glijbaan", price: 25),
+        (def: "wip", price: 15),
+        (def: "zandbak", price: 18),
+        (def: "ballenbak", price: 28),
+        (def: "trampoline", price: 24),
+    ]),
 ]
