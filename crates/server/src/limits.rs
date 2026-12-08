@@ -1,7 +1,11 @@
 //! Validation of player input and rate limits (design 3.6).
 
 use std::collections::VecDeque;
+use std::hash::Hash;
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
+
+use dashmap::DashMap;
 
 use pixelplein_protocol::MAX_CHAT_CHARS;
 
@@ -37,6 +41,21 @@ pub const SLOW_WINDOW: Duration = Duration::from_secs(30);
 pub const AUTH_LIMIT: usize = 5;
 /// Window of the login limit.
 pub const AUTH_WINDOW: Duration = Duration::from_secs(60);
+
+/// Tries on the account endpoints allowed per [`AUTH_IP_WINDOW`], per
+/// address, whatever name they are for: so one visitor cannot guess one
+/// password for many names, or keep the server busy hashing.
+pub const AUTH_IP_LIMIT: usize = 30;
+/// Window of the account limit per address.
+pub const AUTH_IP_WINDOW: Duration = Duration::from_secs(60);
+/// New accounts allowed per [`REGISTER_IP_WINDOW`], per address, so one
+/// visitor cannot use up [`REGISTER_LIMIT`] for everyone else.
+pub const REGISTER_IP_LIMIT: usize = 3;
+/// Window of the register limit per address.
+pub const REGISTER_IP_WINDOW: Duration = Duration::from_secs(600);
+/// Names or addresses whose tries are remembered at once. When that many
+/// are busy, new ones wait: forgetting busy ones would wipe their limits.
+pub const MAX_LIMITED_KEYS: usize = 100_000;
 
 /// New accounts on the whole server per [`REGISTER_WINDOW`], so one
 /// visitor cannot make heaps of accounts under different names.
@@ -141,6 +160,77 @@ impl RateLimit {
     }
 }
 
+impl RateLimit {
+    /// Whether no hit at `now` counts any more: the limit can be forgotten.
+    pub fn idle(&self, now: Instant) -> bool {
+        self.hits
+            .back()
+            .is_none_or(|&last| now.saturating_duration_since(last) >= self.window)
+    }
+}
+
+/// A [`RateLimit`] per key (a name, an address), for at most `cap` keys.
+/// Keys whose window has passed are forgotten when room is needed; keys
+/// that are still counting are never forgotten, so flooding the map with
+/// new keys cannot wipe the limit of another.
+#[derive(Debug)]
+pub struct KeyedLimits<K: Eq + Hash> {
+    max: usize,
+    window: Duration,
+    cap: usize,
+    limits: DashMap<K, RateLimit>,
+    last_prune: Mutex<Option<Instant>>,
+}
+
+impl<K: Eq + Hash + Clone> KeyedLimits<K> {
+    pub fn new(max: usize, window: Duration, cap: usize) -> Self {
+        Self {
+            max,
+            window,
+            cap,
+            limits: DashMap::new(),
+            last_prune: Mutex::new(None),
+        }
+    }
+
+    /// Records a hit for `key` at `now` if its limit allows it.
+    pub fn allow(&self, key: &K, now: Instant) -> bool {
+        if let Some(mut limit) = self.limits.get_mut(key) {
+            return limit.allow(now);
+        }
+        if self.limits.len() >= self.cap {
+            self.prune(now);
+            if self.limits.len() >= self.cap {
+                return false;
+            }
+        }
+        self.limits
+            .entry(key.clone())
+            .or_insert_with(|| RateLimit::new(self.max, self.window))
+            .allow(now)
+    }
+
+    /// Forgets the keys that are idle, at most once a second.
+    fn prune(&self, now: Instant) {
+        if let Ok(mut last) = self.last_prune.lock() {
+            if last.is_some_and(|t| now.saturating_duration_since(t) < Duration::from_secs(1)) {
+                return;
+            }
+            *last = Some(now);
+        }
+        self.limits.retain(|_, limit| !limit.idle(now));
+    }
+
+    /// Number of keys remembered.
+    pub fn len(&self) -> usize {
+        self.limits.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.limits.is_empty()
+    }
+}
+
 /// Refuses a chat message said more than [`REPEAT_LIMIT`] times in
 /// [`REPEAT_WINDOW`], ignoring case and spaces at the ends.
 #[derive(Debug, Clone, Default)]
@@ -212,6 +302,26 @@ mod tests {
         assert_eq!((0..10).filter(|_| chat.allow(now)).count(), 5);
         let mut walk = RateLimit::walk();
         assert_eq!((0..20).filter(|_| walk.allow(now)).count(), 10);
+    }
+
+    #[test]
+    fn a_flood_of_new_names_does_not_wipe_a_limit() {
+        let now = Instant::now();
+        let limits = KeyedLimits::new(2, Duration::from_secs(60), 3);
+        let target = "bob".to_owned();
+        assert!(limits.allow(&target, now));
+        assert!(limits.allow(&target, now));
+        assert!(!limits.allow(&target, now));
+        // Fill the map with other names: the busy ones stay.
+        for name in ["a", "b", "c", "d", "e"] {
+            limits.allow(&name.to_owned(), now);
+        }
+        assert!(limits.len() <= 3);
+        assert!(!limits.allow(&target, now), "the limit of bob was wiped");
+        // Once the window has passed, idle names make room again.
+        let later = now + Duration::from_secs(61);
+        assert!(limits.allow(&"nieuw".to_owned(), later));
+        assert!(limits.allow(&target, later));
     }
 
     #[test]
