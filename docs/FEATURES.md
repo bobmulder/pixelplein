@@ -31,7 +31,7 @@ Maat van een idee: **S** is een middag, **M** is een mijlpaal van gewone grootte
 | ✅ | Browserclient (Bevy naar WebAssembly) en native client, offline-modus zonder server | M4, M5 |
 | ✅ | Camera slepen en zoomen, avatars bewegen vloeiend tussen tegels | M4, M5 |
 | ✅ | Verbindingsstatus en zelf opnieuw verbinden (1, 2, 4 … tot 10 s) | M5 |
-| ✅ | Geluid: veertien korte synthgeluiden die in de code worden gemaakt (chat, roepen, fluisteren, deur, bel, bericht, kopen, spul neerzetten en oppakken, lamp, dobbelsteen, Kleurvlak, fout); knop **Geluid aan/uit** linksboven, de keuze wordt onthouden | PR #NN, `crates/client/src/geluid.rs` |
+| ✅ | Geluid: veertien korte synthgeluiden die in de code worden gemaakt (chat, roepen, fluisteren, deur, bel, bericht, kopen, spul neerzetten en oppakken, lamp, dobbelsteen, Kleurvlak, fout); knop **Geluid aan/uit** linksboven, de keuze wordt onthouden | PR #28, `crates/client/src/geluid.rs` |
 
 ### Praten en avatars
 
