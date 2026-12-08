@@ -152,6 +152,19 @@ impl RoomLayout {
         self.height(pos).is_some()
     }
 
+    /// Whether `pos` has a wall on its edge towards `x - 1` (the first tile
+    /// of its row) and on its edge towards `y - 1` (the first of its
+    /// column). That puts walls along the whole back of any room shape.
+    pub fn walls(&self, pos: TilePos) -> (bool, bool) {
+        if !self.is_tile(pos) {
+            return (false, false);
+        }
+        (
+            (0..pos.x).all(|x| !self.is_tile(TilePos::new(x, pos.y))),
+            (0..pos.y).all(|y| !self.is_tile(TilePos::new(pos.x, y))),
+        )
+    }
+
     /// All floor tiles, row by row.
     pub fn tiles(&self) -> impl Iterator<Item = (TilePos, Height)> + '_ {
         (0..self.depth).flat_map(move |y| {

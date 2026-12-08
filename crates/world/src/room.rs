@@ -570,6 +570,7 @@ mod tests {
             sittable: false,
             walkable: false,
             stackable: true,
+            wall: false,
         }
     }
 
@@ -587,6 +588,7 @@ mod tests {
             sittable: true,
             walkable: false,
             stackable: false,
+            wall: false,
         };
         r.place_item(11, chair, TilePos::new(4, 0), 0)
             .expect("chair fits");

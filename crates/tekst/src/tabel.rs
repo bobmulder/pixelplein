@@ -335,6 +335,8 @@ crate::teksten! {
     ZoHoogStapelen: "Zo hoog kun je niet stapelen.",
     StaatIetsBovenop: "Er staat nog iets bovenop.",
     SpulBestaat: "Dat spul bestaat niet.",
+    AlleenAanMuur: "Dat hangt alleen aan een muur.",
+    DaarHangtAl: "Daar hangt al iets.",
 
     // ── Redenen om te melden
     Schelden: "Schelden",
