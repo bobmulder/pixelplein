@@ -28,6 +28,7 @@ pub mod buren;
 mod catalogue;
 mod codec;
 mod ids;
+pub mod kleurvlak;
 pub mod markt;
 mod messages;
 pub mod rooms;
@@ -38,6 +39,7 @@ pub use buren::{Buur, BuurPlace, BuurRequest, PrivateMessage};
 pub use catalogue::{Catalogue, DICE_ROLLING, Interaction, ItemDef, SPUL_RON, place_error_text};
 pub use codec::{DecodeError, MAX_FRAME_BYTES, decode, encode};
 pub use ids::{AvatarId, ItemId, RoomId, UserId};
+pub use kleurvlak::{ColouredTile, KleurvlakPhase, KleurvlakState, KleurvlakTeam};
 pub use markt::{Markt, RugzakItem};
 pub use messages::{ClientMsg, ServerMsg};
 pub use rooms::{DoorMode, LAYOUTS, LayoutDef, ROOM_COLOURS, RoomSettings, RoomSummary, RoomTab};
@@ -49,7 +51,7 @@ pub use types::{
 
 /// Version of the wire protocol. The server refuses clients that speak
 /// another version.
-pub const PROTOCOL_VERSION: u32 = 8;
+pub const PROTOCOL_VERSION: u32 = 9;
 
 /// Longest chat message, counted in characters (Unicode scalar values).
 /// Shared so the client can stop typing at the same limit the server
@@ -63,6 +65,9 @@ pub const PLEIN_ID: RoomId = RoomId(1);
 /// The Proefplek, a small plek where everyone may place spul from the
 /// test rugzak, until players have pleks of their own (milestone M9).
 pub const PROEFPLEK_ID: RoomId = RoomId(2);
+
+/// Kleurvlak, the plek of the minigame (milestone M14).
+pub const KLEURVLAK_ID: RoomId = RoomId(3);
 
 /// Checks the version a client announced in [`ClientMsg::Hello`].
 ///

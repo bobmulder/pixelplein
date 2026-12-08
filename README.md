@@ -40,6 +40,8 @@ Met de knop **Buren** (onder Account) houd je contact met andere spelers met een
 
 Staat een Buur in dezelfde plek als jij, dan staat in de burenlijst de knop **Ruil**. Zegt je Buur ja, dan opent het ruilpaneel: klik op spul uit je rugzak om het in de ruil te leggen (en op je eigen spul om het terug te nemen). Zijn jullie allebei tevreden, klik dan allebei op **Akkoord** en daarna allebei op **Bevestig**; pas dan ruilt de server alles in één keer. Verandert iemand iets, dan moeten jullie allebei opnieuw akkoord gaan. Stopt iemand, valt de verbinding weg of is er ondertussen spul verdwenen, dan wordt er niets geruild.
 
+In de plek **Kleurvlak** (via de Plattegrond) speel je het minispel Kleurvlak. Zijn er twee of meer spelers, dan klikt iemand op **Start spel**. Iedereen komt in een team (twee tot vier, afhankelijk van hoeveel spelers er zijn) en na een korte aftelling heb je 90 seconden om zoveel mogelijk tegels in je teamkleur te kleuren: elke tegel waar je op stapt, wordt van jouw team, ook als een ander team hem al had. Het scorebord onderaan telt mee. Het team met de meeste tegels wint, en wie in dat team een account heeft, krijgt 15 Knopen. Wie tijdens een spel binnenkomt, kijkt mee en doet het volgende spel mee.
+
 Met **Inloggen** rechtsboven maak je een account (naam en wachtwoord) of log je in. Een account houdt je naam en je uiterlijk vast, ook als de server opnieuw start; de browser onthoudt dat je ingelogd bent (30 dagen). Zonder account speel je gewoon als gast. De server bewaart alles in `pixelplein.db` (een SQLite-bestand in de map waar hij draait; een ander bestand kies je met `PIXELPLEIN_DB=sqlite:///pad/naar/bestand.db`).
 
 Met opties in het adres:
@@ -91,7 +93,7 @@ De loadtest eindigt met `geen fouten` als alles goed ging. GitHub Actions draait
 
 ## Status
 
-De MVP staat (M0 t/m M5): de server met het Plein, lopen en chat, en een browserclient waarin spelers elkaar zien lopen en praten. M6 (avatar aanpassen en gebaren), M7 (spul plaatsen), M8 (accounts en opslag), M9 (eigen plekken en de Plattegrond), M10 (Knopen, de Markt en de rugzak), M11 (Buren en privéberichten), M12 (ruilen), M13 (lamp, dobbelsteen, teleportplaat en deurmat) en M16 (uitrol met Docker) staan ook. Daarna volgen M14 en M15 uit het ontwerpdocument.
+De MVP staat (M0 t/m M5): de server met het Plein, lopen en chat, en een browserclient waarin spelers elkaar zien lopen en praten. M6 (avatar aanpassen en gebaren), M7 (spul plaatsen), M8 (accounts en opslag), M9 (eigen plekken en de Plattegrond), M10 (Knopen, de Markt en de rugzak), M11 (Buren en privéberichten), M12 (ruilen), M13 (lamp, dobbelsteen, teleportplaat en deurmat), M14 (het minispel Kleurvlak) en M16 (uitrol met Docker) staan ook. Daarna volgt M15 uit het ontwerpdocument.
 
 ## Licentie
 

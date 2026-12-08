@@ -290,6 +290,16 @@ impl Session {
             ClientMsg::RuilOffer { items } => self.ruil_offer(items).await,
             ClientMsg::RuilAgree => self.ruil_agree().await,
             ClientMsg::RuilStop => self.ruil_stop().await,
+            ClientMsg::KleurvlakStart => {
+                if self.room.is_none() {
+                    return not_in_room();
+                }
+                if !self.build_limit.allow(Instant::now()) {
+                    return too_fast();
+                }
+                self.send_to_room(|avatar| RoomCmd::KleurvlakStart { avatar })
+                    .await
+            }
         }
     }
 

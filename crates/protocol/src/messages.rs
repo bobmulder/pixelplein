@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::buren::{Buur, BuurRequest, PrivateMessage};
 use crate::ids::{AvatarId, ItemId, RoomId, UserId};
+use crate::kleurvlak::{ColouredTile, KleurvlakState};
 use crate::markt::RugzakItem;
 use crate::rooms::{RoomSettings, RoomSummary, RoomTab};
 use crate::ruil::RuilView;
@@ -110,6 +111,8 @@ pub enum ClientMsg {
     RuilAgree,
     /// Stop the ruil.
     RuilStop,
+    /// Start a game of Kleurvlak in the Kleurvlak plek.
+    KleurvlakStart,
     /// Keep-alive and latency check; the server answers [`ServerMsg::Pong`].
     Ping { nonce: u32 },
 }
@@ -219,6 +222,12 @@ pub enum ServerMsg {
         gave: Vec<ItemId>,
         got: Vec<RugzakItem>,
     },
+    /// How the game of Kleurvlak stands; sent on entering the plek, when
+    /// the phase changes and about once a second during a game.
+    Kleurvlak { game: KleurvlakState },
+    /// Tiles that took a team's colour this tick. Sent with all coloured
+    /// tiles on entering during a game. A new game starts uncoloured.
+    TilesColoured { tiles: Vec<ColouredTile> },
     /// A request was refused or failed. `message` is shown to the player.
     Error { code: ErrorCode, message: String },
     /// Answer to [`ClientMsg::Ping`] with the same nonce.

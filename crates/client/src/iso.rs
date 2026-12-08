@@ -18,6 +18,8 @@ const ROW_DEPTH: f32 = 2.0;
 /// Layers within one diagonal row, as offsets from the row's depth.
 pub mod layer {
     pub const FLOOR: f32 = 0.0;
+    /// A tile coloured in Kleurvlak.
+    pub const COLOURED: f32 = 0.1;
     /// Flat spul you walk over, such as a rug.
     pub const FLAT_SPUL: f32 = 0.25;
     pub const MARKER: f32 = 0.5;

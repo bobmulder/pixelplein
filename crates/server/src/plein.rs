@@ -9,7 +9,7 @@ use pixelplein_protocol::{DoorMode, RoomId, RoomInfo, TilePos, UserId};
 use crate::store::LoadedRoom;
 
 /// Id of the Plein, the big public Plek.
-pub use pixelplein_protocol::{PLEIN_ID, PROEFPLEK_ID};
+pub use pixelplein_protocol::{KLEURVLAK_ID, PLEIN_ID, PROEFPLEK_ID};
 
 /// Most players in the Plein at once.
 pub const PLEIN_MAX_USERS: u16 = 100;
@@ -50,6 +50,23 @@ x000000000x
 x000000000x
 x000000000x
 xxxxxxxxxxx
+";
+
+/// Most players in Kleurvlak at once.
+pub const KLEURVLAK_MAX_USERS: u16 = 16;
+
+/// Floor plan of Kleurvlak: one flat field of ten by eight tiles.
+pub const KLEURVLAK_LAYOUT: &str = "\
+xxxxxxxxxxxx
+x0000000000x
+x0000000000x
+x0000000000x
+d0000000000x
+x0000000000x
+x0000000000x
+x0000000000x
+x0000000000x
+xxxxxxxxxxxx
 ";
 
 /// Spul the Proefplek starts with: catalogue key, tile and rotation.
@@ -156,6 +173,8 @@ pub struct RoomDef {
     pub spul: Vec<StartItem>,
     /// Kept in the database: changes to the spul are saved.
     pub stored: bool,
+    /// The plek of the minigame Kleurvlak.
+    pub game: bool,
 }
 
 /// Looks up one of Pixelplein's own Plekken by id.
@@ -173,6 +192,7 @@ pub fn builtin_room(id: RoomId) -> Option<RoomDef> {
             access: Access::default(),
             spul: vec![builtin_teleport(PLEIN_TELEPORT_AT, PROEFPLEK_ID)],
             stored: false,
+            game: false,
         }),
         PROEFPLEK_ID => Some(RoomDef {
             info: RoomInfo {
@@ -199,13 +219,28 @@ pub fn builtin_room(id: RoomId) -> Option<RoomDef> {
                 .chain([builtin_teleport(PROEFPLEK_TELEPORT_AT, PLEIN_ID)])
                 .collect(),
             stored: false,
+            game: false,
+        }),
+        KLEURVLAK_ID => Some(RoomDef {
+            info: RoomInfo {
+                id: KLEURVLAK_ID,
+                name: "Kleurvlak".to_owned(),
+                description: "Kleur met je team zoveel mogelijk tegels in 90 seconden.".to_owned(),
+                max_users: KLEURVLAK_MAX_USERS,
+                ..RoomInfo::default()
+            },
+            layout: KLEURVLAK_LAYOUT.to_owned(),
+            access: Access::default(),
+            spul: Vec::new(),
+            stored: false,
+            game: true,
         }),
         _ => None,
     }
 }
 
 /// Pixelplein's own Plekken, for the Plattegrond.
-pub const BUILTIN_ROOMS: [RoomId; 2] = [PLEIN_ID, PROEFPLEK_ID];
+pub const BUILTIN_ROOMS: [RoomId; 3] = [PLEIN_ID, PROEFPLEK_ID, KLEURVLAK_ID];
 
 /// A player's Plek from the database. `None` if its floor plan is unknown.
 pub fn stored_room(loaded: LoadedRoom) -> Option<RoomDef> {
@@ -248,6 +283,7 @@ pub fn stored_room(loaded: LoadedRoom) -> Option<RoomDef> {
             })
             .collect(),
         stored: true,
+        game: false,
     })
 }
 
@@ -260,6 +296,13 @@ mod tests {
     fn plein_layout_is_valid() {
         let layout = RoomLayout::parse(PLEIN_LAYOUT).expect("valid layout");
         assert!(layout.tiles().count() > 150);
+    }
+
+    #[test]
+    fn kleurvlak_is_one_flat_field() {
+        let layout = RoomLayout::parse(KLEURVLAK_LAYOUT).expect("valid layout");
+        assert_eq!(layout.tiles().count(), 81, "80 field tiles and the door");
+        assert!(layout.tiles().all(|(_, z)| z == 0));
     }
 
     #[test]
@@ -299,7 +342,8 @@ mod tests {
     fn only_known_plekken_exist() {
         assert!(builtin_room(PLEIN_ID).is_some_and(|d| !d.info.may_build));
         assert!(builtin_room(PROEFPLEK_ID).is_some_and(|d| d.info.may_build));
-        assert!(builtin_room(RoomId(3)).is_none());
+        assert!(builtin_room(KLEURVLAK_ID).is_some_and(|d| d.game && !d.info.may_build));
+        assert!(builtin_room(RoomId(4)).is_none());
     }
 
     #[test]

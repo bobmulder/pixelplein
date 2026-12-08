@@ -28,7 +28,7 @@ const DOOR_HEIGHT: f32 = 50.0;
 
 /// Corners of a tile's top face around its centre, in world space (`y` up):
 /// top, right, bottom, left.
-fn diamond(scale: f32) -> [Vec2; 4] {
+pub fn diamond(scale: f32) -> [Vec2; 4] {
     [
         Vec2::new(0.0, HALF_H * scale),
         Vec2::new(HALF_W * scale, 0.0),
