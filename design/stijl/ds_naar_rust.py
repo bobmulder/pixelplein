@@ -83,6 +83,14 @@ CAT = [
     ('barbecue', ds_obj3.barbecue, 1, 1), ('sproeier', ds_obj3.sprinkler, 1, 1),
     ('vijver', ds_obj3.pond, 2, 2), ('vogelhuisje', ds_obj3.birdhouse, 1, 1),
     ('kruiwagen', ds_obj3.wheelbarrow, 1, 1), ('tuinkabouter', ds_obj3.gnome, 1, 1),
+    # Ronde 3: sport.
+    ('basketbalpaal', ds_obj3.hoop, 1, 1), ('boksbal', ds_obj3.punching_bag, 1, 1),
+    ('hometrainer', ds_obj3.exercise_bike, 1, 1), ('pingpongtafel', ds_obj3.ping_pong, 2, 1),
+    ('voetbaldoel', ds_obj3.goal, 2, 1), ('halters', ds_obj3.weights, 1, 1),
+    # Ronde 3: ruimte.
+    ('raket', ds_obj3.rocket, 1, 1), ('telescoop', ds_obj3.telescope, 1, 1),
+    ('robot', ds_obj3.robot, 1, 1), ('ufo', ds_obj3.ufo, 1, 1),
+    ('meteoriet', ds_obj3.meteorite, 1, 1), ('ruimtepak', ds_obj3.space_suit, 1, 1),
 ]
 
 

@@ -83,6 +83,9 @@ Maat van een idee: **S** is een middag, **M** is een mijlpaal van gewone grootte
 | ✅ | **Reeks Kamperen**: tent (dubbelklik: binnen gaat een lampje aan, vier kleuren), kampvuur (vlammen, vonken en rook), klapstoel (zitten, vier kleuren), koelbox (dubbelklik: het deksel gaat open en je pakt er iets uit), campinglamp en een kano. Op de Markt onder **Kamperen** | PR #73 |
 | ✅ | **Reeks Feest**: taart (dubbelklik: de kaarsjes branden), confettikanon (elke klik een andere wolk confetti), ballonnen die dobberen, buffettafel (spul erop zetten), pinata (twee keer slaan laat hem slingeren, de derde keer liggen de snoepjes op de vloer) en een springkussen dat veert. Op de Markt onder **Feest** | PR #75 |
 | ✅ | **Reeks Tuin**: barbecue (dubbelklik: kolen gloeien, worstjes en rook), sproeier (spuit water rond), vijver (elke klik zwemmen de vissen verder), vogelhuisje (er komt een vogeltje dat zingt), kruiwagen (vier kleuren) en een tuinkabouter die zwaait. Op de Markt onder **Tuin** | PR #77 |
+| ✅ | **Reeks Sport**: basketbalpaal (dubbelklik: de bal gaat omhoog, door de ring en stuitert weg), boksbal (zwaait), hometrainer (scherm aan, pedalen draaien), pingpongtafel (de bal gaat heen en weer), voetbaldoel (goal!) en halters. Op de Markt onder **Sport** | PR #79 |
+| ✅ | **Reeks Ruimte**: raket (dubbelklik: vuur en hij komt los van de grond), telescoop (draait naar een ander stuk lucht, vier kleuren), robot (steekt zijn armen op), ufo (lampjes en een lichtbundel), meteoriet (de kristallen gloeien) en een ruimtepak. Op de Markt onder **Ruimte** | PR #81 |
+| ✅ | **Meer bestaand spul interactief**: dubbelklik zet de tv aan (met beeld), laat het bad schuimen en de kraan lopen, zet de kraan van de wastafel open, laat de waterkoeler bubbelen, de printer een vel uitspugen, de radiator warmte geven, de lichtjes in de kerstboom branden, het deksel van de prullenbak opengaan en de speaker en draaitafel muziek maken. Het aquarium voer je (de vissen zwemmen naar een andere plek) en op de schildersezel staat elke keer een ander schilderij | PR #82 |
 | ✅ | **Tekenen op het whiteboard**: dubbelklik op een whiteboard en er opent een tekenvel (42×24 pixels) met negen stiftkleuren, gum, fijn of dik. Iedereen in de plek tekent mee en ziet de streken meteen op het bord in de kamer; de tekening blijft bij het whiteboard, ook na een herstart en in de rugzak. Wie mag bouwen veegt het bord schoon (met een tweede klik), beheerders overal; iedereen kan een tekening **melden** tegen wie het laatst tekende, en na drie meldingen van verschillende spelers veegt de server het bord zelf schoon (in het moderatielogboek). Gedempt is ook niet tekenen; hoogstens 20 batches per 2 s | PR #59, `crates/client/src/whiteboard.rs` |
 | ✅ | Spul en toestanden blijven bewaard na een herstart | M9, M13 |
 
@@ -126,7 +129,7 @@ Maat van een idee: **S** is een middag, **M** is een mijlpaal van gewone grootte
 | ✅ | Docker-image met server en browserclient, `docker compose up`, volume voor SQLite, healthcheck op `/health` | M16 |
 | ✅ | Online testserver op pixelplein.madebybob.dev (DigitalOcean), elke push naar `main` rolt automatisch uit | `deploy/` |
 | ✅ | Testbot en loadtest (`pixelplein-bot --users 50 --seconds 60`); elke bot maakt een eigen account (`PIXELPLEIN_NIEUWE_ACCOUNTS=1000` op de server voor veel bots) | M3, PR #32 |
-| ✅ | Controles in `scripts/check.sh`: fmt, clippy, tests, wasm-build, trunk | M0 |
+| ✅ | Controles in `scripts/check.sh`: fmt, clippy (ook wasm32), tests, trunk; `--snel` zonder trunk. Cloudomgeving met `scripts/cloud-setup.sh` | M0 |
 | ✅ | Snapshot- en roundtriptests voor elk protocolbericht | M2 |
 | ✅ | Alle teksten voor spelers in één tabel (`crates/tekst`): Nederlands nu, Engels per regel erbij; een test bewaakt dat er geen losse teksten in de code komen en dat elke `{naam}` wordt ingevuld | PR #27 |
 | ✅ | Laadscherm in de stijl Grote koppen: voortgangsbalk met MB's tijdens het ophalen, "Spel starten…" tot de game tekent, en een duidelijke foutmelding met **Opnieuw proberen** als het laden mislukt | PR #34 |
@@ -198,7 +201,7 @@ Gegroepeerd per thema. Elk idee heeft een maat en de mijlpalen waar het op leunt
 
 | | Idee | Wat | Maat | Leunt op |
 |---|---|---|---|---|
-| 🟡 | **Meer spul in reeksen** | Nieuwe reeksen van 6–10 stuks met een eigen sfeer, eerst in de stijlgids (`ds_obj3.py`). Strand (PR #64), Winter (PR #66), Speeltuin (PR #67), Keukenhoek (PR #70), Gezellig (PR #72), Kamperen (PR #73), Feest (PR #75) en Tuin (PR #77) zijn gebouwd. | M per reeks | M7, M10 |
+| 🟡 | **Meer spul in reeksen** | Nieuwe reeksen van 6–10 stuks met een eigen sfeer, eerst in de stijlgids (`ds_obj3.py`). Strand (PR #64), Winter (PR #66), Speeltuin (PR #67), Keukenhoek (PR #70), Gezellig (PR #72), Kamperen (PR #73), Feest (PR #75), Tuin (PR #77), Sport (PR #79) en Ruimte (PR #81) zijn gebouwd. | M per reeks | M7, M10 |
 | ✅ | **Muurspul** | Gebouwd (PR #47): schilderij, raam, wandplank, klok, lichtslinger (aan/uit) en prikbord hangen aan de achterste muren. | M | M7 |
 | ✅ | **Kleur kiezen bij kopen** | Gebouwd (PR #51): elf soorten spul in vier extra kleuren, kies het rondje in de Markt. | S | M10 |
 | ⬜ | **Schakelaars** | Eenvoudige logica die eigenaars zelf koppelen: een drukplaat of knop zet een lamp aan, opent een poortje of telt bezoekers. Maakt zelfgebouwde spelletjes en doolhoven mogelijk. Eigen namen en eigen ontwerp, geen kopie van bestaande systemen. | L | M13 |

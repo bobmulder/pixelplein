@@ -24,6 +24,10 @@ FEEST = dict(V, floor=(H('#F4D8E4'), H('#ECCCDA')), cellbg=H('#FFF4F8'))
 
 TUIN = dict(V, floor=(H('#9AD07A'), H('#8CC46C')), cellbg=H('#F0F8E8'))
 
+SPORT = dict(V, floor=(H('#E8C898'), H('#DCBC8A')), cellbg=H('#FBF4EA'))
+
+RUIMTE = dict(V, floor=(H('#3A3458'), H('#332D50')), cellbg=H('#ECEAF6'))
+
 SPEEL = dict(V, floor=(H('#9AD07A'), H('#8CC46C')), cellbg=H('#F3F8E8'))
 
 cat = [
@@ -51,6 +55,12 @@ cat = [
     ('barbecue', barbecue, 1, 1, TUIN), ('sproeier', sprinkler, 1, 1, TUIN),
     ('vijver', pond, 2, 2, TUIN), ('vogelhuisje', birdhouse, 1, 1, TUIN),
     ('kruiwagen', wheelbarrow, 1, 1, TUIN), ('tuinkabouter', gnome, 1, 1, TUIN),
+    ('basketbalpaal', hoop, 1, 1, SPORT), ('boksbal', punching_bag, 1, 1, SPORT),
+    ('hometrainer', exercise_bike, 1, 1, SPORT), ('pingpongtafel', ping_pong, 2, 1, SPORT),
+    ('voetbaldoel', goal, 2, 1, SPORT), ('halters', weights, 1, 1, SPORT),
+    ('raket', rocket, 1, 1, RUIMTE), ('telescoop', telescope, 1, 1, RUIMTE),
+    ('robot', robot, 1, 1, RUIMTE), ('ufo', ufo, 1, 1, RUIMTE),
+    ('meteoriet', meteorite, 1, 1, RUIMTE), ('ruimtepak', space_suit, 1, 1, RUIMTE),
 ]
 
 os.makedirs('ds', exist_ok=True)

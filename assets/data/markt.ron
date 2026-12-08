@@ -160,4 +160,20 @@
         (def: "kruiwagen", price: 14),
         (def: "tuinkabouter", price: 9),
     ]),
+    (name: "Sport", offers: [
+        (def: "basketbalpaal", price: 24),
+        (def: "boksbal", price: 18),
+        (def: "hometrainer", price: 22),
+        (def: "pingpongtafel", price: 30),
+        (def: "voetbaldoel", price: 20),
+        (def: "halters", price: 12),
+    ]),
+    (name: "Ruimte", offers: [
+        (def: "raket", price: 35),
+        (def: "telescoop", price: 22),
+        (def: "robot", price: 28),
+        (def: "ufo", price: 20),
+        (def: "meteoriet", price: 16),
+        (def: "ruimtepak", price: 25),
+    ]),
 ]
