@@ -4,6 +4,8 @@
 
 use pixelplein_tekst::Tekst;
 use pixelplein_world::{Height, ItemShape, PlaceError};
+
+use crate::types::Snack;
 use serde::Deserialize;
 
 /// The catalogue file, as built in.
@@ -45,6 +47,8 @@ pub enum Interaction {
     /// A fridge: whoever uses it takes something out to hold, and the door
     /// is open (state 1) for a moment.
     Fridge,
+    /// An ice cart: like a fridge, but always an ice cream.
+    IceCart,
     /// Takes whoever stands on it to its paired plate, in another plek.
     Teleport,
     /// Whoever steps on it goes to the plek it points to.
@@ -60,6 +64,16 @@ impl Interaction {
             Interaction::Cycle(n) => (state.saturating_add(1)) % n.max(1),
             Interaction::Play(n) => state % n.max(1) + 1,
             _ => state,
+        }
+    }
+
+    /// What using it can put in your hand: anything from a fridge, only ice
+    /// cream from an ice cart, nothing from the rest.
+    pub fn treats(self) -> &'static [Snack] {
+        match self {
+            Interaction::Fridge => &Snack::ALL,
+            Interaction::IceCart => &[Snack::Ijsje],
+            _ => &[],
         }
     }
 
@@ -294,6 +308,9 @@ mod tests {
         );
         assert_eq!(Interaction::Toggle.next_state(1), 0);
         assert!(Interaction::Cycle(5).switches() && !Interaction::Play(4).switches());
+        assert_eq!(Interaction::IceCart.treats(), [Snack::Ijsje]);
+        assert_eq!(Interaction::Fridge.treats().len(), Snack::ALL.len());
+        assert!(Interaction::Toggle.treats().is_empty());
         let odd =
             r#"[(key: "a", name: "A", width: 1, length: 1, height: 1, interaction: Cycle(1))]"#;
         assert!(Catalogue::parse(odd).is_err());

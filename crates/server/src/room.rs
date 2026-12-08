@@ -1678,12 +1678,12 @@ impl RoomActor {
                 let state = placed.interaction.next_state(placed.state);
                 self.set_state(id, state).await;
             }
-            Interaction::Fridge => {
+            Interaction::Fridge | Interaction::IceCart => {
                 let before = self
                     .members
                     .get(&avatar)
                     .and_then(|m| m.holding.map(|(s, _)| s));
-                let snack = pick_snack(before);
+                let snack = pick_snack(before, placed.interaction.treats());
                 if let Some(member) = self.members.get_mut(&avatar) {
                     member.holding = Some((snack, Instant::now() + HOLD_TIME));
                 }
@@ -1835,21 +1835,25 @@ impl RoomActor {
 }
 
 /// A number from 1 to 6.
-/// Something from the fridge, never what the avatar held already.
-fn pick_snack(before: Option<Snack>) -> Snack {
+/// Something from `choices`, never what the avatar held already if there
+/// is anything else.
+fn pick_snack(before: Option<Snack>, choices: &[Snack]) -> Snack {
+    if let [only] = choices {
+        return *only;
+    }
     let mut byte = [0u8; 1];
     for _ in 0..16 {
         if getrandom::fill(&mut byte).is_err() {
             break;
         }
-        let snack = Snack::ALL[usize::from(byte[0]) % Snack::ALL.len()];
+        let snack = choices[usize::from(byte[0]) % choices.len()];
         if Some(snack) != before {
             return snack;
         }
     }
     // The next one along, without randomness.
-    let i = before.and_then(|b| Snack::ALL.iter().position(|&s| s == b));
-    Snack::ALL[i.map_or(0, |i| (i + 1) % Snack::ALL.len())]
+    let i = before.and_then(|b| choices.iter().position(|&s| s == b));
+    choices[i.map_or(0, |i| (i + 1) % choices.len())]
 }
 
 /// A number from 1 to 6, never `before`: every throw shows another number.
