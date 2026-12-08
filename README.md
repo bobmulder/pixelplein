@@ -1,6 +1,6 @@
 # Pixelplein
 
-Een origineel isometrisch sociaal spel in de browser, gebouwd in Rust: loop met je eigen avatar door plekken, praat in tekstballonnen, richt je eigen plek in en ontmoet je buren.
+Een origineel isometrisch sociaal spel in de browser, gebouwd in Rust: loop met je eigen avatar door plekken, praat in tekstballonnen, richt je eigen plek in en ontmoet je vrienden.
 
 - Ontwerp, architectuur en mijlpalen: [docs/ONTWERP.md](docs/ONTWERP.md)
 - Wat er gebouwd is en wat nog niet, met ideeën voor nieuwe features: [docs/FEATURES.md](docs/FEATURES.md)
@@ -45,9 +45,11 @@ Sommig spul doet iets als je erop dubbelklikt: een **lamp**, **lantaarn** of **b
 
 Met een account heb je **Knopen**, het geld van Pixelplein. Je begint met 200 Knopen en krijgt er elke dag dat je langskomt 25 bij. Ben je in een plek, dan komen er elke 10 minuten 5 bij, tot 30 per dag. Je saldo staat altijd naast de statusregel bovenaan. In de **Markt** (knop bovenaan) koop je er spul mee; wat je koopt komt in je rugzak. In je eigen plek zet je met **Bouwen** spul uit je rugzak neer, en wat je oppakt gaat terug in je rugzak. Een dubbelklik in de Markt koopt maar één keer, en je saldo kan nooit onder nul. De prijzen staan in `assets/data/markt.ron`. In de Proefplek blijft gratis spul neerzetten voor iedereen mogelijk; het bouwpaneel heet daar **Proberen (gratis)** en wat je neerzet verdwijnt weer.
 
-Met de knop **Buren** (onder Account) houd je contact met andere spelers met een account. Typ de naam van een speler en klik op **Vraag**; zegt die ja, dan zijn jullie Buren. In de lijst zie je wie online is en in welke plek, met **Volg** ga je erheen (de deur van die plek beslist zoals altijd), en met **Bericht** stuur je een privébericht. Een bericht aan een Buur die offline is, wacht tot die weer inlogt. Het getal op de knop telt nieuwe berichten en verzoeken.
+Met de knop **Vrienden** (onder Account) schuift rechts een lade in met je vrienden: spelers met een account met wie je contact houdt. Typ bovenin een naam en klik op **Vraag**, of klik op iemand in een plek en kies op het visitekaartje **Vriend vragen**; zegt die ja, dan zijn jullie vrienden. Op het tabblad **Verzoeken** zeg je ja of nee tegen wie jou vroeg. In de lade zie je wie online is en in welke plek; met **Ga naar** ga je erheen (de deur van die plek beslist zoals altijd), staat je vriend in dezelfde plek dan kun je **Ruil**en, en met **Chat** open je een gesprek. Het getal op de knop telt open verzoeken.
 
-Staat een Buur in dezelfde plek als jij, dan staat in de burenlijst de knop **Ruil**. Zegt je Buur ja, dan opent het ruilpaneel: klik op spul uit je rugzak om het in de ruil te leggen (en op je eigen spul om het terug te nemen). Zijn jullie allebei tevreden, klik dan allebei op **Akkoord** en daarna allebei op **Bevestig**; pas dan ruilt de server alles in één keer. Verandert iemand iets, dan moeten jullie allebei opnieuw akkoord gaan. Stopt iemand, valt de verbinding weg of is er ondertussen spul verdwenen, dan wordt er niets geruild.
+Elk gesprek opent in een eigen klein venster rechtsonder, in de kleur van die vriend. Met **_** maak je het klein tot een tegeltje met een teller, met **x** sluit je het. De knop **Chats** naast Vrienden toont al je gesprekken, het nieuwste bovenaan, met het aantal ongelezen berichten; het getal op de knop telt alle ongelezen berichten. De server bewaart je gesprekken (de laatste 500 berichten per vriend), dus na opnieuw inloggen staan ze er nog; met **Oudere berichten** lees je verder terug. Een bericht aan een vriend die offline is, wacht tot die weer inlogt. Met **...** in een gespreksvenster meld je het gesprek bij de beheerders (de laatste berichten gaan mee) of stop je als vrienden; het gesprek kun je daarna nog lezen, maar niet meer sturen.
+
+Ruilen gaat zo: zegt de ander ja, dan opent het ruilpaneel: klik op spul uit je rugzak om het in de ruil te leggen (en op je eigen spul om het terug te nemen). Zijn jullie allebei tevreden, klik dan allebei op **Akkoord** en daarna allebei op **Bevestig**; pas dan ruilt de server alles in één keer. Verandert iemand iets, dan moeten jullie allebei opnieuw akkoord gaan. Stopt iemand, valt de verbinding weg of is er ondertussen spul verdwenen, dan wordt er niets geruild.
 
 In de plek **Kleurvlak** (via de Plattegrond) speel je het minispel Kleurvlak. Zijn er twee of meer spelers, dan klikt iemand op **Start spel**. Iedereen komt in een team (twee tot vier, afhankelijk van hoeveel spelers er zijn) en na een korte aftelling heb je 90 seconden om zoveel mogelijk tegels in je teamkleur te kleuren: elke tegel waar je op stapt, wordt van jouw team, ook als een ander team hem al had. Het scorebord onderaan telt mee. Het team met de meeste tegels wint, en wie in dat team een account heeft, krijgt 15 Knopen. Wie tijdens een spel binnenkomt, kijkt mee en doet het volgende spel mee.
 
@@ -110,7 +112,7 @@ De loadtest eindigt met `geen fouten` als alles goed ging. GitHub Actions draait
 
 ## Status
 
-De MVP staat (M0 t/m M5): de server met het Plein, lopen en chat, en een browserclient waarin spelers elkaar zien lopen en praten. M6 (avatar aanpassen en gebaren), M7 (spul plaatsen), M8 (accounts en opslag), M9 (eigen plekken en de Plattegrond), M10 (Knopen, de Markt en de rugzak), M11 (Buren en privéberichten), M12 (ruilen), M13 (lamp, dobbelsteen, teleportplaat en deurmat), M14 (het minispel Kleurvlak), M15 (moderatie en veiligheid) en M16 (uitrol met Docker) staan ook. Daarmee zijn alle mijlpalen uit het ontwerpdocument gebouwd.
+De MVP staat (M0 t/m M5): de server met het Plein, lopen en chat, en een browserclient waarin spelers elkaar zien lopen en praten. M6 (avatar aanpassen en gebaren), M7 (spul plaatsen), M8 (accounts en opslag), M9 (eigen plekken en de Plattegrond), M10 (Knopen, de Markt en de rugzak), M11 (vrienden en privéberichten, nu met bewaarde chats), M12 (ruilen), M13 (lamp, dobbelsteen, teleportplaat en deurmat), M14 (het minispel Kleurvlak), M15 (moderatie en veiligheid) en M16 (uitrol met Docker) staan ook. Daarmee zijn alle mijlpalen uit het ontwerpdocument gebouwd.
 
 ## Licentie
 

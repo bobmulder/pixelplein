@@ -37,7 +37,7 @@ pub mod rooms;
 pub mod ruil;
 mod types;
 
-pub use buren::{Buur, BuurPlace, BuurRequest, PrivateMessage};
+pub use buren::{Buur, BuurPlace, BuurRequest, ChatSummary, PrivateMessage};
 pub use catalogue::{
     Catalogue, DICE_ROLLING, Interaction, ItemDef, MAX_COLOURS, SPUL_RON, colour_key,
     place_error_text, split_colour,
@@ -58,7 +58,7 @@ pub use types::{
 
 /// Version of the wire protocol. The server refuses clients that speak
 /// another version.
-pub const PROTOCOL_VERSION: u32 = 16;
+pub const PROTOCOL_VERSION: u32 = 17;
 
 /// Longest chat message, counted in characters (Unicode scalar values).
 /// Shared so the client can stop typing at the same limit the server
