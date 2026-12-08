@@ -23,6 +23,7 @@
 //! | [`geluid::GeluidPlugin`] | Sound effects made in code, and the button to turn them off. |
 //! | [`account::AccountPlugin`] | Log in or make an account (online only). |
 //! | [`plekken::PlekkenPlugin`] | The Plattegrond and the settings of your own plek (online only). |
+//! | [`tekenen::TekenenPlugin`] | Draw the floor plan of your own plek (online only). |
 //! | [`markt::MarktPlugin`] | The Markt: buy spul with Knopen (online only). |
 //! | [`buren::BurenPlugin`] | Buren, following them and private messages (online only). |
 //! | [`ruil::RuilPlugin`] | Ruilen spul with a Buur in the same plek (online only). |
@@ -62,6 +63,7 @@ pub mod shape;
 pub mod spul;
 pub mod spul_ds;
 pub mod storage;
+pub mod tekenen;
 pub mod toetsenbord;
 pub mod touch;
 pub mod ui_hit;
@@ -188,6 +190,7 @@ impl Plugin for PixelpleinPlugin {
                     net::NetPlugin,
                     account::AccountPlugin,
                     plekken::PlekkenPlugin,
+                    tekenen::TekenenPlugin,
                     markt::MarktPlugin,
                     buren::BurenPlugin,
                     ruil::RuilPlugin,

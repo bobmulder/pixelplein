@@ -10,6 +10,7 @@ use tokio::sync::oneshot;
 
 use super::{Reply, Session, internal, not_in_room, too_fast};
 use crate::db::unix_now;
+use crate::moderatie::LogEntry;
 use crate::room::RoomCmd;
 use pixelplein_tekst::{Tekst, tekst};
 
@@ -137,6 +138,22 @@ impl Session {
         }
         let by = self.user.as_ref().map(|u| u.info.id).unwrap_or_default();
         tracing::info!(%by, target = %user, days, "ban overal");
+        self.state
+            .db
+            .log_moderation(&LogEntry {
+                target: Some(user),
+                target_name: name.clone(),
+                action: if days > 0 {
+                    "ban_overal"
+                } else {
+                    "ban_opgeheven"
+                },
+                reason: "",
+                minutes: (days > 0).then(|| u64::from(days) * 24 * 60),
+                room_name: String::new(),
+                by: self.account_name(),
+            })
+            .await;
         let text = if days > 0 {
             tekst!(VerbannenPixelpleinDagen, name, days)
         } else {
@@ -163,9 +180,23 @@ impl Session {
             return too_fast();
         }
         let by = self.user.as_ref().map(|u| u.info.id).unwrap_or_default();
-        if let Err(err) = self.state.db.handle_report(id, by).await {
-            tracing::error!(%err, "melding afhandelen mislukt");
-            return internal();
+        match self.state.db.handle_report(id, by).await {
+            Ok(true) => {
+                self.state
+                    .db
+                    .log_moderation(&LogEntry {
+                        action: "melding_afgehandeld",
+                        target_name: format!("#{id}"),
+                        by: self.account_name(),
+                        ..LogEntry::default()
+                    })
+                    .await;
+            }
+            Ok(false) => {}
+            Err(err) => {
+                tracing::error!(%err, "melding afhandelen mislukt");
+                return internal();
+            }
         }
         self.reports().await
     }
