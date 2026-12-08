@@ -94,3 +94,99 @@ def ice_cart(cv, o, x, y, V):
     cube(L, o, x+0.06, x+0.94, y+0.02, y+0.6, 66, 70, V['roze'], V)
     cube(L, o, x+0.28, x+0.72, y+0.12, y+0.48, 70, 73, c, V)
     finish(cv, L, V)
+
+
+# ---- winter
+SNOW = hx('#F4F8FC')
+
+
+def snowman(cv, o, x, y, V):
+    """Sneeuwpop met wortelneus, sjaal en hoge hoed."""
+    L = _L(cv); s = SNOW
+    cube(L, o, x+0.22, x+0.78, y+0.22, y+0.78, 0, 20, s, V)
+    cube(L, o, x+0.3, x+0.7, y+0.3, y+0.7, 20, 36, s, V)
+    cube(L, o, x+0.28, x+0.72, y+0.28, y+0.72, 34, 37, V['terra'], V)
+    cube(L, o, x+0.6, x+0.68, y+0.7, y+0.76, 26, 36, V['terra'], V)
+    cube(L, o, x+0.36, x+0.64, y+0.36, y+0.64, 37, 50, s, V)
+    cube(L, o, x+0.47, x+0.53, y+0.64, y+0.76, 43, 45, V['oranje'] if 'oranje' in V else hx('#F0A030'), V)
+    cube(L, o, x+0.4, x+0.44, y+0.64, y+0.65, 46, 48, INK, V)
+    cube(L, o, x+0.56, x+0.6, y+0.64, y+0.65, 46, 48, INK, V)
+    for h in (12, 26):
+        cube(L, o, x+0.47, x+0.53, y+0.78, y+0.79, h, h+2, INK, V)
+    finish(cv, L, V); I = _L(cv)
+    cube(I, o, x+0.32, x+0.68, y+0.32, y+0.68, 50, 52, INK, V)
+    cube(I, o, x+0.38, x+0.62, y+0.38, y+0.62, 52, 62, INK, V)
+    cube(I, o, x+0.38, x+0.62, y+0.38, y+0.62, 54, 56, V['terra'], V)
+    finish(cv, I, V)
+
+
+def sled(cv, o, x, y, V):
+    """Slee, 1 bij 2: twee glijders en een houten zitting."""
+    L = _L(cv); w = V['terra']; m = V['metal']
+    for a in (0.2, 0.74):
+        cube(L, o, x+a, x+a+0.06, y+0.15, y+1.8, 0, 2, m, V)
+        cube(L, o, x+a, x+a+0.06, y+1.8, y+1.9, 2, 8, m, V)
+        for b in (0.4, 1.4):
+            cube(L, o, x+a, x+a+0.06, y+b, y+b+0.08, 2, 10, m, V)
+    for i in range(5):
+        b = 0.2+i*0.32
+        cube(L, o, x+0.16, x+0.84, y+b, y+b+0.26, 10, 13, w, V)
+    cube(L, o, x+0.16, x+0.84, y+0.12, y+0.2, 10, 22, w, V)
+    finish(cv, L, V)
+
+
+def fireplace(cv, o, x, y, V):
+    """Open haard, 2 bij 1, met vuur en een schoorsteenmantel."""
+    L = _L(cv); b = hx('#C8735A'); st = hx('#E8DCC8')
+    cube(L, o, x+0.1, x+1.9, y+0.1, y+0.7, 0, 46, b, V)
+    cube(L, o, x+0.05, x+1.95, y+0.05, y+0.8, 46, 50, st, V)
+    cube(L, o, x+0.5, x+1.5, y+0.7, y+0.72, 4, 30, hx('#2E2A3A'), V)
+    cube(L, o, x+0.4, x+1.6, y+0.7, y+0.9, 0, 3, st, V)
+    finish(cv, L, V); F = _L(cv)
+    cube(F, o, x+0.62, x+1.38, y+0.6, y+0.68, 4, 7, hx('#7A5232'), V)
+    cube(F, o, x+0.68, x+1.32, y+0.62, y+0.72, 7, 16, hx('#F0A030'), V)
+    cube(F, o, x+0.8, x+1.2, y+0.64, y+0.73, 16, 24, hx('#FFD84A'), V)
+    cube(F, o, x+0.92, x+1.08, y+0.66, y+0.74, 24, 28, hx('#FFF4D0'), V)
+    finish(cv, F, V); I = _L(cv)
+    cube(I, o, x+0.3, x+0.5, y+0.3, y+0.5, 50, 58, V['groen'], V)
+    cube(I, o, x+1.4, x+1.62, y+0.3, y+0.5, 50, 60, V['gold'], V)
+    finish(cv, I, V)
+
+
+def presents(cv, o, x, y, V):
+    """Cadeautjes: twee pakjes met strik; het bovenste gaat open."""
+    L = _L(cv)
+    cube(L, o, x+0.12, x+0.62, y+0.3, y+0.82, 0, 16, V['roze'], V)
+    cube(L, o, x+0.33, x+0.41, y+0.3, y+0.82, 0, 16.5, V['geel'], V)
+    cube(L, o, x+0.55, x+0.9, y+0.15, y+0.5, 0, 12, V['groen'], V)
+    cube(L, o, x+0.55, x+0.9, y+0.29, y+0.36, 0, 12.5, V['roze'], V)
+    cube(L, o, x+0.2, x+0.54, y+0.38, y+0.74, 16, 26, hx('#3A8AE0'), V)
+    finish(cv, L, V); I = _L(cv)
+    cube(I, o, x+0.18, x+0.56, y+0.36, y+0.76, 26, 29, light(hx('#3A8AE0'), 0.1), V)
+    cube(I, o, x+0.33, x+0.41, y+0.36, y+0.76, 29, 30, V['geel'], V)
+    cube(I, o, x+0.3, x+0.44, y+0.52, y+0.6, 30, 34, V['geel'], V)
+    finish(cv, I, V)
+
+
+def skis(cv, o, x, y, V):
+    """Ski's en stokken, rechtop tegen een rekje."""
+    L = _L(cv); c = V['terra']; w = V['wood']
+    cube(L, o, x+0.15, x+0.85, y+0.2, y+0.3, 0, 36, w, V)
+    cube(L, o, x+0.15, x+0.85, y+0.2, y+0.3, 36, 38, shade(w, 0.1), V)
+    for a in (0.3, 0.46):
+        cube(L, o, x+a, x+a+0.1, y+0.32, y+0.38, 0, 70, c, V)
+        cube(L, o, x+a, x+a+0.1, y+0.38, y+0.42, 64, 72, c, V)
+    for a in (0.64, 0.74):
+        cube(L, o, x+a, x+a+0.03, y+0.34, y+0.37, 0, 52, V['metal'], V)
+        cube(L, o, x+a-0.02, x+a+0.05, y+0.32, y+0.39, 46, 52, INK, V)
+    finish(cv, L, V)
+
+
+def igloo(cv, o, x, y, V):
+    """Iglo, 2 bij 2, van blokken sneeuw met een ingang."""
+    L = _L(cv); s = SNOW; d = hx('#D8E4F0')
+    for i, (a, h) in enumerate(((0.1, 0), (0.25, 12), (0.42, 24), (0.62, 34))):
+        cube(L, o, x+a, x+2-a, y+a, y+2-a, h, h+12, [s, d][i % 2], V)
+    cube(L, o, x+0.7, x+1.3, y+1.6, y+2.0, 0, 22, s, V)
+    cube(L, o, x+0.82, x+1.18, y+1.99, y+2.0, 0, 16, hx('#3A4A6A'), V)
+    finish(cv, L, V)
