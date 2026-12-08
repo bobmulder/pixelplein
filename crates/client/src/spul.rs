@@ -125,6 +125,7 @@ fn ds_off_colour(key: &str, rgb: u32) -> u32 {
         ("lavalamp", 0xFF8A3D) => 0xB06A40,
         ("tent", 0xFFE9A8) => 0x2E2A3A,
         ("barbecue", 0xF0A030) => 0x4A4560,
+        ("hometrainer", 0x3A8AE0) => DARK,
         ("campinglamp", 0xFFE9A8) => OFF_LIGHT,
         _ => rgb,
     }
@@ -344,6 +345,23 @@ fn ds_move(key: &str, state: u8, group: usize, p: spul_ds::DsPiece) -> spul_ds::
                 BALLS[(i + usize::from(state)) % BALLS.len()],
             )
         }
+        // Balls flying: through the hoop, into the goal, over the net.
+        ("basketbalpaal" | "voetbaldoel" | "pingpongtafel", _, _) => {
+            let Some((du, dv, dh)) = ball_shift(key, state, group) else {
+                return p;
+            };
+            (u0 + du, u1 + du, v0 + dv, v1 + dv, h0 + dh, h1 + dh, rgb)
+        }
+        // A punching bag swinging after a punch.
+        ("boksbal", _, 1) => {
+            let du = if state % 2 == 1 { 0.1 } else { -0.07 };
+            (u0 + du, u1 + du, v0, v1, h0, h1, rgb)
+        }
+        // The pedals of an exercise bike round the other way.
+        ("hometrainer", _, 1) => {
+            let dh = if h0 < 12.0 { 6.0 } else { -6.0 };
+            (u0, u1, v0, v1, h0 + dh, h1 + dh, rgb)
+        }
         // Fish swimming round the pond.
         ("vijver", _, 1) => {
             let turn = f32::from(state) * 0.35;
@@ -387,6 +405,25 @@ fn ds_move(key: &str, state: u8, group: usize, p: spul_ds::DsPiece) -> spul_ds::
             (u0, u1, v0, v1, h0 + dh, h1 + dh, rgb)
         }
         _ => p,
+    }
+}
+
+/// Where the ball of a basketball hoop, a goal or a ping-pong table has
+/// gone after a shot, from where the drawing has it.
+fn ball_shift(key: &str, state: u8, group: usize) -> Option<(f32, f32, f32)> {
+    match (key, state, group) {
+        // In the air above the ring, dropping through the net, bounced away.
+        ("basketbalpaal", 1, 1) => Some((-0.26, -0.02, 88.0)),
+        ("basketbalpaal", 2, 1) => Some((-0.26, -0.02, 70.0)),
+        ("basketbalpaal", 3, 1) => Some((-0.5, 0.0, 0.0)),
+        // In the back of the net, then on the spot again a little aside.
+        ("voetbaldoel", 1, 1) => Some((0.3, -0.7, 0.0)),
+        ("voetbaldoel", 2, 1) => Some((-0.4, 0.0, 0.0)),
+        // Over the net, at the far end, back again.
+        ("pingpongtafel", 1, 2) => Some((0.3, 0.1, 6.0)),
+        ("pingpongtafel", 2, 2) => Some((0.9, 0.2, -4.0)),
+        ("pingpongtafel", 3, 2) => Some((-0.4, -0.2, -2.0)),
+        _ => None,
     }
 }
 
@@ -1553,6 +1590,20 @@ mod tests {
             look("springkussen", 2),
             "the castle bounces"
         );
+        for (key, shots) in [
+            ("basketbalpaal", 3),
+            ("voetbaldoel", 2),
+            ("pingpongtafel", 3),
+        ] {
+            let all: Vec<String> = (0..=shots).map(|s| look(key, s)).collect();
+            for (i, a) in all.iter().enumerate() {
+                assert!(
+                    !all[i + 1..].contains(a),
+                    "{key}: the ball moves on after {i}"
+                );
+            }
+        }
+        assert_ne!(look("boksbal", 1), look("boksbal", 2), "the bag swings");
         assert_ne!(
             look("koelbox", 0),
             look("koelbox", 1),

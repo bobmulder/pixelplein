@@ -747,3 +747,98 @@ def gnome(cv, o, x, y, V):
     finish(cv, L, V); A = _L(cv)
     cube(A, o, x+0.62, x+0.68, y+0.47, y+0.53, 12, 20, hx('#F4C8A0'), V)
     finish(cv, A, V)
+
+
+# ---- sport
+ORANGE = hx('#F07A30')
+
+
+def hoop(cv, o, x, y, V):
+    """Basketbalpaal met bord en ring; de bal ligt ernaast tot je gooit."""
+    L = _L(cv); m = V['metal']
+    cube(L, o, x+0.3, x+0.7, y+0.2, y+0.5, 0, 6, hx('#2E2A3A'), V)
+    cube(L, o, x+0.46, x+0.54, y+0.3, y+0.38, 6, 84, m, V)
+    cube(L, o, x+0.46, x+0.54, y+0.38, y+0.5, 80, 84, m, V)
+    cube(L, o, x+0.2, x+0.8, y+0.5, y+0.53, 76, 100, WHITE, V)
+    cube(L, o, x+0.38, x+0.62, y+0.53, y+0.54, 80, 90, hx('#E04040'), V)
+    for (a0, a1, b0, b1) in ((0.38, 0.62, 0.54, 0.58), (0.38, 0.62, 0.78, 0.82), (0.38, 0.42, 0.58, 0.78), (0.58, 0.62, 0.58, 0.78)):
+        cube(L, o, x+a0, x+a1, y+b0, y+b1, 80, 81.5, hx('#E04040'), V)
+    finish(cv, L, V); B = _L(cv)
+    cube(B, o, x+0.66, x+0.86, y+0.7, y+0.9, 0, 11, ORANGE, V)
+    finish(cv, B, V)
+
+
+def punching_bag(cv, o, x, y, V):
+    """Boksbal aan een galg; geef hem een duw en hij zwaait."""
+    L = _L(cv); m = V['metal']
+    cube(L, o, x+0.1, x+0.4, y+0.35, y+0.65, 0, 3, hx('#2E2A3A'), V)
+    cube(L, o, x+0.21, x+0.29, y+0.46, y+0.54, 3, 84, m, V)
+    cube(L, o, x+0.21, x+0.7, y+0.46, y+0.54, 80, 84, m, V)
+    finish(cv, L, V); B = _L(cv)
+    cube(B, o, x+0.59, x+0.61, y+0.49, y+0.51, 66, 80, m, V)
+    cube(B, o, x+0.48, x+0.72, y+0.38, y+0.62, 22, 66, hx('#E04040'), V)
+    cube(B, o, x+0.48, x+0.72, y+0.38, y+0.62, 58, 61, hx('#2E2A3A'), V)
+    finish(cv, B, V)
+
+
+def exercise_bike(cv, o, x, y, V):
+    """Hometrainer met een schermpje; aan draaien de pedalen en telt hij."""
+    L = _L(cv); c = V['hemel']; k = hx('#2E2A3A')
+    cube(L, o, x+0.35, x+0.65, y+0.1, y+0.9, 0, 3, k, V)
+    cube(L, o, x+0.44, x+0.56, y+0.62, y+0.8, 3, 26, c, V)
+    cube(L, o, x+0.4, x+0.6, y+0.3, y+0.62, 3, 18, c, V)
+    cube(L, o, x+0.42, x+0.58, y+0.32, y+0.48, 18, 32, c, V)
+    cube(L, o, x+0.38, x+0.62, y+0.28, y+0.46, 32, 35, k, V)
+    cube(L, o, x+0.44, x+0.56, y+0.74, y+0.84, 26, 46, c, V)
+    cube(L, o, x+0.3, x+0.7, y+0.78, y+0.84, 46, 48, k, V)
+    cube(L, o, x+0.42, x+0.58, y+0.84, y+0.86, 40, 46, hx('#3A8AE0'), V)
+    finish(cv, L, V); P_ = _L(cv)
+    cube(P_, o, x+0.3, x+0.4, y+0.5, y+0.58, 8, 10, k, V)
+    cube(P_, o, x+0.6, x+0.7, y+0.5, y+0.58, 14, 16, k, V)
+    finish(cv, P_, V)
+
+
+def ping_pong(cv, o, x, y, V):
+    """Tafeltennistafel, 2 bij 1, met een netje en twee batjes."""
+    L = _L(cv); g = hx('#2E7A5A'); m = V['metal']
+    for (a, b) in ((0.15, 0.15), (1.78, 0.15), (0.15, 0.78), (1.78, 0.78)):
+        cube(L, o, x+a, x+a+0.07, y+b, y+b+0.07, 0, 20, m, V)
+    cube(L, o, x+0.04, x+1.96, y+0.06, y+0.94, 20, 22, g, V)
+    cube(L, o, x+0.04, x+1.96, y+0.49, y+0.51, 22, 22.3, WHITE, V)
+    cube(L, o, x+0.99, x+1.01, y+0.02, y+0.98, 22, 27, WHITE, V)
+    finish(cv, L, V); I = _L(cv)
+    cube(I, o, x+0.3, x+0.48, y+0.2, y+0.38, 22, 23, hx('#E04040'), V)
+    cube(I, o, x+1.5, x+1.68, y+0.6, y+0.78, 22, 23, hx('#2E2A3A'), V)
+    finish(cv, I, V); B = _L(cv)
+    cube(B, o, x+0.7, x+0.76, y+0.46, y+0.52, 30, 33, WHITE, V)
+    finish(cv, B, V)
+
+
+def goal(cv, o, x, y, V):
+    """Voetbaldoel, 2 bij 1, met een net; de bal ligt ervoor."""
+    L = _L(cv); w = WHITE; n = hx('#D8DCE4')
+    for a in (0.05, 1.89):
+        cube(L, o, x+a, x+a+0.06, y+0.7, y+0.76, 0, 46, w, V)
+        cube(L, o, x+a, x+a+0.06, y+0.1, y+0.7, 0, 3, w, V)
+    cube(L, o, x+0.05, x+1.95, y+0.7, y+0.76, 46, 50, w, V)
+    cube(L, o, x+0.11, x+1.89, y+0.1, y+0.12, 3, 40, n, V)
+    for i in range(6):
+        cube(L, o, x+0.2+i*0.3, x+0.22+i*0.3, y+0.12, y+0.14, 3, 40, w, V)
+    finish(cv, L, V); B = _L(cv)
+    cube(B, o, x+0.9, x+1.1, y+0.85, y+1.0, 0, 9, WHITE, V)
+    cube(B, o, x+0.96, x+1.04, y+0.84, y+0.86, 3, 6, hx('#2E2A3A'), V)
+    finish(cv, B, V)
+
+
+def weights(cv, o, x, y, V):
+    """Halterrek met drie paar gewichten."""
+    L = _L(cv); k = hx('#2E2A3A'); m = V['metal']; c = V['roze']
+    for a in (0.15, 0.8):
+        cube(L, o, x+a, x+a+0.06, y+0.3, y+0.7, 0, 22, k, V)
+    for h in (8, 20):
+        cube(L, o, x+0.15, x+0.86, y+0.3, y+0.7, h, h+2, k, V)
+    for (b, h) in ((0.36, 22), (0.56, 22), (0.46, 10)):
+        cube(L, o, x+0.22, x+0.78, y+b+0.03, y+b+0.05, h, h+2, m, V)
+        for a in (0.22, 0.68):
+            cube(L, o, x+a, x+a+0.1, y+b, y+b+0.08, h, h+5, c, V)
+    finish(cv, L, V)
