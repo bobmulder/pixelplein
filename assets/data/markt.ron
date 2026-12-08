@@ -120,4 +120,12 @@
         (def: "ballenbak", price: 28),
         (def: "trampoline", price: 24),
     ]),
+    (name: "Keukenhoek", offers: [
+        (def: "eettafel", price: 22),
+        (def: "kookeiland", price: 30),
+        (def: "broodrooster", price: 12),
+        (def: "magnetron", price: 16),
+        (def: "vaatwasser", price: 20),
+        (def: "pedaalemmer", price: 8),
+    ]),
 ]
