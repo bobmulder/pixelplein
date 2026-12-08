@@ -103,6 +103,8 @@ Maat van een idee: **S** is een middag, **M** is een mijlpaal van gewone grootte
 | ✅ | Controles in `scripts/check.sh`: fmt, clippy, tests, wasm-build, trunk | M0 |
 | ✅ | Snapshot- en roundtriptests voor elk protocolbericht | M2 |
 | ✅ | Alle teksten voor spelers in één tabel (`crates/tekst`): Nederlands nu, Engels per regel erbij; een test bewaakt dat er geen losse teksten in de code komen en dat elke `{naam}` wordt ingevuld | PR #27 |
+| ✅ | Laadscherm in de stijl Grote koppen: voortgangsbalk met MB's tijdens het ophalen, "Spel starten…" tot de game tekent, en een duidelijke foutmelding met **Opnieuw proberen** als het laden mislukt | PR #34 |
+| ✅ | Kleinere wasm-download: 38,6 MB werd 20,2 MB (fat LTO, `opt-level = "z"`, wasm-opt `-Oz`), en de server stuurt hem met brotli als 4,1 MB (`scripts/comprimeer.sh`) | PR #34 |
 
 ---
 
@@ -213,7 +215,7 @@ Gegroepeerd per thema. Elk idee heeft een maat en de mijlpalen waar het op leunt
 | ⬜ | **Metrieken** | Aantal spelers, plekken en berichten per minuut op een `/metrics`-adres, voor monitoring. | S | M3 |
 | ⬜ | **Back-ups** | Elke nacht een kopie van de SQLite-database, met een script om terug te zetten. | S | M16 |
 | ⬜ | **Meerdere servers** | Plekken verdelen over meerdere processen; vraagt Postgres en een gedeelde berichtenbus. | L | Postgres |
-| ⬜ | **Kleinere wasm-download** | Bouwgrootte meten en verkleinen (wasm-opt, alleen de Bevy-onderdelen die we gebruiken), laadscherm met voortgang. | M | M5 |
+| ⬜ | **Nog kleinere wasm-download** | Laadscherm, compressie en zuinige build zijn gebouwd (PR #34). Wat rest: alleen de Bevy-onderdelen meenemen die we gebruiken, en hashbestanden lang laten cachen. | S | PR #34 |
 
 ---
 
