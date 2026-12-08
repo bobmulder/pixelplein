@@ -8,7 +8,7 @@ use bevy::prelude::*;
 use std::collections::BTreeMap;
 
 use pixelplein_protocol::{
-    Appearance, GestureKind, Interaction, ItemDef, ItemState, RoomInfo, RugzakItem,
+    Appearance, Direction, GestureKind, Interaction, ItemDef, ItemState, RoomInfo, RugzakItem,
 };
 use pixelplein_world::{Furniture, Height, Item, RoomLayout, TilePos};
 
@@ -259,6 +259,8 @@ pub struct AvatarAppeared {
     pub appearance: Appearance,
     /// A lasting gesture (sitting, dancing) it is making.
     pub gesture: Option<GestureKind>,
+    /// The way it looks.
+    pub dir: Direction,
 }
 
 /// An avatar changed how it looks.
