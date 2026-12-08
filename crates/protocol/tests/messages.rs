@@ -184,6 +184,18 @@ fn client_samples() -> Vec<(&'static str, ClientMsg)> {
             },
         ),
         (
+            "add_guest",
+            ClientMsg::AddGuest {
+                name: "Noor".into(),
+            },
+        ),
+        (
+            "remove_guest",
+            ClientMsg::RemoveGuest {
+                name: "Noor".into(),
+            },
+        ),
+        (
             "delete_room",
             ClientMsg::DeleteRoom {
                 room_id: RoomId(101),
@@ -613,6 +625,12 @@ fn server_samples() -> Vec<(&'static str, ServerMsg)> {
             },
         ),
         (
+            "room_guests",
+            ServerMsg::RoomGuests {
+                names: vec!["Noor".into()],
+            },
+        ),
+        (
             "room_deleted",
             ServerMsg::RoomDeleted {
                 room_id: RoomId(101),
@@ -888,6 +906,8 @@ fn client_kind(msg: &ClientMsg) -> &'static str {
         ClientMsg::SaveLayout { .. } => "save_layout",
         ClientMsg::GiveRights { .. } => "give_rights",
         ClientMsg::TakeRights { .. } => "take_rights",
+        ClientMsg::AddGuest { .. } => "add_guest",
+        ClientMsg::RemoveGuest { .. } => "remove_guest",
         ClientMsg::DeleteRoom { .. } => "delete_room",
         ClientMsg::RingBell { .. } => "ring_bell",
         ClientMsg::AnswerBell { .. } => "answer_bell",
@@ -991,6 +1011,7 @@ fn server_kind(msg: &ServerMsg) -> &'static str {
         ServerMsg::RoomCreated { .. } => "room_created",
         ServerMsg::RoomUpdated { .. } => "room_updated",
         ServerMsg::RoomRights { .. } => "room_rights",
+        ServerMsg::RoomGuests { .. } => "room_guests",
         ServerMsg::RoomDeleted { .. } => "room_deleted",
         ServerMsg::Doorbell { .. } => "doorbell",
         ServerMsg::DoorbellDone { .. } => "doorbell_done",

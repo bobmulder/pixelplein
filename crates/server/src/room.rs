@@ -14,6 +14,7 @@ use std::sync::{Arc, OnceLock, RwLock};
 use std::time::Duration;
 
 use pixelplein_protocol::kleurvlak::{REWARD, REWARDS_PER_DAY};
+use pixelplein_protocol::rooms::MAX_ROOM_GUESTS;
 use pixelplein_protocol::{
     Appearance, AvatarId, AvatarState, AvatarStep, Catalogue, ChatMode, DICE_ROLLING, Direction,
     DoorMode, ErrorCode, GestureKind, Interaction, ItemId, ItemState, Markt, ModAction,
@@ -185,6 +186,13 @@ pub enum RoomCmd {
         user: UserId,
         name: String,
         give: bool,
+    },
+    /// The owner puts a player on the guest list (`add`) or takes them off.
+    SetGuest {
+        avatar: AvatarId,
+        user: UserId,
+        name: String,
+        add: bool,
     },
     /// Use an item: switch it, roll it, or go through it.
     UseItem {
@@ -552,6 +560,12 @@ impl RoomActor {
                 name,
                 give,
             } => self.set_rights(avatar, user, name, give).await,
+            RoomCmd::SetGuest {
+                avatar,
+                user,
+                name,
+                add,
+            } => self.set_guest(avatar, user, name, add).await,
             RoomCmd::UseItem { avatar, id } => self.use_item(avatar, id.0).await,
             RoomCmd::SetItemTarget { avatar, id, target } => {
                 self.set_item_target(avatar, id.0, target).await;
@@ -1025,6 +1039,8 @@ impl RoomActor {
         if self.access().is_owner(user_id) {
             let names = self.rights_names();
             self.send_to(id, ServerMsg::RoomRights { names });
+            let names = self.guest_names();
+            self.send_to(id, ServerMsg::RoomGuests { names });
             let names = self.ban_names();
             self.send_to(id, ServerMsg::RoomBans { names });
         }
@@ -1071,6 +1087,10 @@ impl RoomActor {
 
     fn rights_names(&self) -> Vec<String> {
         self.access().rights.into_values().collect()
+    }
+
+    fn guest_names(&self) -> Vec<String> {
+        self.access().guests.into_values().collect()
     }
 
     /// Tells every member how the Plek looks to them now.
@@ -1258,6 +1278,60 @@ impl RoomActor {
         let names = self.rights_names();
         self.send_to(avatar, ServerMsg::RoomRights { names });
         self.send_room_updates(Some(user));
+    }
+
+    async fn set_guest(&mut self, avatar: AvatarId, user: UserId, name: String, add: bool) {
+        if !self.owner_of(avatar) {
+            self.send_error(
+                avatar,
+                ErrorCode::NoRights,
+                Tekst::AlleenEigenaarKiestGasten.tekst().to_owned(),
+            );
+            return;
+        }
+        let access = self.access();
+        if access.is_owner(user) {
+            self.send_error(
+                avatar,
+                ErrorCode::BadSettings,
+                Tekst::JijMagAltijdBinnen.tekst().to_owned(),
+            );
+            return;
+        }
+        if add && !access.guests.contains_key(&user) && access.guests.len() >= MAX_ROOM_GUESTS {
+            self.send_error(
+                avatar,
+                ErrorCode::BadSettings,
+                tekst!(GastenlijstVol, MAX_ROOM_GUESTS),
+            );
+            return;
+        }
+        let Some(db) = self.store.clone() else {
+            return;
+        };
+        let saved = if add {
+            db.add_guest(self.info.id, user).await
+        } else {
+            db.remove_guest(self.info.id, user).await
+        };
+        if let Err(err) = saved {
+            tracing::error!(room_id = %self.info.id, %err, "gastenlijst opslaan mislukt");
+            self.send_error(
+                avatar,
+                ErrorCode::Internal,
+                Tekst::GastenlijstKonNietBewaard.tekst().to_owned(),
+            );
+            return;
+        }
+        self.change_access(|access| {
+            if add {
+                access.guests.insert(user, name);
+            } else {
+                access.guests.remove(&user);
+            }
+        });
+        let names = self.guest_names();
+        self.send_to(avatar, ServerMsg::RoomGuests { names });
     }
 
     fn chat(&mut self, from: AvatarId, text: String, mode: ChatMode) {
