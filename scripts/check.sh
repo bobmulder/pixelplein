@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Controles voor Pixelplein. Draai vanaf elke plek in de repo.
 #
-#   scripts/check.sh --snel   fmt, clippy (ook voor wasm) en tests; voor tijdens het werk
+#   scripts/check.sh --snel   migraties, fmt, clippy (ook voor wasm), tests en rooktest; tijdens het werk
 #   scripts/check.sh          alles, met de trunk-releasebuild; vlak voor het mergen
 #
 # SKIP_TRUNK=1 betekent hetzelfde als --snel (voor oude gewoontes).
@@ -29,6 +29,9 @@ if (( vrij_gb < ${PIXELPLEIN_MIN_VRIJ_GB:-4} )); then
   cargo clean
 fi
 
+step "migratienummers"
+scripts/migraties.sh
+
 step "cargo fmt --check"
 cargo fmt --all --check
 
@@ -42,6 +45,10 @@ cargo clippy -p pixelplein-client --target wasm32-unknown-unknown -- -D warnings
 
 step "cargo test"
 cargo test --workspace
+
+step "server start op een lege database"
+cargo build -p pixelplein-server
+scripts/rooktest.sh target/debug/pixelplein-server
 
 if [[ "$SNEL" != "1" ]]; then
   # Bouwt de client echt naar wasm (met fat LTO en wasm-opt), precies zoals

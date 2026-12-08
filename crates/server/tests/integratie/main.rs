@@ -1,5 +1,5 @@
-//! Alle integratietests van de server in één testbinary: dat scheelt twaalf
-//! keer linken en veel schijfruimte.
+//! Alle integratietests van de server in één testbinary: scheelt veel keer
+//! linken en veel schijfruimte.
 
 mod accounts;
 mod beheer;
@@ -8,6 +8,7 @@ mod interactief;
 mod kaartje;
 mod kleurvlak;
 mod markt;
+mod migraties;
 mod moderatie;
 mod plekken;
 mod ruil;

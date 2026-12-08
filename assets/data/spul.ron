@@ -119,4 +119,18 @@
     (key: "zitzak", name: "Zitzak", width: 1, length: 1, height: 1, sittable: true, colours: 4),
     (key: "lavalamp", name: "Lavalamp", width: 1, length: 1, height: 3, interaction: Toggle, colours: 4),
     (key: "staandeklok", name: "Staande klok", width: 1, length: 1, height: 6, interaction: Play(2)),
+    // Ronde 3: kamperen.
+    (key: "tent", name: "Tent", width: 2, length: 2, height: 4, interaction: Toggle, colours: 4),
+    (key: "kampvuur", name: "Kampvuur", width: 1, length: 1, height: 1, interaction: Toggle),
+    (key: "klapstoel", name: "Klapstoel", width: 1, length: 1, height: 1, sittable: true, colours: 4),
+    (key: "koelbox", name: "Koelbox", width: 1, length: 1, height: 2, interaction: Fridge, colours: 4),
+    (key: "campinglamp", name: "Campinglamp", width: 1, length: 1, height: 5, interaction: Toggle),
+    (key: "kano", name: "Kano", width: 1, length: 2, height: 1, colours: 4),
+    // Ronde 3: feest.
+    (key: "taart", name: "Taart", width: 1, length: 1, height: 3, interaction: Toggle, colours: 4),
+    (key: "confettikanon", name: "Confettikanon", width: 1, length: 1, height: 3, interaction: Play(3), colours: 4),
+    (key: "ballonnen", name: "Ballonnen", width: 1, length: 1, height: 6, interaction: Play(2)),
+    (key: "buffettafel", name: "Buffettafel", width: 2, length: 1, height: 2, stackable: true, colours: 4),
+    (key: "pinata", name: "Pinata", width: 1, length: 1, height: 5, interaction: Play(3)),
+    (key: "springkussen", name: "Springkussen", width: 2, length: 2, height: 3, interaction: Play(2), colours: 4),
 ]
