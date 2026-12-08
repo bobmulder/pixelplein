@@ -4779,6 +4779,7 @@ version = "0.1.0"
 dependencies = [
  "insta",
  "pixelplein-world",
+ "ron",
  "serde",
  "serde_json",
 ]

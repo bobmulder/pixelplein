@@ -1,14 +1,18 @@
 //! Headless tests: a click on a screen position picks the right tile, and
-//! the avatar then walks there along the world crate's A* route.
+//! the avatar then walks there along the world crate's A* route; while
+//! building, a click puts spul down instead.
 
 use std::time::Duration;
 
 use bevy::prelude::*;
 use bevy::time::TimeUpdateStrategy;
 use bevy::window::PrimaryWindow;
+use pixelplein_client::build::{BuildPlugin, Building, Tool};
 use pixelplein_client::input::{HoveredTile, InputPlugin, TileClicked};
 use pixelplein_client::iso::screen_to_world;
 use pixelplein_client::offline::{LocalRoom, OfflinePlugin, PLAYER, TICK_SECONDS, player_tile};
+use pixelplein_client::room::RoomSpul;
+use pixelplein_client::spul::SpulPlugin;
 use pixelplein_world::{TilePos, tile_to_screen};
 
 const WINDOW: Vec2 = Vec2::new(800.0, 600.0);
@@ -22,7 +26,8 @@ fn headless_app(camera_at: Vec2, scale: f32) -> App {
             TICK_SECONDS / 2.0,
         )))
         .init_resource::<ButtonInput<MouseButton>>()
-        .add_plugins((OfflinePlugin, InputPlugin));
+        .init_resource::<ButtonInput<KeyCode>>()
+        .add_plugins((OfflinePlugin, InputPlugin, SpulPlugin, BuildPlugin));
 
     let mut window = Window::default();
     window.resolution.set(WINDOW.x, WINDOW.y);
@@ -93,8 +98,9 @@ fn goal(app: &App) -> Option<TilePos> {
 fn click_on_screen_position_picks_the_tile() {
     let camera_at = Vec2::new(40.0, -120.0);
     for scale in [1.0, 1.7] {
-        // A floor tile, a tile on the raised stage, and one next to the hole.
-        for tile in [TilePos::new(6, 3), TilePos::new(10, 1), TilePos::new(3, 6)] {
+        // A floor tile, a tile on the raised stage, and one next to the hole,
+        // all free of spul.
+        for tile in [TilePos::new(7, 6), TilePos::new(10, 1), TilePos::new(3, 6)] {
             let mut app = headless_app(camera_at, scale);
             let cursor = cursor_over(&mut app, tile, camera_at, scale);
             move_cursor(&mut app, cursor);
@@ -162,4 +168,26 @@ fn clicks_reach_the_room_as_messages() {
         .write_message(TileClicked(TilePos::new(2, 2)));
     app.update();
     assert_eq!(goal(&app), Some(TilePos::new(2, 2)));
+}
+
+#[test]
+fn while_building_a_click_places_spul_instead_of_walking() {
+    let camera_at = Vec2::new(40.0, -120.0);
+    let mut app = headless_app(camera_at, 1.0);
+    let before = app.world().resource::<RoomSpul>().furniture.len();
+    *app.world_mut().resource_mut::<Building>() = Building {
+        open: true,
+        tool: Tool::Place {
+            def: "kruk".to_owned(),
+            rot: 0,
+        },
+    };
+    let tile = TilePos::new(7, 6);
+    let cursor = cursor_over(&mut app, tile, camera_at, 1.0);
+    click(&mut app, cursor, cursor);
+    app.update();
+    assert_eq!(goal(&app), None, "no walking while building");
+    let spul = app.world().resource::<RoomSpul>();
+    assert_eq!(spul.furniture.len(), before + 1);
+    assert!(spul.furniture.top_at(tile, None).is_some());
 }

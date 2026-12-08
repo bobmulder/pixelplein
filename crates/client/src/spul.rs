@@ -1,0 +1,514 @@
+//! Drawing spul (design M7). Every item in `assets/data/spul.ron` is drawn
+//! from a few flat-shaded boxes and blobs in code, in the same pastel style
+//! as the floor: there are no image assets.
+//!
+//! An item is drawn in one piece, at the depth of its front tile, so it
+//! covers whatever stands behind it. Flat items you walk over (a rug, a
+//! floor tile) are drawn per tile just above the floor instead, so avatars
+//! on them stay in front.
+
+use std::sync::OnceLock;
+
+use bevy::prelude::*;
+use pixelplein_protocol::{Catalogue, ItemDef};
+use pixelplein_world::{HALF_STEP_PIXELS, Item, TILE_HEIGHT, TILE_WIDTH, TilePos, footprint};
+
+use crate::iso::{layer, tile_depth, tile_translation};
+use crate::palette::{self, darker, lighter};
+use crate::room::{self, CurrentRoom, RoomSpul};
+use crate::shape::ShapeBuilder;
+
+const HALF_W: f32 = (TILE_WIDTH / 2) as f32;
+const HALF_H: f32 = (TILE_HEIGHT / 2) as f32;
+const STEP: f32 = HALF_STEP_PIXELS as f32;
+
+/// The built-in catalogue, read once.
+pub fn catalogue() -> &'static Catalogue {
+    static CATALOGUE: OnceLock<Catalogue> = OnceLock::new();
+    CATALOGUE.get_or_init(Catalogue::builtin)
+}
+
+/// A point on or above the floor, in tiles from the centre of an item's
+/// first tile and pixels up, as a world offset.
+fn point(x: f32, y: f32, up: f32) -> Vec2 {
+    Vec2::new((x - y) * HALF_W, -(x + y) * HALF_H + up)
+}
+
+/// Which side of an item a piece belongs to. Pieces on the side that faces
+/// away from the viewer are drawn first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Side {
+    /// At the back: a backrest or a headboard.
+    Back,
+    Body,
+    /// On the front face: doors.
+    Front,
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Form {
+    /// A box from `u0..u1`, `v0..v1` (tiles) and `h0..h1` (half steps).
+    Block {
+        u: (f32, f32),
+        v: (f32, f32),
+        h: (f32, f32),
+    },
+    /// A round blob around `(u, v)` at height `h`, `r` tiles wide.
+    Ball { u: f32, v: f32, h: f32, r: f32 },
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Piece {
+    form: Form,
+    color: Color,
+    side: Side,
+}
+
+fn block(u: (f32, f32), v: (f32, f32), h: (f32, f32), color: Color) -> Piece {
+    Piece {
+        form: Form::Block { u, v, h },
+        color,
+        side: Side::Body,
+    }
+}
+
+fn ball(u: f32, v: f32, h: f32, r: f32, color: Color) -> Piece {
+    Piece {
+        form: Form::Ball { u, v, h, r },
+        color,
+        side: Side::Body,
+    }
+}
+
+fn back(mut piece: Piece) -> Piece {
+    piece.side = Side::Back;
+    piece
+}
+
+fn front(mut piece: Piece) -> Piece {
+    piece.side = Side::Front;
+    piece
+}
+
+const WOOD: Color = Color::srgb(0.80, 0.60, 0.42);
+const WOOD_LIGHT: Color = Color::srgb(0.90, 0.74, 0.55);
+const DARK: Color = Color::srgb(0.30, 0.33, 0.40);
+const CUSHION: Color = Color::srgb(0.47, 0.62, 0.85);
+const RED: Color = Color::srgb(0.88, 0.42, 0.40);
+const POT: Color = Color::srgb(0.86, 0.52, 0.36);
+const LEAF: Color = Color::srgb(0.40, 0.70, 0.45);
+const LEAF_LIGHT: Color = Color::srgb(0.52, 0.80, 0.52);
+const SHADE: Color = Color::srgb(0.99, 0.86, 0.50);
+const RUG: Color = Color::srgb(0.93, 0.66, 0.70);
+const RUG_EDGE: Color = Color::srgb(0.80, 0.45, 0.52);
+const TILE: Color = Color::srgb(0.95, 0.88, 0.70);
+const LINEN: Color = Color::srgb(0.97, 0.96, 0.93);
+const SCREEN: Color = Color::srgb(0.70, 0.80, 0.93);
+const BOARD: Color = Color::srgb(0.99, 0.97, 0.90);
+
+/// Four legs under a top of `w` by `l` tiles, each `t` thick, `h` high.
+fn legs(w: f32, l: f32, inset: f32, t: f32, h: f32, color: Color) -> Vec<Piece> {
+    let mut legs = Vec::new();
+    for u in [inset, w - inset - t] {
+        for v in [inset, l - inset - t] {
+            legs.push(block((u, u + t), (v, v + t), (0.0, h), color));
+        }
+    }
+    // Back legs first, so the front ones cover them.
+    legs.sort_by(|a, b| depth(a).total_cmp(&depth(b)));
+    legs
+}
+
+fn depth(piece: &Piece) -> f32 {
+    match piece.form {
+        Form::Block { u, v, .. } => u.0 + u.1 + v.0 + v.1,
+        Form::Ball { u, v, .. } => 2.0 * (u + v),
+    }
+}
+
+/// The pieces of an item, facing `+v` (rotation 0), in drawing order.
+fn pieces(key: &str) -> Vec<Piece> {
+    match key {
+        "stoel" => {
+            let mut p = legs(1.0, 1.0, 0.18, 0.1, 0.55, darker(WOOD, 0.2));
+            p.push(block((0.15, 0.85), (0.15, 0.85), (0.55, 1.0), WOOD));
+            p.push(back(block((0.15, 0.85), (0.12, 0.24), (0.55, 3.2), WOOD)));
+            p
+        }
+        "kruk" => vec![
+            block((0.42, 0.58), (0.42, 0.58), (0.0, 0.8), DARK),
+            block((0.22, 0.78), (0.22, 0.78), (0.8, 1.0), RED),
+        ],
+        "bank" => {
+            let mut p = legs(2.0, 1.0, 0.12, 0.12, 0.55, DARK);
+            p.push(block((0.08, 1.92), (0.15, 0.85), (0.55, 1.0), CUSHION));
+            p.push(back(block(
+                (0.08, 1.92),
+                (0.12, 0.28),
+                (0.55, 3.0),
+                CUSHION,
+            )));
+            p
+        }
+        "tafel" => {
+            let mut p = legs(2.0, 2.0, 0.15, 0.14, 2.6, darker(WOOD, 0.15));
+            p.push(block((0.05, 1.95), (0.05, 1.95), (2.6, 3.0), WOOD_LIGHT));
+            p
+        }
+        "kast" => vec![
+            block((0.06, 1.94), (0.1, 0.9), (0.0, 6.0), WOOD),
+            front(block((0.12, 0.96), (0.9, 0.93), (0.4, 5.6), WOOD_LIGHT)),
+            front(block((1.04, 1.88), (0.9, 0.93), (0.4, 5.6), WOOD_LIGHT)),
+        ],
+        "plant" => vec![
+            block((0.3, 0.7), (0.3, 0.7), (0.0, 1.4), POT),
+            ball(0.5, 0.5, 2.3, 0.34, LEAF),
+            ball(0.4, 0.6, 3.0, 0.26, LEAF_LIGHT),
+            ball(0.6, 0.45, 3.5, 0.2, LEAF),
+        ],
+        "lamp" => vec![
+            block((0.3, 0.7), (0.3, 0.7), (0.0, 0.3), DARK),
+            block((0.46, 0.54), (0.46, 0.54), (0.3, 4.5), DARK),
+            block((0.25, 0.75), (0.25, 0.75), (4.4, 6.0), SHADE),
+        ],
+        "bed" => vec![
+            block((0.05, 0.95), (0.05, 1.95), (0.0, 1.4), WOOD),
+            block((0.1, 0.9), (0.2, 1.9), (1.4, 2.0), LINEN),
+            block((0.08, 0.92), (0.9, 1.92), (1.45, 2.05), CUSHION),
+            block((0.2, 0.8), (0.25, 0.65), (2.0, 2.4), LINEN),
+            back(block((0.05, 0.95), (0.02, 0.16), (0.0, 4.0), WOOD)),
+        ],
+        "wand" => vec![
+            block((0.0, 2.0), (0.4, 0.6), (0.0, 5.6), SCREEN),
+            block((0.0, 2.0), (0.4, 0.6), (5.6, 6.0), lighter(SCREEN, 0.4)),
+        ],
+        "bord" => vec![
+            block((0.45, 0.55), (0.45, 0.55), (0.0, 3.0), DARK),
+            block((0.1, 0.9), (0.42, 0.58), (2.6, 5.0), palette::ACCENT),
+            front(block((0.16, 0.84), (0.58, 0.6), (2.75, 4.85), BOARD)),
+        ],
+        // Anything new in the catalogue without a drawing: a plain box.
+        _ => Vec::new(),
+    }
+}
+
+/// Maps a point of the unturned item (`u` along its width, `v` along its
+/// length) to tiles from its first tile's centre, for rotation `rot`.
+fn turn(u: f32, v: f32, w: f32, l: f32, rot: u8) -> (f32, f32) {
+    let (x, y) = match rot {
+        2 => (l - v, u),
+        4 => (w - u, l - v),
+        6 => (v, w - u),
+        _ => (u, v),
+    };
+    (x - 0.5, y - 0.5)
+}
+
+/// A box from `x0..x1`, `y0..y1` (tiles) and `h0..h1` (pixels): its two
+/// front faces and its top.
+fn iso_box(shape: &mut ShapeBuilder, x: (f32, f32), y: (f32, f32), h: (f32, f32), color: Color) {
+    let (x0, x1, y0, y1, h0, h1) = (x.0, x.1, y.0, y.1, h.0, h.1);
+    if h1 > h0 {
+        shape.quad(
+            point(x0, y1, h0),
+            point(x1, y1, h0),
+            point(x1, y1, h1),
+            point(x0, y1, h1),
+            darker(color, 0.18),
+        );
+        shape.quad(
+            point(x1, y0, h0),
+            point(x1, y1, h0),
+            point(x1, y1, h1),
+            point(x1, y0, h1),
+            darker(color, 0.32),
+        );
+    }
+    shape.quad(
+        point(x0, y0, h1),
+        point(x1, y0, h1),
+        point(x1, y1, h1),
+        point(x0, y1, h1),
+        color,
+    );
+}
+
+/// The mesh of an item of kind `def` turned to `rot`, around the centre of
+/// its first tile at the height it stands on.
+pub fn item_shape(def: &ItemDef, rot: u8) -> ShapeBuilder {
+    let (w, l) = (f32::from(def.width), f32::from(def.length));
+    let mut list = pieces(&def.key);
+    if list.is_empty() {
+        let top = f32::from(def.height.max(1));
+        list.push(block((0.1, w - 0.1), (0.1, l - 0.1), (0.0, top), WOOD));
+    }
+    // The back is behind for rotations 0 and 6, in front for 2 and 4.
+    let order = if matches!(rot, 2 | 4) {
+        [Side::Front, Side::Body, Side::Back]
+    } else {
+        [Side::Back, Side::Body, Side::Front]
+    };
+    let mut shape = ShapeBuilder::new();
+    for side in order {
+        for piece in list.iter().filter(|p| p.side == side) {
+            match piece.form {
+                Form::Block { u, v, h } => {
+                    let (ax, ay) = turn(u.0, v.0, w, l, rot);
+                    let (bx, by) = turn(u.1, v.1, w, l, rot);
+                    iso_box(
+                        &mut shape,
+                        (ax.min(bx), ax.max(bx)),
+                        (ay.min(by), ay.max(by)),
+                        (h.0 * STEP, h.1 * STEP),
+                        piece.color,
+                    );
+                }
+                Form::Ball { u, v, h, r } => {
+                    let (x, y) = turn(u, v, w, l, rot);
+                    let centre = point(x, y, h * STEP);
+                    let radius = r * HALF_W;
+                    shape.ellipse(centre, radius, radius * 0.85, piece.color);
+                    shape.ellipse(
+                        centre + Vec2::new(-radius * 0.25, radius * 0.25),
+                        radius * 0.45,
+                        radius * 0.35,
+                        lighter(piece.color, 0.25),
+                    );
+                }
+            }
+        }
+    }
+    shape
+}
+
+/// One tile of a flat item (a rug, a floor tile): tile `(dx, dy)` of an item
+/// `w` by `l` tiles on the floor, around that tile's centre.
+pub fn flat_tile_shape(def: &ItemDef, w: i16, l: i16, dx: i16, dy: i16) -> ShapeBuilder {
+    let mut shape = ShapeBuilder::new();
+    let up = 1.0;
+    let corners = |inset: f32| {
+        let (a, b) = (-0.5 + inset, 0.5 - inset);
+        [
+            point(a, a, up),
+            point(b, a, up),
+            point(b, b, up),
+            point(a, b, up),
+        ]
+    };
+    if def.key == "kleed" {
+        shape.polygon(&corners(0.0), RUG);
+        // A border along the outer edges of the rug.
+        let t = 0.14;
+        let edges = [
+            (dx == 0, (-0.5, -0.5 + t), (-0.5, 0.5)),
+            (dx == w - 1, (0.5 - t, 0.5), (-0.5, 0.5)),
+            (dy == 0, (-0.5, 0.5), (-0.5, -0.5 + t)),
+            (dy == l - 1, (-0.5, 0.5), (0.5 - t, 0.5)),
+        ];
+        for (on, (x0, x1), (y0, y1)) in edges {
+            if on {
+                shape.quad(
+                    point(x0, y0, up),
+                    point(x1, y0, up),
+                    point(x1, y1, up),
+                    point(x0, y1, up),
+                    RUG_EDGE,
+                );
+            }
+        }
+    } else {
+        shape.polygon(&corners(0.02), darker(TILE, 0.15));
+        shape.polygon(&corners(0.08), TILE);
+        shape.polygon(&corners(0.3), lighter(TILE, 0.4));
+    }
+    shape
+}
+
+/// Whether an item is drawn flat, per tile.
+pub fn is_flat(def: &ItemDef) -> bool {
+    def.height == 0 && def.walkable
+}
+
+/// Marks every entity that draws spul.
+#[derive(Component, Clone)]
+pub struct SpulPiece;
+
+/// Where to draw an item: its first tile at its height, at the depth of
+/// its front tile, a little higher the higher it is stacked.
+pub fn item_translation(item: &Item) -> Vec3 {
+    let (w, l) = item.shape.size(item.rot);
+    let front = TilePos::new(item.pos.x + w - 1, item.pos.y + l - 1);
+    let mut at = tile_translation(item.pos, item.z, 0.0);
+    at.z = tile_depth(front) + layer::ITEM + f32::from(item.z.max(0)) * 0.004;
+    at
+}
+
+/// Spawns the entities that draw `item` of kind `def`, `lift` further to
+/// the front than it belongs.
+pub fn spawn_item(
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    material: &Handle<ColorMaterial>,
+    def: &ItemDef,
+    item: &Item,
+    lift: f32,
+    extra: impl Bundle + Clone,
+) {
+    let lift = Vec3::new(0.0, 0.0, lift);
+    if is_flat(def) {
+        let (w, l) = item.shape.size(item.rot);
+        for tile in footprint(&item.shape, item.pos, item.rot) {
+            let (dx, dy) = (tile.x - item.pos.x, tile.y - item.pos.y);
+            let mesh = meshes.add(flat_tile_shape(def, w, l, dx, dy).build());
+            commands.spawn((
+                Mesh2d(mesh),
+                MeshMaterial2d(material.clone()),
+                Transform::from_translation(
+                    tile_translation(
+                        tile,
+                        item.z,
+                        layer::FLAT_SPUL + f32::from(item.z.max(0)) * 0.004,
+                    ) + lift,
+                ),
+                extra.clone(),
+            ));
+        }
+    } else {
+        let mesh = meshes.add(item_shape(def, item.rot).build());
+        commands.spawn((
+            Mesh2d(mesh),
+            MeshMaterial2d(material.clone()),
+            Transform::from_translation(item_translation(item) + lift),
+            extra,
+        ));
+    }
+}
+
+#[derive(Resource)]
+struct SpulMaterial(Handle<ColorMaterial>);
+
+/// Draws the spul of the current plek.
+pub struct SpulPlugin;
+
+impl Plugin for SpulPlugin {
+    fn build(&self, app: &mut App) {
+        room::register(app);
+        app.add_systems(Startup, make_material)
+            .add_systems(Update, redraw_spul.in_set(room::RoomSystems::Views));
+    }
+}
+
+fn make_material(mut commands: Commands, materials: Option<ResMut<Assets<ColorMaterial>>>) {
+    if let Some(mut materials) = materials {
+        commands.insert_resource(SpulMaterial(
+            materials.add(ColorMaterial::from(Color::WHITE)),
+        ));
+    }
+}
+
+/// Draws all spul again whenever it changes. A plek holds at most a few
+/// hundred items of a few dozen triangles, so this stays cheap.
+fn redraw_spul(
+    mut commands: Commands,
+    spul: Res<RoomSpul>,
+    current: Res<CurrentRoom>,
+    pieces: Query<Entity, With<SpulPiece>>,
+    material: Option<Res<SpulMaterial>>,
+    meshes: Option<ResMut<Assets<Mesh>>>,
+) {
+    if !spul.is_changed() && !current.is_changed() {
+        return;
+    }
+    for piece in &pieces {
+        commands.entity(piece).despawn();
+    }
+    let (Some(material), Some(mut meshes)) = (material, meshes) else {
+        return;
+    };
+    for (id, item) in spul.furniture.iter() {
+        let Some(def) = spul.defs.get(&id).and_then(|key| catalogue().get(key)) else {
+            continue;
+        };
+        spawn_item(
+            &mut commands,
+            &mut meshes,
+            &material.0,
+            def,
+            item,
+            0.0,
+            SpulPiece,
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_item_in_the_catalogue_has_a_drawing() {
+        for def in catalogue().iter() {
+            if is_flat(def) {
+                let shape = flat_tile_shape(def, 2, 2, 0, 0);
+                assert!(shape.triangle_count() >= 2, "{}", def.key);
+            } else {
+                assert!(!pieces(&def.key).is_empty(), "{} has no drawing", def.key);
+                for rot in [0, 2, 4, 6] {
+                    assert!(item_shape(def, rot).triangle_count() >= 6, "{}", def.key);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn turning_keeps_pieces_on_the_footprint() {
+        // Every corner of every block lands inside the turned footprint.
+        for def in catalogue().iter() {
+            let (w, l) = (f32::from(def.width), f32::from(def.length));
+            for rot in [0u8, 2, 4, 6] {
+                let (fw, fl) = if rot % 4 == 2 { (l, w) } else { (w, l) };
+                for piece in pieces(&def.key) {
+                    if let Form::Block { u, v, .. } = piece.form {
+                        for (pu, pv) in [(u.0, v.0), (u.1, v.1)] {
+                            let (x, y) = turn(pu, pv, w, l, rot);
+                            assert!(
+                                (-0.5..=fw - 0.5).contains(&x) && (-0.5..=fl - 0.5).contains(&y),
+                                "{} rot {rot}: ({x}, {y})",
+                                def.key
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_chair_back_faces_away_from_where_you_look() {
+        // Rotation 0 looks towards +y, so the back is at small y.
+        let (_, y) = turn(0.5, 0.18, 1.0, 1.0, 0);
+        assert!(y < 0.0);
+        // Rotation 2 looks towards -x, so the back is at large x.
+        let (x, _) = turn(0.5, 0.18, 1.0, 1.0, 2);
+        assert!(x > 0.0);
+    }
+
+    #[test]
+    fn items_in_front_are_drawn_later() {
+        let def = catalogue().get("tafel").expect("table");
+        let at = |x, y, z| Item {
+            shape: def.shape(),
+            pos: TilePos::new(x, y),
+            rot: 0,
+            z,
+        };
+        let back = item_translation(&at(1, 1, 0));
+        let front = item_translation(&at(2, 1, 0));
+        let stacked = item_translation(&at(1, 1, 3));
+        assert!(front.z > back.z);
+        assert!(stacked.z > back.z);
+        // But below an avatar standing on the next row.
+        let avatar = tile_translation(TilePos::new(3, 3), 0, layer::AVATAR);
+        assert!(avatar.z > back.z);
+    }
+}

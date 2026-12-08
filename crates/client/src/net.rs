@@ -13,14 +13,16 @@
 use bevy::prelude::*;
 use ewebsock::{Options, WsEvent, WsMessage, WsReceiver, WsSender};
 use pixelplein_protocol::{
-    ChatMode, ClientMsg, ErrorCode, PLEIN_ID, PROTOCOL_VERSION, ServerMsg, UserInfo, decode, encode,
+    ChatMode, ClientMsg, ErrorCode, ItemId, PLEIN_ID, PROTOCOL_VERSION, RoomId, ServerMsg,
+    UserInfo, decode, encode,
 };
 use pixelplein_world::RoomLayout;
 
 use crate::input::TileClicked;
 use crate::room::{
-    self, AvatarAppeared, AvatarGestured, AvatarGone, AvatarRestyled, AvatarStepped, ChatSaid,
-    ChatTyped, CurrentRoom, GestureChosen, LookChosen, MyLook, StatusLine,
+    self, AvatarAppeared, AvatarGestured, AvatarGone, AvatarRestyled, AvatarStepped, BuildRequest,
+    ChatSaid, ChatTyped, CurrentRoom, GestureChosen, LookChosen, MyLook, RoomChosen, RoomSpul,
+    StatusLine,
 };
 
 /// Names tried after the first one was refused, before giving up.
@@ -53,6 +55,9 @@ pub struct Outgoing(pub ClientMsg);
 #[derive(Resource, Default, Debug, Clone, PartialEq, Eq)]
 pub struct Session {
     pub user: Option<UserInfo>,
+    /// The plek we are in or are going to; we come back to it after a
+    /// reconnect. `None` means the Plein.
+    pub room: Option<RoomId>,
     /// Names tried after the first one was taken.
     name_tries: u32,
 }
@@ -104,6 +109,7 @@ fn handle_incoming(
     mut gone: MessageWriter<AvatarGone>,
     mut said: MessageWriter<ChatSaid>,
     mut changed: (MessageWriter<AvatarRestyled>, MessageWriter<AvatarGestured>),
+    mut spul: ResMut<RoomSpul>,
 ) {
     for Incoming(msg) in incoming.read() {
         match msg {
@@ -115,7 +121,7 @@ fn handle_incoming(
                     appearance: my_look.0,
                 }));
                 outgoing.write(Outgoing(ClientMsg::JoinRoom {
-                    room_id: PLEIN_ID,
+                    room_id: session.room.unwrap_or(PLEIN_ID),
                     password: None,
                 }));
             }
@@ -123,7 +129,7 @@ fn handle_incoming(
                 room,
                 layout,
                 avatars,
-                ..
+                items,
             } => {
                 let layout = match RoomLayout::parse(layout) {
                     Ok(layout) => layout,
@@ -134,7 +140,11 @@ fn handle_incoming(
                 };
                 let me = session.user.as_ref().map(|u| u.id);
                 *current = CurrentRoom::new(room.name.clone(), layout);
+                current.id = room.id.0;
+                current.may_build = room.may_build;
                 current.own = avatars.iter().find(|a| Some(a.user) == me).map(|a| a.id.0);
+                session.room = Some(room.id);
+                *spul = RoomSpul::from_items(items);
                 appeared.write_batch(avatars.iter().map(appeared_from));
             }
             ServerMsg::AvatarJoined { avatar } => {
@@ -170,6 +180,12 @@ fn handle_incoming(
                     kind: *kind,
                 });
             }
+            ServerMsg::ItemPlaced { item } | ServerMsg::ItemMoved { item } => {
+                spul.set(item);
+            }
+            ServerMsg::ItemRemoved { id } => {
+                spul.remove(id.0);
+            }
             ServerMsg::Pong { .. } => {}
             ServerMsg::Error { code, message } => {
                 if *code == ErrorCode::BadName
@@ -199,10 +215,13 @@ fn appeared_from(avatar: &pixelplein_protocol::AvatarState) -> AvatarAppeared {
     }
 }
 
-/// Clicks become walks, typed lines chat, and the editor's choices looks
-/// and gestures, once we are in a plek.
+/// Clicks become walks, typed lines chat, the editor's choices looks and
+/// gestures, and building requests spul changes, once we are in a plek.
+#[allow(clippy::too_many_arguments)]
 fn send_actions(
     mut clicks: MessageReader<TileClicked>,
+    mut builds: MessageReader<BuildRequest>,
+    mut rooms: MessageReader<RoomChosen>,
     mut typed: MessageReader<ChatTyped>,
     mut looks: MessageReader<LookChosen>,
     mut gestures: MessageReader<GestureChosen>,
@@ -231,6 +250,37 @@ fn send_actions(
         if in_room {
             outgoing.write(Outgoing(chat_message(text)));
         }
+    }
+    for request in builds.read() {
+        if in_room {
+            outgoing.write(Outgoing(build_message(request)));
+        }
+    }
+    if let Some(RoomChosen(id)) = rooms.read().last().copied()
+        && session.user.is_some()
+    {
+        outgoing.write(Outgoing(ClientMsg::JoinRoom {
+            room_id: RoomId(id),
+            password: None,
+        }));
+    }
+}
+
+/// A building request as a message for the server.
+pub fn build_message(request: &BuildRequest) -> ClientMsg {
+    match request {
+        BuildRequest::Place { def, pos, rot } => ClientMsg::PlaceItem {
+            def: def.clone(),
+            pos: *pos,
+            rot: *rot,
+        },
+        BuildRequest::Move { id, pos, rot } => ClientMsg::MoveItem {
+            id: ItemId(*id),
+            pos: *pos,
+            rot: *rot,
+        },
+        BuildRequest::Rotate { id } => ClientMsg::RotateItem { id: ItemId(*id) },
+        BuildRequest::Pickup { id } => ClientMsg::PickupItem { id: ItemId(*id) },
     }
 }
 

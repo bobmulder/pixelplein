@@ -9,7 +9,8 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fmt;
 
-use crate::path::find_path;
+use crate::items::{Floor, Furniture, Item, ItemShape, PlaceError};
+use crate::path::{Terrain, find_path};
 use crate::{Height, RoomLayout, TilePos};
 
 /// Ticks an avatar waits for a blocked tile before it drops its route.
@@ -97,6 +98,7 @@ impl std::error::Error for RoomError {}
 pub struct Room<K> {
     layout: RoomLayout,
     avatars: BTreeMap<K, Avatar>,
+    furniture: Furniture,
 }
 
 impl<K: Copy + Ord> Room<K> {
@@ -104,11 +106,102 @@ impl<K: Copy + Ord> Room<K> {
         Self {
             layout,
             avatars: BTreeMap::new(),
+            furniture: Furniture::default(),
         }
     }
 
     pub fn layout(&self) -> &RoomLayout {
         &self.layout
+    }
+
+    pub fn furniture(&self) -> &Furniture {
+        &self.furniture
+    }
+
+    /// Where avatars can stand, with the furniture.
+    pub fn floor(&self) -> Floor<'_> {
+        Floor {
+            layout: &self.layout,
+            furniture: &self.furniture,
+        }
+    }
+
+    /// Whether `id` stands on something to sit on.
+    pub fn is_seated(&self, id: K) -> bool {
+        self.avatars
+            .get(&id)
+            .is_some_and(|a| !a.is_walking() && self.floor().seat(a.pos).is_some())
+    }
+
+    fn avatar_tiles(&self) -> Vec<TilePos> {
+        self.avatars.values().map(|a| a.pos).collect()
+    }
+
+    /// Places a new item `id`; returns the height it stands at.
+    pub fn place_item(
+        &mut self,
+        id: u64,
+        shape: ItemShape,
+        pos: TilePos,
+        rot: u8,
+    ) -> Result<Height, PlaceError> {
+        let z =
+            self.furniture
+                .can_place(&self.layout, &shape, pos, rot, None, &self.avatar_tiles())?;
+        self.furniture.insert(id, Item { shape, pos, rot, z });
+        self.refresh_heights();
+        Ok(z)
+    }
+
+    /// Moves or turns item `id`; returns its new height.
+    pub fn move_item(&mut self, id: u64, pos: TilePos, rot: u8) -> Result<Height, PlaceError> {
+        let item = *self.furniture.get(id).ok_or(PlaceError::Unknown)?;
+        if self.furniture.is_covered(id) {
+            return Err(PlaceError::Covered);
+        }
+        // Avatars on the item itself do not stop it from turning in place.
+        let avatars: Vec<TilePos> = self
+            .avatar_tiles()
+            .into_iter()
+            .filter(|&t| !item.covers(t) || pos != item.pos)
+            .collect();
+        let z =
+            self.furniture
+                .can_place(&self.layout, &item.shape, pos, rot, Some(id), &avatars)?;
+        self.furniture.insert(
+            id,
+            Item {
+                pos,
+                rot,
+                z,
+                ..item
+            },
+        );
+        self.refresh_heights();
+        Ok(z)
+    }
+
+    /// Takes item `id` out of the room.
+    pub fn remove_item(&mut self, id: u64) -> Result<Item, PlaceError> {
+        if self.furniture.is_covered(id) {
+            return Err(PlaceError::Covered);
+        }
+        let item = self.furniture.remove(id).ok_or(PlaceError::Unknown)?;
+        self.refresh_heights();
+        Ok(item)
+    }
+
+    /// Keeps standing avatars at the height of whatever they stand on.
+    fn refresh_heights(&mut self) {
+        let floor = Floor {
+            layout: &self.layout,
+            furniture: &self.furniture,
+        };
+        for avatar in self.avatars.values_mut() {
+            if let Some(z) = floor.height(avatar.pos) {
+                avatar.z = z;
+            }
+        }
     }
 
     pub fn avatar(&self, id: K) -> Option<&Avatar> {
@@ -146,8 +239,11 @@ impl<K: Copy + Ord> Room<K> {
     /// already there.
     pub fn walk_to(&mut self, id: K, goal: TilePos) -> Result<usize, RoomError> {
         let avatar = self.avatars.get_mut(&id).ok_or(RoomError::UnknownAvatar)?;
-        let route =
-            find_path(&self.layout, avatar.pos, goal, |_| false).ok_or(RoomError::NoRoute)?;
+        let floor = Floor {
+            layout: &self.layout,
+            furniture: &self.furniture,
+        };
+        let route = find_path(&floor, avatar.pos, goal, |_| false).ok_or(RoomError::NoRoute)?;
         avatar.stop();
         if !route.is_empty() {
             avatar.goal = Some(goal);
@@ -181,6 +277,10 @@ impl<K: Copy + Ord> Room<K> {
             .map(|(&id, _)| id)
             .collect();
 
+        let floor = Floor {
+            layout: &self.layout,
+            furniture: &self.furniture,
+        };
         for id in walking {
             let Some(avatar) = self.avatars.get_mut(&id) else {
                 continue;
@@ -189,8 +289,26 @@ impl<K: Copy + Ord> Room<K> {
                 continue;
             };
             let free = |t: TilePos| occupied.get(&t).is_none_or(|&n| n == 0);
+            // Spul may have been put in the way since the route was planned.
+            let open = crate::path::can_step(&floor, avatar.pos, next);
 
-            let next = if free(next) {
+            let next = if free(next) && open {
+                Some(next)
+            } else if !open {
+                let detour = avatar
+                    .goal
+                    .and_then(|goal| find_path(&floor, avatar.pos, goal, |_| false));
+                match detour {
+                    Some(route) if !route.is_empty() => {
+                        avatar.route = route.into();
+                        avatar.route.front().copied().filter(|&t| free(t))
+                    }
+                    _ => {
+                        avatar.stop();
+                        None
+                    }
+                }
+            } else if free(next) {
                 Some(next)
             } else if Some(next) == avatar.goal {
                 // Someone stands on the goal: stop right before it.
@@ -203,9 +321,9 @@ impl<K: Copy + Ord> Room<K> {
                     .filter(|&(&t, &n)| n > 0 && t != avatar.pos)
                     .map(|(&t, _)| t)
                     .collect();
-                let detour = avatar.goal.and_then(|goal| {
-                    find_path(&self.layout, avatar.pos, goal, |t| others.contains(&t))
-                });
+                let detour = avatar
+                    .goal
+                    .and_then(|goal| find_path(&floor, avatar.pos, goal, |t| others.contains(&t)));
                 match detour {
                     Some(route) if !route.is_empty() => {
                         avatar.route = route.into();
@@ -225,7 +343,7 @@ impl<K: Copy + Ord> Room<K> {
             avatar.route.pop_front();
             avatar.waited = 0;
             let from = avatar.pos;
-            let z = self.layout.height(next).unwrap_or(avatar.z);
+            let z = floor.height(next).unwrap_or(avatar.z);
             avatar.pos = next;
             avatar.z = z;
             if avatar.route.is_empty() {
@@ -406,6 +524,84 @@ mod tests {
         assert_eq!(steps.len(), 2, "{steps:?}");
         assert_eq!(pos(&r, 1), Some(p(2, 0)));
         assert_eq!(pos(&r, 2), Some(p(1, 0)));
+        Ok(())
+    }
+
+    fn table() -> ItemShape {
+        ItemShape {
+            width: 1,
+            length: 3,
+            height: 3,
+            sittable: false,
+            walkable: false,
+            stackable: true,
+        }
+    }
+
+    #[test]
+    fn avatars_walk_around_spul_and_sit_on_chairs() -> Result<(), RoomError> {
+        let mut r = room("00000\n00000\nd0000\n00000\n");
+        r.add_avatar(1)?;
+        // A wall of tables across the middle column, one gap at the bottom.
+        r.place_item(10, table(), TilePos::new(2, 0), 0)
+            .expect("table fits");
+        let chair = ItemShape {
+            width: 1,
+            length: 1,
+            height: 1,
+            sittable: true,
+            walkable: false,
+            stackable: false,
+        };
+        r.place_item(11, chair, TilePos::new(4, 0), 0)
+            .expect("chair fits");
+        r.walk_to(1, TilePos::new(4, 0))?;
+        let mut path = Vec::new();
+        for _ in 0..20 {
+            path.extend(r.tick().into_iter().map(|s| s.to));
+        }
+        assert!(
+            path.iter().all(|t| t.x != 2 || t.y == 3),
+            "walked through a table: {path:?}"
+        );
+        assert_eq!(
+            r.avatar(1).map(|a| (a.pos(), a.z())),
+            Some((TilePos::new(4, 0), 1))
+        );
+        assert!(r.is_seated(1));
+        // Nothing goes on a chair, and a table not on someone standing.
+        assert_eq!(
+            r.place_item(12, table(), TilePos::new(4, 0), 0),
+            Err(PlaceError::NotStackable)
+        );
+        r.walk_to(1, TilePos::new(0, 1))?;
+        for _ in 0..10 {
+            r.tick();
+        }
+        assert_eq!(
+            r.place_item(13, table(), TilePos::new(0, 0), 0),
+            Err(PlaceError::Occupied)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn spul_dropped_in_the_way_is_walked_around() -> Result<(), RoomError> {
+        let mut r = room("00000\n00000\nd0000\n00000\n");
+        r.add_avatar(1)?;
+        r.walk_to(1, TilePos::new(4, 2))?;
+        r.tick();
+        r.place_item(10, table(), TilePos::new(2, 1), 0)
+            .expect("table fits");
+        for _ in 0..20 {
+            for step in r.tick() {
+                assert!(
+                    !(step.to.x == 2 && (1..=3).contains(&step.to.y)),
+                    "{step:?}"
+                );
+            }
+        }
+        assert_eq!(r.avatar(1).map(Avatar::pos), Some(TilePos::new(4, 2)));
         Ok(())
     }
 }

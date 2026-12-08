@@ -28,6 +28,8 @@ cargo run -p pixelplein-server # serveert dist/ en het spel op http://127.0.0.1:
 
 Open daarna <http://127.0.0.1:8080> in twee tabbladen (of twee browsers) en je ziet elkaar op Het Plein. Klik op een tegel om te lopen, typ en druk op Enter om te praten (begin met `!` om te roepen), sleep om te schuiven en scroll om te zoomen. Met de knop **Uiterlijk** linksonder kies je huid, kleur, patroon, hoofddeksel en ogen, en kun je zwaaien, dansen en zitten; de anderen zien het meteen, en de browser onthoudt je uiterlijk voor de volgende keer.
 
+Met de knop **Naar de Proefplek** rechtsboven ga je naar een kleinere plek waar iedereen spul mag neerzetten. Klik daar op **Bouwen** rechtsonder: kies iets uit je rugzak en klik op de vloer om het neer te zetten (rechts klikken draait het, Esc stopt; rood betekent dat het daar niet past). Klik tijdens het bouwen op spul om het te draaien, te verplaatsen of op te pakken. Loop je naar een stoel, bank of bed, dan ga je zitten. Het spul blijft staan zolang er iemand in de Proefplek is; een minuut nadat de laatste vertrekt begint ze weer zoals nieuw. Opslaan komt met M8.
+
 Met opties in het adres:
 
 | Adres | Wat |
@@ -67,7 +69,7 @@ De loadtest eindigt met `geen fouten` als alles goed ging. GitHub Actions draait
 
 ## Status
 
-De MVP staat (M0 t/m M5): de server met het Plein, lopen en chat, en een browserclient waarin spelers elkaar zien lopen en praten. M6 (avatar aanpassen en gebaren) staat ook. Daarna volgen M7 t/m M16 uit het ontwerpdocument.
+De MVP staat (M0 t/m M5): de server met het Plein, lopen en chat, en een browserclient waarin spelers elkaar zien lopen en praten. M6 (avatar aanpassen en gebaren) en M7 (spul plaatsen, in de Proefplek) staan ook. Daarna volgen M8 t/m M16 uit het ontwerpdocument.
 
 ## Licentie
 

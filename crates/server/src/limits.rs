@@ -24,6 +24,11 @@ pub const APPEARANCE_LIMIT: usize = 5;
 /// Window of the appearance limit.
 pub const APPEARANCE_WINDOW: Duration = Duration::from_secs(2);
 
+/// Spul changes (place, move, turn, pick up) allowed per [`BUILD_WINDOW`].
+pub const BUILD_LIMIT: usize = 10;
+/// Window of the build limit.
+pub const BUILD_WINDOW: Duration = Duration::from_secs(2);
+
 /// Checks a guest name: 3 to 16 characters from `A-Z a-z 0-9 _ -`.
 pub fn valid_guest_name(name: &str) -> bool {
     let len = name.chars().count();
@@ -75,6 +80,10 @@ impl RateLimit {
     /// The limit on appearance changes: 5 per 2 seconds.
     pub fn appearance() -> Self {
         Self::new(APPEARANCE_LIMIT, APPEARANCE_WINDOW)
+    }
+
+    pub fn build() -> Self {
+        Self::new(BUILD_LIMIT, BUILD_WINDOW)
     }
 
     /// Records a hit at `now` if the limit allows it. A refused hit is not

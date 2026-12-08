@@ -15,12 +15,15 @@
 //! | [`chat::ChatPlugin`] | Chat bar and balloons. |
 //! | [`hud::HudPlugin`] | Status line: connection, plek, who is there. |
 //! | [`editor::EditorPlugin`] | The look editor and gesture buttons. |
+//! | [`spul::SpulPlugin`] | Spul, drawn from boxes and blobs in code. |
+//! | [`build::BuildPlugin`] | The rugzak: place, turn, move and pick up spul. |
 //! | [`net::NetPlugin`] | The connection to the server, with reconnecting. |
 //! | [`offline::OfflinePlugin`] | The local room: route on click, tick every 500 ms. |
 
 use bevy::prelude::*;
 
 pub mod avatar;
+pub mod build;
 pub mod camera;
 pub mod chat;
 pub mod editor;
@@ -33,6 +36,7 @@ pub mod palette;
 pub mod render;
 pub mod room;
 pub mod shape;
+pub mod spul;
 pub mod storage;
 pub mod ui_hit;
 
@@ -150,6 +154,8 @@ impl Plugin for PixelpleinPlugin {
                 chat::ChatBarPlugin,
                 hud::HudPlugin,
                 editor::EditorPlugin,
+                spul::SpulPlugin,
+                build::BuildPlugin,
             ));
         match &self.mode {
             Mode::Offline => {

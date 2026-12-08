@@ -51,6 +51,7 @@ impl RoomRegistry {
                     def.info,
                     def.layout,
                     layout,
+                    def.spul,
                     self.inner.timing,
                     generation,
                     self.clone(),

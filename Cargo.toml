@@ -20,6 +20,7 @@ axum = "0.8"
 dashmap = "6"
 ewebsock = "0.8"
 js-sys = "0.3"
+ron = "0.12"
 tower-http = { version = "0.7", features = ["fs"] }
 web-sys = "0.3"
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }

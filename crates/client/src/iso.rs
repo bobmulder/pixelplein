@@ -6,8 +6,8 @@
 //!
 //! Draw order is the `z` of the translation. Everything on a tile is drawn
 //! after every tile with a smaller `x + y` (the painter's order of 2:1
-//! isometry); within a tile the floor comes first, then the hover marker,
-//! then the avatar.
+//! isometry); within a tile the floor comes first, then flat spul, the
+//! hover marker, other spul and the avatar.
 
 use bevy::math::{Vec2, Vec3};
 use pixelplein_world::{Height, ScreenPos, TilePos, tile_to_screen};
@@ -18,7 +18,11 @@ const ROW_DEPTH: f32 = 2.0;
 /// Layers within one diagonal row, as offsets from the row's depth.
 pub mod layer {
     pub const FLOOR: f32 = 0.0;
+    /// Flat spul you walk over, such as a rug.
+    pub const FLAT_SPUL: f32 = 0.25;
     pub const MARKER: f32 = 0.5;
+    /// Other spul, at the row of its front tile.
+    pub const ITEM: f32 = 0.75;
     pub const AVATAR: f32 = 1.0;
 }
 

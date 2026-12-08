@@ -97,6 +97,24 @@ fn client_samples() -> Vec<(&'static str, ClientMsg)> {
         ),
         ("ping", ClientMsg::Ping { nonce: 99 }),
         (
+            "place_item",
+            ClientMsg::PlaceItem {
+                def: "stoel".into(),
+                pos: TilePos::new(2, 3),
+                rot: 4,
+            },
+        ),
+        (
+            "move_item",
+            ClientMsg::MoveItem {
+                id: ItemId(12),
+                pos: TilePos::new(5, 1),
+                rot: 2,
+            },
+        ),
+        ("rotate_item", ClientMsg::RotateItem { id: ItemId(12) }),
+        ("pickup_item", ClientMsg::PickupItem { id: ItemId(12) }),
+        (
             "set_appearance",
             ClientMsg::SetAppearance {
                 appearance: Appearance {
@@ -135,6 +153,7 @@ fn server_samples() -> Vec<(&'static str, ServerMsg)> {
                     name: "Het Plein".into(),
                     description: "Iedereen is welkom.".into(),
                     max_users: 50,
+                    may_build: true,
                 },
                 layout: "x000\nd000\nx011".into(),
                 avatars: vec![avatar(1, "Tegelfan"), sitting],
@@ -226,6 +245,31 @@ fn server_samples() -> Vec<(&'static str, ServerMsg)> {
             },
         ),
         ("pong", ServerMsg::Pong { nonce: 99 }),
+        (
+            "item_placed",
+            ServerMsg::ItemPlaced {
+                item: ItemState {
+                    id: ItemId(12),
+                    def: "tafel".into(),
+                    pos: TilePos::new(2, 3),
+                    z: 0,
+                    rot: 0,
+                },
+            },
+        ),
+        (
+            "item_moved",
+            ServerMsg::ItemMoved {
+                item: ItemState {
+                    id: ItemId(12),
+                    def: "tafel".into(),
+                    pos: TilePos::new(4, 3),
+                    z: 2,
+                    rot: 2,
+                },
+            },
+        ),
+        ("item_removed", ServerMsg::ItemRemoved { id: ItemId(12) }),
     ]
 }
 
@@ -240,6 +284,10 @@ fn client_kind(msg: &ClientMsg) -> &'static str {
         ClientMsg::Chat { .. } => "chat",
         ClientMsg::Gesture { .. } => "gesture",
         ClientMsg::SetAppearance { .. } => "set_appearance",
+        ClientMsg::PlaceItem { .. } => "place_item",
+        ClientMsg::MoveItem { .. } => "move_item",
+        ClientMsg::RotateItem { .. } => "rotate_item",
+        ClientMsg::PickupItem { .. } => "pickup_item",
         ClientMsg::Ping { .. } => "ping",
     }
 }
@@ -251,6 +299,10 @@ const CLIENT_KINDS: &[&str] = &[
     "chat",
     "gesture",
     "set_appearance",
+    "place_item",
+    "move_item",
+    "rotate_item",
+    "pickup_item",
     "ping",
 ];
 
@@ -264,6 +316,9 @@ fn server_kind(msg: &ServerMsg) -> &'static str {
         ServerMsg::AvatarGesture { .. } => "avatar_gesture",
         ServerMsg::AvatarAppearance { .. } => "avatar_appearance",
         ServerMsg::ChatMessage { .. } => "chat_message",
+        ServerMsg::ItemPlaced { .. } => "item_placed",
+        ServerMsg::ItemMoved { .. } => "item_moved",
+        ServerMsg::ItemRemoved { .. } => "item_removed",
         ServerMsg::Error { .. } => "error",
         ServerMsg::Pong { .. } => "pong",
     }
@@ -277,6 +332,9 @@ const SERVER_KINDS: &[&str] = &[
     "avatar_gesture",
     "avatar_appearance",
     "chat_message",
+    "item_placed",
+    "item_moved",
+    "item_removed",
     "error",
     "pong",
 ];
@@ -437,6 +495,7 @@ fn full_room_snapshot_fits_in_a_frame() {
             name: "Het Plein".into(),
             description: "x".repeat(200),
             max_users: 50,
+            may_build: false,
         },
         layout,
         avatars,

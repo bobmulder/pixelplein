@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::ids::{AvatarId, RoomId};
+use crate::ids::{AvatarId, ItemId, RoomId};
 use crate::types::{
     Appearance, AvatarState, AvatarStep, ChatMode, ErrorCode, GestureKind, ItemState, RoomInfo,
     TilePos, UserInfo,
@@ -42,6 +42,15 @@ pub enum ClientMsg {
     Gesture { kind: GestureKind },
     /// Change how your avatar looks. Kept for the rest of the session.
     SetAppearance { appearance: Appearance },
+    /// Put an item from the rugzak down. `def` is a key from the catalogue
+    /// (`assets/data/spul.ron`), `rot` is 0, 2, 4 or 6.
+    PlaceItem { def: String, pos: TilePos, rot: u8 },
+    /// Move a placed item to another tile, possibly turning it.
+    MoveItem { id: ItemId, pos: TilePos, rot: u8 },
+    /// Turn a placed item a quarter on the spot.
+    RotateItem { id: ItemId },
+    /// Pick a placed item up, back into the rugzak.
+    PickupItem { id: ItemId },
     /// Keep-alive and latency check; the server answers [`ServerMsg::Pong`].
     Ping { nonce: u32 },
 }
@@ -84,6 +93,12 @@ pub enum ServerMsg {
         text: String,
         mode: ChatMode,
     },
+    /// An item was put down.
+    ItemPlaced { item: ItemState },
+    /// An item was moved or turned; `item` is its new state.
+    ItemMoved { item: ItemState },
+    /// An item was picked up.
+    ItemRemoved { id: ItemId },
     /// A request was refused or failed. `message` is shown to the player.
     Error { code: ErrorCode, message: String },
     /// Answer to [`ClientMsg::Ping`] with the same nonce.

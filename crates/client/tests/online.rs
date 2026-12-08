@@ -15,12 +15,13 @@ use pixelplein_client::chat::{Balloon, ChatPlugin};
 use pixelplein_client::input::TileClicked;
 use pixelplein_client::net::{Incoming, NetConfig, NetLogicPlugin, NetPlugin, Outgoing};
 use pixelplein_client::room::{
-    ChatTyped, CurrentRoom, GestureChosen, LookChosen, MyLook, TICK_SECONDS,
+    BuildRequest, ChatTyped, CurrentRoom, GestureChosen, LookChosen, MyLook, RoomChosen, RoomSpul,
+    TICK_SECONDS,
 };
 use pixelplein_protocol::{
     Appearance, AvatarId, AvatarState, AvatarStep, ChatMode, ClientMsg, Direction, Eyes,
-    GestureKind, Hat, PLEIN_ID, PROTOCOL_VERSION, Pattern, RoomInfo, ServerMsg, TilePos, UserId,
-    UserInfo,
+    GestureKind, Hat, ItemId, ItemState, PLEIN_ID, PROEFPLEK_ID, PROTOCOL_VERSION, Pattern,
+    RoomInfo, ServerMsg, TilePos, UserId, UserInfo,
 };
 use pixelplein_server::{AppState, RoomTiming, ServerConfig, app_with_state};
 
@@ -121,6 +122,7 @@ fn enter_room(app: &mut App) {
                 name: "Het Plein".to_owned(),
                 description: String::new(),
                 max_users: 10,
+                may_build: false,
             },
             layout: LAYOUT.to_owned(),
             avatars: vec![
@@ -475,4 +477,106 @@ fn client_and_bot_see_each_other_walk_and_talk() {
     run_until(&mut app, "the bot to leave", |app| {
         avatar_ids(app) == vec![me]
     });
+}
+
+#[test]
+fn spul_arrives_moves_and_goes_and_building_becomes_messages() {
+    let mut app = logic_app();
+    receive(
+        &mut app,
+        ServerMsg::Welcome {
+            user: UserInfo {
+                id: UserId(10),
+                name: "Mira".to_owned(),
+                guest: true,
+            },
+            protocol: PROTOCOL_VERSION,
+        },
+    );
+    let table = ItemState {
+        id: ItemId(3),
+        def: "tafel".to_owned(),
+        pos: TilePos::new(2, 1),
+        z: 0,
+        rot: 0,
+    };
+    receive(
+        &mut app,
+        ServerMsg::RoomSnapshot {
+            room: RoomInfo {
+                id: PROEFPLEK_ID,
+                name: "De Proefplek".to_owned(),
+                description: String::new(),
+                max_users: 10,
+                may_build: true,
+            },
+            layout: LAYOUT.to_owned(),
+            avatars: vec![avatar(1, 10, "Mira", TilePos::new(0, 2), 0)],
+            items: vec![table.clone()],
+        },
+    );
+    app.update();
+    let current = app.world().resource::<CurrentRoom>();
+    assert!(current.may_build);
+    assert_eq!(current.id, PROEFPLEK_ID.0);
+    assert_eq!(app.world().resource::<RoomSpul>().furniture.len(), 1);
+
+    receive(
+        &mut app,
+        ServerMsg::ItemMoved {
+            item: ItemState {
+                pos: TilePos::new(3, 1),
+                rot: 2,
+                ..table
+            },
+        },
+    );
+    receive(
+        &mut app,
+        ServerMsg::ItemPlaced {
+            item: ItemState {
+                id: ItemId(4),
+                def: "lamp".to_owned(),
+                pos: TilePos::new(3, 1),
+                z: 3,
+                rot: 0,
+            },
+        },
+    );
+    app.update();
+    {
+        let spul = app.world().resource::<RoomSpul>();
+        let moved = spul.furniture.get(3).expect("table");
+        assert_eq!((moved.pos, moved.rot), (TilePos::new(3, 1), 2));
+        assert_eq!(
+            spul.furniture
+                .top_at(TilePos::new(3, 1), None)
+                .map(|(id, _)| id),
+            Some(4)
+        );
+    }
+    receive(&mut app, ServerMsg::ItemRemoved { id: ItemId(4) });
+    app.update();
+    assert_eq!(app.world().resource::<RoomSpul>().furniture.len(), 1);
+
+    app.world_mut().write_message(BuildRequest::Place {
+        def: "stoel".to_owned(),
+        pos: TilePos::new(1, 1),
+        rot: 4,
+    });
+    app.world_mut()
+        .write_message(BuildRequest::Pickup { id: 3 });
+    app.world_mut().write_message(RoomChosen(PLEIN_ID.0));
+    app.update();
+    let out = sent(&mut app);
+    assert!(out.contains(&ClientMsg::PlaceItem {
+        def: "stoel".to_owned(),
+        pos: TilePos::new(1, 1),
+        rot: 4
+    }));
+    assert!(out.contains(&ClientMsg::PickupItem { id: ItemId(3) }));
+    assert!(out.contains(&ClientMsg::JoinRoom {
+        room_id: PLEIN_ID,
+        password: None
+    }));
 }
