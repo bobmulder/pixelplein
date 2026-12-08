@@ -33,6 +33,12 @@ pub fn unix_now() -> i64 {
         .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
 }
 
+/// `users.role` of a beheerder; everyone else is a `speler`.
+pub const ADMIN_ROLE: &str = "beheerder";
+
+/// `users.role` of everyone who is not a beheerder.
+pub const PLAYER_ROLE: &str = "speler";
+
 /// A registered player.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Account {
@@ -40,6 +46,8 @@ pub struct Account {
     pub name: String,
     /// Saved look, if the player ever chose one.
     pub appearance: Option<Appearance>,
+    /// A beheerder: may moderate everywhere and ban accounts (from M15).
+    pub admin: bool,
 }
 
 impl Account {
@@ -170,6 +178,7 @@ impl Db {
             id: user_id(id),
             name: name.to_owned(),
             appearance: None,
+            admin: false,
         };
         self.give_start(account.id).await?;
         self.new_session(account).await
@@ -177,13 +186,16 @@ impl Db {
 
     /// Checks a name and password and starts a session.
     pub async fn login(&self, name: &str, password: &str) -> Result<NewSession, DbError> {
-        let row: Option<(i64, String, String, Option<String>)> = sqlx::query_as(
-            "SELECT id, name, password_hash, appearance_json FROM users WHERE name = ?",
-        )
-        .bind(name)
-        .fetch_optional(&self.pool)
-        .await?;
-        let Some((id, name, hash, look)) = row else {
+        #[allow(clippy::type_complexity)]
+        let row: Option<(i64, String, String, Option<String>, String, Option<i64>)> =
+            sqlx::query_as(
+                "SELECT id, name, password_hash, appearance_json, role, banned_until \
+                 FROM users WHERE name = ?",
+            )
+            .bind(name)
+            .fetch_optional(&self.pool)
+            .await?;
+        let Some((id, name, hash, look, role, banned_until)) = row else {
             // Take as long as a real check, so names cannot be probed.
             let _ = hash_password(password.to_owned()).await;
             return Err(DbError::Refused(AuthErrorCode::WrongPassword));
@@ -191,10 +203,14 @@ impl Db {
         if !verify_password(password.to_owned(), hash).await? {
             return Err(DbError::Refused(AuthErrorCode::WrongPassword));
         }
+        if banned_until.is_some_and(|until| until > unix_now()) {
+            return Err(DbError::Refused(AuthErrorCode::Banned));
+        }
         let account = Account {
             id: user_id(id),
             name,
             appearance: parse_look(look.as_deref()),
+            admin: role == ADMIN_ROLE,
         };
         self.new_session(account).await
     }
@@ -218,19 +234,23 @@ impl Db {
 
     /// The account of a valid, unexpired token.
     pub async fn account_for_token(&self, token: &str) -> Result<Option<Account>, DbError> {
-        let row: Option<(i64, String, Option<String>)> = sqlx::query_as(
-            "SELECT users.id, users.name, users.appearance_json \
+        let now = unix_now();
+        let row: Option<(i64, String, Option<String>, String)> = sqlx::query_as(
+            "SELECT users.id, users.name, users.appearance_json, users.role \
              FROM sessions JOIN users ON users.id = sessions.user_id \
-             WHERE sessions.token = ? AND sessions.expires_at > ?",
+             WHERE sessions.token = ? AND sessions.expires_at > ? \
+             AND (users.banned_until IS NULL OR users.banned_until <= ?)",
         )
         .bind(token)
-        .bind(unix_now())
+        .bind(now)
+        .bind(now)
         .fetch_optional(&self.pool)
         .await?;
-        Ok(row.map(|(id, name, look)| Account {
+        Ok(row.map(|(id, name, look, role)| Account {
             id: user_id(id),
             name,
             appearance: parse_look(look.as_deref()),
+            admin: role == ADMIN_ROLE,
         }))
     }
 

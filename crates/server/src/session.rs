@@ -1,6 +1,8 @@
 //! One task per WebSocket connection: reads [`ClientMsg`]s, checks them and
 //! passes them on to the Plek the player is in.
 
+mod moderatie;
+
 use std::collections::HashSet;
 use std::sync::atomic::Ordering;
 use std::time::Instant;
@@ -23,7 +25,7 @@ use tokio::sync::mpsc;
 use crate::AppState;
 use crate::buren::{Asked, DIRECT_CAPACITY};
 use crate::knopen::{BuyError, today};
-use crate::limits::{RateLimit, clean_chat, valid_guest_name};
+use crate::limits::{RateLimit, Repeats, clean_chat, valid_guest_name};
 use crate::plein::{BUILTIN_ROOMS, Entry as Door, builtin_room};
 use crate::room::{OUTBOX_CAPACITY, RoomCmd, RoomEvent, RoomGone, RoomHandle, markt};
 use crate::ruil::{Ruil, Swap};
@@ -34,12 +36,17 @@ const JOIN_ATTEMPTS: usize = 3;
 /// Runs one connection until the client leaves or breaks the rules badly
 /// enough to be closed.
 pub async fn run(mut socket: WebSocket, state: AppState) {
+    let hello_deadline = tokio::time::Instant::now() + state.config.hello_timeout;
     let mut session = Session::new(state);
     loop {
+        let waiting_for_hello = session.user.is_none();
         let event = tokio::select! {
             frame = socket.recv() => Event::Frame(frame),
             msg = recv_from_room(&mut session.room) => Event::Room(msg),
             msg = recv_direct(&mut session.direct) => Event::Direct(msg),
+            () = tokio::time::sleep_until(hello_deadline), if waiting_for_hello => {
+                Event::HelloTimeout
+            }
         };
         let reply = match event {
             Event::Frame(Some(Ok(Message::Text(text)))) => {
@@ -58,13 +65,20 @@ pub async fn run(mut socket: WebSocket, state: AppState) {
             // axum answers pings itself.
             Event::Frame(Some(Ok(Message::Ping(_) | Message::Pong(_)))) => Reply::none(),
             Event::Frame(Some(Ok(Message::Close(_)) | Err(_)) | None) => break,
+            Event::HelloTimeout => Reply {
+                msgs: vec![ServerMsg::Error {
+                    code: ErrorCode::NotLoggedIn,
+                    message: "Er kwam geen hello-bericht op tijd.".to_owned(),
+                }],
+                close: true,
+            },
             Event::Room(Some(RoomEvent::Msg(msg))) => {
                 session.watch_room(&msg);
-                Reply::send(msg)
+                Reply::send_or_close(msg)
             }
             Event::Direct(Some(msg)) => {
                 session.watch_direct(&msg);
-                Reply::send(msg)
+                Reply::send_or_close(msg)
             }
             Event::Direct(None) => {
                 session.direct = None;
@@ -111,6 +125,7 @@ pub async fn run(mut socket: WebSocket, state: AppState) {
 }
 
 enum Event {
+    HelloTimeout,
     Frame(Option<Result<Message, axum::Error>>),
     Room(Option<RoomEvent>),
     Direct(Option<ServerMsg>),
@@ -154,6 +169,22 @@ impl Reply {
     fn error(code: ErrorCode, message: String) -> Self {
         Self::send(ServerMsg::Error { code, message })
     }
+
+    /// Passes a message on, and closes the connection after it if it says
+    /// a beheerder banned the player.
+    fn send_or_close(msg: ServerMsg) -> Self {
+        let close = matches!(
+            msg,
+            ServerMsg::Error {
+                code: ErrorCode::BannedEverywhere,
+                ..
+            }
+        );
+        Self {
+            msgs: vec![msg],
+            close,
+        }
+    }
 }
 
 struct Session {
@@ -170,10 +201,14 @@ struct Session {
     build_limit: RateLimit,
     list_limit: RateLimit,
     slow_limit: RateLimit,
+    report_limit: RateLimit,
+    repeats: Repeats,
 }
 
 struct LoggedIn {
     info: UserInfo,
+    /// A beheerder.
+    admin: bool,
     appearance: Appearance,
     _name: NameGuard,
 }
@@ -198,6 +233,8 @@ impl Session {
             build_limit: RateLimit::build(),
             list_limit: RateLimit::list(),
             slow_limit: RateLimit::slow(),
+            report_limit: RateLimit::report(),
+            repeats: Repeats::default(),
         }
     }
 
@@ -290,6 +327,12 @@ impl Session {
             ClientMsg::RuilOffer { items } => self.ruil_offer(items).await,
             ClientMsg::RuilAgree => self.ruil_agree().await,
             ClientMsg::RuilStop => self.ruil_stop().await,
+            ClientMsg::Moderate { avatar, action } => self.moderate(avatar, action).await,
+            ClientMsg::LiftBan { name } => self.lift_ban(&name).await,
+            ClientMsg::Report { avatar, reason } => self.report(avatar, reason).await,
+            ClientMsg::GlobalBan { user, days } => self.global_ban(user, days).await,
+            ClientMsg::ListReports => self.list_reports().await,
+            ClientMsg::HandleReport { id } => self.handle_report(id).await,
             ClientMsg::KleurvlakStart => {
                 if self.room.is_none() {
                     return not_in_room();
@@ -336,12 +379,37 @@ impl Session {
         if let Some(token) = token {
             return self.hello_account(&token).await;
         }
+        if !self.state.config.guests {
+            return Reply::error(
+                ErrorCode::NotLoggedIn,
+                "Op deze server speel je alleen met een account: klik op Inloggen.".to_owned(),
+            );
+        }
         let Some(name) = guest_name.filter(|n| valid_guest_name(n)) else {
             return Reply::error(
                 ErrorCode::BadName,
                 "Kies een naam van 3 tot 16 tekens: letters, cijfers, _ of -.".to_owned(),
             );
         };
+        if self.state.filter.catches_name(&name) {
+            return Reply {
+                msgs: vec![ServerMsg::Error {
+                    code: ErrorCode::BadName,
+                    message: "Die naam mag niet op Pixelplein. Kies een andere.".to_owned(),
+                }],
+                // A number behind it does not make it better: stop here.
+                close: true,
+            };
+        }
+        if self.state.guest_name_banned(&name) {
+            return Reply {
+                msgs: vec![ServerMsg::Error {
+                    code: ErrorCode::BannedEverywhere,
+                    message: "Een beheerder heeft je verbannen uit Pixelplein.".to_owned(),
+                }],
+                close: true,
+            };
+        }
         match self.state.db.name_taken(&name).await {
             Ok(false) => {}
             Ok(true) => {
@@ -369,12 +437,14 @@ impl Session {
         tracing::info!(user = %info.id, name = %info.name, "gast binnen");
         self.user = Some(LoggedIn {
             info: info.clone(),
+            admin: false,
             appearance: Appearance::from_seed(info.id.0),
             _name: guard,
         });
         Reply::send(ServerMsg::Welcome {
             user: info,
             protocol: PROTOCOL_VERSION,
+            admin: false,
         })
     }
 
@@ -401,8 +471,10 @@ impl Session {
         };
         let info = account.info();
         tracing::info!(user = %info.id, name = %info.name, "speler binnen");
+        let admin = account.admin;
         self.user = Some(LoggedIn {
             info: info.clone(),
+            admin,
             appearance: account
                 .appearance
                 .unwrap_or_else(|| Appearance::from_seed(info.id.0)),
@@ -411,6 +483,7 @@ impl Session {
         let mut reply = Reply::send(ServerMsg::Welcome {
             user: info.clone(),
             protocol: PROTOCOL_VERSION,
+            admin,
         });
         match self.state.db.day_bonus(info.id, today()).await {
             Ok((knopen, bonus)) => reply.msgs.push(ServerMsg::Wallet { knopen, bonus }),
@@ -946,6 +1019,13 @@ impl Session {
         if !self.chat_limit.allow(Instant::now()) {
             return too_fast();
         }
+        if !self.repeats.allow(Instant::now(), &text) {
+            return Reply::error(
+                ErrorCode::RateLimited,
+                "Dat zei je net al. Zeg eens iets anders.".to_owned(),
+            );
+        }
+        let text = self.state.filter.censor(&text);
         let msg = PrivateMessage {
             from: me,
             to,
@@ -1079,6 +1159,12 @@ impl Session {
         };
         match handle.entry(user.id) {
             Door::Free => {}
+            Door::Banned => {
+                return Reply::error(
+                    ErrorCode::Banned,
+                    "De eigenaar heeft je uit deze plek verbannen.".to_owned(),
+                );
+            }
             Door::Locked => {
                 return Reply::error(
                     ErrorCode::RoomLocked,
@@ -1214,6 +1300,9 @@ impl Session {
                 "Een plek heet 3 tot 30 tekens.".to_owned(),
             );
         }
+        if self.state.filter.catches_name(&name) {
+            return bad_room_name();
+        }
         if layout(layout_key).is_none() {
             return Reply::error(
                 ErrorCode::BadSettings,
@@ -1262,6 +1351,10 @@ impl Session {
         if let Some(problem) = settings_problem(&settings) {
             return Reply::error(ErrorCode::BadSettings, problem.to_owned());
         }
+        if self.state.filter.catches_name(&settings.name) {
+            return bad_room_name();
+        }
+        settings.description = self.state.filter.censor(&settings.description);
         if !self.list_limit.allow(Instant::now()) {
             return too_fast();
         }
@@ -1380,6 +1473,13 @@ impl Session {
         if !self.chat_limit.allow(Instant::now()) {
             return too_fast();
         }
+        if !self.repeats.allow(Instant::now(), &text) {
+            return Reply::error(
+                ErrorCode::RateLimited,
+                "Dat zei je net al. Zeg eens iets anders.".to_owned(),
+            );
+        }
+        let text = self.state.filter.censor(&text);
         self.send_to_room(|avatar| RoomCmd::Chat { avatar, text, mode })
             .await
     }
@@ -1463,6 +1563,13 @@ fn not_buren() -> Reply {
 
 fn not_in_room() -> Reply {
     Reply::error(ErrorCode::NotInRoom, "Je bent niet in een plek.".to_owned())
+}
+
+fn bad_room_name() -> Reply {
+    Reply::error(
+        ErrorCode::BadSettings,
+        "Die naam mag niet op Pixelplein. Kies een andere.".to_owned(),
+    )
 }
 
 fn too_fast() -> Reply {

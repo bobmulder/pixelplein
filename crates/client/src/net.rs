@@ -70,6 +70,8 @@ pub struct Session {
     /// Send our look after the next welcome even as an account: a new
     /// account takes along the look the guest made.
     pub bring_look: bool,
+    /// A beheerder banned us: do not connect again by ourselves.
+    pub banned: bool,
 }
 
 /// Turns server messages into the plek on screen and player actions into
@@ -266,8 +268,15 @@ fn handle_incoming(
             | ServerMsg::RuilDone { .. }
             // And Kleurvlak these.
             | ServerMsg::Kleurvlak { .. }
-            | ServerMsg::TilesColoured { .. } => {}
+            | ServerMsg::TilesColoured { .. }
+            // And the Mensen panel these.
+            | ServerMsg::Notice { .. }
+            | ServerMsg::RoomBans { .. }
+            | ServerMsg::Reports { .. } => {}
             ServerMsg::Error { code, message } => {
+                if *code == ErrorCode::BannedEverywhere {
+                    session.banned = true;
+                }
                 if *code == ErrorCode::BadToken
                     && session.user.is_none()
                     && let Some(config) = config.as_mut()
@@ -483,7 +492,12 @@ fn pump_socket(
         link.retry_at = 0.0;
         session.user = None;
         session.name_tries = 0;
+        session.banned = false;
         current.own = None;
+    }
+    if link.socket.is_none() && session.banned {
+        status.0 = "Een beheerder heeft je verbannen uit Pixelplein.".to_owned();
+        return;
     }
     if link.socket.is_none() {
         if now < link.retry_at {

@@ -19,9 +19,12 @@ type TestResult = Result<(), BotError>;
 
 /// Starts a server with fast ticks and returns its WebSocket url.
 async fn start_server(timing: RoomTiming) -> (String, AppState) {
-    let state = AppState::in_memory(ServerConfig { timing })
-        .await
-        .expect("database");
+    let state = AppState::in_memory(ServerConfig {
+        timing,
+        ..ServerConfig::default()
+    })
+    .await
+    .expect("database");
     let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
     let addr: SocketAddr = listener.local_addr().expect("local addr");
     tokio::spawn(axum::serve(listener, app_with_state(state.clone())).into_future());

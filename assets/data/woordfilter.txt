@@ -1,0 +1,44 @@
+# Woordfilter van Pixelplein (milestone M15).
+#
+# Eén woord per regel. Hoofdletters maken niet uit, en de server ziet ook
+# door cijfers die op letters lijken (k4nk3r) en herhaalde letters (kuttt)
+# heen. Een woord dat eindigt op * vangt alles wat ermee begint.
+#
+# Gefilterde woorden in chat en privéberichten worden sterretjes. Een naam
+# of plek met zo'n woord wordt geweigerd.
+#
+# Een eigen lijst kies je met PIXELPLEIN_WOORDFILTER=/pad/naar/lijst.txt.
+
+# Nederlands
+kanker*
+tering*
+tyfus*
+klere*
+kut
+kutje
+hoer
+hoeren
+lul
+klootzak*
+eikel
+mongool*
+debiel*
+neuk*
+pik
+flikker*
+nazi*
+godverdomme
+# Engels
+fuck*
+shit*
+bitch*
+cunt*
+dick
+asshole*
+bastard*
+whore*
+slut*
+retard*
+nigger*
+nigga*
+faggot*

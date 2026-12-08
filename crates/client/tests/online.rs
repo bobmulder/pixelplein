@@ -99,6 +99,7 @@ fn enter_room(app: &mut App) {
                 guest: true,
             },
             protocol: PROTOCOL_VERSION,
+            admin: false,
         },
     );
     app.update();
@@ -337,6 +338,7 @@ fn start_server(rt: &tokio::runtime::Runtime) -> String {
                 tick: Duration::from_millis(50),
                 idle_timeout: Duration::from_secs(60),
             },
+            ..ServerConfig::default()
         })
         .await
         .expect("database");
@@ -495,6 +497,7 @@ fn spul_arrives_moves_and_goes_and_building_becomes_messages() {
                 guest: true,
             },
             protocol: PROTOCOL_VERSION,
+            admin: false,
         },
     );
     let table = ItemState {
@@ -928,6 +931,7 @@ fn knopen_rugzak_and_the_markt_follow_the_server() {
                 guest: false,
             },
             protocol: PROTOCOL_VERSION,
+            admin: false,
         },
     );
     receive(
@@ -1039,6 +1043,7 @@ fn buren_and_private_messages_follow_the_server() {
                 guest: false,
             },
             protocol: PROTOCOL_VERSION,
+            admin: false,
         },
     );
     let noor = Buur {

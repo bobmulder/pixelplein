@@ -877,6 +877,7 @@ mod tests {
                 guest: false,
             },
             protocol: PROTOCOL_VERSION,
+            admin: false,
         });
         ui
     }

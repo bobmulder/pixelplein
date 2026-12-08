@@ -42,6 +42,10 @@ Staat een Buur in dezelfde plek als jij, dan staat in de burenlijst de knop **Ru
 
 In de plek **Kleurvlak** (via de Plattegrond) speel je het minispel Kleurvlak. Zijn er twee of meer spelers, dan klikt iemand op **Start spel**. Iedereen komt in een team (twee tot vier, afhankelijk van hoeveel spelers er zijn) en na een korte aftelling heb je 90 seconden om zoveel mogelijk tegels in je teamkleur te kleuren: elke tegel waar je op stapt, wordt van jouw team, ook als een ander team hem al had. Het scorebord onderaan telt mee. Het team met de meeste tegels wint, en wie in dat team een account heeft, krijgt 15 Knopen. Wie tijdens een spel binnenkomt, kijkt mee en doet het volgende spel mee.
 
+Met de knop **Mensen** (onder de Markt) zie je wie er in de plek is. Gedraagt iemand zich niet, klik dan op **Meld** en kies waarom; de beheerders krijgen je melding met de laatste regels chat erbij. In je eigen plek kun je spelers ook **dempen** (vijf minuten niet praten), **wegsturen** (naar Het Plein) of **bannen** (ze komen er niet meer in, tot je onderaan de lijst op **Hef op** klikt). Ban vraagt eerst of je het zeker weet. Scheldwoorden worden in de chat en in privéberichten sterretjes, en een naam of plek met zo'n woord kan niet. De lijst staat in `assets/data/woordfilter.txt`; een eigen lijst kies je met `PIXELPLEIN_WOORDFILTER=/pad/naar/lijst.txt`. Wie hetzelfde bericht te vaak herhaalt, wordt even tegengehouden.
+
+Een **beheerder** kan dat in elke plek, en heeft onder **Mensen** ook de knop **Overal**: die bant een account zeven dagen uit heel Pixelplein (een gast wordt weggestuurd en kan onder die naam niet terug). Onder **Meldingen** leest een beheerder de open meldingen, met **Afgehandeld** en **Ban overal**. Een account maak je beheerder met `cargo run -p pixelplein-server -- beheerder NAAM` (met `weg` erachter is het weer een gewone speler; in Docker: `docker compose exec pixelplein /app/pixelplein-server beheerder NAAM`). De speler moet daarna opnieuw inloggen. Met `PIXELPLEIN_GASTEN=uit` laat de server alleen spelers met een account binnen.
+
 Met **Inloggen** rechtsboven maak je een account (naam en wachtwoord) of log je in. Een account houdt je naam en je uiterlijk vast, ook als de server opnieuw start; de browser onthoudt dat je ingelogd bent (30 dagen). Zonder account speel je gewoon als gast. De server bewaart alles in `pixelplein.db` (een SQLite-bestand in de map waar hij draait; een ander bestand kies je met `PIXELPLEIN_DB=sqlite:///pad/naar/bestand.db`).
 
 Met opties in het adres:
@@ -64,13 +68,14 @@ docker compose up --build      # bouwt server en browserclient en start ze op ht
 
 De eerste keer bouwen duurt een tijdje (de server en de wasm-client worden in de image gecompileerd). De database staat in het volume `pixelplein-data`, dus accounts, plekken en spul blijven bewaard als de container opnieuw start; `docker compose down -v` gooit ze weg. De container meldt zich gezond via `GET /health` (Docker toont `healthy`) en stopt netjes bij `docker compose stop`. Zonder compose kan het ook: `docker build -t pixelplein .` en `docker run -p 8080:8080 -v pixelplein-data:/data pixelplein`.
 
-Instellen gaat met omgevingsvariabelen: `PIXELPLEIN_ADDR` (standaard `0.0.0.0:8080` in de container), `PIXELPLEIN_DB` (standaard `sqlite:///data/pixelplein.db`) en `RUST_LOG` (standaard `info`). Zit je achter een proxy met een eigen certificaat, geef dat dan mee aan de build: `docker build --secret id=extra_ca,src=pad/naar/ca.crt .`
+Instellen gaat met omgevingsvariabelen: `PIXELPLEIN_ADDR` (standaard `0.0.0.0:8080` in de container), `PIXELPLEIN_DB` (standaard `sqlite:///data/pixelplein.db`), `PIXELPLEIN_WOORDFILTER` (een eigen woordenlijst), `PIXELPLEIN_GASTEN=uit` (alleen accounts) en `RUST_LOG` (standaard `info`). Zit je achter een proxy met een eigen certificaat, geef dat dan mee aan de build: `docker build --secret id=extra_ca,src=pad/naar/ca.crt .`
 
 ### Andere commando's
 
 | Wat | Commando |
 |---|---|
 | Server op een ander adres | `PIXELPLEIN_ADDR=0.0.0.0:9000 cargo run -p pixelplein-server` |
+| Account beheerder maken (of `… NAAM weg`) | `cargo run -p pixelplein-server -- beheerder NAAM` |
 | Browserclient uit een andere map | `PIXELPLEIN_WEB_DIR=pad/naar/dist cargo run -p pixelplein-server` |
 | Client native (venster), online | `cargo run -p pixelplein-client -- --naam Mira` (optie `--server ws://…/ws`) |
 | Client native, offline | `cargo run -p pixelplein-client -- --offline` |
@@ -93,7 +98,7 @@ De loadtest eindigt met `geen fouten` als alles goed ging. GitHub Actions draait
 
 ## Status
 
-De MVP staat (M0 t/m M5): de server met het Plein, lopen en chat, en een browserclient waarin spelers elkaar zien lopen en praten. M6 (avatar aanpassen en gebaren), M7 (spul plaatsen), M8 (accounts en opslag), M9 (eigen plekken en de Plattegrond), M10 (Knopen, de Markt en de rugzak), M11 (Buren en privéberichten), M12 (ruilen), M13 (lamp, dobbelsteen, teleportplaat en deurmat), M14 (het minispel Kleurvlak) en M16 (uitrol met Docker) staan ook. Daarna volgt M15 uit het ontwerpdocument.
+De MVP staat (M0 t/m M5): de server met het Plein, lopen en chat, en een browserclient waarin spelers elkaar zien lopen en praten. M6 (avatar aanpassen en gebaren), M7 (spul plaatsen), M8 (accounts en opslag), M9 (eigen plekken en de Plattegrond), M10 (Knopen, de Markt en de rugzak), M11 (Buren en privéberichten), M12 (ruilen), M13 (lamp, dobbelsteen, teleportplaat en deurmat), M14 (het minispel Kleurvlak), M15 (moderatie en veiligheid) en M16 (uitrol met Docker) staan ook. Daarmee zijn alle mijlpalen uit het ontwerpdocument gebouwd.
 
 ## Licentie
 

@@ -1,0 +1,5 @@
+---
+source: crates/protocol/tests/messages.rs
+expression: encode(&msg)
+---
+{"t":"reports","reports":[{"id":3,"reporter":"Mira","target":"Pestkop","target_user":12,"room":"Het Plein","reason":"bullying","chat":["Pestkop: ga weg"],"at":1700000000}]}

@@ -26,6 +26,7 @@ async fn server() -> String {
             tick: Duration::from_millis(20),
             idle_timeout: Duration::from_millis(500),
         },
+        ..ServerConfig::default()
     };
     let state = AppState::new(config, Db::memory().await.expect("database"));
     let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");

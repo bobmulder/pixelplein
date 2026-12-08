@@ -118,6 +118,15 @@ pub enum ErrorCode {
     /// No ruil, or no request to ruil, with that player; or one of you
     /// is busy with another ruil.
     NoRuil,
+    /// The owner or a beheerder muted you in this Plek.
+    Muted,
+    /// You are banned from this Plek.
+    Banned,
+    /// Your account is banned from Pixelplein; the server closes the
+    /// connection.
+    BannedEverywhere,
+    /// Only the owner of the Plek or a beheerder may do that.
+    NotModerator,
     /// Too many messages in a short time.
     RateLimited,
     /// Something went wrong on the server.

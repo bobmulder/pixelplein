@@ -14,9 +14,11 @@
 pub mod api;
 pub mod buren;
 pub mod db;
+pub mod filter;
 pub mod kleurvlak;
 pub mod knopen;
 pub mod limits;
+pub mod moderatie;
 pub mod plein;
 pub mod registry;
 pub mod room;
@@ -26,8 +28,9 @@ pub mod store;
 
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use axum::extract::{State, WebSocketUpgrade};
 use axum::response::Response;
@@ -61,10 +64,50 @@ pub const WEB_DIR_ENV: &str = "PIXELPLEIN_WEB_DIR";
 const NO_CLIENT: &str = "Pixelplein-server draait, maar de browserclient is nog niet gebouwd.\n\
 Bouw hem met `trunk build --release` in de map van het project en ververs deze pagina.\n";
 
+/// Environment variable that turns guests away when set to `uit`.
+pub const GUESTS_ENV: &str = "PIXELPLEIN_GASTEN";
+
+/// How long a new connection may take to say hello.
+pub const HELLO_TIMEOUT: Duration = Duration::from_secs(10);
+
 /// Settings of a server instance.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy)]
 pub struct ServerConfig {
     pub timing: RoomTiming,
+    /// Whether players may come in without an account.
+    pub guests: bool,
+    /// A connection that has not said hello after this long is closed.
+    pub hello_timeout: Duration,
+    /// New accounts allowed on the whole server per
+    /// [`limits::REGISTER_WINDOW`].
+    pub new_accounts: usize,
+}
+
+impl Default for ServerConfig {
+    fn default() -> Self {
+        Self {
+            timing: RoomTiming::default(),
+            guests: true,
+            hello_timeout: HELLO_TIMEOUT,
+            new_accounts: limits::REGISTER_LIMIT,
+        }
+    }
+}
+
+impl ServerConfig {
+    /// The defaults, with guests turned away if [`GUESTS_ENV`] says `uit`.
+    pub fn from_env() -> Self {
+        let guests = std::env::var(GUESTS_ENV).map_or(true, |v| {
+            !matches!(
+                v.trim().to_lowercase().as_str(),
+                "uit" | "nee" | "0" | "false"
+            )
+        });
+        Self {
+            guests,
+            ..Self::default()
+        }
+    }
 }
 
 /// Guests get user ids from here up, far above any account's id.
@@ -84,6 +127,13 @@ pub struct AppState {
     next_user: Arc<AtomicU64>,
     /// Register and login tries per lowercased name.
     auth_limits: Arc<DashMap<String, limits::RateLimit>>,
+    /// New accounts on the whole server.
+    register_limit: Arc<Mutex<limits::RateLimit>>,
+    /// Words players may not use.
+    pub filter: Arc<filter::WordFilter>,
+    /// Guest names a beheerder sent away, until when (unix seconds).
+    guest_bans: Arc<DashMap<String, i64>>,
+    pub config: ServerConfig,
 }
 
 impl AppState {
@@ -96,7 +146,32 @@ impl AppState {
             names: Arc::new(DashMap::new()),
             next_user: Arc::new(AtomicU64::new(GUEST_ID_BASE)),
             auth_limits: Arc::new(DashMap::new()),
+            register_limit: Arc::new(Mutex::new(limits::RateLimit::new(
+                config.new_accounts,
+                limits::REGISTER_WINDOW,
+            ))),
+            filter: Arc::new(filter::WordFilter::builtin()),
+            guest_bans: Arc::new(DashMap::new()),
+            config,
         }
+    }
+
+    /// The same state with another word filter.
+    pub fn with_filter(mut self, filter: filter::WordFilter) -> Self {
+        self.filter = Arc::new(filter);
+        self
+    }
+
+    /// Keeps a guest name out until `until` (unix seconds).
+    pub(crate) fn ban_guest_name(&self, name: &str, until: i64) {
+        self.guest_bans.insert(name.to_lowercase(), until);
+    }
+
+    /// Whether a beheerder sent a guest with this name away lately.
+    pub(crate) fn guest_name_banned(&self, name: &str) -> bool {
+        let now = db::unix_now();
+        self.guest_bans.retain(|_, until| *until > now);
+        self.guest_bans.contains_key(&name.to_lowercase())
     }
 
     /// Starts a server state with a fresh database in memory; for tests.

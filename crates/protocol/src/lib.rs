@@ -31,6 +31,7 @@ mod ids;
 pub mod kleurvlak;
 pub mod markt;
 mod messages;
+pub mod moderatie;
 pub mod rooms;
 pub mod ruil;
 mod types;
@@ -42,6 +43,7 @@ pub use ids::{AvatarId, ItemId, RoomId, UserId};
 pub use kleurvlak::{ColouredTile, KleurvlakPhase, KleurvlakState, KleurvlakTeam};
 pub use markt::{Markt, RugzakItem};
 pub use messages::{ClientMsg, ServerMsg};
+pub use moderatie::{ModAction, Report, ReportReason};
 pub use rooms::{DoorMode, LAYOUTS, LayoutDef, ROOM_COLOURS, RoomSettings, RoomSummary, RoomTab};
 pub use ruil::RuilView;
 pub use types::{
@@ -51,7 +53,7 @@ pub use types::{
 
 /// Version of the wire protocol. The server refuses clients that speak
 /// another version.
-pub const PROTOCOL_VERSION: u32 = 9;
+pub const PROTOCOL_VERSION: u32 = 10;
 
 /// Longest chat message, counted in characters (Unicode scalar values).
 /// Shared so the client can stop typing at the same limit the server

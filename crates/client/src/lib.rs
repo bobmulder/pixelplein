@@ -23,6 +23,7 @@
 //! | [`buren::BurenPlugin`] | Buren, following them and private messages (online only). |
 //! | [`ruil::RuilPlugin`] | Ruilen spul with a Buur in the same plek (online only). |
 //! | [`kleurvlak::KleurvlakPlugin`] | The minigame Kleurvlak: coloured tiles and scoreboard (online only). |
+//! | [`moderatie::ModeratiePlugin`] | People in the plek: report, mute, send away, ban; reports for beheerders (online only). |
 //! | [`net::NetPlugin`] | The connection to the server, with reconnecting. |
 //! | [`offline::OfflinePlugin`] | The local room: route on click, tick every 500 ms. |
 
@@ -40,6 +41,7 @@ pub mod input;
 pub mod iso;
 pub mod kleurvlak;
 pub mod markt;
+pub mod moderatie;
 pub mod net;
 pub mod offline;
 pub mod palette;
@@ -186,6 +188,7 @@ impl Plugin for PixelpleinPlugin {
                     buren::BurenPlugin,
                     ruil::RuilPlugin,
                     kleurvlak::KleurvlakPlugin,
+                    moderatie::ModeratiePlugin,
                 ));
             }
         }
