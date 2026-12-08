@@ -116,6 +116,7 @@ fn ds_off_colour(key: &str, rgb: u32) -> u32 {
         ("jukebox", 0xFF6A8A | 0xFFD84A | 0x8ADCF0 | 0x4AC07A) => DARK,
         ("koffiemachine", 0xFFD84A | 0x4AC07A) => DARK,
         ("arcadekast", 0x3A8AE0) | ("platenspeler" | "fornuis", 0xF0A030) => DARK,
+        ("openhaard", 0xF0A030 | 0xFFD84A | 0xFFF4D0) => 0x2E2A3A,
         _ => rgb,
     }
 }
@@ -188,6 +189,16 @@ fn on_extras(key: &str, state: u8) -> Option<Vec<Piece>> {
 
 /// A box from the generated tables of the design system, for an item of
 /// kind `key` showing `state`.
+/// How far a block of the design system rises while the item is on: the
+/// hat of a snowman raised to greet, the lid of a present lifted off.
+fn ds_lift(key: &str, h0: f32) -> f32 {
+    match key {
+        "sneeuwpop" if h0 >= 50.0 => 8.0,
+        "cadeautjes" if h0 >= 26.0 => 10.0,
+        _ => 0.0,
+    }
+}
+
 fn ds_piece(key: &str, state: u8, (u0, u1, v0, v1, h0, h1, rgb): spul_ds::DsPiece) -> Piece {
     let toggles = catalogue()
         .get(key)
@@ -198,10 +209,11 @@ fn ds_piece(key: &str, state: u8, (u0, u1, v0, v1, h0, h1, rgb): spul_ds::DsPiec
         rgb
     };
     let channel = |shift: u32| ((rgb >> shift) & 0xFF) as u8;
+    let lift = if state != 0 { ds_lift(key, h0) } else { 0.0 };
     b(
         (u0, u1),
         (v0, v1),
-        (h0, h1),
+        (h0 + lift, h1 + lift),
         Color::srgb_u8(channel(16), channel(8), channel(0)),
     )
 }
@@ -1125,7 +1137,7 @@ mod tests {
             pieces(key, state)
                 .into_iter()
                 .flatten()
-                .map(|p| format!("{:?}", p.color))
+                .map(|p| format!("{p:?}"))
                 .collect::<Vec<_>>()
         };
         for def in catalogue().iter() {

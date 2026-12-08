@@ -55,6 +55,10 @@ CAT = [
     ('ligstoel', ds_obj3.deck_chair, 1, 2), ('zandkasteel', ds_obj3.sandcastle, 1, 1),
     ('surfplank', ds_obj3.surfboard, 1, 1), ('strandbal', ds_obj3.beach_ball, 1, 1),
     ('emmertje', ds_obj3.bucket, 1, 1), ('ijskar', ds_obj3.ice_cart, 1, 1),
+    # Ronde 3: winter.
+    ('sneeuwpop', ds_obj3.snowman, 1, 1), ('slee', ds_obj3.sled, 1, 2),
+    ('openhaard', ds_obj3.fireplace, 2, 1), ('cadeautjes', ds_obj3.presents, 1, 1),
+    ('skirek', ds_obj3.skis, 1, 1), ('iglo', ds_obj3.igloo, 2, 2),
 ]
 
 
