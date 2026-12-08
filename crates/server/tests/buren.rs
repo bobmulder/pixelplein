@@ -336,3 +336,83 @@ async fn what_is_refused() -> TestResult {
     mira.bot.expect_error(ErrorCode::NotBuren).await?;
     Ok(())
 }
+
+async fn chats(bot: &mut Bot) -> Result<Vec<pixelplein_protocol::ChatSummary>, BotError> {
+    bot.expect(WAIT, |msg| match msg {
+        ServerMsg::Chats { chats } => Some(chats.clone()),
+        _ => None,
+    })
+    .await
+}
+
+#[tokio::test]
+async fn conversations_are_kept_read_and_reported() -> TestResult {
+    let addr = server().await;
+    let mut mira = player(&addr, "Mira", REGISTER_PATH).await?;
+    let mut noor = player(&addr, "Noor", REGISTER_PATH).await?;
+    let noor_id = noor.id;
+    make_buren(&mut mira, &mut noor, "Noor").await?;
+    say(&mut mira.bot, noor_id, "hoi Noor").await?;
+    let sent = private(&mut mira.bot).await?;
+    assert_ne!(sent.id, 0, "kept messages carry their number");
+    let got = private(&mut noor.bot).await?;
+    assert_eq!(got.id, sent.id);
+    say(&mut noor.bot, mira.id, "hoi Mira!").await?;
+    let answer = private(&mut noor.bot).await?;
+    private(&mut mira.bot).await?;
+    mira.bot.close().await;
+
+    // After logging in again the conversation is there, with Noor's
+    // message unread, and the whole conversation can be read back.
+    let mut mira = player(&addr, "Mira", LOGIN_PATH).await?;
+    let list = chats(&mut mira.bot).await?;
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0].with, noor_id);
+    assert_eq!(list[0].name, "Noor");
+    assert_eq!(list[0].last.text, "hoi Mira!");
+    assert_eq!(list[0].unread, 1);
+    mira.bot
+        .send(&ClientMsg::ChatHistory {
+            with: noor_id,
+            before: None,
+        })
+        .await?;
+    let (with, messages, more) = mira
+        .bot
+        .expect(WAIT, |msg| match msg {
+            ServerMsg::ChatHistory {
+                with,
+                messages,
+                more,
+            } => Some((*with, messages.clone(), *more)),
+            _ => None,
+        })
+        .await?;
+    assert_eq!(with, noor_id);
+    assert!(!more);
+    let texts: Vec<&str> = messages.iter().map(|m| m.text.as_str()).collect();
+    assert_eq!(texts, ["hoi Noor", "hoi Mira!"]);
+    mira.bot
+        .send(&ClientMsg::ChatRead {
+            with: noor_id,
+            upto: answer.id,
+        })
+        .await?;
+    // Reporting the conversation is thanked for.
+    mira.bot
+        .send(&ClientMsg::ReportChat {
+            with: noor_id,
+            reason: pixelplein_protocol::ReportReason::Other,
+        })
+        .await?;
+    mira.bot
+        .expect(WAIT, |msg| {
+            matches!(msg, ServerMsg::Notice { .. }).then_some(())
+        })
+        .await?;
+    mira.bot.close().await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let mut mira = player(&addr, "Mira", LOGIN_PATH).await?;
+    assert_eq!(chats(&mut mira.bot).await?[0].unread, 0, "read stays read");
+    Ok(())
+}

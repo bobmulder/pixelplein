@@ -83,4 +83,18 @@
     (key: "klok", name: "Klok", width: 1, length: 1, height: 0, wall: true),
     (key: "lichtslinger", name: "Lichtslinger", width: 2, length: 1, height: 0, wall: true, interaction: Toggle),
     (key: "prikbord", name: "Prikbord", width: 2, length: 1, height: 0, wall: true),
+    // Ronde 3: strand.
+    (key: "ligstoel", name: "Ligstoel", width: 1, length: 2, height: 1, sittable: true, colours: 4),
+    (key: "zandkasteel", name: "Zandkasteel", width: 1, length: 1, height: 3, interaction: Toggle),
+    (key: "surfplank", name: "Surfplank", width: 1, length: 1, height: 5, colours: 4),
+    (key: "strandbal", name: "Strandbal", width: 1, length: 1, height: 2, interaction: Play(3), colours: 4),
+    (key: "emmertje", name: "Emmertje", width: 1, length: 1, height: 2, colours: 4),
+    (key: "ijskar", name: "IJskar", width: 1, length: 1, height: 5, interaction: IceCart),
+    // Ronde 3: winter.
+    (key: "sneeuwpop", name: "Sneeuwpop", width: 1, length: 1, height: 4, interaction: Toggle),
+    (key: "slee", name: "Slee", width: 1, length: 2, height: 1, sittable: true, colours: 4),
+    (key: "openhaard", name: "Open haard", width: 2, length: 1, height: 4, interaction: Toggle),
+    (key: "cadeautjes", name: "Cadeautjes", width: 1, length: 1, height: 2, interaction: Toggle),
+    (key: "skirek", name: "Ski's", width: 1, length: 1, height: 5, colours: 4),
+    (key: "iglo", name: "Iglo", width: 2, length: 2, height: 4),
 ]
