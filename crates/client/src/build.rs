@@ -1,0 +1,690 @@
+//! Building (design M7): in a plek where the player may build, the button
+//! "Bouwen" at the bottom right opens the rugzak with every kind of spul.
+//!
+//! - Pick something from the rugzak, and a see-through copy follows the
+//!   pointer; a click on the floor puts it there. It turns red where it
+//!   cannot go. Right-click turns it, Esc stops.
+//! - While building, a click on spul in the plek selects it: turn it, move
+//!   it (click where it should go) or pick it up.
+//!
+//! The rules are checked here only to colour the copy; the server (or the
+//! offline room) decides. While the rugzak is closed, clicks walk as usual.
+
+use bevy::prelude::*;
+use bevy::sprite_render::AlphaMode2d;
+use pixelplein_protocol::{PLEIN_ID, PROEFPLEK_ID};
+use pixelplein_world::{Item, TilePos, footprint};
+
+use crate::input::{BuildClicked, HoveredTile};
+use crate::iso::{layer, tile_translation};
+use crate::palette;
+use crate::render::marker_mesh;
+use crate::room::{self, BuildRequest, CurrentRoom, RoomChosen, RoomSpul};
+use crate::spul::{catalogue, spawn_item};
+use crate::ui_hit::{ButtonClicked, ClickButton, PointerOnUi, Solid, UiHitPlugin};
+
+/// What the player is doing with the spul.
+#[derive(Resource, Default, Debug, Clone, PartialEq, Eq)]
+pub struct Building {
+    /// The rugzak is open: clicks are for building, not walking.
+    pub open: bool,
+    pub tool: Tool,
+}
+
+#[derive(Default, Debug, Clone, PartialEq, Eq)]
+pub enum Tool {
+    #[default]
+    None,
+    /// Putting down a new item from the rugzak.
+    Place { def: String, rot: u8 },
+    /// Choosing where a placed item goes.
+    Move { id: u64, rot: u8 },
+    /// A placed item is selected.
+    Selected(u64),
+}
+
+impl Building {
+    /// Turns the item in hand a quarter, or asks to turn the selected one.
+    pub fn rotate(&mut self) -> Option<BuildRequest> {
+        match &mut self.tool {
+            Tool::Place { rot, .. } | Tool::Move { rot, .. } => {
+                *rot = (*rot + 2) % 8;
+                None
+            }
+            Tool::Selected(id) => Some(BuildRequest::Rotate { id: *id }),
+            Tool::None => None,
+        }
+    }
+
+    /// What a click on `tile` does.
+    pub fn click(&mut self, tile: TilePos, spul: &RoomSpul) -> Option<BuildRequest> {
+        match self.tool.clone() {
+            Tool::Place { def, rot } => Some(BuildRequest::Place {
+                def,
+                pos: tile,
+                rot,
+            }),
+            Tool::Move { id, rot } => {
+                self.tool = Tool::Selected(id);
+                Some(BuildRequest::Move { id, pos: tile, rot })
+            }
+            Tool::None | Tool::Selected(_) => {
+                self.tool = match spul.furniture.top_at(tile, None) {
+                    Some((id, _)) => Tool::Selected(id),
+                    None => Tool::None,
+                };
+                None
+            }
+        }
+    }
+}
+
+/// What a button of the building panel does.
+#[derive(Component, Debug, Clone, PartialEq, Eq)]
+pub enum BuildButton {
+    Toggle,
+    /// Take this kind of spul from the rugzak.
+    Pick(String),
+    Rotate,
+    Move,
+    Pickup,
+    /// Go to the Plein or the Proefplek.
+    GoTo(u64),
+}
+
+#[derive(Component)]
+struct BuildRoot;
+
+#[derive(Component)]
+struct BuildPanel;
+
+#[derive(Component)]
+struct SelectionRow;
+
+#[derive(Component)]
+struct SelectionName;
+
+#[derive(Component)]
+struct ToolHint;
+
+#[derive(Component)]
+struct ToggleLabel;
+
+#[derive(Component)]
+struct RoomButtonLabel;
+
+/// The see-through copy and the selection marks.
+#[derive(Component, Clone)]
+struct Ghost;
+
+#[derive(Resource)]
+struct GhostMaterials {
+    fits: Handle<ColorMaterial>,
+    blocked: Handle<ColorMaterial>,
+    mark: Handle<ColorMaterial>,
+}
+
+/// The rugzak, the selection and the button to switch pleks.
+pub struct BuildPlugin;
+
+impl Plugin for BuildPlugin {
+    fn build(&self, app: &mut App) {
+        room::register(app);
+        if !app.is_plugin_added::<UiHitPlugin>() {
+            app.add_plugins(UiHitPlugin);
+        }
+        app.init_resource::<Building>()
+            .add_message::<BuildClicked>()
+            .add_systems(Startup, (spawn_panel, make_materials))
+            .add_systems(
+                Update,
+                (
+                    reset_on_new_room,
+                    press_buttons,
+                    build_clicks,
+                    keys,
+                    forget_gone_items,
+                )
+                    .chain()
+                    .in_set(room::RoomSystems::Sources),
+            )
+            .add_systems(
+                Update,
+                (show_panel, colour_buttons, draw_ghost).in_set(room::RoomSystems::Views),
+            );
+    }
+}
+
+const BUTTON: Color = Color::srgb(0.27, 0.33, 0.45);
+const BUTTON_HOVER: Color = Color::srgb(0.36, 0.43, 0.57);
+const BUTTON_ACTIVE: Color = Color::srgb(0.96, 0.55, 0.22);
+
+fn button(label: &str, action: BuildButton, width: f32) -> impl Bundle {
+    (
+        ClickButton,
+        action,
+        Node {
+            width: Val::Px(width),
+            height: Val::Px(28.0),
+            justify_content: JustifyContent::Center,
+            align_items: AlignItems::Center,
+            border_radius: BorderRadius::all(Val::Px(8.0)),
+            ..default()
+        },
+        BackgroundColor(BUTTON),
+        children![(
+            Text::new(label),
+            TextFont::from_font_size(14.0),
+            TextColor(palette::PANEL_TEXT),
+        )],
+    )
+}
+
+fn label(text: &str, size: f32, color: Color) -> impl Bundle {
+    (
+        Text::new(text),
+        TextFont::from_font_size(size),
+        TextColor(color),
+    )
+}
+
+fn spawn_panel(mut commands: Commands) {
+    commands
+        .spawn((
+            BuildRoot,
+            Node {
+                position_type: PositionType::Absolute,
+                right: Val::Px(12.0),
+                bottom: Val::Px(16.0),
+                display: Display::None,
+                flex_direction: FlexDirection::Column,
+                align_items: AlignItems::FlexEnd,
+                row_gap: Val::Px(8.0),
+                ..default()
+            },
+        ))
+        .with_children(|column| {
+            column
+                .spawn((
+                    BuildPanel,
+                    Solid,
+                    Node {
+                        display: Display::None,
+                        flex_direction: FlexDirection::Column,
+                        row_gap: Val::Px(8.0),
+                        padding: UiRect::all(Val::Px(12.0)),
+                        width: Val::Px(284.0),
+                        border_radius: BorderRadius::all(Val::Px(14.0)),
+                        ..default()
+                    },
+                    BackgroundColor(palette::PANEL),
+                ))
+                .with_children(|panel| {
+                    panel.spawn(label("Rugzak", 15.0, palette::PANEL_TEXT));
+                    panel
+                        .spawn(Node {
+                            flex_wrap: FlexWrap::Wrap,
+                            column_gap: Val::Px(6.0),
+                            row_gap: Val::Px(6.0),
+                            ..default()
+                        })
+                        .with_children(|grid| {
+                            for def in catalogue().iter() {
+                                grid.spawn(button(
+                                    &def.name,
+                                    BuildButton::Pick(def.key.clone()),
+                                    127.0,
+                                ));
+                            }
+                        });
+                    panel
+                        .spawn((
+                            SelectionRow,
+                            Node {
+                                display: Display::None,
+                                flex_direction: FlexDirection::Column,
+                                row_gap: Val::Px(6.0),
+                                ..default()
+                            },
+                        ))
+                        .with_children(|row| {
+                            row.spawn((SelectionName, label("", 14.0, palette::PANEL_TEXT)));
+                            row.spawn(Node {
+                                column_gap: Val::Px(6.0),
+                                ..default()
+                            })
+                            .with_children(|buttons| {
+                                buttons.spawn(button("Draai", BuildButton::Rotate, 74.0));
+                                buttons.spawn(button("Verplaats", BuildButton::Move, 84.0));
+                                buttons.spawn(button("Pak op", BuildButton::Pickup, 74.0));
+                            });
+                        });
+                    panel.spawn((
+                        ToolHint,
+                        label("", 13.0, palette::PANEL_HINT),
+                        Node {
+                            max_width: Val::Px(260.0),
+                            ..default()
+                        },
+                    ));
+                });
+            column
+                .spawn(button("", BuildButton::Toggle, 104.0))
+                .with_children(|b| {
+                    b.spawn((ToggleLabel, label("Bouwen", 14.0, palette::PANEL_TEXT)));
+                });
+        });
+
+    commands
+        .spawn(Node {
+            position_type: PositionType::Absolute,
+            top: Val::Px(12.0),
+            right: Val::Px(12.0),
+            ..default()
+        })
+        .with_children(|corner| {
+            corner
+                .spawn(button("", BuildButton::GoTo(PROEFPLEK_ID.0), 150.0))
+                .with_children(|b| {
+                    b.spawn((RoomButtonLabel, label("", 14.0, palette::PANEL_TEXT)));
+                });
+        });
+}
+
+fn make_materials(mut commands: Commands, materials: Option<ResMut<Assets<ColorMaterial>>>) {
+    let Some(mut materials) = materials else {
+        return;
+    };
+    let mut see_through = |color: Color| {
+        materials.add(ColorMaterial {
+            color,
+            alpha_mode: AlphaMode2d::Blend,
+            ..default()
+        })
+    };
+    commands.insert_resource(GhostMaterials {
+        fits: see_through(Color::srgba(1.0, 1.0, 1.0, 0.6)),
+        blocked: see_through(Color::srgba(1.0, 0.25, 0.2, 0.65)),
+        mark: see_through(Color::WHITE),
+    });
+}
+
+fn reset_on_new_room(current: Res<CurrentRoom>, mut building: ResMut<Building>) {
+    if current.is_changed() && *building != Building::default() {
+        *building = Building::default();
+    }
+}
+
+fn press_buttons(
+    mut clicked: MessageReader<ButtonClicked>,
+    buttons: Query<&BuildButton>,
+    current: Res<CurrentRoom>,
+    mut building: ResMut<Building>,
+    mut requests: MessageWriter<BuildRequest>,
+    mut rooms: MessageWriter<RoomChosen>,
+) {
+    for ButtonClicked(entity) in clicked.read() {
+        let Ok(action) = buttons.get(*entity) else {
+            continue;
+        };
+        match action {
+            BuildButton::Toggle => {
+                building.open = !building.open && current.may_build;
+                building.tool = Tool::None;
+            }
+            BuildButton::Pick(def) => {
+                building.tool = match &building.tool {
+                    Tool::Place { def: held, .. } if held == def => Tool::None,
+                    _ => Tool::Place {
+                        def: def.clone(),
+                        rot: 0,
+                    },
+                };
+            }
+            BuildButton::Rotate => {
+                if let Some(request) = building.rotate() {
+                    requests.write(request);
+                }
+            }
+            BuildButton::Move => {
+                if let Tool::Selected(id) = building.tool {
+                    building.tool = Tool::Move { id, rot: 0 };
+                }
+            }
+            BuildButton::Pickup => {
+                if let Tool::Selected(id) = building.tool {
+                    requests.write(BuildRequest::Pickup { id });
+                    building.tool = Tool::None;
+                }
+            }
+            BuildButton::GoTo(_) => {
+                let to = if current.id == PROEFPLEK_ID.0 {
+                    PLEIN_ID
+                } else {
+                    PROEFPLEK_ID
+                };
+                rooms.write(RoomChosen(to.0));
+            }
+        }
+    }
+}
+
+fn build_clicks(
+    mut clicks: MessageReader<BuildClicked>,
+    spul: Res<RoomSpul>,
+    mut building: ResMut<Building>,
+    mut requests: MessageWriter<BuildRequest>,
+) {
+    for BuildClicked(tile) in clicks.read() {
+        if let Some(request) = building.click(*tile, &spul) {
+            requests.write(request);
+        }
+    }
+}
+
+fn keys(
+    keys: Res<ButtonInput<KeyCode>>,
+    mouse: Res<ButtonInput<MouseButton>>,
+    ui: Option<Res<PointerOnUi>>,
+    mut building: ResMut<Building>,
+    mut requests: MessageWriter<BuildRequest>,
+) {
+    if !building.open {
+        return;
+    }
+    let on_ui = ui.is_some_and(|ui| ui.any);
+    if mouse.just_pressed(MouseButton::Right)
+        && !on_ui
+        && let Some(request) = building.rotate()
+    {
+        requests.write(request);
+    }
+    if keys.just_pressed(KeyCode::Escape) {
+        if building.tool == Tool::None {
+            building.open = false;
+        } else {
+            building.tool = Tool::None;
+        }
+    }
+}
+
+/// A selected item that someone picked up is no longer selected.
+fn forget_gone_items(spul: Res<RoomSpul>, mut building: ResMut<Building>) {
+    if !spul.is_changed() {
+        return;
+    }
+    if let Tool::Selected(id) | Tool::Move { id, .. } = building.tool
+        && spul.furniture.get(id).is_none()
+    {
+        building.tool = Tool::None;
+    }
+}
+
+fn item_name(spul: &RoomSpul, id: u64) -> String {
+    spul.defs
+        .get(&id)
+        .and_then(|key| catalogue().get(key))
+        .map_or_else(|| "Spul".to_owned(), |def| def.name.clone())
+}
+
+/// The hint under the rugzak.
+pub fn hint(tool: &Tool, spul: &RoomSpul) -> String {
+    match tool {
+        Tool::None => "Kies iets uit je rugzak, of klik op spul in de plek.".to_owned(),
+        Tool::Place { def, .. } => {
+            let name = catalogue().get(def).map_or("het", |d| d.name.as_str());
+            format!("Klik op de vloer om {name} neer te zetten. Rechts klikken draait, Esc stopt.")
+        }
+        Tool::Move { id, .. } => format!(
+            "Klik waar {} heen moet. Rechts klikken draait, Esc stopt.",
+            item_name(spul, *id)
+        ),
+        Tool::Selected(_) => "Rechts klikken draait ook.".to_owned(),
+    }
+}
+
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+fn show_panel(
+    building: Res<Building>,
+    current: Res<CurrentRoom>,
+    spul: Res<RoomSpul>,
+    mut nodes: ParamSet<(
+        Query<&mut Node, With<BuildRoot>>,
+        Query<&mut Node, With<BuildPanel>>,
+        Query<&mut Node, With<SelectionRow>>,
+        Query<(&mut Node, &BuildButton)>,
+    )>,
+    mut texts: ParamSet<(
+        Query<&mut Text, With<SelectionName>>,
+        Query<&mut Text, With<ToolHint>>,
+        Query<&mut Text, With<ToggleLabel>>,
+        Query<&mut Text, With<RoomButtonLabel>>,
+    )>,
+) {
+    if !building.is_changed() && !current.is_changed() && !spul.is_changed() {
+        return;
+    }
+    let show = |on: bool| if on { Display::Flex } else { Display::None };
+    for mut node in &mut nodes.p0() {
+        node.display = show(current.may_build);
+    }
+    for mut node in &mut nodes.p1() {
+        node.display = show(building.open);
+    }
+    let selected = match building.tool {
+        Tool::Selected(id) => Some(id),
+        _ => None,
+    };
+    for mut node in &mut nodes.p2() {
+        node.display = show(selected.is_some());
+    }
+    if let Some(id) = selected {
+        for mut text in &mut texts.p0() {
+            text.0 = item_name(&spul, id);
+        }
+    }
+    for mut text in &mut texts.p1() {
+        text.0 = hint(&building.tool, &spul);
+    }
+    for mut text in &mut texts.p2() {
+        text.0 = if building.open { "Klaar" } else { "Bouwen" }.to_owned();
+    }
+    // The plek switch is for the server's fixed pleks only.
+    let online = current.id == PLEIN_ID.0 || current.id == PROEFPLEK_ID.0;
+    for mut text in &mut texts.p3() {
+        text.0 = if current.id == PROEFPLEK_ID.0 {
+            "Naar het Plein"
+        } else {
+            "Naar de Proefplek"
+        }
+        .to_owned();
+    }
+    for (mut node, action) in &mut nodes.p3() {
+        if matches!(action, BuildButton::GoTo(_)) {
+            node.display = show(online);
+        }
+    }
+}
+
+fn colour_buttons(
+    pointer: Res<PointerOnUi>,
+    building: Res<Building>,
+    mut buttons: Query<(Entity, &BuildButton, &mut BackgroundColor)>,
+) {
+    for (entity, action, mut background) in &mut buttons {
+        let active = match (action, &building.tool) {
+            (BuildButton::Pick(key), Tool::Place { def, .. }) => key == def,
+            (BuildButton::Move, Tool::Move { .. }) => true,
+            (BuildButton::Toggle, _) => building.open,
+            _ => false,
+        };
+        let colour = if active || pointer.pressed == Some(entity) {
+            BUTTON_ACTIVE
+        } else if pointer.button == Some(entity) {
+            BUTTON_HOVER
+        } else {
+            BUTTON
+        };
+        if background.0 != colour {
+            background.0 = colour;
+        }
+    }
+}
+
+/// How far in front of everything else the copy is drawn, so it shows
+/// through walls and spul.
+const GHOST_LIFT: f32 = 400.0;
+
+/// Draws the see-through copy under the pointer and marks the selected
+/// item.
+#[allow(clippy::too_many_arguments)]
+fn draw_ghost(
+    mut commands: Commands,
+    building: Res<Building>,
+    hovered: Res<HoveredTile>,
+    spul: Res<RoomSpul>,
+    current: Res<CurrentRoom>,
+    ghosts: Query<Entity, With<Ghost>>,
+    materials: Option<Res<GhostMaterials>>,
+    meshes: Option<ResMut<Assets<Mesh>>>,
+) {
+    if !building.is_changed() && !hovered.is_changed() && !spul.is_changed() {
+        return;
+    }
+    for ghost in &ghosts {
+        commands.entity(ghost).despawn();
+    }
+    let (Some(materials), Some(mut meshes), Some(layout)) =
+        (materials, meshes, current.layout.as_ref())
+    else {
+        return;
+    };
+    if !building.open {
+        return;
+    }
+    let marked = match building.tool {
+        Tool::Selected(id) | Tool::Move { id, .. } => Some(id),
+        _ => None,
+    };
+    if let Some(item) = marked.and_then(|id| spul.furniture.get(id)) {
+        let ring = meshes.add(marker_mesh().build());
+        for tile in footprint(&item.shape, item.pos, item.rot) {
+            commands.spawn((
+                Ghost,
+                Mesh2d(ring.clone()),
+                MeshMaterial2d(materials.mark.clone()),
+                Transform::from_translation(tile_translation(tile, item.z, layer::MARKER)),
+            ));
+        }
+    }
+    let (key, rot, ignore) = match &building.tool {
+        Tool::Place { def, rot } => (def.clone(), *rot, None),
+        Tool::Move { id, rot } => match spul.defs.get(id) {
+            Some(key) => (key.clone(), *rot, Some(*id)),
+            None => return,
+        },
+        _ => return,
+    };
+    let (Some(def), Some(pos)) = (catalogue().get(&key), hovered.0) else {
+        return;
+    };
+    let shape = def.shape();
+    let fits = spul
+        .furniture
+        .can_place(layout, &shape, pos, rot, ignore, &[]);
+    let z = fits.unwrap_or_else(|_| layout.height(pos).unwrap_or(0));
+    let material = if fits.is_ok() {
+        &materials.fits
+    } else {
+        &materials.blocked
+    };
+    let item = Item { shape, pos, rot, z };
+    spawn_item(
+        &mut commands,
+        &mut meshes,
+        material,
+        def,
+        &item,
+        GHOST_LIFT,
+        Ghost,
+    );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use pixelplein_protocol::{ItemId, ItemState};
+
+    fn spul_with_table() -> RoomSpul {
+        RoomSpul::from_items(&[ItemState {
+            id: ItemId(7),
+            def: "tafel".into(),
+            pos: TilePos::new(2, 2),
+            z: 0,
+            rot: 0,
+        }])
+    }
+
+    #[test]
+    fn clicks_select_place_and_move() {
+        let spul = spul_with_table();
+        let mut building = Building {
+            open: true,
+            tool: Tool::None,
+        };
+        // A click on the table selects it, a click next to it lets go.
+        assert_eq!(building.click(TilePos::new(3, 3), &spul), None);
+        assert_eq!(building.tool, Tool::Selected(7));
+        assert_eq!(building.click(TilePos::new(5, 5), &spul), None);
+        assert_eq!(building.tool, Tool::None);
+
+        // Moving: the next click says where, then it stays selected.
+        building.tool = Tool::Move { id: 7, rot: 0 };
+        assert_eq!(building.rotate(), None);
+        assert_eq!(
+            building.click(TilePos::new(5, 1), &spul),
+            Some(BuildRequest::Move {
+                id: 7,
+                pos: TilePos::new(5, 1),
+                rot: 2
+            })
+        );
+        assert_eq!(building.tool, Tool::Selected(7));
+        assert_eq!(building.rotate(), Some(BuildRequest::Rotate { id: 7 }));
+
+        // Placing keeps the item in hand for the next one.
+        building.tool = Tool::Place {
+            def: "stoel".into(),
+            rot: 6,
+        };
+        assert_eq!(building.rotate(), None);
+        assert_eq!(
+            building.click(TilePos::new(1, 1), &spul),
+            Some(BuildRequest::Place {
+                def: "stoel".into(),
+                pos: TilePos::new(1, 1),
+                rot: 0
+            })
+        );
+        assert!(matches!(building.tool, Tool::Place { rot: 0, .. }));
+    }
+
+    #[test]
+    fn hints_read_well() {
+        let spul = spul_with_table();
+        for tool in [
+            Tool::None,
+            Tool::Place {
+                def: "lamp".into(),
+                rot: 0,
+            },
+            Tool::Move { id: 7, rot: 0 },
+            Tool::Selected(7),
+        ] {
+            let text = hint(&tool, &spul);
+            assert!(text.is_ascii(), "{text}");
+            assert!(text.len() < 90, "{text}");
+        }
+        assert!(hint(&Tool::Move { id: 7, rot: 0 }, &spul).contains("Tafel"));
+    }
+}

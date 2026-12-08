@@ -2,18 +2,22 @@
 //! 3.7). A click on a tile plans a route with the world crate's A*, and the
 //! room moves the avatar one tile every [`TICK_SECONDS`], just like the
 //! server does. Start it with `--offline` (native) or `?offline` (browser).
+//! The offline plek has some spul, and the player may build in it.
 
 use std::time::Duration;
 
 use bevy::prelude::*;
-use pixelplein_protocol::GestureKind;
-use pixelplein_world::{Room, RoomLayout, Step, TilePos};
+use std::collections::BTreeMap;
+
+use pixelplein_protocol::{GestureKind, ItemId, ItemState, place_error_text};
+use pixelplein_world::{PlaceError, Room, RoomLayout, Step, TilePos};
 
 use crate::input::TileClicked;
 use crate::room::{
-    self, AvatarAppeared, AvatarGestured, AvatarRestyled, AvatarStepped, ChatSaid, ChatTyped,
-    CurrentRoom, GestureChosen, LookChosen, MyLook,
+    self, AvatarAppeared, AvatarGestured, AvatarRestyled, AvatarStepped, BuildRequest, ChatSaid,
+    ChatTyped, CurrentRoom, GestureChosen, LookChosen, MyLook, RoomSpul, StatusLine,
 };
+use crate::spul::catalogue;
 
 pub use crate::room::TICK_SECONDS;
 
@@ -35,10 +39,26 @@ d0000000000
 00000000000
 ";
 
+/// Spul in the demo plek: catalogue key, tile and rotation.
+pub const DEMO_SPUL: &[(&str, TilePos, u8)] = &[
+    ("kleed", TilePos::new(1, 6), 0),
+    ("tafel", TilePos::new(6, 2), 0),
+    ("stoel", TilePos::new(5, 2), 6),
+    ("stoel", TilePos::new(8, 3), 2),
+    ("bank", TilePos::new(2, 0), 0),
+    ("plant", TilePos::new(0, 0), 0),
+    ("lamp", TilePos::new(8, 0), 0),
+];
+
 /// The room the client simulates on its own.
 #[derive(Resource)]
 pub struct LocalRoom {
     pub room: Room<u32>,
+    /// Catalogue key of every item, by id.
+    pub defs: BTreeMap<u64, String>,
+    next_item: u64,
+    /// The player sits because it stands on a seat.
+    on_seat: bool,
 }
 
 impl LocalRoom {
@@ -47,17 +67,101 @@ impl LocalRoom {
         let mut room = Room::new(layout);
         // A fresh room is empty, so adding the player cannot fail.
         let _ = room.add_avatar(PLAYER);
-        Self { room }
+        Self {
+            room,
+            defs: BTreeMap::new(),
+            next_item: 1,
+            on_seat: false,
+        }
     }
 
-    /// The demo plek from [`DEMO_LAYOUT`].
+    /// The demo plek from [`DEMO_LAYOUT`], with [`DEMO_SPUL`].
     pub fn demo() -> Self {
-        match RoomLayout::parse(DEMO_LAYOUT) {
+        let mut local = match RoomLayout::parse(DEMO_LAYOUT) {
             Ok(layout) => Self::new(layout),
             // Covered by a unit test; never happens at run time.
             Err(err) => panic!("demo layout is invalid: {err}"),
+        };
+        for &(def, pos, rot) in DEMO_SPUL {
+            if let Err(err) = local.place(def, pos, rot) {
+                warn!("demospul {def} past niet: {err}");
+            }
+        }
+        local
+    }
+
+    /// Puts a new item down, as the server would.
+    pub fn place(&mut self, def: &str, pos: TilePos, rot: u8) -> Result<ItemState, PlaceError> {
+        let item = catalogue().get(def).ok_or(PlaceError::Unknown)?;
+        let id = self.next_item;
+        self.room.place_item(id, item.shape(), pos, rot)?;
+        self.next_item += 1;
+        self.defs.insert(id, item.key.clone());
+        self.item(id).ok_or(PlaceError::Unknown)
+    }
+
+    /// An item as the server would describe it.
+    pub fn item(&self, id: u64) -> Option<ItemState> {
+        let item = self.room.furniture().get(id)?;
+        Some(ItemState {
+            id: ItemId(id),
+            def: self.defs.get(&id)?.clone(),
+            pos: item.pos,
+            z: item.z,
+            rot: item.rot,
+        })
+    }
+
+    /// Carries out a building request; returns what changed.
+    pub fn build(&mut self, request: &BuildRequest) -> Result<SpulChange, PlaceError> {
+        match request {
+            BuildRequest::Place { def, pos, rot } => {
+                self.place(def, *pos, *rot).map(SpulChange::Set)
+            }
+            BuildRequest::Move { id, pos, rot } => {
+                self.room.move_item(*id, *pos, *rot)?;
+                self.item(*id)
+                    .map(SpulChange::Set)
+                    .ok_or(PlaceError::Unknown)
+            }
+            BuildRequest::Rotate { id } => {
+                let item = *self.room.furniture().get(*id).ok_or(PlaceError::Unknown)?;
+                self.room.move_item(*id, item.pos, (item.rot + 2) % 8)?;
+                self.item(*id)
+                    .map(SpulChange::Set)
+                    .ok_or(PlaceError::Unknown)
+            }
+            BuildRequest::Pickup { id } => {
+                self.room.remove_item(*id)?;
+                self.defs.remove(id);
+                Ok(SpulChange::Removed(*id))
+            }
         }
     }
+
+    /// All spul, for the screen.
+    pub fn spul(&self) -> RoomSpul {
+        let items: Vec<ItemState> = self.defs.keys().filter_map(|&id| self.item(id)).collect();
+        RoomSpul::from_items(&items)
+    }
+
+    /// Sits down or stands up when the player arrives on or loses a seat;
+    /// returns the new gesture if it changed.
+    fn update_seat(&mut self) -> Option<Option<GestureKind>> {
+        let seated = self.room.is_seated(PLAYER);
+        if seated != self.on_seat {
+            self.on_seat = seated;
+            return Some(seated.then_some(GestureKind::Sit));
+        }
+        None
+    }
+}
+
+/// What a building request changed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SpulChange {
+    Set(ItemState),
+    Removed(u64),
 }
 
 /// Name of the player in the offline room.
@@ -83,7 +187,12 @@ impl Plugin for OfflinePlugin {
             .add_systems(PreStartup, show_room)
             .add_systems(
                 Update,
-                ((walk_on_click, tick_room).chain(), echo_chat, echo_looks)
+                (
+                    (walk_on_click, tick_room).chain(),
+                    echo_chat,
+                    echo_looks,
+                    build,
+                )
                     .in_set(room::RoomSystems::Sources),
             );
     }
@@ -94,10 +203,13 @@ fn show_room(
     local: Res<LocalRoom>,
     look: Res<MyLook>,
     mut current: ResMut<CurrentRoom>,
+    mut spul: ResMut<RoomSpul>,
     mut appeared: MessageWriter<AvatarAppeared>,
 ) {
     *current = CurrentRoom::new("Proefplek", local.room.layout().clone());
     current.own = Some(PLAYER);
+    current.may_build = true;
+    *spul = local.spul();
     for (id, avatar) in local.room.avatars() {
         appeared.write(AvatarAppeared {
             id,
@@ -162,6 +274,7 @@ fn walk_on_click(
         .is_some_and(|avatar| avatar.is_walking());
     let walk = local.room.walk_to(PLAYER, goal);
     if walk.is_ok() {
+        local.on_seat = false;
         // Walking ends sitting or dancing, as on the server.
         gestured.write(AvatarGestured {
             id: PLAYER,
@@ -180,11 +293,32 @@ fn walk_on_click(
     }
 }
 
+/// Building without a server: the local room checks and carries it out.
+fn build(
+    mut requests: MessageReader<BuildRequest>,
+    mut local: ResMut<LocalRoom>,
+    mut spul: ResMut<RoomSpul>,
+    mut status: ResMut<StatusLine>,
+    mut gestured: MessageWriter<AvatarGestured>,
+) {
+    for request in requests.read() {
+        match local.build(request) {
+            Ok(SpulChange::Set(item)) => spul.set(&item),
+            Ok(SpulChange::Removed(id)) => spul.remove(id),
+            Err(err) => status.0 = place_error_text(err).to_owned(),
+        }
+        if let Some(kind) = local.update_seat() {
+            gestured.write(AvatarGestured { id: PLAYER, kind });
+        }
+    }
+}
+
 fn tick_room(
     time: Res<Time>,
     mut tick: ResMut<RoomTick>,
     mut local: ResMut<LocalRoom>,
     mut stepped: MessageWriter<AvatarStepped>,
+    mut gestured: MessageWriter<AvatarGestured>,
 ) {
     tick.0.tick(time.delta());
     for _ in 0..tick.0.times_finished_this_tick() {
@@ -199,6 +333,9 @@ fn tick_room(
                     z: step.z,
                 }),
         );
+        if let Some(kind) = local.update_seat() {
+            gestured.write(AvatarGestured { id: PLAYER, kind });
+        }
     }
 }
 
@@ -223,5 +360,68 @@ mod tests {
     fn player_starts_on_the_door() {
         let local = LocalRoom::demo();
         assert_eq!(player_tile(&local), Some(TilePos::new(0, 4)));
+    }
+
+    #[test]
+    fn demo_spul_all_fits() {
+        let local = LocalRoom::demo();
+        assert_eq!(local.defs.len(), DEMO_SPUL.len());
+        assert_eq!(local.spul().furniture.len(), DEMO_SPUL.len());
+    }
+
+    #[test]
+    fn building_offline_follows_the_rules() {
+        let mut local = LocalRoom::demo();
+        let placed = local
+            .build(&BuildRequest::Place {
+                def: "kruk".into(),
+                pos: TilePos::new(3, 3),
+                rot: 0,
+            })
+            .expect("fits");
+        let SpulChange::Set(item) = placed else {
+            panic!("expected a new item");
+        };
+        let id = item.id.0;
+        assert_eq!(
+            local.build(&BuildRequest::Rotate { id }),
+            Ok(SpulChange::Set(ItemState {
+                rot: 2,
+                ..item.clone()
+            }))
+        );
+        // The door stays free.
+        assert_eq!(
+            local.build(&BuildRequest::Move {
+                id,
+                pos: TilePos::new(0, 4),
+                rot: 0
+            }),
+            Err(PlaceError::Door)
+        );
+        assert_eq!(
+            local.build(&BuildRequest::Pickup { id }),
+            Ok(SpulChange::Removed(id))
+        );
+        assert_eq!(
+            local.build(&BuildRequest::Pickup { id }),
+            Err(PlaceError::Unknown)
+        );
+    }
+
+    #[test]
+    fn walking_onto_a_chair_sits_down() {
+        let mut local = LocalRoom::demo();
+        let chair = TilePos::new(5, 2);
+        local.room.walk_to(PLAYER, chair).expect("route");
+        let mut sat = None;
+        for _ in 0..40 {
+            local.room.tick();
+            if let Some(kind) = local.update_seat() {
+                sat = Some(kind);
+            }
+        }
+        assert_eq!(player_tile(&local), Some(chair));
+        assert_eq!(sat, Some(Some(GestureKind::Sit)));
     }
 }

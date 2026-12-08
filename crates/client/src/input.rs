@@ -2,7 +2,8 @@
 //!
 //! A press and release of the left button that stays within
 //! [`CLICK_SLOP`] pixels is a click; a longer drag pans the camera instead
-//! (see [`crate::camera`]).
+//! (see [`crate::camera`]). While building, clicks go to
+//! [`crate::build`] instead of walking.
 
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
@@ -24,6 +25,11 @@ pub struct HoveredTile(pub Option<TilePos>);
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TileClicked(pub TilePos);
 
+/// The player clicked on a floor tile while building
+/// ([`crate::build::Building::open`]): not to walk there.
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BuildClicked(pub TilePos);
+
 /// Where the left button went down, while it is held.
 #[derive(Resource, Default)]
 pub struct PressStart(pub Option<Vec2>);
@@ -37,6 +43,7 @@ impl Plugin for InputPlugin {
         app.init_resource::<HoveredTile>()
             .init_resource::<PressStart>()
             .add_message::<TileClicked>()
+            .add_message::<BuildClicked>()
             .add_systems(
                 PreUpdate,
                 (hover_tile, click_tile)
@@ -88,13 +95,16 @@ fn hover_tile(
     hovered.set_if_neq(HoveredTile(tile));
 }
 
+#[allow(clippy::too_many_arguments)]
 fn click_tile(
     ui: Option<Res<PointerOnUi>>,
     buttons: Res<ButtonInput<MouseButton>>,
     windows: Query<&Window, With<PrimaryWindow>>,
     hovered: Res<HoveredTile>,
     mut press: ResMut<PressStart>,
+    building: Option<Res<crate::build::Building>>,
     mut clicks: MessageWriter<TileClicked>,
+    mut build_clicks: MessageWriter<BuildClicked>,
 ) {
     let cursor = windows.single().ok().and_then(Window::cursor_position);
     if buttons.just_pressed(MouseButton::Left) {
@@ -112,7 +122,11 @@ fn click_tile(
             && !on_ui
             && let Some(tile) = hovered.0
         {
-            clicks.write(TileClicked(tile));
+            if building.is_some_and(|b| b.open) {
+                build_clicks.write(BuildClicked(tile));
+            } else {
+                clicks.write(TileClicked(tile));
+            }
         }
     }
 }

@@ -686,9 +686,16 @@ async fn bots_walk_around_spul_and_sit_on_chairs() -> TestResult {
     a.expect(DEFAULT_TIMEOUT, |m| match m {
         ServerMsg::AvatarMoves { moves } => {
             for step in moves.iter().filter(|s| s.id == me) {
-                assert!(!blocked.contains(&step.pos), "walked through the wall at {:?}", step.pos);
+                assert!(
+                    !blocked.contains(&step.pos),
+                    "walked through the wall at {:?}",
+                    step.pos
+                );
             }
-            moves.iter().any(|s| s.id == me && s.pos == goal).then_some(())
+            moves
+                .iter()
+                .any(|s| s.id == me && s.pos == goal)
+                .then_some(())
         }
         _ => None,
     })

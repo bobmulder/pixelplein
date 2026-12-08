@@ -2,11 +2,25 @@
 //! read from `assets/data/spul.ron` (built into the program, so server and
 //! client always agree).
 
-use pixelplein_world::{Height, ItemShape};
+use pixelplein_world::{Height, ItemShape, PlaceError};
 use serde::Deserialize;
 
 /// The catalogue file, as built in.
 pub const SPUL_RON: &str = include_str!("../../../assets/data/spul.ron");
+
+/// Tells a player, in Dutch, why spul cannot go somewhere.
+pub fn place_error_text(err: PlaceError) -> &'static str {
+    match err {
+        PlaceError::NotFloor => "Dat past daar niet op de vloer.",
+        PlaceError::Door => "De deur moet vrij blijven.",
+        PlaceError::NotStackable => "Daar kan niets bovenop.",
+        PlaceError::Uneven => "De vloer is daar niet overal even hoog.",
+        PlaceError::Occupied => "Daar staat iemand.",
+        PlaceError::TooHigh => "Zo hoog kun je niet stapelen.",
+        PlaceError::Covered => "Er staat nog iets bovenop.",
+        PlaceError::Unknown => "Dat spul bestaat niet.",
+    }
+}
 
 /// One kind of item.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -101,7 +115,10 @@ mod tests {
         let chair = catalogue.get("stoel").expect("there is a chair");
         assert!(chair.sittable && !chair.stackable);
         assert!(catalogue.get("kleed").is_some_and(|r| r.walkable));
-        assert!(catalogue.iter().all(|d| d.name.is_ascii()), "the font lacks accents");
+        assert!(
+            catalogue.iter().all(|d| d.name.is_ascii()),
+            "the font lacks accents"
+        );
     }
 
     #[test]

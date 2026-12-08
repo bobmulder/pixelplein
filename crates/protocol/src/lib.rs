@@ -29,7 +29,7 @@ mod ids;
 mod messages;
 mod types;
 
-pub use catalogue::{Catalogue, ItemDef, SPUL_RON};
+pub use catalogue::{Catalogue, ItemDef, SPUL_RON, place_error_text};
 pub use codec::{DecodeError, MAX_FRAME_BYTES, decode, encode};
 pub use ids::{AvatarId, ItemId, RoomId, UserId};
 pub use messages::{ClientMsg, ServerMsg};

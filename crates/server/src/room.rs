@@ -383,16 +383,7 @@ impl RoomActor {
     }
 
     fn placement_error(&mut self, avatar: AvatarId, err: PlaceError) {
-        let text = match err {
-            PlaceError::NotFloor => "Dat past daar niet op de vloer.",
-            PlaceError::Door => "De deur moet vrij blijven.",
-            PlaceError::NotStackable => "Daar kan niets bovenop.",
-            PlaceError::Uneven => "De vloer is daar niet overal even hoog.",
-            PlaceError::Occupied => "Daar staat iemand.",
-            PlaceError::TooHigh => "Zo hoog kun je niet stapelen.",
-            PlaceError::Covered => "Er staat nog iets bovenop.",
-            PlaceError::Unknown => "Dat spul bestaat niet.",
-        };
+        let text = pixelplein_protocol::place_error_text(err);
         self.send_error(avatar, ErrorCode::BadPlacement, text.to_owned());
     }
 
@@ -569,11 +560,9 @@ impl RoomActor {
         if steps.is_empty() {
             return;
         }
-        let arrived = steps.iter().any(|s| {
-            self.room
-                .avatar(s.id)
-                .is_some_and(|a| !a.is_walking())
-        });
+        let arrived = steps
+            .iter()
+            .any(|s| self.room.avatar(s.id).is_some_and(|a| !a.is_walking()));
         let moves = steps
             .iter()
             .map(|step| {

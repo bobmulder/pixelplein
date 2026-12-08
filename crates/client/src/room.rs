@@ -5,8 +5,10 @@
 //! drawing, input and the avatars do not care where the plek comes from.
 
 use bevy::prelude::*;
-use pixelplein_protocol::{Appearance, GestureKind};
-use pixelplein_world::{Height, RoomLayout, TilePos};
+use std::collections::BTreeMap;
+
+use pixelplein_protocol::{Appearance, GestureKind, ItemState};
+use pixelplein_world::{Furniture, Height, Item, RoomLayout, TilePos};
 
 /// Seconds between two room ticks, the same in the offline room and on the
 /// server. An avatar takes this long to glide from one tile to the next.
@@ -16,22 +18,86 @@ pub const TICK_SECONDS: f32 = 0.5;
 /// Replacing it redraws the floor and removes every avatar.
 #[derive(Resource, Default, Debug)]
 pub struct CurrentRoom {
+    /// The plek's id on the server; 0 offline.
+    pub id: u64,
     pub name: String,
     pub layout: Option<RoomLayout>,
     /// The avatar the player controls, once known.
     pub own: Option<u32>,
+    /// Whether the player may place spul here.
+    pub may_build: bool,
 }
 
 impl CurrentRoom {
     /// The plek `name` with floor plan `layout`.
     pub fn new(name: impl Into<String>, layout: RoomLayout) -> Self {
         Self {
+            id: 0,
             name: name.into(),
             layout: Some(layout),
             own: None,
+            may_build: false,
         }
     }
 }
+
+/// The spul in the current plek. Kept apart from [`CurrentRoom`], so a
+/// change to the spul does not redraw the floor.
+#[derive(Resource, Default, Debug, Clone)]
+pub struct RoomSpul {
+    /// Where every item stands, for drawing and for the placement rules.
+    pub furniture: Furniture,
+    /// Catalogue key of every item, by id.
+    pub defs: BTreeMap<u64, String>,
+}
+
+impl RoomSpul {
+    /// Puts an item in, or moves it if it is there already. Items with an
+    /// unknown key are left out.
+    pub fn set(&mut self, item: &ItemState) {
+        let Some(def) = crate::spul::catalogue().get(&item.def) else {
+            warn!("onbekend spul {}", item.def);
+            return;
+        };
+        self.furniture.insert(
+            item.id.0,
+            Item {
+                shape: def.shape(),
+                pos: item.pos,
+                rot: item.rot,
+                z: item.z,
+            },
+        );
+        self.defs.insert(item.id.0, item.def.clone());
+    }
+
+    pub fn remove(&mut self, id: u64) {
+        self.furniture.remove(id);
+        self.defs.remove(&id);
+    }
+
+    /// The spul of a snapshot.
+    pub fn from_items(items: &[ItemState]) -> Self {
+        let mut spul = Self::default();
+        for item in items {
+            spul.set(item);
+        }
+        spul
+    }
+}
+
+/// What the player wants to do with the spul in a plek.
+#[derive(Message, Clone, Debug, PartialEq, Eq)]
+pub enum BuildRequest {
+    Place { def: String, pos: TilePos, rot: u8 },
+    Move { id: u64, pos: TilePos, rot: u8 },
+    Rotate { id: u64 },
+    Pickup { id: u64 },
+}
+
+/// The player wants to go to another plek.
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RoomChosen(pub u64);
 
 /// One line about the connection, shown at the top of the screen.
 #[derive(Resource, Default, Debug, Clone, PartialEq, Eq)]
@@ -122,6 +188,9 @@ pub fn register(app: &mut App) {
     app.init_resource::<CurrentRoom>()
         .init_resource::<StatusLine>()
         .init_resource::<MyLook>()
+        .init_resource::<RoomSpul>()
+        .add_message::<BuildRequest>()
+        .add_message::<RoomChosen>()
         .add_message::<AvatarRestyled>()
         .add_message::<AvatarGestured>()
         .add_message::<LookChosen>()
