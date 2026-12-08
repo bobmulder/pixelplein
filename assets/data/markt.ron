@@ -88,4 +88,12 @@
         (def: "teleportplaat", price: 30),
         (def: "deurmat", price: 16),
     ]),
+    (name: "Muur", offers: [
+        (def: "schilderij", price: 14),
+        (def: "raam", price: 18),
+        (def: "plank", price: 12),
+        (def: "klok", price: 10),
+        (def: "lichtslinger", price: 16),
+        (def: "prikbord", price: 8),
+    ]),
 ]

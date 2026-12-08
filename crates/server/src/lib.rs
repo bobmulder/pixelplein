@@ -14,10 +14,12 @@
 //! players with an account ([`db`]) come in; there are no guests.
 
 pub mod api;
+pub mod automod;
 pub mod buren;
 pub mod db;
 pub mod filter;
 pub mod ip;
+pub mod kaartje;
 pub mod kleurvlak;
 pub mod knopen;
 pub mod limits;

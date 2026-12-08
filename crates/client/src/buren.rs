@@ -1,17 +1,30 @@
-//! Buren and private messages (design M11): the button "Buren" under the
-//! account button opens a list of your Buren, online or not and in which
-//! plek, with the requests to you and a field to ask someone. From the
-//! list you follow a Buur to their plek or open your messages with them.
-//! Online only, and only with an account.
+//! Vrienden and chats (design M11, chosen look "lade + gespreksvensters"):
+//!
+//! - The button "Vrienden" opens a lade on the right, over the full height:
+//!   your Vrienden, online first with the plek they are in, and on a second
+//!   tab the requests to you. From a row you go to their plek, ruil when
+//!   they are here, or open a chat.
+//! - The button "Chats" opens the list of your conversations, newest
+//!   first, with how many messages you have not read.
+//! - Every conversation opens in a small window of its own at the bottom
+//!   right, in the colour of that Vriend. Minimised ones become tiles with
+//!   a counter. The server keeps the conversations, so they come back
+//!   after logging in; older messages load on request.
+//!
+//! Online only, and only with an account. The code still says Buur and
+//! Buren where the protocol does; players see Vriend and Vrienden.
 
 use std::collections::HashMap;
 
 use bevy::input::ButtonState;
 use bevy::input::keyboard::{Key, KeyboardInput};
 use bevy::prelude::*;
+use bevy::window::PrimaryWindow;
 use pixelplein_protocol::auth::{MAX_NAME_CHARS, valid_name};
 use pixelplein_protocol::buren::{MAX_PRIVATE_CHARS, clean_private};
-use pixelplein_protocol::{Buur, BuurRequest, ClientMsg, ErrorCode, PrivateMessage, ServerMsg};
+use pixelplein_protocol::{
+    Buur, BuurRequest, ClientMsg, ErrorCode, PrivateMessage, ReportReason, ServerMsg, UserId,
+};
 
 use crate::account::AccountForm;
 use crate::markt::MarktUi;
@@ -22,50 +35,112 @@ use crate::room::{self, CurrentRoom, KeyboardTaken, StatusLine};
 use crate::ui_hit::{ButtonClicked, ClickButton, PointerOnUi, Solid, UiHitPlugin};
 use pixelplein_tekst::{Tekst, tekst};
 
-/// Buren shown in the list at once.
-pub const MAX_ROWS: usize = 8;
+/// Vrienden shown in the lade at once.
+pub const MAX_ROWS: usize = 10;
 
 /// Requests shown at once.
-pub const MAX_REQUESTS: usize = 4;
+pub const MAX_REQUESTS: usize = 6;
 
-/// Messages shown of a conversation.
-pub const SHOWN_LINES: usize = 6;
+/// Conversations in the Chats list.
+pub const MAX_INBOX: usize = 8;
 
-/// Messages kept per conversation.
-const KEPT_LINES: usize = 50;
+/// Chat windows open at once, on a wide screen.
+pub const MAX_WINDOWS: usize = 2;
 
-/// Which field gets the keys in the list.
+/// Minimised conversations shown as tiles.
+pub const MAX_TILES: usize = 3;
+
+/// Messages shown in a chat window.
+pub const SHOWN_LINES: usize = 8;
+
+/// Messages kept per conversation in the client.
+const KEPT_LINES: usize = 200;
+
+/// Width of the lade.
+const LADE_WIDTH: f32 = 330.0;
+/// Width of a chat window.
+const CHAT_WIDTH: f32 = 290.0;
+const GAP: f32 = 10.0;
+/// Below this screen width only one chat window fits.
+const NARROW: f32 = 760.0;
+
+/// Which field gets the keys.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Focus {
     #[default]
     None,
+    /// The name field in the lade.
     Name,
+    /// The line in the chat window with this Vriend.
+    Line(u64),
 }
 
-/// The Buren panel and everything it shows.
+/// The tabs of the lade.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Tab {
+    #[default]
+    Vrienden,
+    Verzoeken,
+}
+
+/// One conversation as the client knows it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Gesprek {
+    pub name: String,
+    /// Oldest first.
+    pub messages: Vec<PrivateMessage>,
+    /// Older messages are kept on the server.
+    pub more: bool,
+    /// The newest page came from the server.
+    pub loaded: bool,
+    pub unread: u32,
+    /// What is being typed in its window.
+    pub line: String,
+    /// The menu with Melden and Geen vrienden meer is open.
+    pub menu: bool,
+}
+
+impl Gesprek {
+    fn newest_id(&self) -> u64 {
+        self.messages.iter().map(|m| m.id).max().unwrap_or(0)
+    }
+
+    fn sent_at(&self) -> i64 {
+        self.messages.last().map_or(0, |m| m.sent_at)
+    }
+}
+
+/// The lade, the Chats list, the chat windows and everything they show.
 #[derive(Resource, Debug, Clone, Default, PartialEq, Eq)]
 pub struct BurenUi {
+    /// The lade is open.
     pub open: bool,
+    pub tab: Tab,
+    /// The Chats list is open.
+    pub inbox: bool,
     /// Our own id, to tell our messages from theirs.
     pub me: Option<u64>,
     pub member: bool,
     /// Online first, then by name.
     pub list: Vec<Buur>,
     pub requests: Vec<BuurRequest>,
-    /// Messages per Buur, oldest first.
-    pub chats: HashMap<u64, Vec<PrivateMessage>>,
-    pub unread: HashMap<u64, usize>,
-    /// The Buur whose messages are open.
-    pub talking: Option<u64>,
+    pub chats: HashMap<u64, Gesprek>,
+    /// Open chat windows, the newest first (rightmost).
+    pub windows: Vec<u64>,
+    /// Minimised conversations, the newest first.
+    pub tiles: Vec<u64>,
+    /// How many windows fit on this screen.
+    pub room_for: usize,
     pub focus: Focus,
     /// The name to ask.
     pub name: String,
-    /// The message being typed.
-    pub line: String,
+    /// A note in the lade.
     pub message: String,
+    /// Messages for the server that came from taking in others.
+    pub outbox: Vec<ClientMsg>,
 }
 
-/// What a key press in the panel asks for.
+/// What a key press asks for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BurenKey {
     Submit,
@@ -82,28 +157,185 @@ fn sort(list: &mut [Buur]) {
 }
 
 impl BurenUi {
-    /// Whether typing goes into the panel.
-    pub fn typing(&self) -> bool {
-        self.open && self.member && (self.talking.is_some() || self.focus == Focus::Name)
+    fn windows_fit(&self) -> usize {
+        if self.room_for == 0 {
+            MAX_WINDOWS
+        } else {
+            self.room_for.min(MAX_WINDOWS)
+        }
     }
 
-    /// Unread messages and open requests, for the button.
+    /// Whether typing goes into one of our fields.
+    pub fn typing(&self) -> bool {
+        self.member
+            && match self.focus {
+                Focus::None => false,
+                Focus::Name => self.open && self.tab == Tab::Vrienden,
+                Focus::Line(user) => self.windows.contains(&user),
+            }
+    }
+
+    /// Open requests, for the Vrienden button.
     pub fn waiting(&self) -> usize {
-        self.unread.values().sum::<usize>() + self.requests.len()
+        self.requests.len()
+    }
+
+    /// Unread messages, for the Chats button.
+    pub fn unread(&self) -> u32 {
+        self.chats.values().map(|c| c.unread).sum()
     }
 
     pub fn buur(&self, user: u64) -> Option<&Buur> {
         self.list.iter().find(|b| b.user.0 == user)
     }
 
+    pub fn is_buur(&self, user: u64) -> bool {
+        self.buur(user).is_some()
+    }
+
+    /// Conversations, the newest first.
+    pub fn inbox_order(&self) -> Vec<u64> {
+        let mut order: Vec<(i64, u64, u64)> = self
+            .chats
+            .iter()
+            .filter(|(_, c)| !c.messages.is_empty())
+            .map(|(user, c)| (c.sent_at(), c.newest_id(), *user))
+            .collect();
+        order.sort_by(|a, b| b.cmp(a));
+        order.into_iter().map(|(_, _, user)| user).collect()
+    }
+
+    fn name_of(&self, user: u64) -> String {
+        self.buur(user)
+            .map(|b| b.name.clone())
+            .or_else(|| {
+                self.chats
+                    .get(&user)
+                    .map(|c| c.name.clone())
+                    .filter(|n| !n.is_empty())
+            })
+            .unwrap_or_else(|| Tekst::EenVriend.tekst().to_owned())
+    }
+
+    /// A window with `user` is open and not minimised.
+    pub fn reading(&self, user: u64) -> bool {
+        self.windows.contains(&user)
+    }
+
+    /// Marks the conversation with `user` read, telling the server.
+    fn read(&mut self, user: u64) {
+        if let Some(chat) = self.chats.get_mut(&user)
+            && chat.unread > 0
+        {
+            chat.unread = 0;
+            let upto = chat.newest_id();
+            if upto > 0 {
+                self.outbox.push(ClientMsg::ChatRead {
+                    with: UserId(user),
+                    upto,
+                });
+            }
+        }
+    }
+
+    /// Opens the chat window with `user`: in front, read, its newest
+    /// messages asked from the server the first time.
+    pub fn open_chat(&mut self, user: u64) {
+        let name = self.name_of(user);
+        let chat = self.chats.entry(user).or_default();
+        if chat.name.is_empty() || self.list.iter().any(|b| b.user.0 == user) {
+            chat.name = name;
+        }
+        if !chat.loaded {
+            chat.loaded = true;
+            self.outbox.push(ClientMsg::ChatHistory {
+                with: UserId(user),
+                before: None,
+            });
+        }
+        self.tiles.retain(|u| *u != user);
+        self.windows.retain(|u| *u != user);
+        self.windows.insert(0, user);
+        let fit = self.windows_fit();
+        while self.windows.len() > fit {
+            if let Some(last) = self.windows.pop() {
+                self.tiles.insert(0, last);
+            }
+        }
+        self.tiles.truncate(MAX_TILES);
+        self.focus = Focus::Line(user);
+        self.inbox = false;
+        self.read(user);
+    }
+
+    /// Kept for the visitekaartje: opens the chat with `user`.
+    pub fn talk(&mut self, user: u64) {
+        self.open_chat(user);
+    }
+
+    /// Minimises window `slot` to a tile.
+    pub fn minimise(&mut self, slot: usize) {
+        if slot < self.windows.len() {
+            let user = self.windows.remove(slot);
+            self.tiles.insert(0, user);
+            self.tiles.truncate(MAX_TILES);
+            if self.focus == Focus::Line(user) {
+                self.focus = Focus::None;
+            }
+        }
+    }
+
+    /// Closes window `slot`.
+    pub fn close_window(&mut self, slot: usize) {
+        if slot < self.windows.len() {
+            let user = self.windows.remove(slot);
+            if self.focus == Focus::Line(user) {
+                self.focus = Focus::None;
+            }
+        }
+    }
+
+    /// The screen has room for `n` windows now.
+    pub fn fit(&mut self, n: usize) {
+        self.room_for = n.max(1);
+        let fit = self.windows_fit();
+        while self.windows.len() > fit {
+            self.minimise(self.windows.len() - 1);
+        }
+    }
+
+    /// Adds `msg` to its conversation, unless it is there already.
+    /// `true` if it is new.
+    fn add(&mut self, other: u64, msg: &PrivateMessage) -> bool {
+        let name = self.name_of(other);
+        let chat = self.chats.entry(other).or_default();
+        if chat.name.is_empty() {
+            chat.name = name;
+        }
+        if msg.id != 0 && chat.messages.iter().any(|m| m.id == msg.id) {
+            return false;
+        }
+        // Already counted in the summary from the server.
+        if msg.id != 0 && msg.id <= chat.newest_id() {
+            return false;
+        }
+        chat.messages.push(msg.clone());
+        if chat.messages.len() > KEPT_LINES {
+            chat.messages.remove(0);
+            chat.more = true;
+        }
+        true
+    }
+
     /// Takes in a message from the server. A private message from someone
-    /// whose conversation is not open counts as unread; the status line
-    /// says who wrote.
+    /// whose window is not open counts as unread; the status line says who
+    /// wrote.
     pub fn receive(&mut self, msg: &ServerMsg) -> Option<String> {
         match msg {
             ServerMsg::Welcome { user, .. } => {
                 *self = Self {
                     open: self.open,
+                    room_for: self.room_for,
                     me: Some(user.id.0),
                     member: true,
                     ..Self::default()
@@ -114,25 +346,50 @@ impl BurenUi {
                 sort(&mut self.list);
                 self.requests.clone_from(requests);
             }
+            ServerMsg::Chats { chats } => {
+                for summary in chats {
+                    let chat = self.chats.entry(summary.with.0).or_default();
+                    chat.name.clone_from(&summary.name);
+                    if !chat.messages.iter().any(|m| m.id == summary.last.id) {
+                        chat.messages.push(summary.last.clone());
+                        chat.more = true;
+                    }
+                    chat.unread = summary.unread;
+                }
+            }
+            ServerMsg::ChatHistory {
+                with,
+                messages,
+                more,
+            } => {
+                let chat = self.chats.entry(with.0).or_default();
+                let mut merged: Vec<PrivateMessage> = messages.clone();
+                for kept in chat.messages.drain(..) {
+                    if kept.id == 0 || !merged.iter().any(|m| m.id == kept.id) {
+                        merged.push(kept);
+                    }
+                }
+                merged.sort_by_key(|m| (m.id == 0, m.id));
+                chat.messages = merged;
+                chat.more = *more;
+                chat.loaded = true;
+            }
             ServerMsg::BuurChanged { buur } => {
                 self.requests.retain(|r| r.user != buur.user);
                 match self.list.iter_mut().find(|b| b.user == buur.user) {
                     Some(known) => *known = buur.clone(),
                     None => {
                         self.list.push(buur.clone());
-                        if self.open {
-                            self.message = tekst!(NuVriend, name = buur.name);
-                        }
+                        self.message = tekst!(NuVriend, name = buur.name);
                     }
+                }
+                if let Some(chat) = self.chats.get_mut(&buur.user.0) {
+                    chat.name.clone_from(&buur.name);
                 }
                 sort(&mut self.list);
             }
             ServerMsg::BuurRemoved { user } => {
                 self.list.retain(|b| b.user != *user);
-                self.unread.remove(&user.0);
-                if self.talking == Some(user.0) {
-                    self.talking = None;
-                }
             }
             ServerMsg::BuurRequested { request } => {
                 if !self.requests.iter().any(|r| r.user == request.user) {
@@ -146,32 +403,35 @@ impl BurenUi {
             ServerMsg::PrivateMsg { msg } => {
                 let mine = self.me == Some(msg.from.0);
                 let other = if mine { msg.to.0 } else { msg.from.0 };
-                let chat = self.chats.entry(other).or_default();
-                chat.push(msg.clone());
-                if chat.len() > KEPT_LINES {
-                    chat.remove(0);
+                if !self.add(other, msg) || mine {
+                    return None;
                 }
-                let reading = self.open && self.talking == Some(other);
-                if !mine && !reading {
-                    *self.unread.entry(other).or_default() += 1;
-                    let name = self
-                        .buur(other)
-                        .map_or(Tekst::EenVriend.tekst(), |b| b.name.as_str());
-                    return Some(tekst!(NieuwBericht, name));
+                if self.reading(other) {
+                    if msg.id > 0 {
+                        self.outbox.push(ClientMsg::ChatRead {
+                            with: UserId(other),
+                            upto: msg.id,
+                        });
+                    }
+                } else {
+                    if let Some(chat) = self.chats.get_mut(&other) {
+                        chat.unread += 1;
+                    }
+                    return Some(tekst!(NieuwBericht, name = self.name_of(other)));
                 }
             }
             ServerMsg::Error { code, message }
-                if self.open
-                    && matches!(
-                        code,
-                        ErrorCode::NotBuren
-                            | ErrorCode::TooManyBuren
-                            | ErrorCode::BuurAway
-                            | ErrorCode::UnknownPlayer
-                            | ErrorCode::BadChat
-                    ) =>
+                if matches!(
+                    code,
+                    ErrorCode::NotBuren
+                        | ErrorCode::TooManyBuren
+                        | ErrorCode::BuurAway
+                        | ErrorCode::UnknownPlayer
+                        | ErrorCode::BadChat
+                ) && (self.open || !self.windows.is_empty()) =>
             {
                 self.message.clone_from(message);
+                return Some(message.clone());
             }
             _ => {}
         }
@@ -180,10 +440,12 @@ impl BurenUi {
 
     /// Applies one key press to the field that has the keys.
     pub fn key(&mut self, key: &Key, text: Option<&str>) -> BurenKey {
-        let (field, max) = if self.talking.is_some() {
-            (&mut self.line, MAX_PRIVATE_CHARS)
-        } else {
-            (&mut self.name, MAX_NAME_CHARS)
+        let (field, max) = match self.focus {
+            Focus::Line(user) => (
+                &mut self.chats.entry(user).or_default().line,
+                MAX_PRIVATE_CHARS,
+            ),
+            _ => (&mut self.name, MAX_NAME_CHARS),
         };
         match key {
             Key::Enter => return BurenKey::Submit,
@@ -220,24 +482,41 @@ impl BurenUi {
         Some(ClientMsg::AskBuur { name })
     }
 
-    /// The typed message to the Buur whose conversation is open.
-    pub fn send_line(&mut self) -> Option<ClientMsg> {
-        let to = self.buur(self.talking?)?.user;
-        let text = clean_private(&self.line)?;
-        self.line.clear();
-        Some(ClientMsg::SendPrivate { to, text })
+    /// The typed message in the window with `user`. Only to a Vriend.
+    pub fn send_line(&mut self, user: u64) -> Option<ClientMsg> {
+        if !self.is_buur(user) {
+            return None;
+        }
+        let chat = self.chats.get_mut(&user)?;
+        let text = clean_private(&chat.line)?;
+        chat.line.clear();
+        Some(ClientMsg::SendPrivate {
+            to: UserId(user),
+            text,
+        })
     }
 
-    /// Opens the conversation with `user`.
-    pub fn talk(&mut self, user: u64) {
-        self.talking = Some(user);
-        self.unread.remove(&user);
-        self.focus = Focus::None;
-        self.message.clear();
+    /// The question for older messages with `user`.
+    pub fn older(&self, user: u64) -> Option<ClientMsg> {
+        let chat = self.chats.get(&user).filter(|c| c.more)?;
+        let before = chat.messages.iter().map(|m| m.id).filter(|id| *id > 0).min();
+        Some(ClientMsg::ChatHistory {
+            with: UserId(user),
+            before,
+        })
     }
 }
 
-/// The text of a row in the list.
+/// The plek or state under a name in the lade.
+pub fn place_text(buur: &Buur) -> String {
+    match (&buur.place, buur.online) {
+        (Some(place), _) => place.name.clone(),
+        (None, true) => tekst!(RijOnline, name = "").trim_start_matches(" | ").to_owned(),
+        (None, false) => tekst!(RijOffline, name = "").trim_start_matches(" | ").to_owned(),
+    }
+}
+
+/// The text of a row in the list, name and where.
 pub fn row_text(buur: &Buur) -> String {
     match (&buur.place, buur.online) {
         (Some(place), _) => format!("{} | {}", buur.name, place.name),
@@ -246,60 +525,169 @@ pub fn row_text(buur: &Buur) -> String {
     }
 }
 
-/// What a button of the Buren panel does.
+/// When a message was sent, as a player reads it: the time today, else
+/// "Gisteren" or the day, then the time. `offset` is the local time
+/// zone in seconds east of UTC.
+pub fn when(sent_at: i64, now: i64, offset: i64) -> String {
+    const DAY: i64 = 24 * 60 * 60;
+    let local = sent_at + offset;
+    let day = local.div_euclid(DAY);
+    let today = (now + offset).div_euclid(DAY);
+    let secs = local.rem_euclid(DAY);
+    let clock = format!("{:02}:{:02}", secs / 3600, secs % 3600 / 60);
+    match today - day {
+        0 => clock,
+        1 => format!("{} {clock}", Tekst::Gisteren.tekst().to_lowercase()),
+        _ => {
+            // Day and month from the days since 1970 (civil from days).
+            let z = day + 719_468;
+            let era = z.div_euclid(146_097);
+            let doe = z - era * 146_097;
+            let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+            let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+            let mp = (5 * doy + 2) / 153;
+            let d = doy - (153 * mp + 2) / 5 + 1;
+            let m = if mp < 10 { mp + 3 } else { mp - 9 };
+            format!("{d}-{m} {clock}")
+        }
+    }
+}
+
+/// Seconds since 1970 and the local offset in seconds.
+fn clock_now() -> (i64, i64) {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let date = js_sys::Date::new_0();
+        let now = (js_sys::Date::now() / 1000.0) as i64;
+        let offset = -(date.get_timezone_offset() as i64) * 60;
+        (now, offset)
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(0));
+        (now, 0)
+    }
+}
+
+/// The colour of a Vriend: one of the clothes colours, the same each time.
+pub fn friend_colour(user: u64) -> Color {
+    let n = palette::BODY_COLOURS.len() as u64;
+    palette::BODY_COLOURS[usize::try_from(user % n).unwrap_or(0)]
+}
+
+/// What a button does.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BurenButton {
+    /// The Vrienden button: opens and closes the lade.
     Toggle,
+    /// The Chats button: opens and closes the list of conversations.
+    ToggleInbox,
     Close,
-    /// Go to the plek of Buur `n` in the list.
+    TabVrienden,
+    TabVerzoeken,
+    /// Go to the plek of Vriend `n` in the list.
     Follow(usize),
-    /// Ask Buur `n`, in the same plek, to ruil.
+    /// Ask Vriend `n`, in the same plek, to ruil.
     Ruil(usize),
-    /// Open the messages with Buur `n` in the list.
+    /// Open the chat with Vriend `n` in the list.
     Talk(usize),
     Accept(usize),
     Decline(usize),
     FocusName,
     Ask,
-    FocusLine,
-    Send,
-    Back,
-    Remove,
+    /// Open conversation `n` of the Chats list.
+    Inbox(usize),
+    /// In chat window `slot`.
+    FocusLine(usize),
+    Send(usize),
+    Older(usize),
+    Menu(usize),
+    Minimise(usize),
+    CloseWindow(usize),
+    Report(usize, usize),
+    Remove(usize),
+    /// Open the conversation of tile `n`.
+    Tile(usize),
 }
 
 /// Parts that show or hide.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
 enum Part {
-    Panel,
-    List,
+    Lade,
+    TabVrienden,
+    TabVerzoeken,
     Row(usize),
     Request(usize),
-    Talk,
+    Inbox,
+    InboxRow(usize),
+    Window(usize),
+    Strip(usize),
+    Menu(usize),
+    Bubble(usize, usize),
+    Unread(usize),
+    Tiles,
+    Tile(usize),
+    TileUnread(usize),
+    Badge,
+    InboxBadge,
+    Dot(usize),
+    Face(usize),
+    InboxFace(usize),
+    InboxUnread(usize),
 }
 
 /// Texts that change.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
 enum Label {
-    Toggle,
-    Title,
+    Badge,
+    InboxBadge,
+    TabVrienden,
+    TabVerzoeken,
     Empty,
-    Row(usize),
-    TalkButton(usize),
-    RequestsTitle,
+    RowName(usize),
+    RowPlace(usize),
+    RowInitial(usize),
     Request(usize),
     Name,
-    Line(usize),
-    Typed,
     Message,
+    InboxEmpty,
+    InboxName(usize),
+    InboxLast(usize),
+    InboxWhen(usize),
+    InboxInitial(usize),
+    InboxUnread(usize),
+    WinName(usize),
+    WinPlace(usize),
+    WinNote(usize),
+    Bubble(usize, usize),
+    When(usize, usize),
+    Typed(usize),
+    Tile(usize),
+    TileUnread(usize),
 }
 
-const BUTTON: Color = Color::srgb(0.27, 0.33, 0.45);
-const BUTTON_HOVER: Color = Color::srgb(0.36, 0.43, 0.57);
-const BUTTON_ACTIVE: Color = Color::srgb(0.96, 0.55, 0.22);
-const FIELD: Color = Color::srgb(0.20, 0.25, 0.35);
-const ONLINE: Color = Color::srgb(0.60, 0.92, 0.66);
+// The light "Speelblok" look of the visitekaartje: cream faces, a 2 px ink
+// rim, a coloured strip on top.
+const CREAM: Color = Color::srgb(0.984, 0.953, 0.894);
+const FACE: Color = Color::srgb(0.965, 0.949, 0.918);
+const FACE_HOVER: Color = Color::srgb(1.0, 0.86, 0.70);
+const FACE_SHADE: Color = Color::srgb(0.702, 0.655, 0.639);
+const WHITE: Color = Color::srgb(1.0, 1.0, 1.0);
+const HINT: Color = Color::srgb(0.353, 0.329, 0.439);
+const PINK: Color = Color::srgb(1.0, 0.416, 0.541);
+const PINK_BODY: Color = Color::srgb(1.0, 0.941, 0.953);
+const CYAN: Color = Color::srgb(0.541, 0.863, 0.941);
+const CYAN_BODY: Color = Color::srgb(0.933, 0.980, 0.992);
+const GREEN: Color = Color::srgb(0.290, 0.753, 0.478);
+const MINE: Color = Color::srgb(0.867, 0.953, 0.894);
+const REQUEST: Color = Color::srgb(1.0, 0.965, 0.839);
+const RED: Color = Color::srgb(0.847, 0.353, 0.251);
+const SHADOW: Color = Color::srgba(0.169, 0.137, 0.251, 0.45);
+const ONLINE_TEXT: Color = Color::srgb(0.180, 0.420, 0.278);
 
-/// The Buren panel. Online only.
+/// The Vrienden lade, the Chats list and the chat windows. Online only.
 pub struct BurenPlugin;
 
 impl Plugin for BurenPlugin {
@@ -311,21 +699,23 @@ impl Plugin for BurenPlugin {
         app.add_message::<Incoming>()
             .add_message::<Outgoing>()
             .init_resource::<BurenUi>()
-            .add_systems(Startup, spawn_panel)
+            .add_systems(Startup, spawn_panels)
             .add_systems(
                 Update,
                 (
                     receive,
+                    fit_windows,
                     press_buttons,
-                    type_in_panel,
+                    type_in_fields,
                     close_for_other_panels,
+                    send_outbox,
                 )
                     .chain()
                     .in_set(room::RoomSystems::Sources),
             )
             .add_systems(
                 Update,
-                (show_panel, colour_buttons).in_set(room::RoomSystems::Views),
+                (show_panels, colour_buttons).in_set(room::RoomSystems::Views),
             );
     }
 }
@@ -338,59 +728,109 @@ fn text(label: &str, size: f32, color: Color) -> impl Bundle {
     )
 }
 
-fn button(label: &str, action: BurenButton, width: f32) -> impl Bundle {
+/// A block button: ink rim, a light top edge and a shaded bottom edge.
+fn face(action: BurenButton, width: Val, height: f32, colour: Color) -> impl Bundle {
     (
         ClickButton,
         action,
         Node {
-            width: Val::Px(width),
-            height: Val::Px(26.0),
+            width,
+            height: Val::Px(height),
+            padding: UiRect::new(Val::Px(8.0), Val::Px(8.0), Val::Px(1.0), Val::Px(4.0)),
             justify_content: JustifyContent::Center,
             align_items: AlignItems::Center,
-            border_radius: BorderRadius::all(Val::Px(8.0)),
+            border: UiRect::all(Val::Px(2.0)),
+            flex_shrink: 0.0,
             ..default()
         },
-        BackgroundColor(BUTTON),
-        children![text(label, 13.0, palette::PANEL_TEXT)],
+        BorderColor::all(palette::INK),
+        BackgroundColor(colour),
+        children![(
+            Node {
+                position_type: PositionType::Absolute,
+                left: Val::Px(0.0),
+                right: Val::Px(0.0),
+                bottom: Val::Px(0.0),
+                height: Val::Px(4.0),
+                ..default()
+            },
+            BackgroundColor(FACE_SHADE.with_alpha(0.7)),
+        )],
     )
 }
 
-fn labelled_button(action: BurenButton, label: Label, width: f32) -> impl Bundle {
+fn button(label: &str, action: BurenButton, width: Val) -> impl Bundle {
     (
-        ClickButton,
-        action,
-        Node {
-            width: Val::Px(width),
-            height: Val::Px(26.0),
-            justify_content: JustifyContent::Center,
-            align_items: AlignItems::Center,
-            border_radius: BorderRadius::all(Val::Px(8.0)),
-            ..default()
-        },
-        BackgroundColor(BUTTON),
-        children![(label, text("", 13.0, palette::PANEL_TEXT))],
+        face(action, width, 30.0, FACE),
+        children![text(label, 13.0, palette::INK)],
     )
 }
 
-fn field(action: BurenButton, label: Label, width: f32) -> impl Bundle {
+fn labelled(action: BurenButton, label: Label, width: Val, height: f32) -> impl Bundle {
+    (
+        face(action, width, height, FACE),
+        children![(label, text("", 13.0, palette::INK), TextLayout::no_wrap())],
+    )
+}
+
+fn field(action: BurenButton, label: Label) -> impl Bundle {
     (
         ClickButton,
         action,
         Node {
-            width: Val::Px(width),
-            height: Val::Px(28.0),
+            flex_grow: 1.0,
+            height: Val::Px(32.0),
             padding: UiRect::horizontal(Val::Px(8.0)),
             align_items: AlignItems::Center,
             overflow: Overflow::clip(),
-            border_radius: BorderRadius::all(Val::Px(6.0)),
+            border: UiRect::all(Val::Px(2.0)),
             ..default()
         },
-        BackgroundColor(FIELD),
-        children![(
-            label,
-            text("", 13.0, palette::PANEL_TEXT),
-            TextLayout::no_wrap()
-        )],
+        BorderColor::all(palette::INK),
+        BackgroundColor(WHITE),
+        children![(label, text("", 13.0, palette::INK), TextLayout::no_wrap())],
+    )
+}
+
+/// A small counter, top right of its button.
+fn badge(part: Part, label: Label) -> impl Bundle {
+    (
+        part,
+        Node {
+            display: Display::None,
+            position_type: PositionType::Absolute,
+            top: Val::Px(-9.0),
+            right: Val::Px(-9.0),
+            min_width: Val::Px(20.0),
+            height: Val::Px(20.0),
+            padding: UiRect::horizontal(Val::Px(4.0)),
+            justify_content: JustifyContent::Center,
+            align_items: AlignItems::Center,
+            border: UiRect::all(Val::Px(2.0)),
+            ..default()
+        },
+        BorderColor::all(palette::INK),
+        BackgroundColor(PINK),
+        children![(label, text("", 11.0, palette::INK))],
+    )
+}
+
+/// A square head in the colour of the Vriend, with their first letter.
+fn head(part: Part, label: Label, size: f32) -> impl Bundle {
+    (
+        part,
+        Node {
+            width: Val::Px(size),
+            height: Val::Px(size),
+            justify_content: JustifyContent::Center,
+            align_items: AlignItems::Center,
+            border: UiRect::all(Val::Px(2.0)),
+            flex_shrink: 0.0,
+            ..default()
+        },
+        BorderColor::all(palette::INK),
+        BackgroundColor(FACE),
+        children![(label, text("", size * 0.5, palette::INK))],
     )
 }
 
@@ -402,143 +842,567 @@ fn row() -> Node {
     }
 }
 
-fn spawn_panel(mut commands: Commands) {
-    // The button, under the account button.
-    commands
-        .spawn(Node {
+/// A window: ink rim, a coloured strip with the title and buttons.
+fn window_node(part: Part, width: f32) -> impl Bundle {
+    (
+        part,
+        Solid,
+        Node {
+            display: Display::None,
             position_type: PositionType::Absolute,
-            top: Val::Px(46.0),
-            right: Val::Px(172.0),
+            width: Val::Px(width),
+            max_width: Val::Percent(100.0),
+            flex_direction: FlexDirection::Column,
+            border: UiRect::all(Val::Px(2.0)),
             ..default()
-        })
-        .with_children(|corner| {
-            corner.spawn(labelled_button(BurenButton::Toggle, Label::Toggle, 110.0));
-        });
+        },
+        BorderColor::all(palette::INK),
+        BackgroundColor(CREAM),
+        BoxShadow::new(SHADOW, Val::Px(0.0), Val::Px(5.0), Val::Px(0.0), Val::Px(0.0)),
+    )
+}
 
+fn strip(colour: Color) -> impl Bundle {
+    (
+        Node {
+            justify_content: JustifyContent::SpaceBetween,
+            align_items: AlignItems::Center,
+            column_gap: Val::Px(6.0),
+            padding: UiRect::new(Val::Px(10.0), Val::Px(5.0), Val::Px(5.0), Val::Px(6.0)),
+            border: UiRect::bottom(Val::Px(2.0)),
+            ..default()
+        },
+        BorderColor::all(palette::INK),
+        BackgroundColor(colour),
+    )
+}
+
+fn small(label: &str, action: BurenButton, colour: Color) -> impl Bundle {
+    (
+        face(action, Val::Px(28.0), 28.0, colour),
+        children![text(label, 13.0, palette::INK)],
+    )
+}
+
+fn spawn_panels(mut commands: Commands) {
+    // The two buttons, under the account button.
     commands
         .spawn((
-            Part::Panel,
+            Solid,
+            Node {
+                position_type: PositionType::Absolute,
+                top: Val::Px(46.0),
+                right: Val::Px(172.0),
+                column_gap: Val::Px(10.0),
+                ..default()
+            },
+        ))
+        .with_children(|corner| {
+            corner
+                .spawn(button(
+                    Tekst::Vrienden.tekst(),
+                    BurenButton::Toggle,
+                    Val::Px(92.0),
+                ))
+                .with_children(|b| {
+                    b.spawn(badge(Part::Badge, Label::Badge));
+                });
+            corner
+                .spawn(button(
+                    Tekst::Chats.tekst(),
+                    BurenButton::ToggleInbox,
+                    Val::Px(72.0),
+                ))
+                .with_children(|b| {
+                    b.spawn(badge(Part::InboxBadge, Label::InboxBadge));
+                });
+        });
+
+    spawn_lade(&mut commands);
+    spawn_inbox(&mut commands);
+    for slot in 0..MAX_WINDOWS {
+        spawn_window(&mut commands, slot);
+    }
+    // The tiles of minimised conversations.
+    commands
+        .spawn((
+            Part::Tiles,
+            Solid,
+            Node {
+                position_type: PositionType::Absolute,
+                bottom: Val::Px(12.0),
+                right: Val::Px(12.0),
+                flex_direction: FlexDirection::ColumnReverse,
+                row_gap: Val::Px(8.0),
+                ..default()
+            },
+        ))
+        .with_children(|tiles| {
+            for t in 0..MAX_TILES {
+                tiles
+                    .spawn((Part::Tile(t), labelled(BurenButton::Tile(t), Label::Tile(t), Val::Px(130.0), 38.0)))
+                    .with_children(|tile| {
+                        tile.spawn(badge(Part::TileUnread(t), Label::TileUnread(t)));
+                    });
+            }
+        });
+}
+
+fn spawn_lade(commands: &mut Commands) {
+    commands
+        .spawn((
+            Part::Lade,
             Solid,
             Node {
                 display: Display::None,
                 position_type: PositionType::Absolute,
-                top: Val::Px(84.0),
-                right: Val::Px(12.0),
-                width: Val::Px(330.0),
+                top: Val::Px(0.0),
+                bottom: Val::Px(0.0),
+                right: Val::Px(0.0),
+                width: Val::Px(LADE_WIDTH),
+                max_width: Val::Percent(100.0),
                 flex_direction: FlexDirection::Column,
-                row_gap: Val::Px(6.0),
-                padding: UiRect::all(Val::Px(12.0)),
-                border_radius: BorderRadius::all(Val::Px(14.0)),
+                border: UiRect::left(Val::Px(2.0)),
                 ..default()
             },
-            BackgroundColor(palette::PANEL),
+            BorderColor::all(palette::INK),
+            BackgroundColor(PINK_BODY),
+            BoxShadow::new(SHADOW, Val::Px(-6.0), Val::Px(0.0), Val::Px(0.0), Val::Px(0.0)),
         ))
-        .with_children(|panel| {
-            panel.spawn((
-                Label::Title,
-                text(Tekst::Vrienden.tekst(), 16.0, palette::PANEL_TEXT),
-            ));
-            panel
-                .spawn((
-                    Part::List,
+        .with_children(|lade| {
+            lade.spawn(strip(PINK)).with_children(|s| {
+                s.spawn(text(Tekst::Vrienden.tekst(), 18.0, palette::INK));
+                s.spawn(small("x", BurenButton::Close, RED));
+            });
+            lade.spawn(Node {
+                flex_direction: FlexDirection::Column,
+                row_gap: Val::Px(7.0),
+                padding: UiRect::all(Val::Px(10.0)),
+                overflow: Overflow::clip(),
+                flex_grow: 1.0,
+                ..default()
+            })
+            .with_children(|body| {
+                body.spawn(row()).with_children(|tabs| {
+                    tabs.spawn(labelled(
+                        BurenButton::TabVrienden,
+                        Label::TabVrienden,
+                        Val::Auto,
+                        30.0,
+                    ));
+                    tabs.spawn(labelled(
+                        BurenButton::TabVerzoeken,
+                        Label::TabVerzoeken,
+                        Val::Auto,
+                        30.0,
+                    ));
+                });
+                // Tab Vrienden.
+                body.spawn((
+                    Part::TabVrienden,
                     Node {
                         flex_direction: FlexDirection::Column,
                         row_gap: Val::Px(6.0),
                         ..default()
                     },
                 ))
-                .with_children(|list| {
-                    list.spawn((Label::Empty, text("", 13.0, palette::PANEL_HINT)));
+                .with_children(|tab| {
+                    tab.spawn(row()).with_children(|r| {
+                        r.spawn(field(BurenButton::FocusName, Label::Name));
+                        r.spawn(button(Tekst::Vraag.tekst(), BurenButton::Ask, Val::Px(64.0)));
+                    });
+                    tab.spawn((
+                        Label::Empty,
+                        text("", 13.0, HINT),
+                        Node {
+                            max_width: Val::Px(LADE_WIDTH - 24.0),
+                            ..default()
+                        },
+                    ));
                     for i in 0..MAX_ROWS {
-                        list.spawn((Part::Row(i), row())).with_children(|row| {
-                            row.spawn((
-                                Node {
-                                    width: Val::Px(168.0),
-                                    overflow: Overflow::clip(),
-                                    ..default()
-                                },
-                                children![(
-                                    Label::Row(i),
-                                    text("", 13.0, palette::PANEL_TEXT),
-                                    TextLayout::no_wrap()
-                                )],
+                        tab.spawn((
+                            Part::Row(i),
+                            Node {
+                                column_gap: Val::Px(8.0),
+                                align_items: AlignItems::Center,
+                                padding: UiRect::new(
+                                    Val::Px(6.0),
+                                    Val::Px(6.0),
+                                    Val::Px(5.0),
+                                    Val::Px(7.0),
+                                ),
+                                border: UiRect::all(Val::Px(2.0)),
+                                ..default()
+                            },
+                            BorderColor::all(palette::INK),
+                            BackgroundColor(WHITE),
+                        ))
+                        .with_children(|r| {
+                            r.spawn(head(Part::Face(i), Label::RowInitial(i), 32.0))
+                                .with_children(|h| {
+                                    h.spawn((
+                                        Part::Dot(i),
+                                        Node {
+                                            position_type: PositionType::Absolute,
+                                            right: Val::Px(-5.0),
+                                            bottom: Val::Px(-5.0),
+                                            width: Val::Px(10.0),
+                                            height: Val::Px(10.0),
+                                            border: UiRect::all(Val::Px(2.0)),
+                                            ..default()
+                                        },
+                                        BorderColor::all(palette::INK),
+                                        BackgroundColor(GREEN),
+                                    ));
+                                });
+                            r.spawn(Node {
+                                flex_direction: FlexDirection::Column,
+                                flex_grow: 1.0,
+                                overflow: Overflow::clip(),
+                                ..default()
+                            })
+                            .with_children(|names| {
+                                names.spawn((
+                                    Label::RowName(i),
+                                    text("", 14.0, palette::INK),
+                                    TextLayout::no_wrap(),
+                                ));
+                                names.spawn((
+                                    Label::RowPlace(i),
+                                    text("", 12.0, HINT),
+                                    TextLayout::no_wrap(),
+                                ));
+                            });
+                            r.spawn(button(Tekst::GaNaar.tekst(), BurenButton::Follow(i), Val::Auto));
+                            r.spawn(button(Tekst::Ruil.tekst(), BurenButton::Ruil(i), Val::Auto));
+                            r.spawn((
+                                face(BurenButton::Talk(i), Val::Auto, 30.0, CYAN),
+                                children![text(Tekst::Chat.tekst(), 13.0, palette::INK)],
                             ));
-                            // Bericht first, so it stays in place when Volg
-                            // hides.
-                            row.spawn(labelled_button(
-                                BurenButton::Talk(i),
-                                Label::TalkButton(i),
-                                78.0,
-                            ));
-                            row.spawn(button(Tekst::Volg.tekst(), BurenButton::Follow(i), 52.0));
-                            row.spawn(button(Tekst::Ruil.tekst(), BurenButton::Ruil(i), 52.0));
                         });
                     }
-                    list.spawn((Label::RequestsTitle, text("", 13.0, palette::PANEL_HINT)));
+                });
+                // Tab Verzoeken.
+                body.spawn((
+                    Part::TabVerzoeken,
+                    Node {
+                        display: Display::None,
+                        flex_direction: FlexDirection::Column,
+                        row_gap: Val::Px(6.0),
+                        ..default()
+                    },
+                ))
+                .with_children(|tab| {
                     for i in 0..MAX_REQUESTS {
-                        list.spawn((Part::Request(i), row())).with_children(|row| {
-                            row.spawn((
+                        tab.spawn((
+                            Part::Request(i),
+                            Node {
+                                column_gap: Val::Px(6.0),
+                                align_items: AlignItems::Center,
+                                padding: UiRect::new(
+                                    Val::Px(8.0),
+                                    Val::Px(6.0),
+                                    Val::Px(5.0),
+                                    Val::Px(7.0),
+                                ),
+                                border: UiRect::all(Val::Px(2.0)),
+                                ..default()
+                            },
+                            BorderColor::all(palette::INK),
+                            BackgroundColor(REQUEST),
+                        ))
+                        .with_children(|r| {
+                            r.spawn((
                                 Node {
-                                    width: Val::Px(186.0),
+                                    flex_grow: 1.0,
                                     overflow: Overflow::clip(),
                                     ..default()
                                 },
                                 children![(
                                     Label::Request(i),
-                                    text("", 13.0, palette::PANEL_TEXT),
+                                    text("", 13.0, palette::INK),
                                     TextLayout::no_wrap()
                                 )],
                             ));
-                            row.spawn(button(Tekst::Ja.tekst(), BurenButton::Accept(i), 52.0));
-                            row.spawn(button(Tekst::Nee.tekst(), BurenButton::Decline(i), 52.0));
+                            r.spawn((
+                                face(BurenButton::Accept(i), Val::Auto, 30.0, GREEN),
+                                children![text(Tekst::Ja.tekst(), 13.0, palette::INK)],
+                            ));
+                            r.spawn(button(Tekst::Nee.tekst(), BurenButton::Decline(i), Val::Auto));
                         });
                     }
-                    list.spawn(row()).with_children(|row| {
-                        row.spawn(field(BurenButton::FocusName, Label::Name, 210.0));
-                        row.spawn(button(Tekst::Vraag.tekst(), BurenButton::Ask, 86.0));
-                    });
                 });
-            panel
-                .spawn((
-                    Part::Talk,
+                body.spawn((
+                    Label::Message,
+                    text("", 13.0, HINT),
                     Node {
-                        display: Display::None,
-                        flex_direction: FlexDirection::Column,
-                        row_gap: Val::Px(4.0),
+                        max_width: Val::Px(LADE_WIDTH - 24.0),
                         ..default()
                     },
+                ));
+            });
+        });
+}
+
+fn spawn_inbox(commands: &mut Commands) {
+    commands
+        .spawn((
+            window_node(Part::Inbox, 290.0),
+            Node {
+                display: Display::None,
+                position_type: PositionType::Absolute,
+                top: Val::Px(84.0),
+                right: Val::Px(12.0),
+                width: Val::Px(290.0),
+                max_width: Val::Percent(100.0),
+                flex_direction: FlexDirection::Column,
+                border: UiRect::all(Val::Px(2.0)),
+                ..default()
+            },
+        ))
+        .with_children(|inbox| {
+            inbox.spawn(strip(CYAN)).with_children(|s| {
+                s.spawn(text(Tekst::Chats.tekst(), 18.0, palette::INK));
+                s.spawn(small("x", BurenButton::ToggleInbox, RED));
+            });
+            inbox
+                .spawn((
+                    Node {
+                        flex_direction: FlexDirection::Column,
+                        row_gap: Val::Px(4.0),
+                        padding: UiRect::all(Val::Px(8.0)),
+                        ..default()
+                    },
+                    BackgroundColor(CYAN_BODY),
                 ))
-                .with_children(|talk| {
-                    for i in 0..SHOWN_LINES {
-                        talk.spawn((
-                            Label::Line(i),
-                            text("", 13.0, palette::PANEL_TEXT),
+                .with_children(|list| {
+                    list.spawn((
+                        Label::InboxEmpty,
+                        text("", 13.0, HINT),
+                        Node {
+                            max_width: Val::Px(260.0),
+                            ..default()
+                        },
+                    ));
+                    for i in 0..MAX_INBOX {
+                        list.spawn((
+                            Part::InboxRow(i),
+                            ClickButton,
+                            BurenButton::Inbox(i),
                             Node {
-                                max_width: Val::Px(306.0),
+                                column_gap: Val::Px(8.0),
+                                align_items: AlignItems::Center,
+                                padding: UiRect::new(
+                                    Val::Px(6.0),
+                                    Val::Px(6.0),
+                                    Val::Px(4.0),
+                                    Val::Px(6.0),
+                                ),
+                                border: UiRect::all(Val::Px(2.0)),
                                 ..default()
                             },
-                        ));
+                            BorderColor::all(palette::INK),
+                            BackgroundColor(WHITE),
+                        ))
+                        .with_children(|r| {
+                            r.spawn(head(Part::InboxFace(i), Label::InboxInitial(i), 30.0));
+                            r.spawn(Node {
+                                flex_direction: FlexDirection::Column,
+                                flex_grow: 1.0,
+                                overflow: Overflow::clip(),
+                                ..default()
+                            })
+                            .with_children(|t| {
+                                t.spawn(Node {
+                                    justify_content: JustifyContent::SpaceBetween,
+                                    column_gap: Val::Px(6.0),
+                                    ..default()
+                                })
+                                .with_children(|top| {
+                                    top.spawn((
+                                        Label::InboxName(i),
+                                        text("", 14.0, palette::INK),
+                                        TextLayout::no_wrap(),
+                                    ));
+                                    top.spawn((
+                                        Label::InboxWhen(i),
+                                        text("", 11.0, HINT),
+                                        TextLayout::no_wrap(),
+                                    ));
+                                });
+                                t.spawn((
+                                    Label::InboxLast(i),
+                                    text("", 12.0, HINT),
+                                    TextLayout::no_wrap(),
+                                ));
+                            });
+                            r.spawn((
+                                Part::InboxUnread(i),
+                                Node {
+                                    min_width: Val::Px(20.0),
+                                    height: Val::Px(20.0),
+                                    padding: UiRect::horizontal(Val::Px(4.0)),
+                                    justify_content: JustifyContent::Center,
+                                    align_items: AlignItems::Center,
+                                    border: UiRect::all(Val::Px(2.0)),
+                                    ..default()
+                                },
+                                BorderColor::all(palette::INK),
+                                BackgroundColor(PINK),
+                                children![(Label::InboxUnread(i), text("", 11.0, palette::INK))],
+                            ));
+                        });
                     }
-                    talk.spawn(field(BurenButton::FocusLine, Label::Typed, 306.0));
-                    talk.spawn(row()).with_children(|row| {
-                        row.spawn(button(Tekst::Stuur.tekst(), BurenButton::Send, 80.0));
-                        row.spawn(button(Tekst::Terug.tekst(), BurenButton::Back, 80.0));
-                        row.spawn(button(
-                            Tekst::GeenVriendenMeer.tekst(),
-                            BurenButton::Remove,
-                            130.0,
+                });
+        });
+}
+
+fn spawn_window(commands: &mut Commands, slot: usize) {
+    commands
+        .spawn((
+            window_node(Part::Window(slot), CHAT_WIDTH),
+            Node {
+                display: Display::None,
+                position_type: PositionType::Absolute,
+                bottom: Val::Px(12.0),
+                right: Val::Px(12.0),
+                width: Val::Px(CHAT_WIDTH),
+                max_width: Val::Percent(100.0),
+                flex_direction: FlexDirection::Column,
+                border: UiRect::all(Val::Px(2.0)),
+                ..default()
+            },
+        ))
+        .with_children(|win| {
+            win.spawn((Part::Strip(slot), strip(CYAN)))
+                .with_children(|s| {
+                    s.spawn(Node {
+                        flex_direction: FlexDirection::Column,
+                        flex_grow: 1.0,
+                        overflow: Overflow::clip(),
+                        ..default()
+                    })
+                    .with_children(|names| {
+                        names.spawn((
+                            Label::WinName(slot),
+                            text("", 16.0, palette::INK),
+                            TextLayout::no_wrap(),
+                        ));
+                        names.spawn((
+                            Label::WinPlace(slot),
+                            text("", 11.0, palette::INK),
+                            TextLayout::no_wrap(),
                         ));
                     });
+                    s.spawn(small("...", BurenButton::Menu(slot), FACE));
+                    s.spawn(small("_", BurenButton::Minimise(slot), FACE));
+                    s.spawn(small("x", BurenButton::CloseWindow(slot), RED));
                 });
-            panel.spawn((
-                Label::Message,
-                text("", 13.0, palette::PANEL_HINT),
+            // The menu: report the conversation, or stop being Vrienden.
+            win.spawn((
+                Part::Menu(slot),
                 Node {
-                    max_width: Val::Px(306.0),
+                    display: Display::None,
+                    flex_wrap: FlexWrap::Wrap,
+                    column_gap: Val::Px(5.0),
+                    row_gap: Val::Px(5.0),
+                    align_items: AlignItems::Center,
+                    padding: UiRect::all(Val::Px(8.0)),
+                    border: UiRect::bottom(Val::Px(2.0)),
                     ..default()
                 },
-            ));
-            panel.spawn(button(Tekst::Sluit.tekst(), BurenButton::Close, 74.0));
+                BorderColor::all(palette::INK),
+                BackgroundColor(REQUEST),
+            ))
+            .with_children(|menu| {
+                menu.spawn(text(Tekst::MeldGesprek.tekst(), 13.0, palette::INK));
+                for (k, reason) in ReportReason::ALL.iter().enumerate() {
+                    menu.spawn(button(reason.label(), BurenButton::Report(slot, k), Val::Auto));
+                }
+                menu.spawn((
+                    face(BurenButton::Remove(slot), Val::Auto, 30.0, RED),
+                    children![text(Tekst::GeenVriendenMeer.tekst(), 13.0, palette::INK)],
+                ));
+            });
+            win.spawn((
+                Node {
+                    flex_direction: FlexDirection::Column,
+                    row_gap: Val::Px(5.0),
+                    padding: UiRect::all(Val::Px(8.0)),
+                    min_height: Val::Px(120.0),
+                    justify_content: JustifyContent::FlexEnd,
+                    ..default()
+                },
+                BackgroundColor(Color::srgb(0.969, 0.953, 0.980)),
+            ))
+            .with_children(|lines| {
+                lines.spawn((
+                    button(
+                        Tekst::OudereBerichten.tekst(),
+                        BurenButton::Older(slot),
+                        Val::Auto,
+                    ),
+                    Node {
+                        align_self: AlignSelf::Center,
+                        height: Val::Px(26.0),
+                        padding: UiRect::new(Val::Px(8.0), Val::Px(8.0), Val::Px(1.0), Val::Px(4.0)),
+                        justify_content: JustifyContent::Center,
+                        align_items: AlignItems::Center,
+                        border: UiRect::all(Val::Px(2.0)),
+                        ..default()
+                    },
+                ));
+                for i in 0..SHOWN_LINES {
+                    lines
+                        .spawn((
+                            Part::Bubble(slot, i),
+                            Node {
+                                max_width: Val::Px(CHAT_WIDTH - 50.0),
+                                flex_direction: FlexDirection::Column,
+                                padding: UiRect::new(
+                                    Val::Px(8.0),
+                                    Val::Px(8.0),
+                                    Val::Px(3.0),
+                                    Val::Px(5.0),
+                                ),
+                                border: UiRect::all(Val::Px(2.0)),
+                                ..default()
+                            },
+                            BorderColor::all(palette::INK),
+                            BackgroundColor(WHITE),
+                        ))
+                        .with_children(|b| {
+                            b.spawn((Label::Bubble(slot, i), text("", 13.0, palette::INK)));
+                            b.spawn((Label::When(slot, i), text("", 10.0, HINT)));
+                        });
+                }
+                lines.spawn((
+                    Label::WinNote(slot),
+                    text("", 12.0, HINT),
+                    Node {
+                        max_width: Val::Px(CHAT_WIDTH - 20.0),
+                        ..default()
+                    },
+                ));
+            });
+            win.spawn((
+                Node {
+                    column_gap: Val::Px(6.0),
+                    align_items: AlignItems::Center,
+                    padding: UiRect::all(Val::Px(7.0)),
+                    border: UiRect::top(Val::Px(2.0)),
+                    ..default()
+                },
+                BorderColor::all(palette::INK),
+                BackgroundColor(WHITE),
+            ))
+            .with_children(|bar| {
+                bar.spawn(field(BurenButton::FocusLine(slot), Label::Typed(slot)));
+                bar.spawn((
+                    face(BurenButton::Send(slot), Val::Auto, 32.0, GREEN),
+                    children![text(Tekst::Stuur.tekst(), 13.0, palette::INK)],
+                ));
+            });
         });
 }
 
@@ -554,6 +1418,26 @@ fn receive(
     }
 }
 
+/// One chat window on a narrow screen, two on a wide one.
+fn fit_windows(windows: Query<&Window, With<PrimaryWindow>>, mut ui: ResMut<BurenUi>) {
+    let Ok(window) = windows.single() else {
+        return;
+    };
+    let n = if window.width() < NARROW { 1 } else { MAX_WINDOWS };
+    if ui.room_for != n {
+        ui.fit(n);
+    }
+}
+
+fn send_outbox(mut ui: ResMut<BurenUi>, mut outgoing: MessageWriter<Outgoing>) {
+    if ui.outbox.is_empty() {
+        return;
+    }
+    for msg in std::mem::take(&mut ui.outbox) {
+        outgoing.write(Outgoing(msg));
+    }
+}
+
 fn press_buttons(
     mut clicked: MessageReader<ButtonClicked>,
     buttons: Query<&BurenButton>,
@@ -564,17 +1448,30 @@ fn press_buttons(
         let Ok(action) = buttons.get(*entity) else {
             continue;
         };
+        let window = |ui: &BurenUi, slot: usize| ui.windows.get(slot).copied();
         match *action {
             BurenButton::Toggle => {
                 ui.open = !ui.open;
+                ui.inbox = false;
                 ui.message.clear();
-                if ui.open
-                    && let Some(user) = ui.talking
-                {
-                    ui.unread.remove(&user);
+                if ui.open && !ui.requests.is_empty() && ui.list.is_empty() {
+                    ui.tab = Tab::Verzoeken;
+                }
+            }
+            BurenButton::ToggleInbox => {
+                ui.inbox = !ui.inbox;
+                if ui.inbox {
+                    ui.open = false;
                 }
             }
             BurenButton::Close => ui.open = false,
+            BurenButton::TabVrienden => ui.tab = Tab::Vrienden,
+            BurenButton::TabVerzoeken => {
+                ui.tab = Tab::Verzoeken;
+                if ui.focus == Focus::Name {
+                    ui.focus = Focus::None;
+                }
+            }
             BurenButton::Follow(i) => {
                 if let Some(buur) = ui.list.get(i).filter(|b| b.place.is_some()) {
                     outgoing.write(Outgoing(ClientMsg::FollowBuur { user: buur.user }));
@@ -590,7 +1487,7 @@ fn press_buttons(
             }
             BurenButton::Talk(i) => {
                 if let Some(user) = ui.list.get(i).map(|b| b.user.0) {
-                    ui.talk(user);
+                    ui.open_chat(user);
                 }
             }
             BurenButton::Accept(i) | BurenButton::Decline(i) => {
@@ -600,6 +1497,9 @@ fn press_buttons(
                         user: request.user,
                         accept: matches!(action, BurenButton::Accept(_)),
                     }));
+                    if ui.requests.is_empty() {
+                        ui.tab = Tab::Vrienden;
+                    }
                 }
             }
             BurenButton::FocusName => ui.focus = Focus::Name,
@@ -608,24 +1508,65 @@ fn press_buttons(
                     outgoing.write(Outgoing(msg));
                 }
             }
-            BurenButton::FocusLine => {}
-            BurenButton::Send => {
-                if let Some(msg) = ui.send_line() {
+            BurenButton::Inbox(i) => {
+                if let Some(user) = ui.inbox_order().get(i).copied() {
+                    ui.open_chat(user);
+                }
+            }
+            BurenButton::FocusLine(slot) => {
+                if let Some(user) = window(&ui, slot) {
+                    ui.focus = Focus::Line(user);
+                    ui.read(user);
+                }
+            }
+            BurenButton::Send(slot) => {
+                if let Some(msg) = window(&ui, slot).and_then(|user| ui.send_line(user)) {
                     outgoing.write(Outgoing(msg));
                 }
             }
-            BurenButton::Back => ui.talking = None,
-            BurenButton::Remove => {
-                if let Some(user) = ui.talking.and_then(|u| ui.buur(u)).map(|b| b.user) {
-                    outgoing.write(Outgoing(ClientMsg::RemoveBuur { user }));
-                    ui.talking = None;
+            BurenButton::Older(slot) => {
+                if let Some(msg) = window(&ui, slot).and_then(|user| ui.older(user)) {
+                    outgoing.write(Outgoing(msg));
+                }
+            }
+            BurenButton::Menu(slot) => {
+                if let Some(chat) = window(&ui, slot).and_then(|user| ui.chats.get_mut(&user)) {
+                    chat.menu = !chat.menu;
+                }
+            }
+            BurenButton::Minimise(slot) => ui.minimise(slot),
+            BurenButton::CloseWindow(slot) => ui.close_window(slot),
+            BurenButton::Report(slot, k) => {
+                if let (Some(user), Some(reason)) = (window(&ui, slot), ReportReason::ALL.get(k)) {
+                    outgoing.write(Outgoing(ClientMsg::ReportChat {
+                        with: UserId(user),
+                        reason: *reason,
+                    }));
+                    if let Some(chat) = ui.chats.get_mut(&user) {
+                        chat.menu = false;
+                    }
+                }
+            }
+            BurenButton::Remove(slot) => {
+                if let Some(user) = window(&ui, slot) {
+                    if ui.is_buur(user) {
+                        outgoing.write(Outgoing(ClientMsg::RemoveBuur { user: UserId(user) }));
+                    }
+                    if let Some(chat) = ui.chats.get_mut(&user) {
+                        chat.menu = false;
+                    }
+                }
+            }
+            BurenButton::Tile(t) => {
+                if let Some(user) = ui.tiles.get(t).copied() {
+                    ui.open_chat(user);
                 }
             }
         }
     }
 }
 
-fn type_in_panel(
+fn type_in_fields(
     mut keys: MessageReader<KeyboardInput>,
     mut ui: ResMut<BurenUi>,
     mut taken: ResMut<KeyboardTaken>,
@@ -644,19 +1585,23 @@ fn type_in_panel(
         }
         match ui.key(&key.logical_key, key.text.as_deref()) {
             BurenKey::Submit => {
-                let msg = if ui.talking.is_some() {
-                    ui.send_line()
-                } else {
-                    ui.ask()
+                let msg = match ui.focus {
+                    Focus::Line(user) => ui.send_line(user),
+                    _ => ui.ask(),
                 };
                 if let Some(msg) = msg {
                     outgoing.write(Outgoing(msg));
                 }
             }
-            BurenKey::Escape if ui.talking.is_some() => ui.talking = None,
             BurenKey::Escape => {
+                if let Focus::Line(user) = ui.focus
+                    && let Some(slot) = ui.windows.iter().position(|u| *u == user)
+                {
+                    ui.minimise(slot);
+                } else {
+                    ui.open = false;
+                }
                 ui.focus = Focus::None;
-                ui.open = false;
             }
             BurenKey::Typed => {}
         }
@@ -664,7 +1609,7 @@ fn type_in_panel(
 }
 
 /// The Markt, the Plattegrond, the plek settings and the login form take
-/// the same place on screen: one panel at a time.
+/// the same place on screen as the lade and the Chats list: one at a time.
 fn close_for_other_panels(
     mut ui: ResMut<BurenUi>,
     mut markt: Option<ResMut<MarktUi>>,
@@ -676,7 +1621,8 @@ fn close_for_other_panels(
             .as_ref()
             .is_some_and(|p| p.is_changed() && (p.map_open || p.settings_open))
         || account.as_ref().is_some_and(|a| a.is_changed() && a.open);
-    if ui.is_changed() && ui.open {
+    let ours = ui.open || ui.inbox;
+    if ui.is_changed() && ours {
         if let Some(markt) = markt.as_mut().filter(|m| m.open) {
             markt.open = false;
         }
@@ -687,8 +1633,9 @@ fn close_for_other_panels(
         if let Some(account) = account.as_mut().filter(|a| a.open) {
             account.open = false;
         }
-    } else if others_opened && ui.open {
+    } else if others_opened && ours {
         ui.open = false;
+        ui.inbox = false;
     }
 }
 
@@ -696,21 +1643,45 @@ fn displayed(on: bool) -> Display {
     if on { Display::Flex } else { Display::None }
 }
 
-#[allow(clippy::type_complexity)]
-fn show_panel(
+fn initial(name: &str) -> String {
+    name.chars()
+        .next()
+        .map(|c| c.to_uppercase().collect())
+        .unwrap_or_default()
+}
+
+fn last_line(text: &str) -> String {
+    const MAX: usize = 30;
+    if text.chars().count() > MAX {
+        let cut: String = text.chars().take(MAX - 1).collect();
+        format!("{cut}…")
+    } else {
+        text.to_owned()
+    }
+}
+
+#[allow(clippy::type_complexity, clippy::too_many_arguments)]
+fn show_panels(
     ui: Res<BurenUi>,
     session: Option<Res<Session>>,
     current: Res<CurrentRoom>,
+    time: Res<Time>,
+    mut last_minute: Local<i64>,
     mut nodes: Query<
         (&mut Node, Option<&Part>, Option<&BurenButton>),
         Or<(With<Part>, With<BurenButton>)>,
     >,
+    mut colours: Query<(&Part, &mut BackgroundColor), Without<BurenButton>>,
     mut labels: Query<(&Label, &mut Text, &mut TextColor)>,
 ) {
+    let (now, offset) = clock_now();
+    let minute = now / 60;
     let session_changed = session.as_ref().is_some_and(|s| s.is_changed());
-    if !ui.is_changed() && !session_changed && !current.is_changed() {
+    if !ui.is_changed() && !session_changed && !current.is_changed() && *last_minute == minute {
         return;
     }
+    let _ = time;
+    *last_minute = minute;
     let member = ui.member;
     let here = |i: usize| {
         ui.list
@@ -718,32 +1689,116 @@ fn show_panel(
             .and_then(|b| b.place.as_ref())
             .map(|p| p.id.0 == current.id)
     };
-    let talking = ui.talking.and_then(|u| ui.buur(u));
+    let inbox = ui.inbox_order();
+    let base = if ui.open { LADE_WIDTH + GAP } else { 12.0 };
+    let shown_lines = |slot: usize| -> &[PrivateMessage] {
+        let chat = ui
+            .windows
+            .get(slot)
+            .and_then(|u| ui.chats.get(u))
+            .map_or(&[][..], |c| c.messages.as_slice());
+        &chat[chat.len().saturating_sub(SHOWN_LINES)..]
+    };
     for (mut node, part, action) in &mut nodes {
         let display = match (part, action) {
-            (Some(Part::Panel), _) => displayed(ui.open),
-            (Some(Part::List), _) => displayed(member && talking.is_none()),
-            (Some(Part::Talk), _) => displayed(member && talking.is_some()),
-            (Some(Part::Row(i)), _) => displayed(*i < ui.list.len()),
+            (Some(Part::Lade), _) => displayed(ui.open),
+            (Some(Part::TabVrienden), _) => displayed(ui.tab == Tab::Vrienden),
+            (Some(Part::TabVerzoeken), _) => displayed(ui.tab == Tab::Verzoeken),
+            (Some(Part::Row(i)), _) => displayed(member && *i < ui.list.len()),
+            (Some(Part::Dot(i)), _) => displayed(ui.list.get(*i).is_some_and(|b| b.online)),
             (Some(Part::Request(i)), _) => displayed(*i < ui.requests.len()),
+            (Some(Part::Inbox), _) => displayed(ui.inbox),
+            (Some(Part::InboxRow(i)), _) => displayed(*i < inbox.len()),
+            (Some(Part::InboxUnread(i)), _) => displayed(
+                inbox
+                    .get(*i)
+                    .and_then(|u| ui.chats.get(u))
+                    .is_some_and(|c| c.unread > 0),
+            ),
+            (Some(Part::Badge), _) => displayed(ui.waiting() > 0),
+            (Some(Part::InboxBadge), _) => displayed(ui.unread() > 0),
+            (Some(Part::Window(slot)), _) => {
+                let right = base + *slot as f32 * (CHAT_WIDTH + GAP);
+                if node.right != Val::Px(right) {
+                    node.right = Val::Px(right);
+                }
+                displayed(*slot < ui.windows.len())
+            }
+            (Some(Part::Menu(slot)), _) => displayed(
+                ui.windows
+                    .get(*slot)
+                    .and_then(|u| ui.chats.get(u))
+                    .is_some_and(|c| c.menu),
+            ),
+            (Some(Part::Bubble(slot, i)), _) => {
+                let lines = shown_lines(*slot);
+                let mine = lines.get(*i).map(|m| ui.me == Some(m.from.0));
+                let align = if mine == Some(true) {
+                    AlignSelf::FlexEnd
+                } else {
+                    AlignSelf::FlexStart
+                };
+                if node.align_self != align {
+                    node.align_self = align;
+                }
+                displayed(*i < lines.len())
+            }
+            (Some(Part::Tiles), _) => {
+                let right = base + ui.windows.len() as f32 * (CHAT_WIDTH + GAP);
+                if node.right != Val::Px(right) {
+                    node.right = Val::Px(right);
+                }
+                displayed(!ui.tiles.is_empty())
+            }
+            (Some(Part::Tile(t)), _) => displayed(*t < ui.tiles.len()),
+            (Some(Part::TileUnread(t)), _) => displayed(
+                ui.tiles
+                    .get(*t)
+                    .and_then(|u| ui.chats.get(u))
+                    .is_some_and(|c| c.unread > 0),
+            ),
             (None, Some(BurenButton::Follow(i))) => displayed(here(*i) == Some(false)),
             (None, Some(BurenButton::Ruil(i))) => displayed(here(*i) == Some(true)),
+            (None, Some(BurenButton::Older(slot))) => displayed(
+                ui.windows
+                    .get(*slot)
+                    .and_then(|u| ui.chats.get(u))
+                    .is_some_and(|c| c.more),
+            ),
+            (None, Some(BurenButton::Send(slot) | BurenButton::FocusLine(slot))) => {
+                displayed(ui.windows.get(*slot).is_some_and(|u| ui.is_buur(*u)))
+            }
+            (None, Some(BurenButton::Toggle | BurenButton::ToggleInbox)) => displayed(member),
             _ => continue,
         };
         if node.display != display {
             node.display = display;
         }
     }
+    for (part, mut background) in &mut colours {
+        let colour = match *part {
+            Part::Strip(slot) => ui.windows.get(slot).map_or(CYAN, |u| friend_colour(*u)),
+            Part::Face(i) => ui.list.get(i).map_or(FACE, |b| friend_colour(b.user.0)),
+            Part::InboxFace(i) => inbox.get(i).map_or(FACE, |u| friend_colour(*u)),
+            Part::Bubble(slot, i) => match shown_lines(slot).get(i) {
+                Some(m) if ui.me == Some(m.from.0) => MINE,
+                _ => WHITE,
+            },
+            _ => continue,
+        };
+        if background.0 != colour {
+            background.0 = colour;
+        }
+    }
     for (label, mut text, mut colour) in &mut labels {
         let (content, tint) = match *label {
-            Label::Toggle => match ui.waiting() {
-                0 => (Tekst::Vrienden.tekst().to_owned(), palette::PANEL_TEXT),
-                n => (tekst!(VriendenAantal, n), palette::PANEL_TEXT),
-            },
-            Label::Title => match talking {
-                Some(buur) => (tekst!(BerichtenMet, name = buur.name), palette::PANEL_TEXT),
-                None => (Tekst::Vrienden.tekst().to_owned(), palette::PANEL_TEXT),
-            },
+            Label::Badge => (ui.waiting().to_string(), palette::INK),
+            Label::InboxBadge => (ui.unread().to_string(), palette::INK),
+            Label::TabVrienden => (tekst!(VriendenAantal, n = ui.list.len()), palette::INK),
+            Label::TabVerzoeken => (
+                tekst!(VerzoekenAantal, n = ui.requests.len()),
+                palette::INK,
+            ),
             Label::Empty => {
                 let hint = if !member {
                     Tekst::AccountVriendenHebbenKlik.tekst()
@@ -752,76 +1807,155 @@ fn show_panel(
                 } else {
                     ""
                 };
-                (hint.to_owned(), palette::PANEL_HINT)
+                (hint.to_owned(), HINT)
             }
-            Label::Row(i) => match ui.list.get(i) {
-                Some(buur) => (
-                    row_text(buur),
-                    if buur.online {
-                        ONLINE
-                    } else {
-                        palette::PANEL_HINT
-                    },
+            Label::RowName(i) => (
+                ui.list.get(i).map(|b| b.name.clone()).unwrap_or_default(),
+                palette::INK,
+            ),
+            Label::RowPlace(i) => match ui.list.get(i) {
+                Some(b) => (
+                    place_text(b),
+                    if b.online { ONLINE_TEXT } else { HINT },
                 ),
-                None => (String::new(), palette::PANEL_TEXT),
+                None => (String::new(), HINT),
             },
-            Label::TalkButton(i) => {
-                let unread = ui
-                    .list
-                    .get(i)
-                    .and_then(|b| ui.unread.get(&b.user.0))
-                    .copied()
-                    .unwrap_or(0);
-                match unread {
-                    0 => (Tekst::Bericht.tekst().to_owned(), palette::PANEL_TEXT),
-                    n => (tekst!(BerichtAantal, n), palette::PANEL_TEXT),
-                }
-            }
-            Label::RequestsTitle => {
-                let title = if ui.requests.is_empty() {
-                    ""
-                } else {
-                    Tekst::WillenVriendWorden.tekst()
-                };
-                (title.to_owned(), palette::PANEL_HINT)
-            }
+            Label::RowInitial(i) => (
+                ui.list.get(i).map(|b| initial(&b.name)).unwrap_or_default(),
+                palette::INK,
+            ),
             Label::Request(i) => (
                 ui.requests
                     .get(i)
-                    .map(|r| r.name.clone())
+                    .map(|r| format!("{} {}", r.name, Tekst::WilJeVriendZijn.tekst()))
                     .unwrap_or_default(),
-                palette::PANEL_TEXT,
+                palette::INK,
             ),
             Label::Name => {
                 if ui.name.is_empty() && ui.focus != Focus::Name {
-                    (Tekst::NaamSpeler.tekst().to_owned(), palette::PANEL_HINT)
+                    (Tekst::ZoekOfVraag.tekst().to_owned(), HINT)
                 } else {
                     let cursor = if ui.focus == Focus::Name { "|" } else { "" };
-                    (format!("{}{cursor}", ui.name), palette::PANEL_TEXT)
+                    (format!("{}{cursor}", ui.name), palette::INK)
                 }
             }
-            Label::Line(i) => {
-                let chat = talking
-                    .and_then(|b| ui.chats.get(&b.user.0))
-                    .map_or(&[][..], Vec::as_slice);
-                let start = chat.len().saturating_sub(SHOWN_LINES);
-                let shown = &chat[start..];
-                match shown.get(i) {
-                    Some(msg) if ui.me == Some(msg.from.0) => {
-                        (format!("Jij: {}", msg.text), palette::PANEL_HINT)
-                    }
-                    Some(msg) => (
-                        format!("{}: {}", talking.map_or("", |b| b.name.as_str()), msg.text),
-                        palette::PANEL_TEXT,
-                    ),
-                    None if i == 0 && shown.is_empty() => {
-                        (Tekst::GeenBerichten.tekst().to_owned(), palette::PANEL_HINT)
-                    }
-                    None => (String::new(), palette::PANEL_TEXT),
-                }
+            Label::Message => (ui.message.clone(), HINT),
+            Label::InboxEmpty => {
+                let hint = if inbox.is_empty() {
+                    Tekst::GeenChats.tekst()
+                } else {
+                    ""
+                };
+                (hint.to_owned(), HINT)
             }
-            Label::Typed => (format!("{}|", ui.line), palette::PANEL_TEXT),
-            Label::Message => (ui.message.clone(), palette::PANEL_HINT),
+            Label::InboxName(i) => (
+                inbox
+                    .get(i)
+                    .and_then(|u| ui.chats.get(u))
+                    .map(|c| c.name.clone())
+                    .unwrap_or_default(),
+                palette::INK,
+            ),
+            Label::InboxInitial(i) => (
+                inbox
+                    .get(i)
+                    .and_then(|u| ui.chats.get(u))
+                    .map(|c| initial(&c.name))
+                    .unwrap_or_default(),
+                palette::INK,
+            ),
+            Label::InboxLast(i) => {
+                let chat = inbox.get(i).and_then(|u| ui.chats.get(u));
+                let last = chat.and_then(|c| c.messages.last());
+                let unread = chat.is_some_and(|c| c.unread > 0);
+                (
+                    last.map(|m| last_line(&m.text)).unwrap_or_default(),
+                    if unread { palette::INK } else { HINT },
+                )
+            }
+            Label::InboxWhen(i) => (
+                inbox
+                    .get(i)
+                    .and_then(|u| ui.chats.get(u))
+                    .and_then(|c| c.messages.last())
+                    .map(|m| when(m.sent_at, now, offset))
+                    .unwrap_or_default(),
+                HINT,
+            ),
+            Label::InboxUnread(i) => (
+                inbox
+                    .get(i)
+                    .and_then(|u| ui.chats.get(u))
+                    .map(|c| c.unread.to_string())
+                    .unwrap_or_default(),
+                palette::INK,
+            ),
+            Label::WinName(slot) => (
+                ui.windows
+                    .get(slot)
+                    .map(|u| ui.name_of(*u))
+                    .unwrap_or_default(),
+                palette::INK,
+            ),
+            Label::WinPlace(slot) => (
+                ui.windows
+                    .get(slot)
+                    .and_then(|u| ui.buur(*u))
+                    .map(place_text)
+                    .unwrap_or_default(),
+                palette::INK,
+            ),
+            Label::WinNote(slot) => {
+                let note = match ui.windows.get(slot) {
+                    Some(user) if !ui.is_buur(*user) => {
+                        tekst!(NietMeerJeVriend, name = ui.name_of(*user))
+                    }
+                    Some(_) if shown_lines(slot).is_empty() => {
+                        Tekst::GeenBerichten.tekst().to_owned()
+                    }
+                    _ => String::new(),
+                };
+                (note, HINT)
+            }
+            Label::Bubble(slot, i) => (
+                shown_lines(slot)
+                    .get(i)
+                    .map(|m| m.text.clone())
+                    .unwrap_or_default(),
+                palette::INK,
+            ),
+            Label::When(slot, i) => (
+                shown_lines(slot)
+                    .get(i)
+                    .map(|m| when(m.sent_at, now, offset))
+                    .unwrap_or_default(),
+                HINT,
+            ),
+            Label::Typed(slot) => match ui.windows.get(slot) {
+                Some(user) => {
+                    let line = ui.chats.get(user).map_or("", |c| c.line.as_str());
+                    let focused = ui.focus == Focus::Line(*user);
+                    if line.is_empty() && !focused {
+                        (tekst!(StuurBericht, name = ui.name_of(*user)), HINT)
+                    } else {
+                        let cursor = if focused { "|" } else { "" };
+                        (format!("{line}{cursor}"), palette::INK)
+                    }
+                }
+                None => (String::new(), palette::INK),
+            },
+            Label::Tile(t) => (
+                ui.tiles.get(t).map(|u| ui.name_of(*u)).unwrap_or_default(),
+                palette::INK,
+            ),
+            Label::TileUnread(t) => (
+                ui.tiles
+                    .get(t)
+                    .and_then(|u| ui.chats.get(u))
+                    .map(|c| c.unread.to_string())
+                    .unwrap_or_default(),
+                palette::INK,
+            ),
         };
         if text.0 != content {
             text.0 = content;
@@ -839,22 +1973,35 @@ fn colour_buttons(
 ) {
     for (entity, action, mut background) in &mut buttons {
         let base = match action {
-            BurenButton::FocusName | BurenButton::FocusLine => FIELD,
-            _ => BUTTON,
+            BurenButton::FocusName | BurenButton::FocusLine(_) | BurenButton::Inbox(_) => WHITE,
+            BurenButton::Talk(_) => CYAN,
+            BurenButton::Accept(_) | BurenButton::Send(_) => GREEN,
+            BurenButton::Close
+            | BurenButton::CloseWindow(_)
+            | BurenButton::Remove(_) => RED,
+            _ => FACE,
         };
         let active = match action {
             BurenButton::Toggle => ui.open,
+            BurenButton::ToggleInbox => ui.inbox,
+            BurenButton::TabVrienden => ui.tab == Tab::Vrienden,
+            BurenButton::TabVerzoeken => ui.tab == Tab::Verzoeken,
             BurenButton::FocusName => ui.focus == Focus::Name,
+            BurenButton::FocusLine(slot) => {
+                ui.windows.get(*slot).map(|u| Focus::Line(*u)) == Some(ui.focus)
+            }
             _ => false,
         };
-        let colour = if active || pointer.pressed == Some(entity) {
-            if base == FIELD {
-                palette::darker(FIELD, 0.3)
-            } else {
-                BUTTON_ACTIVE
+        let colour = if active {
+            match action {
+                BurenButton::Toggle | BurenButton::TabVrienden | BurenButton::TabVerzoeken => PINK,
+                BurenButton::ToggleInbox => CYAN,
+                _ => palette::darker(base, 0.06),
             }
-        } else if pointer.button == Some(entity) && base == BUTTON {
-            BUTTON_HOVER
+        } else if pointer.pressed == Some(entity) {
+            palette::darker(base, 0.15)
+        } else if pointer.button == Some(entity) && base == FACE {
+            FACE_HOVER
         } else {
             base
         };
@@ -867,7 +2014,7 @@ fn colour_buttons(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pixelplein_protocol::{BuurPlace, PROTOCOL_VERSION, RoomId, UserId, UserInfo};
+    use pixelplein_protocol::{BuurPlace, ChatSummary, PROTOCOL_VERSION, RoomId, UserInfo};
 
     fn buur(id: u64, name: &str, online: bool) -> Buur {
         Buur {
@@ -875,6 +2022,16 @@ mod tests {
             name: name.to_owned(),
             online,
             place: None,
+        }
+    }
+
+    fn msg(id: u64, from: u64, to: u64, text: &str) -> PrivateMessage {
+        PrivateMessage {
+            from: UserId(from),
+            to: UserId(to),
+            text: text.into(),
+            sent_at: 1_796_000_000 + i64::try_from(id).expect("small"),
+            id,
         }
     }
 
@@ -903,7 +2060,8 @@ mod tests {
         });
         let names: Vec<&str> = ui.list.iter().map(|b| b.name.as_str()).collect();
         assert_eq!(names, ["noor", "Sem"]);
-        // Tess becomes a Buur: her request goes.
+        assert_eq!(ui.waiting(), 1);
+        // Tess becomes a Vriend: her request goes.
         ui.receive(&ServerMsg::BuurChanged {
             buur: Buur {
                 place: Some(BuurPlace {
@@ -915,48 +2073,146 @@ mod tests {
         });
         assert!(ui.requests.is_empty());
         assert_eq!(row_text(&ui.list[1]), "Tess | Het Plein");
+        assert_eq!(place_text(&ui.list[1]), "Het Plein");
         assert_eq!(row_text(&ui.list[2]), "Sem | offline");
+        assert_eq!(place_text(&ui.list[2]), "offline");
         ui.receive(&ServerMsg::BuurRemoved { user: UserId(2) });
         assert_eq!(ui.list.len(), 2);
     }
 
     #[test]
-    fn messages_count_as_unread_until_the_conversation_opens() {
+    fn kept_conversations_come_back_without_counting_twice() {
+        let mut ui = member();
+        ui.receive(&ServerMsg::Buren {
+            buren: vec![buur(2, "Noor", true), buur(3, "Sem", true)],
+            requests: Vec::new(),
+        });
+        ui.receive(&ServerMsg::Chats {
+            chats: vec![
+                ChatSummary {
+                    with: UserId(3),
+                    name: "Sem".into(),
+                    last: msg(12, 3, 1, "zullen we ruilen?"),
+                    unread: 2,
+                },
+                ChatSummary {
+                    with: UserId(2),
+                    name: "Noor".into(),
+                    last: msg(9, 1, 2, "tot zo"),
+                    unread: 0,
+                },
+            ],
+        });
+        assert_eq!(ui.unread(), 2);
+        assert_eq!(ui.inbox_order(), [3, 2]);
+        // The messages that waited come again after the summary: not new.
+        assert_eq!(ui.receive(&ServerMsg::PrivateMsg { msg: msg(11, 3, 1, "hoi") }), None);
+        assert_eq!(ui.receive(&ServerMsg::PrivateMsg { msg: msg(12, 3, 1, "zullen we ruilen?") }), None);
+        assert_eq!(ui.unread(), 2);
+
+        // Opening asks the server for the conversation and marks it read.
+        ui.open_chat(3);
+        assert_eq!(ui.unread(), 0);
+        assert_eq!(
+            std::mem::take(&mut ui.outbox),
+            [
+                ClientMsg::ChatHistory {
+                    with: UserId(3),
+                    before: None
+                },
+                ClientMsg::ChatRead {
+                    with: UserId(3),
+                    upto: 12
+                },
+            ]
+        );
+        ui.receive(&ServerMsg::ChatHistory {
+            with: UserId(3),
+            messages: vec![msg(10, 1, 3, "hoi Sem"), msg(11, 3, 1, "hoi"), msg(12, 3, 1, "zullen we ruilen?")],
+            more: true,
+        });
+        let texts: Vec<&str> = ui.chats[&3].messages.iter().map(|m| m.text.as_str()).collect();
+        assert_eq!(texts, ["hoi Sem", "hoi", "zullen we ruilen?"]);
+        assert_eq!(
+            ui.older(3),
+            Some(ClientMsg::ChatHistory {
+                with: UserId(3),
+                before: Some(10)
+            })
+        );
+        // A new message in the open window is read at once.
+        assert_eq!(ui.receive(&ServerMsg::PrivateMsg { msg: msg(13, 3, 1, "ja?") }), None);
+        assert_eq!(ui.unread(), 0);
+        assert_eq!(
+            ui.outbox,
+            [ClientMsg::ChatRead {
+                with: UserId(3),
+                upto: 13
+            }]
+        );
+        // One from Noor, whose window is closed, is not.
+        assert_eq!(
+            ui.receive(&ServerMsg::PrivateMsg { msg: msg(14, 2, 1, "kom je?") }).as_deref(),
+            Some("Nieuw bericht van Noor.")
+        );
+        assert_eq!(ui.unread(), 1);
+        assert_eq!(ui.inbox_order()[0], 2);
+    }
+
+    #[test]
+    fn windows_and_tiles() {
+        let mut ui = member();
+        ui.receive(&ServerMsg::Buren {
+            buren: vec![buur(2, "Noor", true), buur(3, "Sem", true), buur(4, "Jay", true)],
+            requests: Vec::new(),
+        });
+        ui.fit(2);
+        ui.open_chat(2);
+        ui.open_chat(3);
+        assert_eq!(ui.windows, [3, 2]);
+        ui.open_chat(4);
+        assert_eq!(ui.windows, [4, 3]);
+        assert_eq!(ui.tiles, [2], "the oldest window becomes a tile");
+        ui.minimise(1);
+        assert_eq!(ui.tiles, [3, 2]);
+        ui.open_chat(2);
+        assert_eq!(ui.windows, [2, 4]);
+        assert_eq!(ui.tiles, [3]);
+        // A narrow screen has room for one.
+        ui.fit(1);
+        assert_eq!(ui.windows, [2]);
+        assert_eq!(ui.tiles, [4, 3]);
+        ui.close_window(0);
+        assert!(ui.windows.is_empty());
+        assert_eq!(ui.focus, Focus::None);
+    }
+
+    #[test]
+    fn typing_and_sending_only_to_a_vriend() {
         let mut ui = member();
         ui.receive(&ServerMsg::Buren {
             buren: vec![buur(2, "Noor", true)],
             requests: Vec::new(),
         });
-        let from_noor = PrivateMessage {
-            from: UserId(2),
-            to: UserId(1),
-            text: "hoi".into(),
-            sent_at: 1,
-        };
-        let note = ui.receive(&ServerMsg::PrivateMsg {
-            msg: from_noor.clone(),
-        });
-        assert_eq!(note.as_deref(), Some("Nieuw bericht van Noor."));
-        assert_eq!(ui.waiting(), 1);
-        ui.open = true;
-        ui.talk(2);
-        assert_eq!(ui.waiting(), 0);
+        ui.open_chat(2);
         assert!(ui.typing());
-        assert_eq!(ui.receive(&ServerMsg::PrivateMsg { msg: from_noor }), None);
-        assert_eq!(ui.waiting(), 0, "read while open");
         for c in ["d", "a", "g"] {
             ui.key(&Key::Character(c.into()), Some(c));
         }
         assert_eq!(ui.key(&Key::Enter, None), BurenKey::Submit);
         assert_eq!(
-            ui.send_line(),
+            ui.send_line(2),
             Some(ClientMsg::SendPrivate {
                 to: UserId(2),
                 text: "dag".into()
             })
         );
-        assert!(ui.line.is_empty());
-        assert_eq!(ui.chats[&2].len(), 2);
+        assert!(ui.chats[&2].line.is_empty());
+        // No longer Vrienden: the conversation stays, sending does not.
+        ui.receive(&ServerMsg::BuurRemoved { user: UserId(2) });
+        ui.chats.get_mut(&2).expect("kept").line = "hoi".into();
+        assert_eq!(ui.send_line(2), None);
+        assert!(ui.windows.contains(&2));
     }
 
     #[test]
@@ -971,5 +2227,16 @@ mod tests {
                 name: "Noor".into()
             })
         );
+    }
+
+    #[test]
+    fn times_read_as_today_yesterday_or_a_date() {
+        // 2026-12-08 19:03 UTC.
+        let now = 1_796_756_580;
+        assert_eq!(when(now - 60, now, 0), "19:02");
+        // In the Netherlands in winter: an hour later.
+        assert_eq!(when(now - 60, now, 3600), "20:02");
+        assert_eq!(when(now - 24 * 3600, now, 0), "gisteren 19:03");
+        assert_eq!(when(now - 3 * 24 * 3600, now, 0), "5-12 19:03");
     }
 }

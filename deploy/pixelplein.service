@@ -14,11 +14,32 @@ Environment=RUST_LOG=info
 ExecStart=/opt/pixelplein/current/pixelplein-server
 Restart=always
 RestartSec=2
+# Afscherming (docs/SECURITY.md): mocht er een lek in de server zitten,
+# dan kan die zo weinig mogelijk buiten /var/lib/pixelplein.
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true
 ReadWritePaths=/var/lib/pixelplein
 PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+ProtectProc=invisible
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+AmbientCapabilities=
+UMask=0077
+LimitNOFILE=65536
 
 [Install]
 WantedBy=multi-user.target

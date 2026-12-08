@@ -6,7 +6,8 @@
 // lopen. stackable: er kan ander spul op. interaction (ontwerp M13): wat er
 // gebeurt als je erop dubbelklikt: Toggle (aan/uit), Dice (dobbelen),
 // Teleport (naar de gekoppelde plaat), Doormat (stap erop en je gaat naar
-// de bestemming).
+// de bestemming). wall: hangt aan een achterste muur in plaats van op de
+// vloer te staan (lengte 1, hoogte 0).
 [
     (key: "stoel", name: "Stoel", width: 1, length: 1, height: 1, sittable: true),
     (key: "kruk", name: "Kruk", width: 1, length: 1, height: 1, sittable: true),
@@ -74,4 +75,12 @@
     (key: "wereldbol", name: "Wereldbol", width: 1, length: 1, height: 3),
     (key: "dozen", name: "Dozen", width: 1, length: 1, height: 3),
     (key: "kerstboom", name: "Kerstboom", width: 1, length: 1, height: 5),
+    // Muurspul: hangt aan de achterste muren (wall: true). Draaien kiest de
+    // muur. De lichtslinger gaat aan en uit.
+    (key: "schilderij", name: "Schilderij", width: 2, length: 1, height: 0, wall: true),
+    (key: "raam", name: "Raam", width: 2, length: 1, height: 0, wall: true),
+    (key: "plank", name: "Wandplank", width: 2, length: 1, height: 0, wall: true),
+    (key: "klok", name: "Klok", width: 1, length: 1, height: 0, wall: true),
+    (key: "lichtslinger", name: "Lichtslinger", width: 2, length: 1, height: 0, wall: true, interaction: Toggle),
+    (key: "prikbord", name: "Prikbord", width: 2, length: 1, height: 0, wall: true),
 ]
