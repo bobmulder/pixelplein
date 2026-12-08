@@ -41,10 +41,18 @@ pub fn status_text(status: &str, room: &str, present: usize) -> String {
 fn spawn_status(mut commands: Commands) {
     commands
         .spawn((
+            // On a phone: at the bottom, above the chat bar.
+            crate::mobiel::Verschuif::bottom(crate::mobiel::STATUS_BOTTOM_COMPACT),
+            // Under the panels, which on a phone can reach this far down,
+            // and out of sight when one does.
+            GlobalZIndex(-1),
+            crate::mobiel::StepsAside,
             Node {
                 position_type: PositionType::Absolute,
                 top: Val::Px(12.0),
                 left: Val::Px(12.0),
+                // On a phone the line wraps instead of running off screen.
+                max_width: Val::Percent(94.0),
                 padding: UiRect::axes(Val::Px(12.0), Val::Px(6.0)),
                 border_radius: BorderRadius::all(Val::Px(12.0)),
                 ..default()

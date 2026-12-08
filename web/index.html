@@ -2,7 +2,9 @@
 <html lang="nl">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
     <title>Pixelplein</title>
     <script>
       // Browsers only let a page make sound after the player clicked,
@@ -35,16 +37,95 @@
         height: 100%;
         background: #fbf3e4;
         overflow: hidden;
+        overscroll-behavior: none;
+        -webkit-user-select: none;
+        user-select: none;
+        -webkit-tap-highlight-color: transparent;
       }
       #pixelplein {
         display: block;
         width: 100%;
         height: 100%;
         outline: none;
+        /* The game handles every finger itself: no scrolling or zooming the page. */
+        touch-action: none;
+      }
+      /* The phone keyboard (see crates/client/src/toetsenbord.rs): an
+         invisible text field over the chat bar, only on touch screens. */
+      #toetsenbord {
+        position: fixed;
+        left: 50%;
+        bottom: 16px;
+        width: min(520px, 92%);
+        height: 52px;
+        transform: translateX(-50%);
+        margin: 0;
+        padding: 0;
+        border: 0;
+        opacity: 0;
+        /* At least 16px, or iOS zooms in on focus. */
+        font-size: 16px;
+        color: transparent;
+        caret-color: transparent;
+        background: transparent;
+        display: none;
+      }
+      @media (pointer: coarse) {
+        #toetsenbord { display: block; }
+      }
+      /* A compact screen: the chat bar sits higher (CHAT_BOTTOM_COMPACT in
+         crates/client/src/mobiel.rs). */
+      @media (max-width: 699.98px) {
+        #toetsenbord { bottom: 60px; }
       }
     </style>
   </head>
   <body>
     <canvas id="pixelplein" tabindex="0"></canvas>
+    <input id="toetsenbord" type="text" autocomplete="off" autocapitalize="sentences" spellcheck="false" enterkeyhint="send" aria-label="Typ om te praten" />
+    <script>
+      // Bridge between the phone keyboard and the game; the game reads it
+      // every frame (crates/client/src/toetsenbord.rs).
+      (function () {
+        var veld = document.getElementById("toetsenbord");
+        var toetsen = [];
+        var wil = false;
+        veld.addEventListener("keydown", function (e) {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            toetsen.push("enter");
+          } else if (e.key === "Backspace" && veld.value === "") {
+            // Nothing left in the field to erase: pass the key on.
+            toetsen.push("backspace");
+          } else if (e.key === "Escape") {
+            veld.blur();
+          }
+        });
+        // A form with text fields is open: a tap opens the keyboard. It
+        // has to happen inside the tap itself, or iOS keeps it closed.
+        document.addEventListener("touchend", function (e) {
+          if (wil && e.target !== veld && document.activeElement !== veld) {
+            veld.focus({ preventScroll: true });
+          }
+        });
+        window.pixelplein = {
+          waarde: function () { return veld.value; },
+          neemToetsen: function () { var t = toetsen; toetsen = []; return t; },
+          leeg: function () { veld.value = ""; },
+          balk: function (zichtbaar) {
+            veld.style.visibility = zichtbaar ? "" : "hidden";
+            if (!zichtbaar && document.activeElement === veld && !wil) {
+              veld.blur();
+            }
+          },
+          wilToetsen: function (aan) {
+            wil = aan;
+            if (!aan && document.activeElement === veld) {
+              veld.blur();
+            }
+          },
+        };
+      })();
+    </script>
   </body>
 </html>
