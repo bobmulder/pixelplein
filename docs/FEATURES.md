@@ -80,6 +80,7 @@ Maat van een idee: **S** is een middag, **M** is een mijlpaal van gewone grootte
 | ✅ | **Reeks Speeltuin**: schommel (zitten, dubbelklik schommelt), glijbaan, wip (dubbelklik: de andere kant omlaag), zandbak en ballenbak (allebei om in te zitten; dubbelklik roert de ballen door) en een trampoline die veert. Op de Markt onder **Speeltuin** | PR #67 |
 | ✅ | **Reeks Keukenhoek**: eettafel en kookeiland (allebei om spul op te zetten, vier kleuren), broodrooster (dubbelklik: de boterhammen springen omhoog), magnetron (lampje achter het raam), vaatwasser (lampje en damp) en pedaalemmer (deksel open). Op de Markt onder **Keukenhoek** | PR #70 |
 | ✅ | **Reeks Gezellig**: discobal (dubbelklik: gekleurde lichtvlekken op de vloer), fotohokje (flits en een strookje foto's), hangmat en zitzak (allebei om in te zitten, vier kleuren), lavalamp (gloeit, de bellen drijven omhoog) en een staande klok waarvan de slinger heen en weer gaat. Op de Markt onder **Gezellig** | PR #72 |
+| ✅ | **Reeks Kamperen**: tent (dubbelklik: binnen gaat een lampje aan, vier kleuren), kampvuur (vlammen, vonken en rook), klapstoel (zitten, vier kleuren), koelbox (dubbelklik: het deksel gaat open en je pakt er iets uit), campinglamp en een kano. Op de Markt onder **Kamperen** | PR #73 |
 | ✅ | **Tekenen op het whiteboard**: dubbelklik op een whiteboard en er opent een tekenvel (42×24 pixels) met negen stiftkleuren, gum, fijn of dik. Iedereen in de plek tekent mee en ziet de streken meteen op het bord in de kamer; de tekening blijft bij het whiteboard, ook na een herstart en in de rugzak. Wie mag bouwen veegt het bord schoon (met een tweede klik), beheerders overal; iedereen kan een tekening **melden** tegen wie het laatst tekende, en na drie meldingen van verschillende spelers veegt de server het bord zelf schoon (in het moderatielogboek). Gedempt is ook niet tekenen; hoogstens 20 batches per 2 s | PR #59, `crates/client/src/whiteboard.rs` |
 | ✅ | Spul en toestanden blijven bewaard na een herstart | M9, M13 |
 
@@ -195,7 +196,7 @@ Gegroepeerd per thema. Elk idee heeft een maat en de mijlpalen waar het op leunt
 
 | | Idee | Wat | Maat | Leunt op |
 |---|---|---|---|---|
-| 🟡 | **Meer spul in reeksen** | Nieuwe reeksen van 6–10 stuks met een eigen sfeer, eerst in de stijlgids (`ds_obj3.py`). Strand (PR #64), Winter (PR #66), Speeltuin (PR #67), Keukenhoek (PR #70) en Gezellig (PR #72) zijn gebouwd. Volgende ideeën: een reeks Kamperen of Feest. | M per reeks | M7, M10 |
+| 🟡 | **Meer spul in reeksen** | Nieuwe reeksen van 6–10 stuks met een eigen sfeer, eerst in de stijlgids (`ds_obj3.py`). Strand (PR #64), Winter (PR #66), Speeltuin (PR #67), Keukenhoek (PR #70), Gezellig (PR #72) en Kamperen (PR #73) zijn gebouwd. Volgende: Feest. | M per reeks | M7, M10 |
 | ✅ | **Muurspul** | Gebouwd (PR #47): schilderij, raam, wandplank, klok, lichtslinger (aan/uit) en prikbord hangen aan de achterste muren. | M | M7 |
 | ✅ | **Kleur kiezen bij kopen** | Gebouwd (PR #51): elf soorten spul in vier extra kleuren, kies het rondje in de Markt. | S | M10 |
 | ⬜ | **Schakelaars** | Eenvoudige logica die eigenaars zelf koppelen: een drukplaat of knop zet een lamp aan, opent een poortje of telt bezoekers. Maakt zelfgebouwde spelletjes en doolhoven mogelijk. Eigen namen en eigen ontwerp, geen kopie van bestaande systemen. | L | M13 |

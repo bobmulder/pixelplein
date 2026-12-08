@@ -123,17 +123,20 @@ fn ds_off_colour(key: &str, rgb: u32) -> u32 {
         ("fotohokje", 0xFFF4D0) => OFF_LIGHT,
         ("lavalamp", 0xB89AF0) => 0x7A5AC0,
         ("lavalamp", 0xFF8A3D) => 0xB06A40,
+        ("tent", 0xFFE9A8) => 0x2E2A3A,
+        ("campinglamp", 0xFFE9A8) => OFF_LIGHT,
         _ => rgb,
     }
 }
 
 /// Whether a block of the design system only shows while the item is on:
 /// the jet of the fountain, the flag on a sandcastle, the strip of photos
-/// out of a photo booth.
-fn ds_only_when_on(key: &str, (u0, _, _, _, h0, _, _): spul_ds::DsPiece) -> bool {
+/// out of a photo booth, the flames of a campfire.
+fn ds_only_when_on(key: &str, (u0, _, _, _, h0, _, rgb): spul_ds::DsPiece) -> bool {
     match key {
         "fontein" | "zandkasteel" => h0 >= 34.0,
         "fotohokje" => u0 >= 0.935,
+        "kampvuur" => matches!(rgb, 0xF0A030 | 0xFFD84A | 0xFFF4D0),
         _ => false,
     }
 }
@@ -187,6 +190,17 @@ fn on_extras(key: &str, state: u8) -> Option<Vec<Piece>> {
         "fornuis" => Some(steam(0.28, 0.28, 37.0)),
         "broodrooster" => Some(steam(0.42, 0.45, 50.0)),
         "vaatwasser" => Some(steam(0.3, 0.7, 30.0)),
+        "kampvuur" => {
+            // Sparks above the flames, and a wisp of smoke.
+            const SPARK: Color = Color::srgb(1.0, 0.847, 0.290);
+            let mut p = steam(0.46, 0.5, 46.0);
+            p.extend(
+                [(0.36, 0.42, 38.0), (0.6, 0.5, 42.0), (0.5, 0.62, 36.0)]
+                    .into_iter()
+                    .map(|(u, v, h)| b((u, u + 0.04), (v, v + 0.04), (h, h + 2.0), SPARK)),
+            );
+            Some(p)
+        }
         "discobal" => {
             // Coloured spots of light on the floor around the ball.
             let spots = [
@@ -272,7 +286,7 @@ fn ds_move(key: &str, state: u8, group: usize, p: spul_ds::DsPiece) -> spul_ds::
 /// How far a block of the design system rises while the item is on: the
 /// hat of a snowman raised to greet, the lid of a present lifted off, the
 /// toast popped up, the lid of a pedal bin held open, the wax of a lava
-/// lamp floating up.
+/// lamp floating up, the lid of a cool box.
 fn ds_lift(key: &str, h0: f32) -> f32 {
     match key {
         "sneeuwpop" if h0 >= 50.0 => 8.0,
@@ -280,6 +294,7 @@ fn ds_lift(key: &str, h0: f32) -> f32 {
         "broodrooster" if (33.0..35.0).contains(&h0) => 7.0,
         "pedaalemmer" if h0 >= 24.0 => 7.0,
         "lavalamp" if (10.0..21.0).contains(&h0) => 8.0,
+        "koelbox" if h0 >= 18.0 => 10.0,
         _ => 0.0,
     }
 }
@@ -1408,6 +1423,11 @@ mod tests {
             look("staandeklok", 1),
             look("staandeklok", 2),
             "the pendulum swings"
+        );
+        assert_ne!(
+            look("koelbox", 0),
+            look("koelbox", 1),
+            "the lid of the cool box opens"
         );
         let balls: Vec<String> = (0..=3).map(|s| look("strandbal", s)).collect();
         for (i, a) in balls.iter().enumerate() {

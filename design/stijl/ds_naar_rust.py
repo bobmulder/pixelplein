@@ -71,6 +71,10 @@ CAT = [
     ('discobal', ds_obj3.disco_ball, 1, 1), ('fotohokje', ds_obj3.photo_booth, 1, 1),
     ('hangmat', ds_obj3.hammock, 2, 1), ('zitzak', ds_obj3.beanbag, 1, 1),
     ('lavalamp', ds_obj3.lava_lamp, 1, 1), ('staandeklok', ds_obj3.grandfather_clock, 1, 1),
+    # Ronde 3: kamperen.
+    ('tent', ds_obj3.tent, 2, 2), ('kampvuur', ds_obj3.campfire, 1, 1),
+    ('klapstoel', ds_obj3.camp_chair, 1, 1), ('koelbox', ds_obj3.cool_box, 1, 1),
+    ('campinglamp', ds_obj3.camp_lamp, 1, 1), ('kano', ds_obj3.canoe, 1, 2),
 ]
 
 

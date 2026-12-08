@@ -119,4 +119,11 @@
     (key: "zitzak", name: "Zitzak", width: 1, length: 1, height: 1, sittable: true, colours: 4),
     (key: "lavalamp", name: "Lavalamp", width: 1, length: 1, height: 3, interaction: Toggle, colours: 4),
     (key: "staandeklok", name: "Staande klok", width: 1, length: 1, height: 6, interaction: Play(2)),
+    // Ronde 3: kamperen.
+    (key: "tent", name: "Tent", width: 2, length: 2, height: 4, interaction: Toggle, colours: 4),
+    (key: "kampvuur", name: "Kampvuur", width: 1, length: 1, height: 1, interaction: Toggle),
+    (key: "klapstoel", name: "Klapstoel", width: 1, length: 1, height: 1, sittable: true, colours: 4),
+    (key: "koelbox", name: "Koelbox", width: 1, length: 1, height: 2, interaction: Fridge, colours: 4),
+    (key: "campinglamp", name: "Campinglamp", width: 1, length: 1, height: 5, interaction: Toggle),
+    (key: "kano", name: "Kano", width: 1, length: 2, height: 1, colours: 4),
 ]
