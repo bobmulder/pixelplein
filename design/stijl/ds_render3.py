@@ -14,6 +14,8 @@ STRAND = dict(V, floor=(H('#F0DCA8'), H('#E8D098')), cellbg=H('#FFF6E0'))
 
 WINTER = dict(V, floor=(H('#EEF4FA'), H('#E0EAF4')), cellbg=H('#F6FAFF'))
 
+KEUKEN = dict(V, floor=(H('#E8E0D4'), H('#DCD2C4')), cellbg=H('#FBF7F0'))
+
 SPEEL = dict(V, floor=(H('#9AD07A'), H('#8CC46C')), cellbg=H('#F3F8E8'))
 
 cat = [
@@ -26,6 +28,9 @@ cat = [
     ('schommel', swing, 1, 1, SPEEL), ('glijbaan', slide, 1, 2, SPEEL),
     ('wip', seesaw, 2, 1, SPEEL), ('zandbak', sandpit, 2, 2, SPEEL),
     ('ballenbak', ball_pit, 2, 2, SPEEL), ('trampoline', trampoline, 2, 2, SPEEL),
+    ('eettafel', dining_table, 2, 1, KEUKEN), ('kookeiland', kitchen_island, 2, 1, KEUKEN),
+    ('broodrooster', toaster, 1, 1, KEUKEN), ('magnetron', microwave, 1, 1, KEUKEN),
+    ('vaatwasser', dishwasher, 1, 1, KEUKEN), ('pedaalemmer', pedal_bin, 1, 1, KEUKEN),
 ]
 
 os.makedirs('ds', exist_ok=True)
