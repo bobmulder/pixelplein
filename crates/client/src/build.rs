@@ -23,7 +23,7 @@ use crate::room::{
     self, BuildRequest, CurrentRoom, DestinationWanted, MyRugzak, PlekDetails, RoomSpul,
 };
 use crate::spul::{catalogue, spawn_item};
-use crate::ui_hit::{ButtonClicked, ClickButton, PointerOnUi, Solid, UiHitPlugin};
+use crate::ui_hit::{ButtonClicked, ClickButton, PointerOnUi, ScrollList, Solid, UiHitPlugin};
 
 /// What the player is doing with the spul.
 #[derive(Resource, Default, Debug, Clone, PartialEq, Eq)]
@@ -137,11 +137,12 @@ fn spawn_pick(grid: &mut ChildSpawnerCommands, def: &str, name: &str) {
         ClickButton,
         BuildButton::Pick(def.to_owned()),
         Node {
-            width: Val::Px(82.0),
+            width: Val::Px(86.0),
             flex_direction: FlexDirection::Column,
             align_items: AlignItems::Center,
             row_gap: Val::Px(3.0),
             padding: UiRect::all(Val::Px(4.0)),
+            overflow: Overflow::clip(),
             border_radius: BorderRadius::all(Val::Px(8.0)),
             ..default()
         },
@@ -311,7 +312,7 @@ fn spawn_panel(mut commands: Commands) {
                         flex_direction: FlexDirection::Column,
                         row_gap: Val::Px(8.0),
                         padding: UiRect::all(Val::Px(12.0)),
-                        width: Val::Px(284.0),
+                        width: Val::Px(296.0),
                         border_radius: BorderRadius::all(Val::Px(14.0)),
                         ..default()
                     },
@@ -320,12 +321,17 @@ fn spawn_panel(mut commands: Commands) {
                 .with_children(|panel| {
                     panel.spawn(label("Rugzak", 15.0, palette::PANEL_TEXT));
                     panel
-                        .spawn(Node {
-                            flex_wrap: FlexWrap::Wrap,
-                            column_gap: Val::Px(6.0),
-                            row_gap: Val::Px(6.0),
-                            ..default()
-                        })
+                        .spawn((
+                            ScrollList,
+                            Node {
+                                flex_wrap: FlexWrap::Wrap,
+                                column_gap: Val::Px(6.0),
+                                row_gap: Val::Px(6.0),
+                                max_height: Val::Vh(55.0),
+                                overflow: Overflow::scroll_y(),
+                                ..default()
+                            },
+                        ))
                         .with_children(|grid| {
                             for def in catalogue().iter() {
                                 spawn_pick(grid, &def.key, &def.name);

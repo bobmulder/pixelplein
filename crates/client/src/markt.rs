@@ -191,6 +191,7 @@ fn spawn_card(grid: &mut ChildSpawnerCommands, i: usize) {
             align_items: AlignItems::Center,
             row_gap: Val::Px(4.0),
             padding: UiRect::all(Val::Px(6.0)),
+            overflow: Overflow::clip(),
             border_radius: BorderRadius::all(Val::Px(10.0)),
             ..default()
         },
@@ -238,7 +239,7 @@ fn spawn_card(grid: &mut ChildSpawnerCommands, i: usize) {
         });
         card.spawn((
             OfferName(i),
-            text("", 13.0, palette::PANEL_TEXT),
+            text("", 12.0, palette::PANEL_TEXT),
             TextLayout::no_wrap(),
         ));
         card.spawn((
@@ -298,9 +299,13 @@ fn spawn_panel(mut commands: Commands) {
                             top.spawn(text("Markt", 18.0, palette::PANEL_TEXT));
                             top.spawn((Balance, text("", 14.0, palette::GOLD)));
                         });
+                    // Tabs fill the row and wrap onto a next row when
+                    // there are many pages.
                     panel
                         .spawn(Node {
+                            flex_wrap: FlexWrap::Wrap,
                             column_gap: Val::Px(6.0),
+                            row_gap: Val::Px(6.0),
                             ..default()
                         })
                         .with_children(|tabs| {
@@ -521,7 +526,7 @@ fn show_panel(
     }
     let balance = match knopen.0 {
         Some(k) if member => format!("{k} Knopen"),
-        _ => "Met een account krijg je Knopen om spul te kopen.".to_owned(),
+        _ => "Log in voor Knopen".to_owned(),
     };
     for mut text in &mut texts.p3() {
         text.0.clone_from(&balance);

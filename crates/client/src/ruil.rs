@@ -344,11 +344,12 @@ fn spawn_tile(row: &mut ChildSpawnerCommands, slot: Slot, action: Option<RuilBut
     let mut tile = row.spawn((
         Tile(slot),
         Node {
-            width: Val::Px(66.0),
+            width: Val::Px(80.0),
             flex_direction: FlexDirection::Column,
             align_items: AlignItems::Center,
             row_gap: Val::Px(2.0),
             padding: UiRect::all(Val::Px(3.0)),
+            overflow: Overflow::clip(),
             border_radius: BorderRadius::all(Val::Px(8.0)),
             ..default()
         },

@@ -242,7 +242,15 @@ fn pan(
     }
 }
 
-fn zoom(scroll: Res<AccumulatedMouseScroll>, mut projections: Query<&mut Projection, WorldCamera>) {
+fn zoom(
+    scroll: Res<AccumulatedMouseScroll>,
+    pointer: Option<Res<crate::ui_hit::PointerOnUi>>,
+    mut projections: Query<&mut Projection, WorldCamera>,
+) {
+    // Over a panel the wheel scrolls the panel, not the world.
+    if pointer.is_some_and(|p| p.any) {
+        return;
+    }
     let lines = match scroll.unit {
         MouseScrollUnit::Line => scroll.delta.y,
         MouseScrollUnit::Pixel => scroll.delta.y / PIXELS_PER_LINE,
