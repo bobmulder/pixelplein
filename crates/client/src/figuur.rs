@@ -181,6 +181,23 @@ pub struct Frame {
     pub arms_up: bool,
     /// What the right hand holds, from a fridge.
     pub snack: Option<Snack>,
+    /// Standing, sitting or lying.
+    pub posture: Posture,
+}
+
+/// How the body is held.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Posture {
+    #[default]
+    Stand,
+    /// Sitting with the hips `hip` pixels above the origin and `back`
+    /// pixels behind it (towards the backrest), with the floor `floor`
+    /// pixels above the origin (0 or below). The thighs go forward; the
+    /// lower legs hang down if there is room, or lie on the floor.
+    Sit { hip: i8, back: i8, floor: i8 },
+    /// Lying on its back on a bed turned `rot` (as spul), standing on the
+    /// tile `dx`, `dy` from the bed's first tile. See [`lie_shape`].
+    Lie { rot: u8, dx: i8, dy: i8 },
 }
 
 /// A box of the figure in its own pixels: `x` across, `y` forward (after
@@ -313,6 +330,9 @@ fn flat_order(boxes: &[Flat]) -> Vec<Flat> {
 
 /// The figure for `outfit` in `frame`, with its feet at the origin.
 pub fn figure_shape(outfit: &Outfit, frame: Frame) -> ShapeBuilder {
+    if let Posture::Lie { rot, dx, dy } = frame.posture {
+        return lie_shape(outfit, rot, (dx, dy));
+    }
     let view = frame.view;
     let flat = view != View::Diagonal;
     let side = view == View::Side;
@@ -320,6 +340,7 @@ pub fn figure_shape(outfit: &Outfit, frame: Frame) -> ShapeBuilder {
     let front = view == View::Front && !back;
     let step = f32::from(frame.step);
     let mut parts: Vec<Part> = Vec::new();
+    let made = std::cell::Cell::new(0usize);
     // In the back view the front of the body (+y) is turned away.
     let mut cb = |x0: f32, x1: f32, ya: f32, yb: f32, h0: f32, h1: f32, c: Color| {
         let (y0, y1) = if back {
@@ -327,6 +348,7 @@ pub fn figure_shape(outfit: &Outfit, frame: Frame) -> ShapeBuilder {
         } else {
             (ya.min(yb), ya.max(yb))
         };
+        made.set(made.get() + 1);
         parts.push(Part {
             x: (x0.min(x1), x0.max(x1)),
             y: (y0, y1),
@@ -338,13 +360,26 @@ pub fn figure_shape(outfit: &Outfit, frame: Frame) -> ShapeBuilder {
     let (tw, lw, aw, hw, hy) = (TORSO_HALF, LEG_WIDTH, ARM_WIDTH, HEAD_HALF_X, HEAD_HALF_Y);
     let (sk, tp) = (outfit.skin, outfit.top);
 
-    for sx in [-1.0, 1.0] {
-        let x0 = if sx < 0.0 { -0.5 - lw } else { 0.5 };
-        let dy = step * sx * 2.5;
-        cb(x0, x0 + lw, -3.0 + dy, 3.0 + dy, 3.0, leg, TROUSERS);
-        cb(x0, x0 + lw, -3.0 + dy, 4.5 + dy, 0.0, 3.0, SHOES);
-        cb(x0, x0 + lw, -3.0 + dy, 4.5 + dy, 0.0, 1.0, SOLE);
-    }
+    // Sitting moves everything above the legs: up or down to the seat,
+    // and back towards the backrest.
+    let (body_y, body_h) = match frame.posture {
+        Posture::Sit { hip, back, floor } => {
+            let (hip, back, floor) = (f32::from(hip), -f32::from(back), f32::from(floor));
+            sit_legs(&mut cb, hip, back, floor);
+            (back, hip - leg)
+        }
+        _ => {
+            for sx in [-1.0, 1.0] {
+                let x0 = if sx < 0.0 { -0.5 - lw } else { 0.5 };
+                let dy = step * sx * 2.5;
+                cb(x0, x0 + lw, -3.0 + dy, 3.0 + dy, 3.0, leg, TROUSERS);
+                cb(x0, x0 + lw, -3.0 + dy, 4.5 + dy, 0.0, 3.0, SHOES);
+                cb(x0, x0 + lw, -3.0 + dy, 4.5 + dy, 0.0, 1.0, SOLE);
+            }
+            (0.0, 0.0)
+        }
+    };
+    let body_start = made.get();
     cb(-tw, tw, -4.0, 4.0, leg, leg + tor, tp);
     match outfit.pattern {
         Pattern::Plain => {}
@@ -710,6 +745,12 @@ pub fn figure_shape(outfit: &Outfit, frame: Frame) -> ShapeBuilder {
         // In profile the nose sticks out of the front of the head.
         cb(-1.0, 1.0, hy, hy + 1.5, h0 + hd * 0.36, h0 + hd * 0.46, sk);
     }
+    let turned_y = if back { -body_y } else { body_y };
+    for p in &mut parts[body_start..] {
+        p.y = (p.y.0 + turned_y, p.y.1 + turned_y);
+        p.h = (p.h.0 + body_h, p.h.1 + body_h);
+    }
+    let h0 = h0 + body_h;
     let mut shape = ShapeBuilder::new();
     if flat {
         let boxes: Vec<Flat> = parts.iter().map(|p| Flat::of(p, view)).collect();
@@ -730,12 +771,12 @@ pub fn figure_shape(outfit: &Outfit, frame: Frame) -> ShapeBuilder {
     match view {
         _ if back => {}
         View::Diagonal => face(&mut shape, outfit, h0, |x, up| {
-            blok::screen(x * S, HEAD_HALF_Y * S, up)
+            blok::screen(x * S, (HEAD_HALF_Y + body_y) * S, up)
         }),
         View::Front => face(&mut shape, outfit, h0, |x, up| {
-            flat_screen(x, HEAD_HALF_Y, up)
+            flat_screen(x, HEAD_HALF_Y + body_y, up)
         }),
-        View::Side => side_face(&mut shape, outfit, h0),
+        View::Side => side_face(&mut shape, outfit, h0, body_y),
     }
     if frame.mirror {
         shape.mirror_x();
@@ -900,14 +941,229 @@ fn face(shape: &mut ShapeBuilder, outfit: &Outfit, h0: f32, at: impl Fn(f32, f32
     }
 }
 
+/// The legs of a sitting figure: thighs forward from the hips at `hip`,
+/// which sit `back` pixels forward of the origin (negative: behind it),
+/// and the lower legs hanging down to above the floor at `floor`, or
+/// straight forward on the floor when there is no room to hang.
+fn sit_legs(
+    cb: &mut impl FnMut(f32, f32, f32, f32, f32, f32, Color),
+    hip: f32,
+    back: f32,
+    floor: f32,
+) {
+    const SHIN: f32 = 6.0;
+    let knee = hip - LEG_WIDTH;
+    let hangs = knee - SHIN - 3.0 >= floor;
+    for sx in [-1.0, 1.0] {
+        let x0 = if sx < 0.0 { -0.5 - LEG_WIDTH } else { 0.5 };
+        let x1 = x0 + LEG_WIDTH;
+        let front = back + 9.0;
+        cb(x0, x1, back - 2.0, front, knee, hip, TROUSERS);
+        if hangs {
+            let ankle = knee - SHIN;
+            cb(x0, x1, front - 4.0, front, ankle, knee, TROUSERS);
+            cb(x0, x1, front - 4.5, front + 1.5, ankle - 3.0, ankle, SHOES);
+            cb(
+                x0,
+                x1,
+                front - 4.5,
+                front + 1.5,
+                ankle - 3.0,
+                ankle - 2.0,
+                SOLE,
+            );
+        } else {
+            cb(x0, x1, front, front + 5.0, knee, hip, TROUSERS);
+            cb(x0, x1, front + 5.0, front + 7.0, knee, hip + 1.5, SHOES);
+            cb(x0, x1, front + 7.0, front + 8.0, knee, hip + 1.5, SOLE);
+        }
+    }
+}
+
+/// The figure lying on its back on a bed turned `rot`, its head on the
+/// pillow and its feet towards the foot end, relative to the bed tile
+/// `tile` (from the bed's first tile) it stands on. Built in the bed's own
+/// measures (`u` across, `v` from the headboard, in tiles; heights in
+/// pixels above the bed's foot) and turned like the bed, so it fits every
+/// way the bed can stand. Hats come off in bed.
+pub fn lie_shape(outfit: &Outfit, rot: u8, tile: (i8, i8)) -> ShapeBuilder {
+    const BED_W: f32 = 1.0;
+    const BED_L: f32 = 2.0;
+    /// The bed is one half step high: the figure's origin is its top.
+    const BED_TOP: f32 = 16.0;
+    const MATTRESS: f32 = 14.0;
+    let px = |p: f32| p * S;
+    let (hw, hl, hd) = (HEAD_HALF_X, HEAD, HEAD);
+    let crown = 0.12;
+    let chin = crown + px(hl);
+    let shoulders = chin;
+    let hips = shoulders + px(TORSO);
+    let mid = BED_W / 2.0;
+    let (sk, tp, hc) = (outfit.skin, outfit.top, outfit.hair_colour);
+    let pillow = MATTRESS + 1.0;
+    let face_up = pillow + hd;
+    let mut parts: Vec<(f32, f32, f32, f32, f32, f32, Color)> = Vec::new();
+    let mut add = |u0: f32, u1: f32, v0: f32, v1: f32, h0: f32, h1: f32, c: Color| {
+        parts.push((u0, u1, v0, v1, h0, h1, c));
+    };
+    // Legs and shoes, toes up.
+    for sx in [-1.0, 1.0] {
+        let (a, b) = if sx < 0.0 {
+            (mid - px(0.5 + LEG_WIDTH), mid - px(0.5))
+        } else {
+            (mid + px(0.5), mid + px(0.5 + LEG_WIDTH))
+        };
+        let ankle = hips + px(LEG - 3.0);
+        add(a, b, hips, ankle, MATTRESS, MATTRESS + LEG_WIDTH, TROUSERS);
+        add(
+            a,
+            b,
+            ankle,
+            ankle + px(3.0),
+            MATTRESS,
+            MATTRESS + 4.5,
+            SHOES,
+        );
+        add(
+            a,
+            b,
+            ankle + px(2.0),
+            ankle + px(3.0),
+            MATTRESS,
+            MATTRESS + 4.5,
+            SOLE,
+        );
+    }
+    // The body, then the arms beside it with the hands at the hips.
+    add(
+        mid - px(TORSO_HALF),
+        mid + px(TORSO_HALF),
+        shoulders,
+        hips,
+        MATTRESS,
+        MATTRESS + 8.0,
+        tp,
+    );
+    if outfit.pattern == Pattern::Stripes {
+        add(
+            mid - px(TORSO_HALF),
+            mid + px(TORSO_HALF),
+            shoulders + px(TORSO * 0.4),
+            shoulders + px(TORSO * 0.6),
+            MATTRESS,
+            MATTRESS + 8.05,
+            WHITE,
+        );
+    }
+    for sx in [-1.0, 1.0] {
+        let (a, b) = if sx < 0.0 {
+            (mid - px(TORSO_HALF + ARM_WIDTH), mid - px(TORSO_HALF))
+        } else {
+            (mid + px(TORSO_HALF), mid + px(TORSO_HALF + ARM_WIDTH))
+        };
+        let wrist = shoulders + px(ARM);
+        add(a, b, shoulders, wrist, MATTRESS, MATTRESS + 4.0, tp);
+        add(a, b, wrist, wrist + px(3.0), MATTRESS, MATTRESS + 4.0, sk);
+    }
+    // The head on the pillow, face up; the hair at the crown end.
+    add(mid - px(hw), mid + px(hw), crown, chin, pillow, face_up, sk);
+    add(
+        mid - px(hw + 0.5),
+        mid + px(hw + 0.5),
+        crown - px(2.0),
+        crown + px(3.5),
+        pillow,
+        face_up + 0.5,
+        hc,
+    );
+    match outfit.hair {
+        Hair::Long | Hair::Afro | Hair::Curls | Hair::High => add(
+            mid - px(hw + 2.0),
+            mid + px(hw + 2.0),
+            crown - px(4.0),
+            crown + px(1.0),
+            MATTRESS,
+            face_up + 1.0,
+            hc,
+        ),
+        Hair::Fringe | Hair::Side => add(
+            mid - px(hw + 0.5),
+            mid + px(hw + 0.5),
+            crown + px(3.5),
+            crown + px(6.0),
+            face_up,
+            face_up + 0.6,
+            hc,
+        ),
+        _ => {}
+    }
+    // Hats come off in bed.
+    // Turn as the bed is turned, then make the tile the figure stands on
+    // the origin.
+    let (tx, ty) = (f32::from(tile.0), f32::from(tile.1));
+    let place = |u: f32, v: f32| {
+        let (x, y) = turn(u, v, BED_W, BED_L, rot);
+        (x - tx, y - ty)
+    };
+    let boxes: Vec<Blok> = parts
+        .iter()
+        .map(|&(u0, u1, v0, v1, h0, h1, c)| {
+            let (ax, ay) = place(u0, v0);
+            let (bx, by) = place(u1, v1);
+            blok((ax, bx), (ay, by), (h0 - BED_TOP, h1 - BED_TOP), c)
+        })
+        .collect();
+    let mut shape = ShapeBuilder::new();
+    blok::draw(&mut shape, &boxes);
+    // The face on top of the head: eyes, mouth and cheeks, looking up.
+    let up = face_up - BED_TOP;
+    let at = |u: f32, v: f32| {
+        let (x, y) = place(u, v);
+        blok::screen(x, y, up)
+    };
+    let eye_v = chin - px(HEAD * 0.55);
+    let mut dot = |p: Vec2, w: f32, h: f32, c: Color| pixels(&mut shape, p, w, h, c);
+    for side in [-1.0, 1.0] {
+        let e = at(mid + px(side * EYE_SPREAD), eye_v);
+        match outfit.face {
+            Expression::Sleepy | Expression::Happy => dot(e - Vec2::new(2.0, 1.0), 4.0, 1.0, INK),
+            _ => {
+                dot(e - Vec2::new(2.0, 2.0), 4.0, 3.0, WHITE);
+                dot(e - Vec2::new(1.0, 2.0), 2.0, 2.0, INK);
+            }
+        }
+        dot(e + Vec2::new(-1.0, 2.0), 2.0, 1.0, sk.mix(&BLUSH, 0.45));
+    }
+    let m = at(mid, chin - px(HEAD * 0.24));
+    match outfit.face {
+        Expression::Happy => dot(m - Vec2::new(2.0, 1.0), 4.0, 2.0, MOUTH),
+        Expression::Surprised => dot(m - Vec2::new(1.0, 1.0), 2.0, 2.0, MOUTH),
+        _ => dot(m - Vec2::new(1.0, 0.0), 3.0, 1.0, shade(sk, 0.5)),
+    }
+    shape
+}
+
+/// Maps a point of the unturned bed (`u` across, `v` along, in tiles) to
+/// tiles from its first tile's centre, for rotation `rot`: as `turn` in
+/// `spul.rs`.
+fn turn(u: f32, v: f32, w: f32, l: f32, rot: u8) -> (f32, f32) {
+    let (x, y) = match rot {
+        2 => (l - v, u),
+        4 => (w - u, l - v),
+        6 => (v, w - u),
+        _ => (u, v),
+    };
+    (x - 0.5, y - 0.5)
+}
+
 /// The face in profile, facing left: one eye just behind the front of the
 /// head, the mouth at the front edge and the cheek behind the eye. As
 /// `side_face` in `design/stijl/ds_eng.py`.
-fn side_face(shape: &mut ShapeBuilder, outfit: &Outfit, h0: f32) {
+fn side_face(shape: &mut ShapeBuilder, outfit: &Outfit, h0: f32, body_y: f32) {
     let sk = outfit.skin;
     let (hx, hy) = (HEAD_HALF_X, HEAD_HALF_Y);
-    let e = flat_screen(-(hy - 2.0), hx, h0 + HEAD * 0.55);
-    let m = flat_screen(-(hy - 1.0), hx, h0 + HEAD * 0.24);
+    let e = flat_screen(-(hy - 2.0 + body_y), hx, h0 + HEAD * 0.55);
+    let m = flat_screen(-(hy - 1.0 + body_y), hx, h0 + HEAD * 0.24);
     let mut px = |x: f32, y: f32, w: f32, h: f32, c: Color| pixels(shape, Vec2::new(x, y), w, h, c);
     let brow = shade(outfit.hair_colour, 0.3);
     let mc = shade(sk, 0.5);
@@ -1129,5 +1385,59 @@ mod tests {
             },
         );
         assert_eq!(side.triangle_count(), count(View::Side));
+    }
+
+    #[test]
+    fn sitting_and_lying_draw_every_way() {
+        let outfit = Outfit::of(&Appearance::default());
+        let seats = [
+            Posture::Sit {
+                hip: 3,
+                back: 4,
+                floor: -16,
+            },
+            Posture::Sit {
+                hip: 4,
+                back: 0,
+                floor: 0,
+            },
+        ];
+        let standing = figure_shape(&outfit, Frame::default())
+            .bounds()
+            .expect("drawn");
+        for posture in seats {
+            for view in [View::Diagonal, View::Front, View::Side] {
+                for back in [false, true] {
+                    let shape = figure_shape(
+                        &outfit,
+                        Frame {
+                            view,
+                            back,
+                            posture,
+                            ..Frame::default()
+                        },
+                    );
+                    let (_, hi) = shape.bounds().expect("drawn");
+                    // Sitting is lower than standing.
+                    assert!(hi.y < standing.1.y, "{posture:?} {view:?}");
+                }
+            }
+        }
+        for rot in [0, 2, 4, 6] {
+            for tile in [(0, 0), (0, 1), (1, 0)] {
+                let shape = lie_shape(&outfit, rot, tile);
+                assert!(shape.triangle_count() > 40);
+                let (lo, hi) = shape.bounds().expect("drawn");
+                // Lying on a bed of two tiles: never further away than
+                // the bed reaches, and low.
+                assert!(hi.y - lo.y < 90.0, "{rot} {tile:?}");
+                assert!(lo.x > -110.0 && hi.x < 110.0, "{rot} {tile:?}");
+            }
+        }
+        // Lying with the bed turned the other way is a different picture.
+        assert_ne!(
+            lie_shape(&outfit, 0, (0, 0)).bounds(),
+            lie_shape(&outfit, 2, (0, 0)).bounds()
+        );
     }
 }
