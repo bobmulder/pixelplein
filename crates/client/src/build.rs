@@ -437,7 +437,7 @@ fn label(text: &str, size: f32, color: Color) -> impl Bundle {
     )
 }
 
-fn spawn_panel(mut commands: Commands) {
+fn spawn_panel(mut commands: Commands, bars: Option<Res<crate::uikit::Toolbars>>) {
     commands
         .spawn((
             BuildRoot,
@@ -592,16 +592,29 @@ fn spawn_panel(mut commands: Commands) {
                         },
                     ));
                 });
-            column
-                .spawn(button("", BuildButton::Toggle, 104.0))
-                .with_children(|b| {
-                    b.spawn((
-                        ToggleLabel,
-                        label(Tekst::Bouwen.tekst(), 14.0, palette::PANEL_TEXT),
-                    ));
-                });
         });
+    // The tool in the werkbalk, only where you may build.
+    let toggle = crate::uikit::spawn_tool(
+        &mut commands,
+        bars.as_deref(),
+        crate::uikit::Bar::Bottom,
+        crate::uikit::slot::BOUWEN,
+        crate::uikit::PixelIcon::Bouw,
+        (BuildButton::Toggle, BuildTool),
+    );
+    commands.entity(toggle).insert(Node {
+        display: Display::None,
+        ..crate::uikit::tool_node(crate::uikit::Bar::Bottom)
+    });
+    commands.entity(toggle).with_child((
+        ToggleLabel,
+        label(Tekst::Bouwen.tekst(), 14.0, palette::PANEL_TEXT),
+    ));
 }
+
+/// The Bouwen tool in the werkbalk.
+#[derive(Component)]
+struct BuildTool;
 
 fn make_materials(mut commands: Commands, materials: Option<ResMut<Assets<ColorMaterial>>>) {
     let Some(mut materials) = materials else {
@@ -917,7 +930,7 @@ fn show_panel(
     spul: Res<RoomSpul>,
     rugzak: Res<MyRugzak>,
     mut nodes: ParamSet<(
-        Query<&mut Node, With<BuildRoot>>,
+        Query<&mut Node, Or<(With<BuildRoot>, With<BuildTool>)>>,
         Query<&mut Node, With<BuildPanel>>,
         Query<&mut Node, With<SelectionRow>>,
         Query<&mut Node, With<DestinationRow>>,

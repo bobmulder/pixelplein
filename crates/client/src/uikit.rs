@@ -187,6 +187,9 @@ pub enum Look {
     Tip,
     /// A toast: a short message in the corner.
     Toast(ToastKind),
+    /// A square button with only an icon, in a [`Toolbars`] row; its text
+    /// becomes the tooltip. [`On`] while what it opens is open.
+    Tool,
 }
 
 /// The colour of a window's title bar.
@@ -523,6 +526,20 @@ pub fn visual(look: Look, state: State) -> Visual {
             text: LIGHT_TEXT,
             ..Visual::flat(INK, 12.0)
         },
+        Look::Tool => {
+            let mut v = Visual::block(
+                if state.on {
+                    colour::YELLOW
+                } else {
+                    colour::PAPER
+                },
+                ROUND_BUTTON,
+            );
+            if state.hover && !state.on {
+                v.background = WHITE;
+            }
+            v
+        }
         Look::Toast(kind) => {
             let t = match kind {
                 ToastKind::Good => colour::GREEN,
@@ -539,7 +556,13 @@ pub fn visual(look: Look, state: State) -> Visual {
     };
     let clickable = matches!(
         look,
-        Look::Button | Look::Primary | Look::Danger | Look::Close | Look::Tab | Look::Tile
+        Look::Button
+            | Look::Primary
+            | Look::Danger
+            | Look::Close
+            | Look::Tab
+            | Look::Tile
+            | Look::Tool
     );
     if clickable && state.off {
         v.disabled()
@@ -563,11 +586,19 @@ impl Plugin for UiKitPlugin {
             .init_resource::<Corners>()
             .init_resource::<TipState>()
             .add_message::<Toast>()
-            .add_systems(PreStartup, load_fonts)
+            .add_systems(PreStartup, (load_fonts, spawn_toolbars))
             .add_systems(Startup, spawn_corners_button)
             .add_systems(
                 Update,
-                (show_toasts, age_toasts, show_tip, press_corners_button),
+                (
+                    show_toasts,
+                    age_toasts,
+                    show_tip,
+                    press_corners_button,
+                    order_tools,
+                    tool_tips,
+                    fit_toolbars,
+                ),
             )
             .add_systems(
                 PostUpdate,
@@ -737,41 +768,35 @@ pub fn apply_looks(
 #[derive(Component)]
 struct CornersButton;
 
-fn corners_label(round: bool) -> &'static str {
-    if round {
-        Tekst::Rond.tekst()
-    } else {
-        Tekst::HoekenHoekig.tekst()
-    }
+fn spawn_corners_button(
+    mut commands: Commands,
+    corners: Res<Corners>,
+    bars: Option<Res<Toolbars>>,
+) {
+    spawn_tool(
+        &mut commands,
+        bars.as_deref(),
+        Bar::Corner,
+        slot::HOEKEN,
+        corners_icon(corners.round),
+        (CornersButton, Tip(Tekst::HoekenTip.tekst().to_owned())),
+    );
 }
 
-fn spawn_corners_button(mut commands: Commands, corners: Res<Corners>) {
-    commands.spawn((
-        CornersButton,
-        crate::ui_hit::ClickButton,
-        Look::Button,
-        Tip(Tekst::HoekenTip.tekst().to_owned()),
-        // Next to the sound button; on a phone under it.
-        crate::mobiel::Verschuif::top_right(84.0, 12.0),
-        Node {
-            position_type: PositionType::Absolute,
-            top: Val::Px(48.0),
-            left: Val::Px(128.0),
-            width: Val::Px(92.0),
-            height: Val::Px(30.0),
-            justify_content: JustifyContent::Center,
-            align_items: AlignItems::Center,
-            ..default()
-        },
-        children![label(corners_label(corners.round))],
-    ));
+/// The icon of the corners button: what the corners are now.
+fn corners_icon(round: bool) -> PixelIcon {
+    if round {
+        PixelIcon::Rond
+    } else {
+        PixelIcon::Hoek
+    }
 }
 
 fn press_corners_button(
     mut clicked: MessageReader<crate::ui_hit::ButtonClicked>,
     buttons: Query<&Children, With<CornersButton>>,
     mut corners: ResMut<Corners>,
-    mut texts: Query<&mut Text>,
+    mut icons: Query<&mut PixelIcon>,
 ) {
     for crate::ui_hit::ButtonClicked(entity) in clicked.read() {
         let Ok(children) = buttons.get(*entity) else {
@@ -780,8 +805,247 @@ fn press_corners_button(
         corners.round = !corners.round;
         crate::storage::save_round_corners(corners.round);
         for child in children {
-            if let Ok(mut text) = texts.get_mut(*child) {
-                text.0 = corners_label(corners.round).to_owned();
+            if let Ok(mut icon) = icons.get_mut(*child) {
+                *icon = corners_icon(corners.round);
+            }
+        }
+    }
+}
+
+// --- Toolbars ---------------------------------------------------------------
+
+/// The two rows of tool buttons: the werkbalk at the bottom left, with
+/// everything you open while playing, and a small row at the top right
+/// for sound, corners and the account.
+#[derive(Resource, Clone, Copy, Debug)]
+pub struct Toolbars {
+    pub bottom: Entity,
+    pub corner: Entity,
+}
+
+/// Which row of [`Toolbars`] a tool goes in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Bar {
+    Bottom,
+    Corner,
+}
+
+/// The place of a tool in its row: lower comes first.
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct ToolSlot(pub u8);
+
+/// The places of the tools, so that each module puts its own button in
+/// the right spot without knowing the others.
+pub mod slot {
+    pub const MARKT: u8 = 10;
+    pub const BOUWEN: u8 = 20;
+    pub const PLATTEGROND: u8 = 30;
+    pub const PLEK: u8 = 35;
+    pub const VRIENDEN: u8 = 40;
+    pub const CHATS: u8 = 50;
+    pub const MENSEN: u8 = 60;
+    pub const UITERLIJK: u8 = 70;
+    pub const ACTIES: u8 = 80;
+    pub const GELUID: u8 = 10;
+    pub const HOEKEN: u8 = 20;
+    pub const ACCOUNT: u8 = 30;
+}
+
+/// Width and height of a tool in the werkbalk and in the corner.
+pub const TOOL_SIZE: f32 = 52.0;
+pub const CORNER_TOOL_SIZE: f32 = 42.0;
+/// Space between tools.
+pub const TOOL_GAP: f32 = 8.0;
+/// Distance of the werkbalk from the bottom and left of the screen.
+pub const TOOLBAR_MARGIN: f32 = 14.0;
+/// How high the werkbalk reaches, for windows that sit just above it.
+pub const ABOVE_TOOLBAR: f32 = TOOLBAR_MARGIN + TOOL_SIZE + 12.0;
+
+#[derive(Component)]
+struct ToolRow(Bar);
+
+fn spawn_toolbars(mut commands: Commands) {
+    let bottom = commands
+        .spawn((
+            ToolRow(Bar::Bottom),
+            Node {
+                position_type: PositionType::Absolute,
+                left: Val::Px(TOOLBAR_MARGIN),
+                bottom: Val::Px(TOOLBAR_MARGIN),
+                column_gap: Val::Px(TOOL_GAP),
+                row_gap: Val::Px(TOOL_GAP),
+                flex_wrap: FlexWrap::WrapReverse,
+                align_items: AlignItems::FlexEnd,
+                ..default()
+            },
+        ))
+        .id();
+    let corner = commands
+        .spawn((
+            ToolRow(Bar::Corner),
+            Node {
+                position_type: PositionType::Absolute,
+                right: Val::Px(12.0),
+                top: Val::Px(12.0),
+                column_gap: Val::Px(TOOL_GAP),
+                align_items: AlignItems::Center,
+                ..default()
+            },
+        ))
+        .id();
+    commands.insert_resource(Toolbars { bottom, corner });
+}
+
+/// A tool: a square button in `bar` at place `slot`.
+pub fn tool(bar: Bar, slot: u8) -> impl Bundle {
+    (
+        crate::ui_hit::ClickButton,
+        Look::Tool,
+        ToolSlot(slot),
+        InBar(bar),
+        tool_node(bar),
+    )
+}
+
+/// The row a tool sits in.
+#[derive(Component, Clone, Copy, Debug)]
+pub struct InBar(pub Bar);
+
+/// Width and height of a tool in the werkbalk on a phone, so that all of
+/// them fit in one row under the chat bar.
+pub const COMPACT_TOOL_SIZE: f32 = 36.0;
+const COMPACT_TOOL_GAP: f32 = 4.0;
+
+/// The node of a tool in `bar`.
+pub fn tool_node(bar: Bar) -> Node {
+    let size = Val::Px(match bar {
+        Bar::Bottom => TOOL_SIZE,
+        Bar::Corner => CORNER_TOOL_SIZE,
+    });
+    Node {
+        width: size,
+        height: size,
+        flex_shrink: 0.0,
+        justify_content: JustifyContent::Center,
+        align_items: AlignItems::Center,
+        ..default()
+    }
+}
+
+/// Spawns a tool with `icon` and `extra` (its own marker, a [`Tip`] or a
+/// label) in its row, and returns it so the caller can add children such
+/// as a hidden label or a badge. Without toolbars (in tests) it stands
+/// alone.
+pub fn spawn_tool(
+    commands: &mut Commands,
+    bars: Option<&Toolbars>,
+    bar: Bar,
+    slot: u8,
+    icon: PixelIcon,
+    extra: impl Bundle,
+) -> Entity {
+    let scale = match bar {
+        Bar::Bottom => 3.0,
+        Bar::Corner => 2.0,
+    };
+    let mut entity = commands.spawn((tool(bar, slot), extra));
+    entity.with_child(icon_node(icon, scale));
+    if let Some(bars) = bars {
+        entity.insert(ChildOf(match bar {
+            Bar::Bottom => bars.bottom,
+            Bar::Corner => bars.corner,
+        }));
+    }
+    entity.id()
+}
+
+/// Puts the tools of each row in the order of their [`ToolSlot`].
+fn order_tools(
+    mut commands: Commands,
+    added: Query<(), Added<ToolSlot>>,
+    rows: Query<(Entity, &Children), With<ToolRow>>,
+    slots: Query<&ToolSlot>,
+) {
+    if added.is_empty() {
+        return;
+    }
+    for (row, children) in &rows {
+        let mut sorted: Vec<Entity> = children.iter().collect();
+        sorted.sort_by_key(|child| slots.get(*child).map_or(u8::MAX, |s| s.0));
+        if sorted.iter().copied().ne(children.iter()) {
+            commands.entity(row).replace_children(&sorted);
+        }
+    }
+}
+
+/// The text of a tool is not shown: it becomes the tooltip, so a module
+/// can keep changing it ("Bouwen", "Klaar") as before.
+fn tool_tips(
+    mut commands: Commands,
+    tools: Query<(Entity, &Look, &Children, Option<&Tip>)>,
+    mut texts: Query<(&Text, &mut Node), Without<Look>>,
+) {
+    for (entity, look, children, tip) in &tools {
+        if *look != Look::Tool {
+            continue;
+        }
+        for child in children {
+            let Ok((text, mut node)) = texts.get_mut(*child) else {
+                continue;
+            };
+            if node.display != Display::None {
+                node.display = Display::None;
+            }
+            if !text.0.is_empty() && tip.is_none_or(|t| t.0 != text.0) {
+                commands.entity(entity).insert(Tip(text.0.clone()));
+            }
+        }
+    }
+}
+
+/// On a phone the werkbalk gets smaller tools, so that it stays in one
+/// row under the chat bar; on a very narrow screen it may still wrap.
+fn fit_toolbars(
+    windows: Query<&Window, Changed<Window>>,
+    compact: Option<Res<crate::mobiel::Compact>>,
+    added: Query<(), Added<InBar>>,
+    mut rows: Query<(&ToolRow, &mut Node), Without<InBar>>,
+    mut tools: Query<(&InBar, &mut Node, &Children), Without<ToolRow>>,
+    mut icons: Query<&mut Node, (With<PixelIcon>, Without<InBar>, Without<ToolRow>)>,
+) {
+    let small = compact.as_ref().is_some_and(|c| c.0);
+    if let Some(window) = windows.iter().next() {
+        let scale = crate::mobiel::ui_scale(window.width());
+        for (row, mut node) in &mut rows {
+            if row.0 == Bar::Bottom {
+                node.max_width = Val::Px(window.width() / scale - 2.0 * TOOLBAR_MARGIN);
+            }
+        }
+    }
+    if !compact.is_some_and(|c| c.is_changed()) && added.is_empty() {
+        return;
+    }
+    let (size, gap, icon) = if small {
+        (COMPACT_TOOL_SIZE, COMPACT_TOOL_GAP, 2.5)
+    } else {
+        (TOOL_SIZE, TOOL_GAP, 3.0)
+    };
+    for (row, mut node) in &mut rows {
+        if row.0 == Bar::Bottom {
+            node.column_gap = Val::Px(gap);
+            node.row_gap = Val::Px(gap);
+        }
+    }
+    for (bar, mut node, children) in &mut tools {
+        if bar.0 != Bar::Bottom {
+            continue;
+        }
+        node.width = Val::Px(size);
+        node.height = Val::Px(size);
+        for child in children {
+            if let Ok(mut icon_node) = icons.get_mut(*child) {
+                icon_node.width = Val::Px(ICON_SIZE as f32 * icon);
+                icon_node.height = Val::Px(ICON_SIZE as f32 * icon);
             }
         }
     }
@@ -995,10 +1259,17 @@ pub enum PixelIcon {
     Geluid,
     Mensen,
     Uiterlijk,
+    Sleutel,
+    Ster,
+    Chats,
+    Potlood,
+    GeluidUit,
+    Rond,
+    Hoek,
 }
 
 impl PixelIcon {
-    pub const ALL: [PixelIcon; 12] = [
+    pub const ALL: [PixelIcon; 19] = [
         Self::Markt,
         Self::Rugzak,
         Self::Ruil,
@@ -1011,6 +1282,13 @@ impl PixelIcon {
         Self::Geluid,
         Self::Mensen,
         Self::Uiterlijk,
+        Self::Sleutel,
+        Self::Ster,
+        Self::Chats,
+        Self::Potlood,
+        Self::GeluidUit,
+        Self::Rond,
+        Self::Hoek,
     ];
 
     /// The grid: `#` ink, `a` accent, `l` light accent, `w` white.
@@ -1184,6 +1462,104 @@ impl PixelIcon {
                 "............",
                 "............",
             ],
+            Self::Sleutel => [
+                "............",
+                "..####......",
+                ".#llll#.....",
+                "#ll##ll#....",
+                "#l#..#l#....",
+                "#ll##ll#####",
+                ".#llll#aaaa#",
+                "..####.####.",
+                "........#a#.",
+                "........###.",
+                "............",
+                "............",
+            ],
+            Self::Ster => [
+                "............",
+                ".....##.....",
+                ".....##.....",
+                "....#ll#....",
+                "#####ll#####",
+                "#llllllllll#",
+                ".#llllllll#.",
+                "..#llllll#..",
+                "..#ll##ll#..",
+                ".#ll#..#ll#.",
+                ".###....###.",
+                "............",
+            ],
+            Self::Chats => [
+                "............",
+                "#######.....",
+                "#aaaaa#.....",
+                "#aaaa#######",
+                "#aaaa#wwwww#",
+                "##.###w#w#w#",
+                "#....#wwwww#",
+                ".....#######",
+                "........##..",
+                ".........#..",
+                "............",
+                "............",
+            ],
+            Self::Potlood => [
+                ".........##.",
+                "........#ww#",
+                ".......#a#w#",
+                "......#aaa#.",
+                ".....#aaa#..",
+                "....#aaa#...",
+                "...#aaa#....",
+                "..#aaa#.....",
+                ".#lla#......",
+                ".#ll#.......",
+                ".###........",
+                "............",
+            ],
+            Self::GeluidUit => [
+                "............",
+                ".....#......",
+                "....##......",
+                "...#a#......",
+                "####a#..#..#",
+                "#lllla#..##.",
+                "#lllla#..##.",
+                "####a#..#..#",
+                "...#a#......",
+                "....##......",
+                ".....#......",
+                "............",
+            ],
+            Self::Rond => [
+                "............",
+                "...######...",
+                "..#aaaaaa#..",
+                ".#aaaaaaaa#.",
+                ".#aaaaaaaa#.",
+                ".#aaaaaaaa#.",
+                ".#aaaaaaaa#.",
+                ".#aaaaaaaa#.",
+                ".#aaaaaaaa#.",
+                "..#aaaaaa#..",
+                "...######...",
+                "............",
+            ],
+            Self::Hoek => [
+                "............",
+                ".##########.",
+                ".#aaaaaaaa#.",
+                ".#aaaaaaaa#.",
+                ".#aaaaaaaa#.",
+                ".#aaaaaaaa#.",
+                ".#aaaaaaaa#.",
+                ".#aaaaaaaa#.",
+                ".#aaaaaaaa#.",
+                ".#aaaaaaaa#.",
+                ".##########.",
+                "............",
+            ],
         }
     }
 
@@ -1203,6 +1579,13 @@ impl PixelIcon {
             Self::Geluid => (TERRA, hex("E08D74")),
             Self::Mensen => (hex("3A6AB0"), hex("F2C29A")),
             Self::Uiterlijk => (hex("5A3722"), hex("F2C29A")),
+            Self::Sleutel => (hex("B07A50"), hex("FCE07B")),
+            Self::Ster => (hex("E0B040"), hex("FFD84A")),
+            Self::Chats => (hex("68ABCB"), hex("C8D8E8")),
+            Self::Potlood => (hex("FFD84A"), hex("F2C29A")),
+            Self::GeluidUit => (TERRA, hex("E08D74")),
+            Self::Rond => (hex("8A6AF0"), hex("C192F2")),
+            Self::Hoek => (hex("8A6AF0"), hex("C192F2")),
         }
     }
 
@@ -1624,5 +2007,48 @@ mod tests {
         let node = app.world().get::<Node>(button).expect("there");
         assert_eq!(node.border.bottom, Val::Px(RIM), "pushed in: only the rim");
         assert_eq!(node.border_radius, BorderRadius::ZERO, "square corners");
+    }
+
+    #[test]
+    fn tools_line_up_by_slot_and_their_text_becomes_the_tip() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .add_systems(Startup, spawn_toolbars)
+            .add_systems(Update, (order_tools, tool_tips));
+        app.update();
+        let bars = *app.world().resource::<Toolbars>();
+        let mut spawn = |slot: u8, label: &str| {
+            let world = app.world_mut();
+            let mut commands = world.commands();
+            let tool = spawn_tool(
+                &mut commands,
+                Some(&bars),
+                Bar::Bottom,
+                slot,
+                PixelIcon::Markt,
+                (),
+            );
+            commands.entity(tool).with_child(Text::new(label));
+            world.flush();
+            tool
+        };
+        let late = spawn(slot::UITERLIJK, "Uiterlijk");
+        let early = spawn(slot::MARKT, "Markt");
+        app.update();
+        app.update();
+        let world = app.world();
+        let row: Vec<Entity> = world
+            .get::<Children>(bars.bottom)
+            .expect("tools")
+            .iter()
+            .collect();
+        assert_eq!(row, vec![early, late], "Markt first, whatever spawned first");
+        assert_eq!(world.get::<Tip>(early).expect("a tip").0, "Markt");
+        let text = world.get::<Children>(early).expect("children")[1];
+        assert_eq!(
+            world.get::<Node>(text).expect("a node").display,
+            Display::None,
+            "the label only shows as tip"
+        );
     }
 }

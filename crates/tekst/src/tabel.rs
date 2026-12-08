@@ -169,7 +169,6 @@ crate::teksten! {
     GeluidUit: "Geluid uit" / "Sound off",
 
     // ── Stijl van de knoppen en vensters
-    HoekenHoekig: "Hoekig" / "Square",
     HoekenTip: "Ronde of hoekige vensters en knoppen" / "Round or square windows and buttons",
 
     // ── Kleurvlak

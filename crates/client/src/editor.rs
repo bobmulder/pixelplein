@@ -175,7 +175,7 @@ impl Plugin for EditorPlugin {
             .add_systems(Startup, spawn_editor)
             .add_systems(
                 Update,
-                (press_buttons, send_when_settled, show_values)
+                (press_buttons, colour_tools, send_when_settled, show_values)
                     .chain()
                     .in_set(room::RoomSystems::Sources),
             );
@@ -203,12 +203,39 @@ fn button(label: &str, action: EditorButton, width: f32) -> impl Bundle {
     )
 }
 
-fn spawn_editor(mut commands: Commands, look: Res<MyLook>) {
+fn spawn_editor(
+    mut commands: Commands,
+    look: Res<MyLook>,
+    bars: Option<Res<crate::uikit::Toolbars>>,
+) {
+    use crate::uikit::{Bar, PixelIcon, slot, spawn_tool};
+    for (action, icon, place, label) in [
+        (
+            EditorButton::Toggle,
+            PixelIcon::Uiterlijk,
+            slot::UITERLIJK,
+            Tekst::Uiterlijk.tekst(),
+        ),
+        (
+            EditorButton::Actions,
+            PixelIcon::Ster,
+            slot::ACTIES,
+            Tekst::Acties.tekst(),
+        ),
+    ] {
+        let tool = spawn_tool(&mut commands, bars.as_deref(), Bar::Bottom, place, icon, action);
+        commands.entity(tool).with_child((
+            Text::new(label),
+            TextFont::from_font_size(14.0),
+            TextColor(palette::PANEL_TEXT),
+        ));
+    }
+    // The editor and the actions menu, just above the werkbalk.
     commands
         .spawn((Node {
             position_type: PositionType::Absolute,
             left: Val::Px(12.0),
-            bottom: Val::Px(16.0),
+            bottom: Val::Px(crate::uikit::ABOVE_TOOLBAR),
             flex_direction: FlexDirection::Column,
             align_items: AlignItems::FlexStart,
             row_gap: Val::Px(8.0),
@@ -307,19 +334,6 @@ fn spawn_editor(mut commands: Commands, look: Res<MyLook>) {
                         },
                     ));
                 });
-            column
-                .spawn(Node {
-                    column_gap: Val::Px(6.0),
-                    ..default()
-                })
-                .with_children(|row| {
-                    row.spawn(button(
-                        Tekst::Uiterlijk.tekst(),
-                        EditorButton::Toggle,
-                        104.0,
-                    ));
-                    row.spawn(button(Tekst::Acties.tekst(), EditorButton::Actions, 80.0));
-                });
         });
 }
 
@@ -370,6 +384,26 @@ fn press_buttons(
                 }
             }
         }
+    }
+}
+
+/// The tool of the open panel lights up.
+fn colour_tools(
+    panels: Query<(&Node, Has<ActionsPanel>), Or<(With<EditorPanel>, With<ActionsPanel>)>>,
+    mut tools: Query<(&EditorButton, &mut crate::uikit::On)>,
+) {
+    let open = |actions: bool| {
+        panels
+            .iter()
+            .any(|(node, is_actions)| is_actions == actions && node.display != Display::None)
+    };
+    for (action, mut on) in &mut tools {
+        let active = match action {
+            EditorButton::Toggle => open(false),
+            EditorButton::Actions => open(true),
+            _ => continue,
+        };
+        on.set_if_neq(crate::uikit::On(active));
     }
 }
 

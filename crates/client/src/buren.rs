@@ -898,39 +898,33 @@ fn small(label: &str, action: BurenButton, look: Look) -> impl Bundle {
     )
 }
 
-fn spawn_panels(mut commands: Commands) {
-    // The two buttons, under the account button.
-    commands
-        .spawn((
-            Solid,
-            Node {
-                position_type: PositionType::Absolute,
-                top: Val::Px(46.0),
-                right: Val::Px(172.0),
-                column_gap: Val::Px(10.0),
-                ..default()
-            },
-        ))
-        .with_children(|corner| {
-            corner
-                .spawn(button(
-                    Tekst::Vrienden.tekst(),
-                    BurenButton::Toggle,
-                    Val::Px(92.0),
-                ))
-                .with_children(|b| {
-                    b.spawn(badge(Part::Badge, Label::Badge));
-                });
-            corner
-                .spawn(button(
-                    Tekst::Chats.tekst(),
-                    BurenButton::ToggleInbox,
-                    Val::Px(72.0),
-                ))
-                .with_children(|b| {
-                    b.spawn(badge(Part::InboxBadge, Label::InboxBadge));
-                });
-        });
+fn spawn_panels(mut commands: Commands, bars: Option<Res<crate::uikit::Toolbars>>) {
+    use crate::uikit::{Bar, PixelIcon, slot, spawn_tool};
+    // The two tools in the werkbalk, each with a counter.
+    let vrienden = spawn_tool(
+        &mut commands,
+        bars.as_deref(),
+        Bar::Bottom,
+        slot::VRIENDEN,
+        PixelIcon::Buren,
+        BurenButton::Toggle,
+    );
+    commands.entity(vrienden).with_children(|b| {
+        b.spawn(text(Tekst::Vrienden.tekst(), 13.0, palette::INK));
+        b.spawn(badge(Part::Badge, Label::Badge));
+    });
+    let chats = spawn_tool(
+        &mut commands,
+        bars.as_deref(),
+        Bar::Bottom,
+        slot::CHATS,
+        PixelIcon::Chats,
+        BurenButton::ToggleInbox,
+    );
+    commands.entity(chats).with_children(|b| {
+        b.spawn(text(Tekst::Chats.tekst(), 13.0, palette::INK));
+        b.spawn(badge(Part::InboxBadge, Label::InboxBadge));
+    });
 
     spawn_lade(&mut commands);
     spawn_inbox(&mut commands);

@@ -552,41 +552,31 @@ fn panel_node(width: f32) -> Node {
     }
 }
 
-fn spawn_panels(mut commands: Commands) {
-    // Two buttons in the top right corner.
-    commands
-        .spawn(Node {
-            position_type: PositionType::Absolute,
-            top: Val::Px(12.0),
-            right: Val::Px(12.0),
-            flex_direction: FlexDirection::Column,
-            row_gap: Val::Px(6.0),
-            ..default()
-        })
-        .with_children(|corner| {
-            button(
-                corner,
-                Tekst::Plattegrond.tekst(),
-                PlekButton::ToggleMap,
-                150.0,
-            );
-            corner
-                .spawn((
-                    Part::SettingsButton,
-                    Node {
-                        display: Display::None,
-                        ..default()
-                    },
-                ))
-                .with_children(|b| {
-                    button(
-                        b,
-                        Tekst::PlekAanpassen.tekst(),
-                        PlekButton::ToggleSettings,
-                        150.0,
-                    );
-                });
-        });
+fn spawn_panels(mut commands: Commands, bars: Option<Res<crate::uikit::Toolbars>>) {
+    use crate::uikit::{Bar, PixelIcon, slot, spawn_tool};
+    // Two tools in the werkbalk; Plek aanpassen only in your own plek.
+    for (action, icon, place, label) in [
+        (
+            PlekButton::ToggleMap,
+            PixelIcon::Kaart,
+            slot::PLATTEGROND,
+            Tekst::Plattegrond.tekst(),
+        ),
+        (
+            PlekButton::ToggleSettings,
+            PixelIcon::Potlood,
+            slot::PLEK,
+            Tekst::PlekAanpassen.tekst(),
+        ),
+    ] {
+        let tool = spawn_tool(&mut commands, bars.as_deref(), Bar::Bottom, place, icon, action);
+        commands
+            .entity(tool)
+            .with_child((ButtonText(action), text(label, 13.0, palette::PANEL_TEXT)));
+        if action == PlekButton::ToggleSettings {
+            commands.entity(tool).insert(Part::SettingsButton);
+        }
+    }
 
     commands
         .spawn(Node {

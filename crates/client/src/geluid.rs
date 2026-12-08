@@ -33,7 +33,7 @@ use pixelplein_tekst::Tekst;
 use crate::net::Incoming;
 use crate::palette;
 use crate::room::{self, ChatSaid, RoomSpul};
-use crate::ui_hit::{ButtonClicked, ClickButton, UiHitPlugin};
+use crate::ui_hit::{ButtonClicked, UiHitPlugin};
 
 /// Samples per second. Plenty for little synth sounds, and small.
 pub const SAMPLE_RATE: u32 = 22_050;
@@ -1013,7 +1013,7 @@ impl Plugin for GeluidPlugin {
                         chat_sounds,
                     )
                         .in_set(room::RoomSystems::Views),
-                    (press_button, show_button, under_status_row),
+                    (press_button, show_button),
                     (play, play_tunes).after(room::RoomSystems::Overlays),
                     music.after(room::RoomSystems::Overlays),
                 ),
@@ -1173,61 +1173,33 @@ pub fn button_label(on: bool) -> &'static str {
     }
 }
 
-fn spawn_button(mut commands: Commands, on: Res<SoundOn>) {
-    commands.spawn((
+fn spawn_button(
+    mut commands: Commands,
+    on: Res<SoundOn>,
+    bars: Option<Res<crate::uikit::Toolbars>>,
+) {
+    // First in the row at the top right.
+    let button = crate::uikit::spawn_tool(
+        &mut commands,
+        bars.as_deref(),
+        crate::uikit::Bar::Corner,
+        crate::uikit::slot::GELUID,
+        button_icon(on.0),
         SoundButton,
-        ClickButton,
-        // On a phone the status line is at the bottom: under Plattegrond.
-        crate::mobiel::Verschuif::top_right(46.0, 12.0),
-        Node {
-            position_type: PositionType::Absolute,
-            top: Val::Px(BUTTON_TOP),
-            left: Val::Px(12.0),
-            width: Val::Px(104.0),
-            height: Val::Px(28.0),
-            justify_content: JustifyContent::Center,
-            align_items: AlignItems::Center,
-            border_radius: BorderRadius::all(Val::Px(8.0)),
-            ..default()
-        },
-        crate::uikit::Look::Button,
-        children![(
-            Text::new(button_label(on.0)),
-            TextFont::from_font_size(14.0),
-            TextColor(palette::PANEL_TEXT),
-        )],
+    );
+    commands.entity(button).with_child((
+        Text::new(button_label(on.0)),
+        TextFont::from_font_size(14.0),
+        TextColor(palette::PANEL_TEXT),
     ));
 }
 
-/// Where the button sits on a wide screen: under the status row, which
-/// is `row_height` logical pixels high and wraps onto more lines when its
-/// text is long.
-pub fn button_top(row_height: f32) -> f32 {
-    (STATUS_TOP + row_height + GAP).max(BUTTON_TOP)
-}
-
-const STATUS_TOP: f32 = 12.0;
-const BUTTON_TOP: f32 = 48.0;
-const GAP: f32 = 8.0;
-
-/// Keeps the button under the status row, so a long notice there never
-/// falls over it. On a compact screen the button has its own corner.
-fn under_status_row(
-    compact: Option<Res<crate::mobiel::Compact>>,
-    rows: Query<&ComputedNode, With<crate::hud::StatusRow>>,
-    mut buttons: Query<&mut Node, With<SoundButton>>,
-) {
-    if compact.is_some_and(|c| c.0) {
-        return;
-    }
-    let Some(row) = rows.iter().next() else {
-        return;
-    };
-    let top = Val::Px(button_top(row.size().y * row.inverse_scale_factor()));
-    for mut node in &mut buttons {
-        if node.top != top {
-            node.top = top;
-        }
+/// The icon on the button: a speaker, crossed out when off.
+fn button_icon(on: bool) -> crate::uikit::PixelIcon {
+    if on {
+        crate::uikit::PixelIcon::Geluid
+    } else {
+        crate::uikit::PixelIcon::GeluidUit
     }
 }
 
@@ -1256,6 +1228,7 @@ fn show_button(
     on: Res<SoundOn>,
     buttons: Query<&Children, With<SoundButton>>,
     mut texts: Query<&mut Text>,
+    mut icons: Query<&mut crate::uikit::PixelIcon>,
 ) {
     if !on.is_changed() {
         return;
@@ -1264,6 +1237,9 @@ fn show_button(
         for child in children {
             if let Ok(mut text) = texts.get_mut(*child) {
                 text.0 = button_label(on.0).to_owned();
+            }
+            if let Ok(mut icon) = icons.get_mut(*child) {
+                icon.set_if_neq(button_icon(on.0));
             }
         }
     }
@@ -1475,16 +1451,6 @@ mod tests {
         assert!(!last.allow(Sound::Chat, 1.05));
         assert!(last.allow(Sound::Bericht, 1.05), "another sound may");
         assert!(last.allow(Sound::Chat, 1.2));
-    }
-
-    #[test]
-    fn the_button_stays_under_the_status_row() {
-        // One line of status: the usual place.
-        assert_eq!(button_top(28.0), 48.0);
-        // A long notice wraps onto a second line, or the Knopen go to
-        // a row of their own: the button moves down along with it.
-        assert_eq!(button_top(62.0), 82.0);
-        assert_eq!(button_top(0.0), 48.0, "nothing to show yet");
     }
 
     #[test]

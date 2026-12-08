@@ -501,25 +501,20 @@ fn labelled_field(parent: &mut ChildSpawnerCommands, label: &str, field: Field) 
         });
 }
 
-fn spawn_form(mut commands: Commands) {
-    // The button, left of the plek switch in the top right corner.
-    commands
-        .spawn(Node {
-            position_type: PositionType::Absolute,
-            top: Val::Px(12.0),
-            right: Val::Px(172.0),
-            ..default()
-        })
-        .with_children(|corner| {
-            corner
-                .spawn(button("", AccountButton::Toggle, 110.0))
-                .with_children(|b| {
-                    b.spawn((
-                        ToggleText,
-                        text(Tekst::Inloggen.tekst(), 14.0, palette::PANEL_TEXT),
-                    ));
-                });
-        });
+fn spawn_form(mut commands: Commands, bars: Option<Res<crate::uikit::Toolbars>>) {
+    // The button, last in the row at the top right.
+    let toggle = crate::uikit::spawn_tool(
+        &mut commands,
+        bars.as_deref(),
+        crate::uikit::Bar::Corner,
+        crate::uikit::slot::ACCOUNT,
+        crate::uikit::PixelIcon::Sleutel,
+        AccountButton::Toggle,
+    );
+    commands.entity(toggle).with_child((
+        ToggleText,
+        text(Tekst::Inloggen.tekst(), 14.0, palette::PANEL_TEXT),
+    ));
 
     // The form, in the middle of the screen.
     commands
