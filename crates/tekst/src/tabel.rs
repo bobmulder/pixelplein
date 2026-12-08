@@ -116,6 +116,10 @@ crate::teksten! {
     Zit: "Zit",
     Uiterlijk: "Uiterlijk",
 
+    // ── Geluid
+    GeluidAan: "Geluid aan" / "Sound on",
+    GeluidUit: "Geluid uit" / "Sound off",
+
     // ── Kleurvlak
     JijBent: "Jij bent {team}.",
     KleurvlakKleurTeamZoveel: "Kleurvlak: kleur met je team zoveel mogelijk tegels in 90 seconden.",

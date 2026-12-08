@@ -1,4 +1,4 @@
-//! Remembers the player's look and session token between visits: in the
+//! Remembers the player's look, session token and sound choice between visits: in the
 //! browser in `localStorage`, natively not at all (yet).
 
 use pixelplein_protocol::Appearance;
@@ -73,3 +73,17 @@ fn read(_key: &str) -> Option<String> {
 
 #[cfg(not(target_arch = "wasm32"))]
 fn write(_key: &str, _value: &str) {}
+
+/// Key under which the choice for sound on or off is stored.
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+const SOUND_KEY: &str = "pixelplein.geluid";
+
+/// Whether sound is on; on unless the player turned it off.
+pub fn load_sound_on() -> bool {
+    read(SOUND_KEY).as_deref() != Some("uit")
+}
+
+/// Remembers whether sound is on.
+pub fn save_sound_on(on: bool) {
+    write(SOUND_KEY, if on { "aan" } else { "uit" });
+}
