@@ -277,3 +277,110 @@ def trampoline(cv, o, x, y, V):
     cube(L, o, x+0.15, x+1.85, y+0.15, y+1.85, 12, 15, r, V)
     cube(L, o, x+0.3, x+1.7, y+0.3, y+1.7, 15, 15.5, hx('#2E2A3A'), V)
     finish(cv, L, V)
+
+
+# ---- keukenhoek
+CER = hx('#F4F2EE')
+
+
+def _base(L, o, x, y, V, c=None):
+    """Een keukenkastje met werkblad, waar het apparaat op staat."""
+    c = c or V['cabinet']; top = V['counter']
+    cube(L, o, x+0.06, x+0.94, y+0.08, y+0.88, 0, 3, shade(c, 0.3), V)
+    cube(L, o, x+0.06, x+0.94, y+0.06, y+0.86, 3, 26, c, V)
+    cube(L, o, x+0.12, x+0.88, y+0.86, y+0.88, 5, 23, shade(c, 0.06), V)
+    cube(L, o, x+0.7, x+0.76, y+0.88, y+0.9, 15, 21, V['metal'], V)
+    cube(L, o, x+0.04, x+0.96, y+0.04, y+0.9, 26, 29, top, V)
+
+
+def dining_table(cv, o, x, y, V):
+    """Eettafel, 2 bij 1: een loper over het blad, twee borden en een kan."""
+    L = _L(cv); w = V['wood']; f = V['roze']
+    for (a, b) in ((0.12, 0.14), (1.8, 0.14), (0.12, 0.76), (1.8, 0.76)):
+        cube(L, o, x+a, x+a+0.08, y+b, y+b+0.08, 0, 22, shade(w, 0.1), V)
+    cube(L, o, x+0.06, x+1.94, y+0.06, y+0.9, 22, 25, w, V)
+    cube(L, o, x+0.04, x+1.96, y+0.28, y+0.68, 25, 25.5, f, V)
+    cube(L, o, x+0.04, x+1.96, y+0.68, y+0.7, 19, 25.5, f, V)
+    finish(cv, L, V); I = _L(cv)
+    for a in (0.35, 1.4):
+        cube(I, o, x+a, x+a+0.26, y+0.34, y+0.6, 25.5, 26.5, WHITE, V)
+        cube(I, o, x+a+0.06, x+a+0.2, y+0.4, y+0.54, 26.5, 27, light(V['geel'], 0.1), V)
+    cube(I, o, x+0.92, x+1.08, y+0.4, y+0.56, 25.5, 36, light(V['hemel'], 0.3), V)
+    cube(I, o, x+0.94, x+1.06, y+0.42, y+0.54, 36, 37, WHITE, V)
+    finish(cv, I, V)
+
+
+def kitchen_island(cv, o, x, y, V):
+    """Kookeiland, 2 bij 1: lades aan de voorkant, een snijplank op het blad."""
+    L = _L(cv); c = V['groen']; top = V['counter']
+    cube(L, o, x+0.06, x+1.94, y+0.1, y+0.86, 0, 3, shade(c, 0.3), V)
+    cube(L, o, x+0.06, x+1.94, y+0.08, y+0.84, 3, 26, c, V)
+    for i in range(3):
+        a = 0.12+i*0.6
+        cube(L, o, x+a, x+a+0.54, y+0.84, y+0.86, 15, 23, shade(c, 0.06), V)
+        cube(L, o, x+a, x+a+0.54, y+0.84, y+0.86, 5, 13, shade(c, 0.06), V)
+        cube(L, o, x+a+0.2, x+a+0.34, y+0.86, y+0.88, 18, 20, V['metal'], V)
+        cube(L, o, x+a+0.2, x+a+0.34, y+0.86, y+0.88, 8, 10, V['metal'], V)
+    cube(L, o, x+0.02, x+1.98, y+0.02, y+0.92, 26, 29, top, V)
+    finish(cv, L, V); I = _L(cv)
+    cube(I, o, x+1.45, x+1.85, y+0.2, y+0.5, 29, 30.5, V['wood'], V)
+    cube(I, o, x+1.55, x+1.62, y+0.28, y+0.42, 30.5, 32, V['terra'], V)
+    finish(cv, I, V)
+
+
+def toaster(cv, o, x, y, V):
+    """Broodrooster op een kastje; aan springen de boterhammen omhoog."""
+    L = _L(cv); r = V['roze']
+    _base(L, o, x, y, V)
+    finish(cv, L, V); T = _L(cv)
+    for a in (0.36, 0.52):
+        cube(T, o, x+a, x+a+0.1, y+0.4, y+0.58, 34, 41, hx('#E8B870'), V)
+    finish(cv, T, V); I = _L(cv)
+    cube(I, o, x+0.28, x+0.72, y+0.36, y+0.62, 29, 40, r, V)
+    for a in (0.36, 0.52):
+        cube(I, o, x+a, x+a+0.1, y+0.4, y+0.58, 40, 40.5, hx('#2E2A3A'), V)
+    cube(I, o, x+0.72, x+0.76, y+0.46, y+0.52, 34, 37, V['metal'], V)
+    cube(I, o, x+0.3, x+0.36, y+0.62, y+0.63, 31, 33, hx('#F0A030'), V)
+    finish(cv, I, V)
+
+
+def microwave(cv, o, x, y, V):
+    """Magnetron op een kastje; aan brandt het lampje achter het raam."""
+    L = _L(cv); m = V['metal']
+    _base(L, o, x, y, V)
+    finish(cv, L, V); I = _L(cv)
+    cube(I, o, x+0.12, x+0.88, y+0.22, y+0.76, 29, 46, CER, V)
+    cube(I, o, x+0.16, x+0.64, y+0.76, y+0.78, 32, 44, hx('#FFE9A8'), V)
+    cube(I, o, x+0.7, x+0.84, y+0.76, y+0.78, 40, 43, hx('#4AC07A'), V)
+    for h in (33, 36):
+        cube(I, o, x+0.72, x+0.82, y+0.76, y+0.79, h, h+2, m, V)
+    finish(cv, I, V)
+
+
+def dishwasher(cv, o, x, y, V):
+    """Vaatwasser onder het werkblad; aan brandt het lampje en dampt hij."""
+    L = _L(cv); m = V['metal']
+    cube(L, o, x+0.06, x+0.94, y+0.08, y+0.88, 0, 3, shade(CER, 0.3), V)
+    cube(L, o, x+0.06, x+0.94, y+0.06, y+0.86, 3, 26, CER, V)
+    cube(L, o, x+0.1, x+0.9, y+0.86, y+0.88, 4, 20, shade(CER, 0.04), V)
+    cube(L, o, x+0.1, x+0.9, y+0.86, y+0.88, 21, 25, m, V)
+    cube(L, o, x+0.3, x+0.7, y+0.88, y+0.9, 17, 19, m, V)
+    cube(L, o, x+0.76, x+0.84, y+0.88, y+0.89, 22, 24, hx('#4AC07A'), V)
+    cube(L, o, x+0.04, x+0.96, y+0.04, y+0.9, 26, 29, V['counter'], V)
+    finish(cv, L, V); I = _L(cv)
+    cube(I, o, x+0.2, x+0.5, y+0.25, y+0.55, 29, 30, WHITE, V)
+    cube(I, o, x+0.21, x+0.49, y+0.26, y+0.54, 30, 31, WHITE, V)
+    cube(I, o, x+0.6, x+0.74, y+0.3, y+0.44, 29, 36, light(V['hemel'], 0.3), V)
+    finish(cv, I, V)
+
+
+def pedal_bin(cv, o, x, y, V):
+    """Pedaalemmer; aan staat het deksel open."""
+    L = _L(cv); c = V['hemel']
+    cube(L, o, x+0.28, x+0.72, y+0.28, y+0.72, 0, 24, c, V)
+    cube(L, o, x+0.3, x+0.7, y+0.72, y+0.73, 2, 22, light(c, 0.1), V)
+    cube(L, o, x+0.4, x+0.6, y+0.73, y+0.84, 0, 3, V['metal'], V)
+    finish(cv, L, V); D = _L(cv)
+    cube(D, o, x+0.26, x+0.74, y+0.26, y+0.74, 24, 27, light(c, 0.15), V)
+    cube(D, o, x+0.44, x+0.56, y+0.44, y+0.56, 27, 28.5, V['metal'], V)
+    finish(cv, D, V)
