@@ -59,6 +59,16 @@ const MAG_LOS: &[&str] = &[
     "Hier mag iedereen spul neerzetten.",
     "Kleurvlak",
     "Kleur met je team zoveel mogelijk tegels in 90 seconden.",
+    "Koffiehuis Het Kopje",
+    "Koffie aan de bar, een plaatje op de jukebox.",
+    "Het Stadspark",
+    "Bomen, een fontein en bankjes in de zon.",
+    "De Lounge",
+    "Diepe stoelen, zachte muziek en een aquarium.",
+    "De Speelhal",
+    "Kasten vol spelletjes, muziek, en de ingang van Kleurvlak.",
+    "De Leeszaal",
+    "Boeken, een globe en een rustig plekje om te praten.",
 ];
 
 const MAPPEN: &[&str] = &["client/src", "server/src", "protocol/src"];
