@@ -48,6 +48,16 @@ Valt de server weg, dan probeert de client het zelf opnieuw (na 1, 2, 4 … tot 
 
 Tijdens het werken aan de client: laat de server draaien en start `trunk serve`. Die bouwt opnieuw bij elke wijziging en serveert op <http://127.0.0.1:8081>; het spelverkeer gaat door naar de server op poort 8080.
 
+### Met Docker
+
+```sh
+docker compose up --build      # bouwt server en browserclient en start ze op http://localhost:8080
+```
+
+De eerste keer bouwen duurt een tijdje (de server en de wasm-client worden in de image gecompileerd). De database staat in het volume `pixelplein-data`, dus accounts, plekken en spul blijven bewaard als de container opnieuw start; `docker compose down -v` gooit ze weg. De container meldt zich gezond via `GET /health` (Docker toont `healthy`) en stopt netjes bij `docker compose stop`. Zonder compose kan het ook: `docker build -t pixelplein .` en `docker run -p 8080:8080 -v pixelplein-data:/data pixelplein`.
+
+Instellen gaat met omgevingsvariabelen: `PIXELPLEIN_ADDR` (standaard `0.0.0.0:8080` in de container), `PIXELPLEIN_DB` (standaard `sqlite:///data/pixelplein.db`) en `RUST_LOG` (standaard `info`). Zit je achter een proxy met een eigen certificaat, geef dat dan mee aan de build: `docker build --secret id=extra_ca,src=pad/naar/ca.crt .`
+
 ### Andere commando's
 
 | Wat | Commando |
@@ -75,7 +85,7 @@ De loadtest eindigt met `geen fouten` als alles goed ging. GitHub Actions draait
 
 ## Status
 
-De MVP staat (M0 t/m M5): de server met het Plein, lopen en chat, en een browserclient waarin spelers elkaar zien lopen en praten. M6 (avatar aanpassen en gebaren), M7 (spul plaatsen), M8 (accounts en opslag), M9 (eigen plekken en de Plattegrond) en M13 (lamp, dobbelsteen, teleportplaat en deurmat) staan ook. Daarna volgen M16, M10, M11, M12, M14 en M15 uit het ontwerpdocument.
+De MVP staat (M0 t/m M5): de server met het Plein, lopen en chat, en een browserclient waarin spelers elkaar zien lopen en praten. M6 (avatar aanpassen en gebaren), M7 (spul plaatsen), M8 (accounts en opslag), M9 (eigen plekken en de Plattegrond), M13 (lamp, dobbelsteen, teleportplaat en deurmat) en M16 (uitrol met Docker) staan ook. Daarna volgen M10, M11, M12, M14 en M15 uit het ontwerpdocument.
 
 ## Licentie
 
