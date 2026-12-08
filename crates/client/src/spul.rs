@@ -117,6 +117,8 @@ fn ds_off_colour(key: &str, rgb: u32) -> u32 {
         ("koffiemachine", 0xFFD84A | 0x4AC07A) => DARK,
         ("arcadekast", 0x3A8AE0) | ("platenspeler" | "fornuis", 0xF0A030) => DARK,
         ("openhaard", 0xF0A030 | 0xFFD84A | 0xFFF4D0) => 0x2E2A3A,
+        ("magnetron", 0xFFE9A8 | 0x4AC07A) | ("vaatwasser", 0x4AC07A) => DARK,
+        ("broodrooster", 0xF0A030) => DARK,
         _ => rgb,
     }
 }
@@ -174,6 +176,8 @@ fn on_extras(key: &str, state: u8) -> Option<Vec<Piece>> {
             ])
         }
         "fornuis" => Some(steam(0.28, 0.28, 37.0)),
+        "broodrooster" => Some(steam(0.42, 0.45, 50.0)),
+        "vaatwasser" => Some(steam(0.3, 0.7, 30.0)),
         "douche" => {
             const WATER: Color = Color::srgb(0.416, 0.784, 0.910);
             Some(
@@ -227,11 +231,14 @@ fn ds_move(key: &str, state: u8, group: usize, p: spul_ds::DsPiece) -> spul_ds::
 }
 
 /// How far a block of the design system rises while the item is on: the
-/// hat of a snowman raised to greet, the lid of a present lifted off.
+/// hat of a snowman raised to greet, the lid of a present lifted off, the
+/// toast popped up, the lid of a pedal bin held open.
 fn ds_lift(key: &str, h0: f32) -> f32 {
     match key {
         "sneeuwpop" if h0 >= 50.0 => 8.0,
         "cadeautjes" if h0 >= 26.0 => 10.0,
+        "broodrooster" if (33.0..35.0).contains(&h0) => 7.0,
+        "pedaalemmer" if h0 >= 24.0 => 7.0,
         _ => 0.0,
     }
 }

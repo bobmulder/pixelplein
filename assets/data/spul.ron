@@ -105,4 +105,11 @@
     (key: "zandbak", name: "Zandbak", width: 2, length: 2, height: 1, sittable: true),
     (key: "ballenbak", name: "Ballenbak", width: 2, length: 2, height: 1, sittable: true, interaction: Play(4)),
     (key: "trampoline", name: "Trampoline", width: 2, length: 2, height: 1, interaction: Play(2), colours: 4),
+    // Ronde 3: keukenhoek.
+    (key: "eettafel", name: "Eettafel", width: 2, length: 1, height: 2, stackable: true, colours: 4),
+    (key: "kookeiland", name: "Kookeiland", width: 2, length: 1, height: 2, stackable: true, colours: 4),
+    (key: "broodrooster", name: "Broodrooster", width: 1, length: 1, height: 3, interaction: Toggle, colours: 4),
+    (key: "magnetron", name: "Magnetron", width: 1, length: 1, height: 3, interaction: Toggle),
+    (key: "vaatwasser", name: "Vaatwasser", width: 1, length: 1, height: 3, interaction: Toggle),
+    (key: "pedaalemmer", name: "Pedaalemmer", width: 1, length: 1, height: 2, interaction: Toggle, colours: 4),
 ]
