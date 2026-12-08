@@ -158,16 +158,15 @@ crate::teksten! {
 
     // ── Markt
     Markt: "Markt",
-    KnopenRugzak: "{name} | {price} Knopen | {owned} in je rugzak",
-    PrijsKnopen: "{name} | {price} Knopen",
+    PrijsKnopen: "{price} Knopen",
+    AantalKeer: "{n}x",
     Kopen: "{name} kopen...",
     GekochtZitRugzak: "{name} gekocht! Het zit in je rugzak.",
     LogKnopInloggenKnopen: "Log in (knop Inloggen) om met Knopen te kopen.",
     HebtKnopen: "Je hebt {k} Knopen.",
-    AccountKrijgKnopenSpul: "Met een account krijg je Knopen om spul te kopen.",
+    LogInVoorKnopen: "Log in voor Knopen",
     GekochtVoorZitRugzak: "{name} gekocht voor {price} Knopen! Het zit in je rugzak.",
     NogKnopenTeWeinig: "Daarvoor heb je nog {missing} Knopen te weinig. Kom morgen terug of blijf wat langer: dan verdien je er meer.",
-    AanbodNogNodig: "{label} | nog {n} nodig",
     MeerKnopenVerdienen: "Meer Knopen: {day} per dag dat je langskomt, {pay} per {minutes} minuten in een plek (tot {most} per dag) en {win} als je team Kleurvlak wint.",
     SaldoKnopen: "{knopen} Knopen",
     EenKnoop: "1 Knoop",
@@ -310,7 +309,8 @@ crate::teksten! {
     UitJeRugzak: "Uit je rugzak:",
     Bevestig: "Bevestig",
     JaRuilen: "Ja, ruilen",
-    Geeft: "{name} geeft: {items}",
+    Geeft: "{name} geeft:",
+    GeeftNogNiets: "{name} geeft nog niets.",
     NietsKlein: "niets",
 
     // ── Accounts (server)
