@@ -1,4 +1,4 @@
-//! Alle integratietests van de server in één testbinary: dat scheelt elf
+//! Alle integratietests van de server in één testbinary: dat scheelt twaalf
 //! keer linken en veel schijfruimte.
 
 mod accounts;
@@ -12,3 +12,4 @@ mod moderatie;
 mod plekken;
 mod ruil;
 mod server;
+mod whiteboard;
