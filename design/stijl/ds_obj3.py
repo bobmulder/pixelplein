@@ -842,3 +842,96 @@ def weights(cv, o, x, y, V):
         for a in (0.22, 0.68):
             cube(L, o, x+a, x+a+0.1, y+b, y+b+0.08, h, h+5, c, V)
     finish(cv, L, V)
+
+
+# ---- ruimte
+def rocket(cv, o, x, y, V):
+    """Raket op drie vinnen; aan spuit er vuur uit en komt hij los."""
+    L = _L(cv); c = WHITE; r = hx('#E04040')
+    cube(L, o, x+0.3, x+0.7, y+0.3, y+0.7, 0, 3, hx('#9A94A8'), V)
+    finish(cv, L, V); R = _L(cv)
+    for (a0, a1, b0, b1) in ((0.24, 0.36, 0.44, 0.56), (0.64, 0.76, 0.44, 0.56), (0.44, 0.56, 0.24, 0.36)):
+        cube(R, o, x+a0, x+a1, y+b0, y+b1, 4, 18, r, V)
+    cube(R, o, x+0.36, x+0.64, y+0.36, y+0.64, 4, 60, c, V)
+    cube(R, o, x+0.4, x+0.6, y+0.4, y+0.6, 60, 70, c, V)
+    cube(R, o, x+0.45, x+0.55, y+0.45, y+0.55, 70, 78, r, V)
+    cube(R, o, x+0.42, x+0.58, y+0.64, y+0.65, 40, 52, hx('#3A8AE0'), V)
+    cube(R, o, x+0.36, x+0.64, y+0.36, y+0.64, 24, 27, r, V)
+    finish(cv, R, V); F = _L(cv)
+    cube(F, o, x+0.4, x+0.6, y+0.4, y+0.6, -6, 4, FLAME[0], V)
+    cube(F, o, x+0.44, x+0.56, y+0.44, y+0.56, -12, -6, FLAME[1], V)
+    finish(cv, F, V)
+
+
+def telescope(cv, o, x, y, V):
+    """Telescoop op een driepoot, schuin omhoog naar de sterren."""
+    L = _L(cv); k = hx('#2E2A3A'); c = V['violet']
+    for (a, b) in ((0.2, 0.25), (0.72, 0.25), (0.46, 0.74)):
+        cube(L, o, x+a, x+a+0.06, y+b, y+b+0.06, 0, 34, k, V)
+    cube(L, o, x+0.4, x+0.6, y+0.4, y+0.6, 34, 38, k, V)
+    finish(cv, L, V); T = _L(cv)
+    for i in range(5):
+        cube(T, o, x+0.42, x+0.58, y+0.7-i*0.1, y+0.8-i*0.1, 34+i*6, 44+i*6, c, V)
+    cube(T, o, x+0.4, x+0.6, y+0.28, y+0.34, 62, 68, light(c, 0.2), V)
+    cube(T, o, x+0.46, x+0.54, y+0.8, y+0.86, 34, 38, k, V)
+    finish(cv, T, V)
+
+
+def robot(cv, o, x, y, V):
+    """Robot met een antenne en een scherm op zijn buik."""
+    L = _L(cv); m = hx('#B8C0CC'); k = hx('#2E2A3A')
+    for a in (0.32, 0.56):
+        cube(L, o, x+a, x+a+0.12, y+0.42, y+0.58, 0, 14, m, V)
+    cube(L, o, x+0.28, x+0.72, y+0.34, y+0.66, 14, 38, m, V)
+    cube(L, o, x+0.36, x+0.64, y+0.66, y+0.67, 20, 30, k, V)
+    cube(L, o, x+0.4, x+0.5, y+0.67, y+0.68, 24, 27, hx('#4AC07A'), V)
+    cube(L, o, x+0.34, x+0.66, y+0.38, y+0.62, 38, 54, m, V)
+    for a in (0.4, 0.54):
+        cube(L, o, x+a, x+a+0.06, y+0.62, y+0.63, 46, 50, hx('#8ADCF0'), V)
+    cube(L, o, x+0.49, x+0.51, y+0.49, y+0.51, 54, 62, k, V)
+    cube(L, o, x+0.47, x+0.53, y+0.47, y+0.53, 62, 65, hx('#E04040'), V)
+    finish(cv, L, V); A = _L(cv)
+    for a in (0.2, 0.72):
+        cube(A, o, x+a, x+a+0.08, y+0.46, y+0.54, 18, 36, m, V)
+    finish(cv, A, V)
+
+
+def ufo(cv, o, x, y, V):
+    """Ufo op een standaard; aan gaan de lampjes en de lichtbundel aan."""
+    L = _L(cv); m = hx('#B8C0CC'); k = hx('#2E2A3A')
+    cube(L, o, x+0.38, x+0.62, y+0.38, y+0.62, 0, 3, k, V)
+    cube(L, o, x+0.48, x+0.52, y+0.48, y+0.52, 3, 40, k, V)
+    cube(L, o, x+0.14, x+0.86, y+0.14, y+0.86, 40, 45, m, V)
+    cube(L, o, x+0.24, x+0.76, y+0.24, y+0.76, 45, 49, m, V)
+    cube(L, o, x+0.34, x+0.66, y+0.34, y+0.66, 49, 58, hx('#8ADCF0'), V)
+    for (a, b) in ((0.14, 0.46), (0.46, 0.84), (0.84, 0.46), (0.46, 0.14)):
+        cube(L, o, x+a, x+a+0.02 if a > 0.8 else x+a+0.08, y+b, y+b+0.08, 42, 44, hx('#FFD84A'), V)
+    finish(cv, L, V)
+
+
+def meteorite(cv, o, x, y, V):
+    """Meteoriet: een brok steen met gloeiende kristallen."""
+    L = _L(cv); s = hx('#6A6478')
+    cube(L, o, x+0.18, x+0.82, y+0.2, y+0.8, 0, 12, s, V)
+    cube(L, o, x+0.26, x+0.7, y+0.28, y+0.7, 12, 22, shade(s, 0.08), V)
+    cube(L, o, x+0.36, x+0.6, y+0.36, y+0.6, 22, 28, s, V)
+    for (a, b, h, t) in ((0.3, 0.3, 12, 14), (0.6, 0.5, 22, 12), (0.42, 0.64, 12, 10), (0.66, 0.26, 12, 9)):
+        cube(L, o, x+a, x+a+0.08, y+b, y+b+0.08, h, h+t, hx('#C06AF0'), V)
+    finish(cv, L, V)
+
+
+def space_suit(cv, o, x, y, V):
+    """Ruimtepak op een standaard, met een helm met gouden vizier."""
+    L = _L(cv); c = WHITE; k = hx('#2E2A3A')
+    cube(L, o, x+0.3, x+0.7, y+0.3, y+0.7, 0, 3, k, V)
+    for a in (0.34, 0.54):
+        cube(L, o, x+a, x+a+0.12, y+0.42, y+0.58, 3, 26, c, V)
+        cube(L, o, x+a, x+a+0.12, y+0.42, y+0.58, 3, 7, V['metal'], V)
+    cube(L, o, x+0.3, x+0.7, y+0.36, y+0.64, 26, 52, c, V)
+    cube(L, o, x+0.32, x+0.68, y+0.26, y+0.36, 30, 50, V['metal'], V)
+    cube(L, o, x+0.4, x+0.6, y+0.64, y+0.65, 38, 46, V['roze'], V)
+    for a in (0.2, 0.7):
+        cube(L, o, x+a, x+a+0.1, y+0.42, y+0.58, 28, 50, c, V)
+    cube(L, o, x+0.34, x+0.66, y+0.36, y+0.64, 52, 70, c, V)
+    cube(L, o, x+0.38, x+0.62, y+0.64, y+0.65, 56, 66, hx('#E8B040'), V)
+    finish(cv, L, V)

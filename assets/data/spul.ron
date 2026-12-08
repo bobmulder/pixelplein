@@ -147,4 +147,11 @@
     (key: "pingpongtafel", name: "Pingpongtafel", width: 2, length: 1, height: 2, interaction: Play(3)),
     (key: "voetbaldoel", name: "Voetbaldoel", width: 2, length: 1, height: 4, interaction: Play(2)),
     (key: "halters", name: "Halters", width: 1, length: 1, height: 2, colours: 4),
+    // Ronde 3: ruimte.
+    (key: "raket", name: "Raket", width: 1, length: 1, height: 5, interaction: Toggle),
+    (key: "telescoop", name: "Telescoop", width: 1, length: 1, height: 5, interaction: Play(3), colours: 4),
+    (key: "robot", name: "Robot", width: 1, length: 1, height: 5, interaction: Play(3)),
+    (key: "ufo", name: "Ufo", width: 1, length: 1, height: 4, interaction: Toggle),
+    (key: "meteoriet", name: "Meteoriet", width: 1, length: 1, height: 2, interaction: Toggle),
+    (key: "ruimtepak", name: "Ruimtepak", width: 1, length: 1, height: 5),
 ]

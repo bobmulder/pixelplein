@@ -627,12 +627,12 @@ async fn bad_placements_and_the_plein_are_refused() -> TestResult {
 
     let (mut a, _) = in_proefplek(&url, "Bram").await?;
     for (def, pos, rot) in [
-        ("stoel", TilePos::new(0, 5), 0), // the door
-        ("raket", TilePos::new(3, 3), 0), // not in the catalogue
-        ("stoel", TilePos::new(3, 3), 1), // odd rotation
-        ("kast", TilePos::new(9, 8), 0),  // sticks out of the room
-        ("stoel", TilePos::new(5, 5), 0), // on the table: allowed
-        ("kruk", TilePos::new(5, 5), 0),  // on that chair: chairs take nothing
+        ("stoel", TilePos::new(0, 5), 0),        // the door
+        ("bestaat-niet", TilePos::new(3, 3), 0), // not in the catalogue
+        ("stoel", TilePos::new(3, 3), 1),        // odd rotation
+        ("kast", TilePos::new(9, 8), 0),         // sticks out of the room
+        ("stoel", TilePos::new(5, 5), 0),        // on the table: allowed
+        ("kruk", TilePos::new(5, 5), 0),         // on that chair: chairs take nothing
     ] {
         a.send(&ClientMsg::PlaceItem {
             def: def.into(),

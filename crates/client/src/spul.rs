@@ -126,6 +126,9 @@ fn ds_off_colour(key: &str, rgb: u32) -> u32 {
         ("tent", 0xFFE9A8) => 0x2E2A3A,
         ("barbecue", 0xF0A030) => 0x4A4560,
         ("hometrainer", 0x3A8AE0) => DARK,
+        ("ufo", 0xFFD84A) => 0x9A94A8,
+        ("ufo", 0x8ADCF0) => 0x6A8090,
+        ("meteoriet", 0xC06AF0) => 0x6A4A80,
         ("campinglamp", 0xFFE9A8) => OFF_LIGHT,
         _ => rgb,
     }
@@ -142,6 +145,7 @@ fn ds_only_when_on(key: &str, (u0, _, v0, _, h0, _, rgb): spul_ds::DsPiece) -> b
         "kampvuur" => matches!(rgb, 0xF0A030 | 0xFFD84A | 0xFFF4D0),
         "taart" => rgb == 0xFFC040,
         "barbecue" => rgb == 0xB85A3A,
+        "raket" => matches!(rgb, 0xF0A030 | 0xFFD84A),
         "vogelhuisje" => v0 >= 0.7 && h0 >= 54.0,
         _ => false,
     }
@@ -221,6 +225,31 @@ fn on_extras(key: &str, state: u8) -> Option<Vec<Piece>> {
         "vaatwasser" => Some(steam(0.3, 0.7, 30.0)),
         "confettikanon" => Some(confetti(state)),
         "barbecue" => Some(steam(0.45, 0.5, 40.0)),
+        "raket" => Some(steam(0.3, 0.55, 0.0)),
+        "ufo" => {
+            // A beam of light down from the saucer, wider towards the floor.
+            const BEAM: Color = Color::srgb(1.0, 0.957, 0.659);
+            Some(vec![
+                b((0.42, 0.58), (0.42, 0.58), (30.0, 40.0), BEAM),
+                b((0.36, 0.64), (0.36, 0.64), (16.0, 22.0), BEAM),
+                b((0.3, 0.7), (0.3, 0.7), (3.0, 8.0), BEAM),
+            ])
+        }
+        "meteoriet" => {
+            // Sparkles round the glowing crystals.
+            const SPARK: Color = Color::srgb(0.937, 0.784, 1.0);
+            Some(
+                [
+                    (0.2, 0.5, 30.0),
+                    (0.7, 0.3, 36.0),
+                    (0.5, 0.8, 26.0),
+                    (0.4, 0.2, 40.0),
+                ]
+                .into_iter()
+                .map(|(u, v, h)| b((u, u + 0.04), (v, v + 0.04), (h, h + 2.0), SPARK))
+                .collect(),
+            )
+        }
         "sproeier" => {
             // Drops of water flung round in a ring.
             const WATER: Color = Color::srgb(0.416, 0.784, 0.910);
@@ -351,6 +380,28 @@ fn ds_move(key: &str, state: u8, group: usize, p: spul_ds::DsPiece) -> spul_ds::
                 return p;
             };
             (u0 + du, u1 + du, v0 + dv, v1 + dv, h0 + dh, h1 + dh, rgb)
+        }
+        // A rocket lifting off on its flames.
+        ("raket", _, 1 | 2) => (u0, u1, v0, v1, h0 + 16.0, h1 + 16.0, rgb),
+        // A telescope turned to another bit of sky.
+        ("telescoop", _, 1) => {
+            let (du, dv) = match state {
+                1 => (-0.12, 0.0),
+                2 => (0.12, 0.0),
+                _ => (0.0, -0.1),
+            };
+            (u0 + du, u1 + du, v0 + dv, v1 + dv, h0, h1, rgb)
+        }
+        // A robot raising its left arm, its right, then both.
+        ("robot", _, 1) => {
+            let left = u0 < 0.5;
+            let up = match state {
+                1 => left,
+                2 => !left,
+                _ => true,
+            };
+            let dh = if up { 16.0 } else { 0.0 };
+            (u0, u1, v0, v1, h0 + dh, h1 + dh, rgb)
         }
         // A punching bag swinging after a punch.
         ("boksbal", _, 1) => {
@@ -1604,6 +1655,12 @@ mod tests {
             }
         }
         assert_ne!(look("boksbal", 1), look("boksbal", 2), "the bag swings");
+        for (key, n) in [("telescoop", 3), ("robot", 3)] {
+            let all: Vec<String> = (0..=n).map(|s| look(key, s)).collect();
+            for (i, a) in all.iter().enumerate() {
+                assert!(!all[i + 1..].contains(a), "{key} moves on after {i}");
+            }
+        }
         assert_ne!(
             look("koelbox", 0),
             look("koelbox", 1),
