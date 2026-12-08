@@ -1,6 +1,8 @@
 //! The account endpoints (see [`pixelplein_protocol::auth`]): JSON in,
-//! JSON out. A refusal answers `400`, a wrong password `401`, too many
-//! tries `429`, each with an [`AuthError`] the client can show.
+//! JSON out. A refusal answers `400`, a wrong password or an unknown token
+//! `401`, too many tries `429`, each with an [`AuthError`] the client can
+//! show. Changing the password and deleting the account answer `204` when
+//! they worked.
 
 use std::time::Instant;
 
@@ -8,7 +10,9 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use pixelplein_protocol::auth::{AuthError, AuthErrorCode, Credentials, LoggedIn, Logout};
+use pixelplein_protocol::auth::{
+    AuthError, AuthErrorCode, ChangePassword, Credentials, DeleteAccount, LoggedIn, Logout,
+};
 
 use crate::AppState;
 use crate::db::{DbError, NewSession};
@@ -19,7 +23,7 @@ const MAX_REMEMBERED_NAMES: usize = 10_000;
 
 fn status(code: AuthErrorCode) -> StatusCode {
     match code {
-        AuthErrorCode::WrongPassword => StatusCode::UNAUTHORIZED,
+        AuthErrorCode::WrongPassword | AuthErrorCode::NotLoggedIn => StatusCode::UNAUTHORIZED,
         AuthErrorCode::RateLimited => StatusCode::TOO_MANY_REQUESTS,
         AuthErrorCode::Banned => StatusCode::FORBIDDEN,
         AuthErrorCode::Internal => StatusCode::INTERNAL_SERVER_ERROR,
@@ -32,6 +36,16 @@ fn refuse(code: AuthErrorCode) -> Response {
     (status(code), Json(AuthError::new(code))).into_response()
 }
 
+fn failed(err: DbError) -> Response {
+    match err {
+        DbError::Refused(code) => refuse(code),
+        DbError::Internal(err) => {
+            tracing::error!(%err, "accountfout");
+            refuse(AuthErrorCode::Internal)
+        }
+    }
+}
+
 fn answer(result: Result<NewSession, DbError>) -> Response {
     match result {
         Ok(session) => Json(LoggedIn {
@@ -40,11 +54,7 @@ fn answer(result: Result<NewSession, DbError>) -> Response {
             user: session.account.info(),
         })
         .into_response(),
-        Err(DbError::Refused(code)) => refuse(code),
-        Err(DbError::Internal(err)) => {
-            tracing::error!(%err, "accountfout");
-            refuse(AuthErrorCode::Internal)
-        }
+        Err(err) => failed(err),
     }
 }
 
@@ -96,5 +106,47 @@ pub async fn logout(State(state): State<AppState>, Json(body): Json<Logout>) -> 
             tracing::error!(%err, "uitloggen mislukt");
             StatusCode::INTERNAL_SERVER_ERROR
         }
+    }
+}
+
+/// Tries per session token, for the endpoints that ask a password again.
+fn allow_token(state: &AppState, token: &str) -> bool {
+    let key: String = token.chars().take(64).collect();
+    allow(state, &format!("token:{key}"))
+}
+
+pub async fn change_password(
+    State(state): State<AppState>,
+    Json(body): Json<ChangePassword>,
+) -> Response {
+    if !allow_token(&state, &body.token) {
+        return refuse(AuthErrorCode::RateLimited);
+    }
+    match state
+        .db
+        .change_password(&body.token, &body.old_password, &body.new_password)
+        .await
+    {
+        Ok(user) => {
+            tracing::info!(%user, "wachtwoord gewijzigd");
+            StatusCode::NO_CONTENT.into_response()
+        }
+        Err(err) => failed(err),
+    }
+}
+
+pub async fn delete_account(
+    State(state): State<AppState>,
+    Json(body): Json<DeleteAccount>,
+) -> Response {
+    if !allow_token(&state, &body.token) {
+        return refuse(AuthErrorCode::RateLimited);
+    }
+    match state.db.delete_account(&body.token, &body.password).await {
+        Ok(gone) => {
+            crate::opruimen::account_deleted(&state, gone).await;
+            StatusCode::NO_CONTENT.into_response()
+        }
+        Err(err) => failed(err),
     }
 }

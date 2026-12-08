@@ -254,6 +254,10 @@ fn handle_incoming(
             ServerMsg::RoomUpdated { .. }
             | ServerMsg::RoomList { .. }
             | ServerMsg::RoomCreated { .. }
+            | ServerMsg::RoomDeleted { .. }
+            | ServerMsg::Doorbell { .. }
+            | ServerMsg::DoorbellDone { .. }
+            | ServerMsg::BellAnswer { .. }
             // The Buren panel handles these.
             | ServerMsg::Buren { .. }
             | ServerMsg::BuurChanged { .. }
@@ -276,6 +280,13 @@ fn handle_incoming(
             ServerMsg::Error { code, message } => {
                 if *code == ErrorCode::BannedEverywhere {
                     session.banned = true;
+                }
+                if *code == ErrorCode::AccountDeleted
+                    && let Some(config) = config.as_mut()
+                {
+                    // Gone for good: the next connection is a guest's.
+                    config.token = None;
+                    crate::storage::save_token(None);
                 }
                 if *code == ErrorCode::BadToken
                     && session.user.is_none()

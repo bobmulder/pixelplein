@@ -2,7 +2,7 @@
 //! Plein, and the Proefplek where everyone may try out spul), and players'
 //! own Plekken from the database. Also who may enter and build.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use pixelplein_protocol::{DoorMode, RoomId, RoomInfo, TilePos, UserId};
 
@@ -93,6 +93,9 @@ pub struct Access {
     pub everyone_builds: bool,
     /// Players the owner keeps out, with their names.
     pub banned: BTreeMap<UserId, String>,
+    /// Players someone inside opened the door for, after they rang; they
+    /// get in once.
+    pub admitted: BTreeSet<UserId>,
 }
 
 /// What it takes for one player to get through the door.
@@ -121,7 +124,7 @@ impl Access {
         if self.banned.contains_key(&user) {
             return Entry::Banned;
         }
-        if self.is_owner(user) || self.rights.contains_key(&user) {
+        if self.is_owner(user) || self.rights.contains_key(&user) || self.admitted.contains(&user) {
             return Entry::Free;
         }
         match self.door {
@@ -278,6 +281,7 @@ pub fn stored_room(loaded: LoadedRoom) -> Option<RoomDef> {
             password_hash: room.password_hash,
             everyone_builds: false,
             banned: bans,
+            admitted: BTreeSet::new(),
         },
         spul: items
             .into_iter()
@@ -367,10 +371,18 @@ mod tests {
             password_hash: Some("hash".to_owned()),
             everyone_builds: false,
             banned: BTreeMap::new(),
+            admitted: BTreeSet::new(),
         };
         assert_eq!(access.entry(owner), Entry::Free);
         assert_eq!(access.entry(helper), Entry::Free);
         assert_eq!(access.entry(visitor), Entry::Locked);
+        access.admitted.insert(visitor);
+        assert_eq!(
+            access.entry(visitor),
+            Entry::Free,
+            "someone opened the door"
+        );
+        access.admitted.clear();
         access.door = DoorMode::Password;
         assert_eq!(
             access.entry(visitor),
