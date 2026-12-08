@@ -98,4 +98,11 @@
     (key: "cadeautjes", name: "Cadeautjes", width: 1, length: 1, height: 2, interaction: Toggle),
     (key: "skirek", name: "Ski's", width: 1, length: 1, height: 5, colours: 4),
     (key: "iglo", name: "Iglo", width: 2, length: 2, height: 4),
+    // Ronde 3: speeltuin.
+    (key: "schommel", name: "Schommel", width: 1, length: 1, height: 1, sittable: true, interaction: Toggle),
+    (key: "glijbaan", name: "Glijbaan", width: 1, length: 2, height: 4, colours: 4),
+    (key: "wip", name: "Wip", width: 2, length: 1, height: 2, interaction: Toggle, colours: 4),
+    (key: "zandbak", name: "Zandbak", width: 2, length: 2, height: 1, sittable: true),
+    (key: "ballenbak", name: "Ballenbak", width: 2, length: 2, height: 1, sittable: true, interaction: Play(4)),
+    (key: "trampoline", name: "Trampoline", width: 2, length: 2, height: 1, interaction: Play(2), colours: 4),
 ]
