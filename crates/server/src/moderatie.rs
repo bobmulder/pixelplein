@@ -229,7 +229,10 @@ mod tests {
     #[tokio::test]
     async fn bans_end_sessions_and_logins() {
         let db = Db::memory().await.expect("db");
-        let session = db.register("Pestkop", "geheimpje").await.expect("register");
+        let session = db
+            .register("Pestkop", "pestkop@example.nl", "geheimpje")
+            .await
+            .expect("register");
         let id = session.account.id;
         assert_eq!(db.banned_until(id).await.expect("read"), None);
 
@@ -264,7 +267,10 @@ mod tests {
     #[tokio::test]
     async fn beheerders_are_named_in_the_database() {
         let db = Db::memory().await.expect("db");
-        let session = db.register("Beheer", "geheimpje").await.expect("register");
+        let session = db
+            .register("Beheer", "beheer@example.nl", "geheimpje")
+            .await
+            .expect("register");
         assert!(!session.account.admin);
         let id = db.set_admin("beheer", true).await.expect("role");
         assert_eq!(id, Some(session.account.id));

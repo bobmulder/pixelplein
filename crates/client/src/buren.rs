@@ -105,7 +105,7 @@ impl BurenUi {
                 *self = Self {
                     open: self.open,
                     me: Some(user.id.0),
-                    member: !user.guest,
+                    member: true,
                     ..Self::default()
                 };
             }
@@ -884,7 +884,6 @@ mod tests {
             user: UserInfo {
                 id: UserId(1),
                 name: "Mira".into(),
-                guest: false,
             },
             protocol: PROTOCOL_VERSION,
             admin: false,

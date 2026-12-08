@@ -6,7 +6,7 @@ use std::net::SocketAddr;
 use std::time::Duration;
 
 use pixelplein_bot::{Bot, BotError, post_json};
-use pixelplein_protocol::auth::{Credentials, LoggedIn, REGISTER_PATH};
+use pixelplein_protocol::auth::{LoggedIn, REGISTER_PATH, Registration};
 use pixelplein_protocol::rooms::{DEFAULT_ROOM_USERS, MAX_OWN_ROOMS};
 use pixelplein_protocol::{
     ClientMsg, DoorMode, ErrorCode, ItemId, ItemState, RoomId, RoomInfo, RoomSettings, RoomSummary,
@@ -44,9 +44,11 @@ async fn server() -> String {
 
 /// Registers an account and connects a bot with its token.
 async fn player(addr: &str, name: &str) -> Result<Bot, BotError> {
-    let creds = Credentials {
+    let creds = Registration {
         name: name.to_owned(),
+        email: format!("{}@example.nl", name).to_lowercase(),
         password: "geheimpje".to_owned(),
+        age_confirmed: true,
     };
     let (status, body) = post_json(addr, REGISTER_PATH, &creds).await?;
     assert_eq!(status, 200, "{body}");
@@ -133,17 +135,8 @@ async fn save(bot: &mut Bot, settings: RoomSettings) -> Result<RoomInfo, BotErro
 }
 
 #[tokio::test]
-async fn guests_cannot_make_a_plek_and_bad_requests_are_refused() -> TestResult {
+async fn bad_plek_requests_are_refused() -> TestResult {
     let addr = server().await;
-    let mut guest = Bot::login(&format!("ws://{addr}/ws"), "Gastje").await?;
-    guest
-        .send(&ClientMsg::CreateRoom {
-            name: "Mijn plek".into(),
-            layout: "kamertje".into(),
-        })
-        .await?;
-    guest.expect_error(ErrorCode::NotLoggedIn).await?;
-    assert!(list(&mut guest, RoomTab::Mine).await?.is_empty());
 
     let mut owner = player(&addr, "Bouwer").await?;
     for (name, layout) in [("ab", "kamertje"), ("Prima naam", "kasteel")] {
@@ -194,9 +187,11 @@ async fn an_account_owns_at_most_ten_plekken() -> TestResult {
 
 /// Logs an existing account in again.
 async fn reconnect(addr: &str, name: &str) -> Result<Bot, BotError> {
-    let creds = Credentials {
+    let creds = Registration {
         name: name.to_owned(),
+        email: format!("{}@example.nl", name).to_lowercase(),
         password: "geheimpje".to_owned(),
+        age_confirmed: true,
     };
     let (status, body) = post_json(addr, pixelplein_protocol::auth::LOGIN_PATH, &creds).await?;
     assert_eq!(status, 200, "{body}");

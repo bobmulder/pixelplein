@@ -6,7 +6,7 @@ use std::net::SocketAddr;
 use std::time::Duration;
 
 use pixelplein_bot::{Bot, BotError, post_json};
-use pixelplein_protocol::auth::{Credentials, LOGIN_PATH, LoggedIn, REGISTER_PATH};
+use pixelplein_protocol::auth::{LOGIN_PATH, LoggedIn, REGISTER_PATH, Registration};
 use pixelplein_protocol::{
     AvatarId, ChatMode, ClientMsg, ErrorCode, ModAction, PLEIN_ID, PROEFPLEK_ID, Report,
     ReportReason, RoomId, ServerMsg, UserId,
@@ -47,10 +47,12 @@ fn ws(addr: &str) -> String {
     format!("ws://{addr}/ws")
 }
 
-fn creds(name: &str) -> Credentials {
-    Credentials {
+fn creds(name: &str) -> Registration {
+    Registration {
         name: name.to_owned(),
+        email: format!("{}@example.nl", name).to_lowercase(),
         password: "geheimpje".to_owned(),
+        age_confirmed: true,
     }
 }
 
@@ -176,16 +178,6 @@ async fn chat_is_filtered_with_the_configured_list() -> TestResult {
 #[tokio::test]
 async fn names_with_filtered_words_are_refused() -> TestResult {
     let (addr, _) = server().await;
-    let mut guest = Bot::connect(&ws(&addr)).await?;
-    guest
-        .send(&ClientMsg::Hello {
-            version: pixelplein_bot::protocol_version(),
-            token: None,
-            guest_name: Some("Kut_Kop".into()),
-        })
-        .await?;
-    assert_eq!(closed(&mut guest).await, Some(ErrorCode::BadName));
-
     let (status, body) = post_json(&addr, REGISTER_PATH, &creds("DeKankerKoning")).await?;
     assert_eq!(status, 400, "{body}");
     assert!(body.contains("bad_name"), "{body}");
@@ -343,7 +335,6 @@ async fn reports_are_kept_with_the_chat_for_beheerders() -> TestResult {
         .send(&ClientMsg::Hello {
             version: pixelplein_bot::protocol_version(),
             token: Some(session.token),
-            guest_name: None,
         })
         .await?;
     let is_admin = admin
@@ -359,7 +350,7 @@ async fn reports_are_kept_with_the_chat_for_beheerders() -> TestResult {
     let first = open.last().expect("first report");
     assert_eq!(first.reporter, "Mira");
     assert_eq!(first.target, "Gast777");
-    assert!(first.target_guest);
+    assert!(!first.target_guest, "there are no guests");
     assert_eq!(first.room, "Het Plein");
     assert_eq!(first.reason, ReportReason::Bullying);
     assert_eq!(first.chat, vec!["Gast777: ga weg jij".to_owned()]);
@@ -419,12 +410,11 @@ async fn a_beheerder_bans_from_all_of_pixelplein() -> TestResult {
         .send(&ClientMsg::Hello {
             version: pixelplein_bot::protocol_version(),
             token: Some(pim_token),
-            guest_name: None,
         })
         .await?;
     again.expect_error(ErrorCode::BadToken).await?;
 
-    // A guest in the same Plek: sent away, and the name stays out.
+    // Someone in the same Plek is sent away, and cannot log in again.
     let mut gast = Bot::login(&ws(&addr), "Gast99").await?;
     gast.join(PLEIN_ID).await?;
     let gast_id = gast.user().expect("welcome").id;
@@ -436,14 +426,11 @@ async fn a_beheerder_bans_from_all_of_pixelplein() -> TestResult {
         .await?;
     notice(&mut admin).await?;
     assert_eq!(closed(&mut gast).await, Some(ErrorCode::BannedEverywhere));
-    let mut gast = Bot::connect(&ws(&addr)).await?;
-    gast.send(&ClientMsg::Hello {
-        version: pixelplein_bot::protocol_version(),
-        token: None,
-        guest_name: Some("gast99".into()),
-    })
-    .await?;
-    assert_eq!(closed(&mut gast).await, Some(ErrorCode::BannedEverywhere));
+    let refused = pixelplein_bot::account_token(&ws(&addr), "Gast99").await;
+    assert!(
+        matches!(&refused, Err(BotError::Http(why)) if why.contains("403")),
+        "{refused:?}"
+    );
 
     // Lifted: Pim can log in again.
     admin
@@ -523,25 +510,15 @@ async fn a_connection_must_say_hello_in_time() -> TestResult {
 }
 
 #[tokio::test]
-async fn guests_can_be_turned_away_and_new_accounts_are_limited() -> TestResult {
+async fn new_accounts_are_limited() -> TestResult {
     let state = AppState::new(
         ServerConfig {
-            guests: false,
             new_accounts: 2,
             ..config()
         },
         Db::memory().await.expect("database"),
     );
     let addr = start(state).await;
-    let mut guest = Bot::connect(&ws(&addr)).await?;
-    guest
-        .send(&ClientMsg::Hello {
-            version: pixelplein_bot::protocol_version(),
-            token: None,
-            guest_name: Some("Gast1".into()),
-        })
-        .await?;
-    guest.expect_error(ErrorCode::NotLoggedIn).await?;
 
     let mut first = player(&addr, "Eerste").await?;
     first.join(PLEIN_ID).await?;

@@ -25,12 +25,11 @@ pub enum ClientMsg {
     Hello {
         /// The [`PROTOCOL_VERSION`](crate::PROTOCOL_VERSION) the client speaks.
         version: u32,
-        /// Session token of a logged-in player (from milestone M8).
+        /// Session token of the player's account. Without one the server
+        /// answers [`ErrorCode::NotLoggedIn`](crate::ErrorCode::NotLoggedIn):
+        /// only players with an account come in.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         token: Option<String>,
-        /// Name to play under as a guest, when there is no token.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        guest_name: Option<String>,
     },
     /// Enter a Plek, leaving the current one if any.
     JoinRoom {
@@ -136,7 +135,7 @@ pub enum ClientMsg {
         reason: ReportReason,
     },
     /// Beheerders only: keep an account out of all of Pixelplein for
-    /// `days` days (0 lifts the ban). A guest is sent away.
+    /// `days` days (0 lifts the ban).
     GlobalBan { user: UserId, days: u16 },
     /// Beheerders only: ask for the open reports; the server answers
     /// [`ServerMsg::Reports`].

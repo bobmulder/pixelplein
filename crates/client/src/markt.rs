@@ -367,9 +367,7 @@ pub fn owned_text(owned: usize) -> Option<String> {
 }
 
 fn is_member(session: Option<&Session>) -> bool {
-    session
-        .and_then(|s| s.user.as_ref())
-        .is_some_and(|u| !u.guest)
+    session.and_then(|s| s.user.as_ref()).is_some()
 }
 
 fn receive(mut incoming: MessageReader<Incoming>, mut ui: ResMut<MarktUi>) {
