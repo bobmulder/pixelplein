@@ -100,30 +100,30 @@ fn front(mut piece: Piece) -> Piece {
     piece
 }
 
-const WOOD: Color = Color::srgb(0.80, 0.60, 0.42);
-const WOOD_LIGHT: Color = Color::srgb(0.90, 0.74, 0.55);
-const DARK: Color = Color::srgb(0.30, 0.33, 0.40);
-const CUSHION: Color = Color::srgb(0.47, 0.62, 0.85);
-const RED: Color = Color::srgb(0.88, 0.42, 0.40);
-const POT: Color = Color::srgb(0.86, 0.52, 0.36);
-const LEAF: Color = Color::srgb(0.40, 0.70, 0.45);
-const LEAF_LIGHT: Color = Color::srgb(0.52, 0.80, 0.52);
-const SHADE: Color = Color::srgb(0.99, 0.86, 0.50);
-const RUG: Color = Color::srgb(0.93, 0.66, 0.70);
-const RUG_EDGE: Color = Color::srgb(0.80, 0.45, 0.52);
-const TILE: Color = Color::srgb(0.95, 0.88, 0.70);
-const LINEN: Color = Color::srgb(0.97, 0.96, 0.93);
-const SCREEN: Color = Color::srgb(0.70, 0.80, 0.93);
-const BOARD: Color = Color::srgb(0.99, 0.97, 0.90);
-const SHADE_OFF: Color = Color::srgb(0.78, 0.76, 0.72);
-const BULB: Color = Color::srgb(1.0, 0.97, 0.78);
-const LAMP_ON: Color = Color::srgb(1.0, 0.84, 0.30);
-const DICE: Color = Color::srgb(0.98, 0.97, 0.95);
-const PIP: Color = Color::srgb(0.25, 0.27, 0.35);
-const SHADOW: Color = Color::srgb(0.55, 0.55, 0.60);
-const PLATE: Color = Color::srgb(0.36, 0.40, 0.52);
-const GLOW: Color = Color::srgb(0.45, 0.86, 0.96);
-const MAT: Color = Color::srgb(0.66, 0.47, 0.33);
+const WOOD: Color = Color::srgb(0.851, 0.604, 0.384);
+const WOOD_LIGHT: Color = Color::srgb(0.902, 0.690, 0.478);
+const DARK: Color = Color::srgb(0.290, 0.271, 0.376);
+const CUSHION: Color = Color::srgb(0.431, 0.608, 0.902);
+const RED: Color = Color::srgb(0.878, 0.314, 0.290);
+const POT: Color = Color::srgb(0.878, 0.478, 0.310);
+const LEAF: Color = Color::srgb(0.365, 0.722, 0.416);
+const LEAF_LIGHT: Color = Color::srgb(0.486, 0.796, 0.478);
+const SHADE: Color = Color::srgb(1.000, 0.847, 0.431);
+const RUG: Color = Color::srgb(0.949, 0.608, 0.682);
+const RUG_EDGE: Color = Color::srgb(0.788, 0.388, 0.494);
+const TILE: Color = Color::srgb(0.941, 0.867, 0.706);
+const LINEN: Color = Color::srgb(0.984, 0.965, 0.925);
+const SCREEN: Color = Color::srgb(0.749, 0.878, 0.961);
+const BOARD: Color = Color::srgb(1.000, 0.976, 0.933);
+const SHADE_OFF: Color = Color::srgb(0.788, 0.765, 0.722);
+const BULB: Color = Color::srgb(1.000, 0.965, 0.847);
+const LAMP_ON: Color = Color::srgb(1.000, 0.847, 0.431);
+const DICE: Color = Color::srgb(0.984, 0.965, 0.925);
+const PIP: Color = Color::srgb(0.169, 0.137, 0.251);
+const SHADOW: Color = Color::srgb(0.612, 0.576, 0.690);
+const PLATE: Color = Color::srgb(0.353, 0.392, 0.533);
+const GLOW: Color = Color::srgb(0.498, 0.878, 0.941);
+const MAT: Color = Color::srgb(0.659, 0.459, 0.310);
 
 /// Four legs under a top of `w` by `l` tiles, each `t` thick, `h` high.
 fn legs(w: f32, l: f32, inset: f32, t: f32, h: f32, color: Color) -> Vec<Piece> {
@@ -263,24 +263,54 @@ fn turn(u: f32, v: f32, w: f32, l: f32, rot: u8) -> (f32, f32) {
     (x - 0.5, y - 0.5)
 }
 
-/// A box from `x0..x1`, `y0..y1` (tiles) and `h0..h1` (pixels): its two
-/// front faces and its top.
+/// The silhouette of a box, pushed one pixel outwards on every side, for
+/// its coloured outline.
+fn outline_hexagon(corners: [Vec2; 6]) -> [Vec2; 6] {
+    let centre = corners.iter().copied().sum::<Vec2>() / 6.0;
+    corners.map(|p| {
+        let dx = if p.x > centre.x + 0.5 {
+            1.0
+        } else if p.x < centre.x - 0.5 {
+            -1.0
+        } else {
+            0.0
+        };
+        let dy = if p.y < centre.y { -1.0 } else { 1.0 };
+        p + Vec2::new(dx, dy)
+    })
+}
+
+/// A box from `x0..x1`, `y0..y1` (tiles) and `h0..h1` (pixels): a
+/// one-pixel coloured outline, its two front faces (left lighter than
+/// right: light comes from the top left), its top and a light rim along the
+/// top's front edges.
 fn iso_box(shape: &mut ShapeBuilder, x: (f32, f32), y: (f32, f32), h: (f32, f32), color: Color) {
     let (x0, x1, y0, y1, h0, h1) = (x.0, x.1, y.0, y.1, h.0, h.1);
+    shape.polygon(
+        &outline_hexagon([
+            point(x0, y1, h0),
+            point(x1, y1, h0),
+            point(x1, y0, h0),
+            point(x1, y0, h1),
+            point(x0, y0, h1),
+            point(x0, y1, h1),
+        ]),
+        palette::outline(color),
+    );
     if h1 > h0 {
         shape.quad(
             point(x0, y1, h0),
             point(x1, y1, h0),
             point(x1, y1, h1),
             point(x0, y1, h1),
-            darker(color, 0.18),
+            darker(color, 0.2),
         );
         shape.quad(
             point(x1, y0, h0),
             point(x1, y1, h0),
             point(x1, y1, h1),
             point(x1, y0, h1),
-            darker(color, 0.32),
+            darker(color, 0.38),
         );
     }
     shape.quad(
@@ -290,6 +320,17 @@ fn iso_box(shape: &mut ShapeBuilder, x: (f32, f32), y: (f32, f32), h: (f32, f32)
         point(x0, y1, h1),
         color,
     );
+    let rim = lighter(color, 0.45);
+    let down = Vec2::new(0.0, -1.0);
+    shape.line(point(x0, y1, h1), point(x1, y1, h1), down, rim);
+    if h1 - h0 > 2.0 {
+        shape.line(
+            point(x1, y1, h1) + down,
+            point(x1, y1, h0 + 1.0),
+            Vec2::new(-1.0, 0.0),
+            lighter(darker(color, 0.2), 0.25),
+        );
+    }
 }
 
 /// The mesh of an item of kind `def` showing `state`, turned to `rot`,
@@ -326,13 +367,7 @@ pub fn item_shape(def: &ItemDef, rot: u8, state: u8) -> ShapeBuilder {
                     let (x, y) = turn(u, v, w, l, rot);
                     let centre = point(x, y, h * STEP);
                     let radius = r * HALF_W;
-                    shape.ellipse(centre, radius, radius * 0.85, piece.color);
-                    shape.ellipse(
-                        centre + Vec2::new(-radius * 0.25, radius * 0.25),
-                        radius * 0.45,
-                        radius * 0.35,
-                        lighter(piece.color, 0.25),
-                    );
+                    shape.marble(centre, radius, radius * 0.85, piece.color);
                 }
                 Form::Dot { u, v, h, r } => {
                     let (x, y) = turn(u, v, w, l, rot);

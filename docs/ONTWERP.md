@@ -61,11 +61,13 @@ De UI is Nederlands; teksten staan in één tabel zodat Engels later kan.
 ### 2.2 Beeldtaal
 
 - **Projectie**: klassieke 2:1-isometrie (tegel 64×32 px). Dat is een genre-standaard, geen eigen ontwerp van een ander.
-- **Geen pixelsprites**: alles wordt met vectorvormen getekend (Bevy-meshes en `bevy_prototype_lyon`-achtige paden of eigen mesh-code). Platte kleuren met één schaduwtint per vlak, zachte afgeronde hoeken.
-- **Avatars**: ronde "knikker"-figuurtjes: een eivormig lichaam, een rond hoofd, twee stipogen, korte armpjes. Aanpasbaar zijn huidskleur, lichaamskleur, patroon (effen/streep/stip), hoofddeksel (geen/pet/muts/kroontje/koptelefoon) en oogvorm. Lopen is een op-en-neer-wiebel plus schaduw, geen frame-animatie.
-- **Kamers**: pastelvloeren met een subtiel rasterpatroon; muren als halfhoge "toneelwanden" in een kleur naar keuze.
+- **Stijl "Zondagmiddag"** (sinds de stijlronde na M15): warm laag licht van linksboven, pastels en gekleurde pixelranden. Visuele stijlgids met palet, bouwstenen en UI-schets: het design-artifact "Pixelplein · visuele stijl".
+- **Pixels zonder sprites**: alles wordt nog steeds met vectorvormen getekend (Bevy-meshes uit eigen mesh-code), maar de wereldcamera rendert naar een canvas van één pixel per logische schermpixel, zonder anti-aliasing, dat met harde randen in het venster komt. Op een hoge-DPI-scherm is elke pixel een blokje van 2×2. Figuren lopen in hele pixels, zodat het raster niet trilt.
+- **Licht en kleur**: bovenvlak de basiskleur, linkervlak schaduw 20%, rechtervlak schaduw 38%. `palette::darker` mengt naar een diepe tint uit dezelfde kleurfamilie (tint richting blauwpaars), `palette::lighter` naar warm geel; nooit naar grijs of zwart. Elk blok en elke bol krijgt een omlijning van 1 pixel in `palette::outline` van zijn eigen kleur en een lichte rand langs de voorranden van het bovenvlak.
+- **Avatars**: ronde "knikker"-figuurtjes: een eivormig lichaam, een rond hoofd, stipogen van 2×3 pixels met een glimpixel, blosjes en korte armpjes. Elke bol is een knikker: omlijning, schaduwmaan rechtsonder en een glimlicht van 2×2 linksboven. Aanpasbaar zijn huidskleur, lichaamskleur, patroon (effen/streep/stip), hoofddeksel (geen/pet/muts/kroontje/koptelefoon) en oogvorm. Lopen is een op-en-neer-wiebel plus schaduw, geen frame-animatie.
+- **Kamers**: pastelvloeren in een zacht dambord, elke tegel met een lichte rand achter en een naad voor; halfhoge muren (96 px) met plint, een naad per tegel en een lichte kap.
 - **Tekstballonnen**: ronde wolkjes in de lichaamskleur van de spreker, die omhoog zweven en vervagen.
-- **UI**: `bevy_egui` met een eigen thema (warm crème, donkerblauwe tekst, één accentkleur oranje), panelen rechtsonder en een plattegrondknop linksonder.
+- **UI**: `bevy_egui` met een eigen thema (warm crème, donkerblauwe tekst, één accentkleur oranje), panelen rechtsonder en een plattegrondknop linksonder. Volgende stap in de stijl "Zondagmiddag": hoekige crème panelen met een inktrand van 2 px en een harde schaduw, een pixellettertype voor koppen en pixeliconen in de werkbalk (zie de UI-schets in de stijlgids).
 - **Geluid** (later, optioneel): zelfgemaakte korte synthgeluiden via `fundsp` of vooraf gegenereerde WAV's uit een script in de repo.
 
 ### 2.3 Kernlus

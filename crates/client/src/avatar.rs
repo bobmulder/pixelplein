@@ -4,7 +4,8 @@
 //! [`Appearance`]. They appear on [`AvatarAppeared`], glide from tile to
 //! tile in [`TICK_SECONDS`] on [`AvatarStepped`] and bob once per step;
 //! gestures (wave, dance, sit) move the whole figure. There is no frame
-//! animation.
+//! animation. In the pixel style every round part is a "marble" (outline,
+//! shaded crescent, glint) and figures move in whole pixels.
 
 use std::f32::consts::PI;
 
@@ -39,6 +40,8 @@ const HEAD_CENTRE: Vec2 = Vec2::new(0.0, 37.0);
 const HEAD_RADIUS: f32 = 10.0;
 const EYE_HEIGHT: f32 = 38.0;
 const SHOULDER: Vec2 = Vec2::new(10.0, 21.0);
+/// The cheeks.
+const BLUSH: Color = Color::srgb(0.941, 0.541, 0.541);
 
 /// An avatar on screen, for the avatar with this id in the room.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
@@ -221,15 +224,22 @@ pub fn figure_shape(appearance: &Appearance) -> ShapeBuilder {
     let body = body_colour(appearance);
     let skin = skin_colour(appearance);
     let mut shape = ShapeBuilder::new();
-    shape.ellipse(BODY_CENTRE, BODY_RADII.x, BODY_RADII.y, body);
-    let shade = palette::darker(body, 0.25);
+    shape.marble(BODY_CENTRE, BODY_RADII.x, BODY_RADII.y, body);
+    let shade = palette::lighter(body, 0.5);
     match appearance.pattern {
         Pattern::Plain => {}
         Pattern::Stripes => {
-            for dy in [-6.0, 0.0, 6.0] {
-                // Half the body's width at this height, a little inside.
+            for dy in [-7.0, 1.0] {
+                // Half the body's width at this height, inside the outline.
                 let half = BODY_RADII.x * (1.0 - (dy / BODY_RADII.y) * (dy / BODY_RADII.y)).sqrt();
-                shape.ellipse(BODY_CENTRE + Vec2::new(0.0, dy), half - 0.6, 1.4, shade);
+                let at = BODY_CENTRE + Vec2::new(0.0, dy);
+                shape.quad(
+                    at + Vec2::new(-half + 1.0, 0.0),
+                    at + Vec2::new(half - 2.0, 0.0),
+                    at + Vec2::new(half - 2.0, 2.0),
+                    at + Vec2::new(-half + 1.0, 2.0),
+                    shade,
+                );
             }
         }
         Pattern::Dots => {
@@ -240,11 +250,29 @@ pub fn figure_shape(appearance: &Appearance) -> ShapeBuilder {
                 (6.0, -4.0),
                 (-6.0, -8.0),
             ] {
-                shape.ellipse(BODY_CENTRE + Vec2::new(x, y), 2.0, 2.0, shade);
+                let at = BODY_CENTRE + Vec2::new(x, y);
+                shape.quad(
+                    at,
+                    at + Vec2::X * 2.0,
+                    at + Vec2::splat(2.0),
+                    at + Vec2::Y * 2.0,
+                    shade,
+                );
             }
         }
     }
-    shape.ellipse(HEAD_CENTRE, HEAD_RADIUS, HEAD_RADIUS, skin);
+    shape.marble(HEAD_CENTRE, HEAD_RADIUS, HEAD_RADIUS, skin);
+    // Two blushing cheeks, 2 by 1 pixels.
+    for x in [-7.0, 5.0] {
+        let at = HEAD_CENTRE + Vec2::new(x, -4.0);
+        shape.quad(
+            at,
+            at + Vec2::X * 2.0,
+            at + Vec2::new(2.0, 1.0),
+            at + Vec2::Y,
+            BLUSH,
+        );
+    }
     hat_shape(&mut shape, appearance.hat, body);
     shape
 }
@@ -256,6 +284,13 @@ fn hat_shape(shape: &mut ShapeBuilder, hat: Hat, body: Color) {
         Hat::Cap => {
             let colour = palette::darker(body, 0.35);
             let base = HEAD_CENTRE + Vec2::new(0.0, 3.0);
+            shape.ellipse_part(base, 11.6, 9.5, 0.0, PI, palette::outline(colour));
+            shape.ellipse(
+                base + Vec2::new(7.0, 0.5),
+                8.5,
+                3.2,
+                palette::outline(colour),
+            );
             shape.ellipse_part(base, 10.6, 8.5, 0.0, PI, colour);
             // The peak sticks out to the front right.
             shape.ellipse(
@@ -268,6 +303,13 @@ fn hat_shape(shape: &mut ShapeBuilder, hat: Hat, body: Color) {
         Hat::Beanie => {
             let colour = palette::lighter(body, 0.35);
             let base = HEAD_CENTRE + Vec2::new(0.0, 2.0);
+            shape.ellipse_part(base, 11.8, 11.0, 0.0, PI, palette::outline(colour));
+            shape.ellipse(
+                Vec2::new(0.0, base.y + 11.0),
+                4.2,
+                4.2,
+                palette::outline(palette::ACCENT),
+            );
             shape.ellipse_part(base, 10.8, 10.0, 0.0, PI, colour);
             shape.quad(
                 base + Vec2::new(-11.2, -1.5),
@@ -280,6 +322,24 @@ fn hat_shape(shape: &mut ShapeBuilder, hat: Hat, body: Color) {
         }
         Hat::Crown => {
             let base = top - 3.0;
+            let rim = palette::outline(palette::GOLD);
+            shape.quad(
+                Vec2::new(-8.0, base - 1.0),
+                Vec2::new(8.0, base - 1.0),
+                Vec2::new(8.0, base + 4.5),
+                Vec2::new(-8.0, base + 4.5),
+                rim,
+            );
+            for x in [-7.0, -2.0, 3.0] {
+                shape.polygon(
+                    &[
+                        Vec2::new(x - 1.0, base + 3.5),
+                        Vec2::new(x + 5.0, base + 3.5),
+                        Vec2::new(x + 2.0, base + 10.0),
+                    ],
+                    rim,
+                );
+            }
             shape.quad(
                 Vec2::new(-7.0, base),
                 Vec2::new(7.0, base),
@@ -315,12 +375,10 @@ fn hat_shape(shape: &mut ShapeBuilder, hat: Hat, body: Color) {
                 dark,
             );
             for side in [-1.0, 1.0] {
-                shape.ellipse(
-                    HEAD_CENTRE + Vec2::new(side * (HEAD_RADIUS + 0.5), -1.0),
-                    3.2,
-                    4.6,
-                    palette::darker(body, 0.3),
-                );
+                let at = HEAD_CENTRE + Vec2::new(side * (HEAD_RADIUS + 0.5), -1.0);
+                let cup = palette::darker(body, 0.3);
+                shape.ellipse(at, 4.2, 5.6, palette::outline(cup));
+                shape.ellipse(at, 3.2, 4.6, cup);
             }
         }
     }
@@ -333,7 +391,23 @@ pub fn eyes_shape(eyes: Eyes) -> ShapeBuilder {
         let at = Vec2::new(side * 3.5, 0.0);
         match eyes {
             Eyes::Dots => {
-                shape.ellipse(at, 1.6, 2.4, palette::INK);
+                // 2 by 3 pixels of ink with one white glint pixel on top.
+                let corner = at + Vec2::new(-1.0, -1.5);
+                shape.quad(
+                    corner,
+                    corner + Vec2::X * 2.0,
+                    corner + Vec2::new(2.0, 3.0),
+                    corner + Vec2::Y * 3.0,
+                    palette::INK,
+                );
+                let glint = corner + Vec2::new(0.0, 2.0);
+                shape.quad(
+                    glint,
+                    glint + Vec2::X,
+                    glint + Vec2::ONE,
+                    glint + Vec2::Y,
+                    Color::WHITE,
+                );
             }
             Eyes::Round => {
                 shape.ellipse(at, 2.8, 2.8, Color::WHITE);
@@ -371,6 +445,7 @@ pub fn eyes_shape(eyes: Eyes) -> ShapeBuilder {
 /// One arm, hanging down from the shoulder (the origin).
 pub fn arm_shape(skin: Color) -> ShapeBuilder {
     let mut shape = ShapeBuilder::new();
+    shape.ellipse(Vec2::new(0.0, -5.0), 4.3, 7.0, palette::outline(skin));
     shape.ellipse(Vec2::new(0.0, -5.0), 3.3, 6.0, skin);
     shape
 }
@@ -610,7 +685,10 @@ fn animate(time: Res<Time>, mut avatars: Avatars, mut figures: Figures, mut part
         if gesture.kind == Some(GestureKind::Wave) && gesture.time >= WAVE_SECONDS {
             gesture.kind = None;
         }
-        transform.translation = motion.translation();
+        // Whole pixels only, so the pixel grid does not shimmer while
+        // walking.
+        let at = motion.translation();
+        transform.translation = Vec3::new(at.x.round(), at.y.round(), at.z);
         let dx = motion.to.x - motion.from.x;
         let look = if dx.abs() < 0.5 { 0.0 } else { dx.signum() };
         let pose = Pose::of(gesture.kind, gesture.time);
@@ -618,7 +696,7 @@ fn animate(time: Res<Time>, mut avatars: Avatars, mut figures: Figures, mut part
             let Ok((mut figure, figure_parts)) = figures.get_mut(child) else {
                 continue;
             };
-            figure.translation.y = motion.bob() + pose.lift;
+            figure.translation.y = (motion.bob() + pose.lift).round();
             figure.rotation = Quat::from_rotation_z(pose.tilt);
             figure.scale.y = pose.squash;
             for &part in figure_parts {

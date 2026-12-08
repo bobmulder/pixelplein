@@ -52,6 +52,31 @@ impl ShapeBuilder {
         self.polygon(&[a, b, c, d], color)
     }
 
+    /// A one-pixel line from `a` to `b`, as thick as `across` (usually one
+    /// world unit up, down or sideways), for the seams, rims and outlines
+    /// of the pixel style.
+    pub fn line(&mut self, a: Vec2, b: Vec2, across: Vec2, color: Color) -> &mut Self {
+        self.quad(a, b, b + across, a + across, color)
+    }
+
+    /// A "marble": an ellipse with a one-pixel coloured outline, a darker
+    /// crescent on the lower right and a 2 by 2 glint on the upper left,
+    /// lit from the top left like every round thing in Pixelplein.
+    pub fn marble(&mut self, centre: Vec2, rx: f32, ry: f32, color: Color) -> &mut Self {
+        use crate::palette::{darker, lighter, outline};
+        self.ellipse(centre, rx + 1.0, ry + 1.0, outline(color));
+        self.ellipse(centre, rx, ry, darker(color, 0.28));
+        self.ellipse(centre + Vec2::new(-1.5, 1.5), rx - 1.5, ry - 1.5, color);
+        let glint = centre + Vec2::new(-rx * 0.6, ry * 0.55);
+        self.quad(
+            glint,
+            glint + Vec2::X * 2.0,
+            glint + Vec2::new(2.0, 2.0),
+            glint + Vec2::Y * 2.0,
+            lighter(color, 0.75),
+        )
+    }
+
     /// An ellipse around `centre` with radii `rx` and `ry`, as a polygon
     /// with [`ELLIPSE_SEGMENTS`] corners.
     pub fn ellipse(&mut self, centre: Vec2, rx: f32, ry: f32, color: Color) -> &mut Self {
