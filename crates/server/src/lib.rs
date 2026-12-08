@@ -13,6 +13,7 @@
 
 pub mod api;
 pub mod db;
+pub mod knopen;
 pub mod limits;
 pub mod plein;
 pub mod registry;

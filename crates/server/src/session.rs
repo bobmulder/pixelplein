@@ -18,9 +18,10 @@ use pixelplein_protocol::{
 use tokio::sync::mpsc;
 
 use crate::AppState;
+use crate::knopen::{BuyError, today};
 use crate::limits::{RateLimit, clean_chat, valid_guest_name};
 use crate::plein::{BUILTIN_ROOMS, Entry as Door, builtin_room};
-use crate::room::{OUTBOX_CAPACITY, RoomCmd, RoomEvent, RoomGone, RoomHandle};
+use crate::room::{OUTBOX_CAPACITY, RoomCmd, RoomEvent, RoomGone, RoomHandle, markt};
 
 /// Times a session tries to enter a Plek whose actor is just stopping.
 const JOIN_ATTEMPTS: usize = 3;
@@ -59,21 +60,27 @@ pub async fn run(mut socket: WebSocket, state: AppState) {
                 // The Plek dropped us because we could not keep up.
                 session.room = None;
                 Reply {
-                    msg: Some(ServerMsg::Error {
+                    msgs: vec![ServerMsg::Error {
                         code: ErrorCode::Internal,
                         message: "Je verbinding kon het niet bijhouden. Probeer het opnieuw."
                             .to_owned(),
-                    }),
+                    }],
                     close: true,
                 }
             }
         };
-        if let Some(msg) = reply.msg
-            && socket
-                .send(Message::Text(encode(&msg).into()))
+        let mut broken = false;
+        for msg in &reply.msgs {
+            if socket
+                .send(Message::Text(encode(msg).into()))
                 .await
                 .is_err()
-        {
+            {
+                broken = true;
+                break;
+            }
+        }
+        if broken {
             break;
         }
         if reply.close {
@@ -98,21 +105,21 @@ async fn recv_from_room(room: &mut Option<InRoom>) -> Option<RoomEvent> {
 
 /// What to send back directly, and whether to close afterwards.
 struct Reply {
-    msg: Option<ServerMsg>,
+    msgs: Vec<ServerMsg>,
     close: bool,
 }
 
 impl Reply {
     fn none() -> Self {
         Self {
-            msg: None,
+            msgs: Vec::new(),
             close: false,
         }
     }
 
     fn send(msg: ServerMsg) -> Self {
         Self {
-            msg: Some(msg),
+            msgs: vec![msg],
             close: false,
         }
     }
@@ -224,6 +231,21 @@ impl Session {
                     .await
             }
             ClientMsg::SetItemTarget { id, room_id } => self.set_item_target(id, room_id).await,
+            ClientMsg::PlaceOwned { id, pos, rot } => {
+                let Some(owner) = self.account() else {
+                    return needs_account();
+                };
+                self.build(|avatar| RoomCmd::PlaceOwned {
+                    avatar,
+                    owner,
+                    id,
+                    pos,
+                    rot,
+                })
+                .await
+            }
+            ClientMsg::Buy { def, key } => self.buy(&def, key).await,
+            ClientMsg::ListRugzak => self.list_rugzak().await,
         }
     }
 
@@ -247,7 +269,7 @@ impl Session {
     ) -> Reply {
         if let Err(mismatch) = check_version(version) {
             return Reply {
-                msg: Some(mismatch.into()),
+                msgs: vec![mismatch.into()],
                 close: true,
             };
         }
@@ -332,10 +354,85 @@ impl Session {
                 .unwrap_or_else(|| Appearance::from_seed(info.id.0)),
             _name: guard,
         });
-        Reply::send(ServerMsg::Welcome {
-            user: info,
+        let mut reply = Reply::send(ServerMsg::Welcome {
+            user: info.clone(),
             protocol: PROTOCOL_VERSION,
-        })
+        });
+        match self.state.db.day_bonus(info.id, today()).await {
+            Ok((knopen, bonus)) => reply.msgs.push(ServerMsg::Wallet { knopen, bonus }),
+            Err(err) => tracing::error!(%err, "dagbonus mislukt"),
+        }
+        match self.state.db.rugzak(info.id).await {
+            Ok(items) => reply.msgs.push(ServerMsg::Rugzak { items }),
+            Err(err) => tracing::error!(%err, "rugzak opzoeken mislukt"),
+        }
+        reply
+    }
+
+    /// The account the player is logged in with; `None` for guests.
+    fn account(&self) -> Option<UserId> {
+        self.user
+            .as_ref()
+            .filter(|u| !u.info.guest)
+            .map(|u| u.info.id)
+    }
+
+    async fn buy(&mut self, def: &str, key: u32) -> Reply {
+        let Some(user) = self.account() else {
+            return needs_account();
+        };
+        let Some(price) = markt().price(def) else {
+            return Reply::error(
+                ErrorCode::NotForSale,
+                "Dat is niet te koop in de Markt.".to_owned(),
+            );
+        };
+        if !self.build_limit.allow(Instant::now()) {
+            return too_fast();
+        }
+        match self.state.db.buy(user, def, price, key).await {
+            Ok(purchase) => Reply {
+                msgs: vec![
+                    ServerMsg::Bought {
+                        key,
+                        item: purchase.item,
+                    },
+                    ServerMsg::Wallet {
+                        knopen: purchase.knopen,
+                        bonus: 0,
+                    },
+                ],
+                close: false,
+            },
+            Err(BuyError::NotEnoughKnopen) => Reply::error(
+                ErrorCode::NotEnoughKnopen,
+                "Daarvoor heb je niet genoeg Knopen.".to_owned(),
+            ),
+            Err(BuyError::RugzakFull) => Reply::error(
+                ErrorCode::NotForSale,
+                "Je rugzak is vol. Zet eerst wat spul neer.".to_owned(),
+            ),
+            Err(BuyError::Db(err)) => {
+                tracing::error!(%err, "kopen mislukt");
+                internal()
+            }
+        }
+    }
+
+    async fn list_rugzak(&mut self) -> Reply {
+        let Some(user) = self.account() else {
+            return Reply::send(ServerMsg::Rugzak { items: Vec::new() });
+        };
+        if !self.list_limit.allow(Instant::now()) {
+            return too_fast();
+        }
+        match self.state.db.rugzak(user).await {
+            Ok(items) => Reply::send(ServerMsg::Rugzak { items }),
+            Err(err) => {
+                tracing::error!(%err, "rugzak opzoeken mislukt");
+                internal()
+            }
+        }
     }
 
     async fn join_room(&mut self, room_id: RoomId, password: Option<String>) -> Reply {
@@ -346,8 +443,8 @@ impl Session {
     /// other side keeps the player where they are.
     async fn move_to(&mut self, room_id: RoomId, arrive: Option<u64>) -> Reply {
         let reply = self.enter(room_id, None, arrive).await;
-        match reply.msg {
-            Some(ServerMsg::Error {
+        match reply.msgs.first() {
+            Some(&ServerMsg::Error {
                 code: code @ (ErrorCode::RoomLocked | ErrorCode::PasswordNeeded),
                 ..
             }) => Reply::error(code, "De deur aan de andere kant is op slot.".to_owned()),
@@ -734,6 +831,13 @@ fn internal() -> Reply {
     Reply::error(
         ErrorCode::Internal,
         "Er ging iets mis op de server. Probeer het later opnieuw.".to_owned(),
+    )
+}
+
+fn needs_account() -> Reply {
+    Reply::error(
+        ErrorCode::NotLoggedIn,
+        "Daarvoor heb je een account nodig: klik op Inloggen.".to_owned(),
     )
 }
 

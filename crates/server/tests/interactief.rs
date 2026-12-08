@@ -72,13 +72,22 @@ async fn create(bot: &mut Bot, name: &str, layout: &str) -> Result<RoomSummary, 
     .await
 }
 
+/// Buys `def` in the Markt and puts it down from the rugzak.
 async fn place(bot: &mut Bot, def: &str, pos: TilePos) -> Result<ItemState, BotError> {
-    bot.send(&ClientMsg::PlaceItem {
+    static KEYS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1);
+    let key = KEYS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    bot.send(&ClientMsg::Buy {
         def: def.to_owned(),
-        pos,
-        rot: 0,
+        key,
     })
     .await?;
+    let id = bot
+        .expect(WAIT, |msg| match msg {
+            ServerMsg::Bought { key: k, item } if *k == key => Some(item.id),
+            _ => None,
+        })
+        .await?;
+    bot.send(&ClientMsg::PlaceOwned { id, pos, rot: 0 }).await?;
     bot.expect(WAIT, |msg| match msg {
         ServerMsg::ItemPlaced { item } if item.pos == pos => Some(item.clone()),
         _ => None,

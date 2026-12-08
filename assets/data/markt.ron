@@ -1,0 +1,28 @@
+// De Markt van Pixelplein (ontwerp M10): wat je met Knopen kunt kopen, per
+// pagina. def is een sleutel uit spul.ron, price is het aantal Knopen.
+// Alles hier is eigen werk van Pixelplein.
+[
+    (name: "Zitten", offers: [
+        (def: "stoel", price: 10),
+        (def: "kruk", price: 6),
+        (def: "bank", price: 18),
+        (def: "bed", price: 24),
+    ]),
+    (name: "Wonen", offers: [
+        (def: "tafel", price: 15),
+        (def: "kast", price: 20),
+        (def: "plant", price: 8),
+        (def: "lamp", price: 12),
+        (def: "bord", price: 9),
+        (def: "wand", price: 14),
+    ]),
+    (name: "Vloer", offers: [
+        (def: "kleed", price: 12),
+        (def: "tegelvloer", price: 3),
+    ]),
+    (name: "Spel en reizen", offers: [
+        (def: "dobbelsteen", price: 7),
+        (def: "teleportplaat", price: 30),
+        (def: "deurmat", price: 16),
+    ]),
+]

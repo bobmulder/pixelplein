@@ -93,6 +93,10 @@ pub enum ErrorCode {
     UnknownPlayer,
     /// The item cannot be used, or not like this.
     CannotUse,
+    /// Not enough Knopen for this.
+    NotEnoughKnopen,
+    /// That is not for sale in the Markt, or not in your rugzak.
+    NotForSale,
     /// The target tile cannot be walked to.
     BadTile,
     /// The chat message is empty or too long.

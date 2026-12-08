@@ -171,6 +171,7 @@ impl Db {
             name: name.to_owned(),
             appearance: None,
         };
+        self.give_start(account.id).await?;
         self.new_session(account).await
     }
 

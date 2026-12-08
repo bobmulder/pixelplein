@@ -891,3 +891,129 @@ fn spul_states_follow_the_server_and_use_becomes_messages() {
     let plekken = app.world().resource::<Plekken>();
     assert!(!plekken.map_open && plekken.picking.is_none());
 }
+
+#[test]
+fn knopen_rugzak_and_the_markt_follow_the_server() {
+    use pixelplein_client::markt::{MarktButton, MarktPlugin, MarktUi};
+    use pixelplein_client::room::{MyKnopen, MyRugzak};
+    use pixelplein_protocol::RugzakItem;
+
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(
+            TICK_SECONDS / 4.0,
+        )))
+        .add_plugins((NetLogicPlugin, AvatarPlugin, ChatPlugin, MarktPlugin));
+    app.update();
+
+    // A guest cannot buy: no message goes out.
+    enter_room(&mut app);
+    click(&mut app, MarktButton::Toggle);
+    assert!(app.world().resource::<MarktUi>().open);
+    click(&mut app, MarktButton::Offer(0));
+    assert!(
+        !sent(&mut app)
+            .iter()
+            .any(|m| matches!(m, ClientMsg::Buy { .. }))
+    );
+    assert!(app.world().resource::<MarktUi>().message.contains("Log in"));
+
+    // A member gets a wallet and a rugzak.
+    receive(
+        &mut app,
+        ServerMsg::Welcome {
+            user: UserInfo {
+                id: UserId(10),
+                name: "Mira".to_owned(),
+                guest: false,
+            },
+            protocol: PROTOCOL_VERSION,
+        },
+    );
+    receive(
+        &mut app,
+        ServerMsg::Wallet {
+            knopen: 225,
+            bonus: 25,
+        },
+    );
+    let kruk = RugzakItem {
+        id: ItemId(40),
+        def: "kruk".into(),
+    };
+    receive(
+        &mut app,
+        ServerMsg::Rugzak {
+            items: vec![kruk.clone()],
+        },
+    );
+    app.update();
+    assert_eq!(app.world().resource::<MyKnopen>().0, Some(225));
+    assert_eq!(app.world().resource::<MyRugzak>().count("kruk"), 1);
+
+    // A double click on an offer buys once, even when the server answers
+    // between the two clicks.
+    for _ in 0..4 {
+        app.update();
+    }
+    click(&mut app, MarktButton::Offer(0));
+    let buys = |app: &mut App| -> Vec<ClientMsg> {
+        sent(app)
+            .into_iter()
+            .filter(|m| matches!(m, ClientMsg::Buy { .. }))
+            .collect()
+    };
+    let first = buys(&mut app);
+    assert_eq!(first.len(), 1, "{first:?}");
+    let ClientMsg::Buy { def, key } = first[0].clone() else {
+        unreachable!()
+    };
+    assert_eq!(def, "stoel");
+    receive(
+        &mut app,
+        ServerMsg::Bought {
+            key,
+            item: RugzakItem {
+                id: ItemId(41),
+                def: "stoel".into(),
+            },
+        },
+    );
+    click(&mut app, MarktButton::Offer(0));
+    assert_eq!(
+        buys(&mut app).len(),
+        1,
+        "the second click of a double click"
+    );
+    receive(
+        &mut app,
+        ServerMsg::Wallet {
+            knopen: 215,
+            bonus: 0,
+        },
+    );
+    app.update();
+    assert_eq!(app.world().resource::<MyKnopen>().0, Some(215));
+    assert_eq!(app.world().resource::<MyRugzak>().count("stoel"), 1);
+    let ui = app.world().resource::<MarktUi>();
+    assert!(ui.pending.is_none());
+    assert!(ui.message.contains("gekocht"), "{}", ui.message);
+
+    // Placed spul leaves the rugzak; picked up spul comes back.
+    receive(
+        &mut app,
+        ServerMsg::ItemPlaced {
+            item: ItemState {
+                id: ItemId(40),
+                def: "kruk".into(),
+                pos: TilePos::new(3, 1),
+                ..ItemState::default()
+            },
+        },
+    );
+    app.update();
+    assert_eq!(app.world().resource::<MyRugzak>().count("kruk"), 0);
+    receive(&mut app, ServerMsg::RugzakAdded { item: kruk });
+    app.update();
+    assert_eq!(app.world().resource::<MyRugzak>().count("kruk"), 1);
+}

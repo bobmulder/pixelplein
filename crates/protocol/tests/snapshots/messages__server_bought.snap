@@ -1,0 +1,5 @@
+---
+source: crates/protocol/tests/messages.rs
+expression: encode(&msg)
+---
+{"t":"bought","key":7,"item":{"id":31,"def":"stoel"}}
