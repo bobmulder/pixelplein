@@ -16,7 +16,7 @@ use crate::palette;
 use crate::render::diamond;
 use crate::room::{self, CurrentRoom, TICK_SECONDS};
 use crate::shape::ShapeBuilder;
-use crate::ui_hit::{ButtonClicked, ClickButton, PointerOnUi, Solid, UiHitPlugin};
+use crate::ui_hit::{ButtonClicked, ClickButton, Solid, UiHitPlugin};
 use pixelplein_tekst::{Tekst, tekst};
 
 /// The game as the server last told it.
@@ -123,9 +123,6 @@ struct Subline;
 #[derive(Component)]
 struct ColourTile;
 
-const BUTTON: Color = Color::srgb(0.96, 0.55, 0.22);
-const BUTTON_HOVER: Color = Color::srgb(0.98, 0.65, 0.35);
-
 /// Kleurvlak's field colours and scoreboard. Online only.
 pub struct KleurvlakPlugin;
 
@@ -147,7 +144,7 @@ impl Plugin for KleurvlakPlugin {
             )
             .add_systems(
                 Update,
-                (show_board, colour_button, draw_tiles).in_set(room::RoomSystems::Views),
+                (show_board, draw_tiles).in_set(room::RoomSystems::Views),
             );
     }
 }
@@ -181,7 +178,7 @@ fn spawn_board(mut commands: Commands) {
                         border_radius: BorderRadius::all(Val::Px(14.0)),
                         ..default()
                     },
-                    BackgroundColor(palette::PANEL),
+                    crate::uikit::Look::Panel,
                 ))
                 .with_children(|board| {
                     board.spawn((
@@ -207,7 +204,7 @@ fn spawn_board(mut commands: Commands) {
                             border_radius: BorderRadius::all(Val::Px(8.0)),
                             ..default()
                         },
-                        BackgroundColor(BUTTON),
+                        crate::uikit::Look::Primary,
                         children![(
                             Text::new(Tekst::StartSpel.tekst()),
                             TextFont::from_font_size(14.0),
@@ -273,22 +270,6 @@ fn show_board(
     }
     for mut text in &mut texts.p1() {
         text.0.clone_from(&subline);
-    }
-}
-
-fn colour_button(
-    pointer: Res<PointerOnUi>,
-    mut buttons: Query<(Entity, &mut BackgroundColor), With<StartButton>>,
-) {
-    for (entity, mut background) in &mut buttons {
-        let colour = if pointer.button == Some(entity) {
-            BUTTON_HOVER
-        } else {
-            BUTTON
-        };
-        if background.0 != colour {
-            background.0 = colour;
-        }
     }
 }
 

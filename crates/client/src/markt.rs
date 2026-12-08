@@ -14,10 +14,10 @@ use pixelplein_protocol::{ClientMsg, ErrorCode, MAX_COLOURS, Markt, ServerMsg, c
 
 use crate::icoon::{IconPlugin, ItemIcon};
 use crate::net::{Incoming, Outgoing, Session};
-use crate::palette;
 use crate::room::{self, MyKnopen, MyRugzak};
 use crate::spul::{catalogue, colour_swatch};
-use crate::ui_hit::{ButtonClicked, ClickButton, PointerOnUi, Solid, UiHitPlugin};
+use crate::ui_hit::{ButtonClicked, ClickButton, UiHitPlugin};
+use crate::uikit::{self, Accent, Look, Off, On, PixelIcon, Toast};
 use pixelplein_tekst::{Tekst, tekst};
 
 /// The built-in Markt, read once.
@@ -140,10 +140,6 @@ pub const DOUBLE_CLICK: f64 = 0.45;
 /// Most offers on one page.
 const MAX_OFFERS: usize = 8;
 
-const BUTTON: Color = Color::srgb(0.27, 0.33, 0.45);
-const BUTTON_HOVER: Color = Color::srgb(0.36, 0.43, 0.57);
-const BUTTON_ACTIVE: Color = Color::srgb(0.96, 0.55, 0.22);
-
 /// The Markt panel. Online only.
 pub struct MarktPlugin;
 
@@ -158,6 +154,7 @@ impl Plugin for MarktPlugin {
         }
         app.add_message::<Incoming>()
             .add_message::<Outgoing>()
+            .add_message::<Toast>()
             .init_resource::<MarktUi>()
             .add_systems(Startup, spawn_panel)
             .add_systems(
@@ -174,66 +171,40 @@ impl Plugin for MarktPlugin {
 }
 
 fn text(label: &str, size: f32, color: Color) -> impl Bundle {
-    (
-        Text::new(label),
-        TextFont::from_font_size(size),
-        TextColor(color),
-    )
-}
-
-fn button(label: &str, action: MarktButton, width: f32) -> impl Bundle {
-    (
-        ClickButton,
-        action,
-        Node {
-            width: Val::Px(width),
-            height: Val::Px(28.0),
-            justify_content: JustifyContent::Center,
-            align_items: AlignItems::Center,
-            border_radius: BorderRadius::all(Val::Px(8.0)),
-            ..default()
-        },
-        BackgroundColor(BUTTON),
-        children![text(label, 13.0, palette::PANEL_TEXT)],
-    )
+    uikit::text(label, size, color)
 }
 
 /// Width of the panel.
-const PANEL_WIDTH: f32 = 468.0;
+const PANEL_WIDTH: f32 = 536.0;
 /// Width of an offer card: four in a row.
-const CARD_WIDTH: f32 = 103.0;
+const CARD_WIDTH: f32 = 110.0;
 /// Size of the picture on a card.
 const ICON: u32 = 80;
-/// The light square behind a picture, like a bit of floor.
-const ICON_BACK: Color = Color::srgb(0.965, 0.922, 0.847);
 
 fn spawn_card(grid: &mut ChildSpawnerCommands, i: usize) {
     grid.spawn((
         ClickButton,
         MarktButton::Offer(i),
+        Look::Tile,
         Node {
             width: Val::Px(CARD_WIDTH),
             flex_direction: FlexDirection::Column,
             align_items: AlignItems::Center,
             row_gap: Val::Px(4.0),
             padding: UiRect::all(Val::Px(6.0)),
-            overflow: Overflow::clip(),
-            border_radius: BorderRadius::all(Val::Px(10.0)),
             ..default()
         },
-        BackgroundColor(BUTTON),
     ))
     .with_children(|card| {
         card.spawn((
+            Look::Picture,
             Node {
-                width: Val::Px(ICON as f32 + 6.0),
+                width: Val::Px(ICON as f32 + 10.0),
                 height: Val::Px(ICON as f32 + 6.0),
                 justify_content: JustifyContent::Center,
                 align_items: AlignItems::Center,
-                border_radius: BorderRadius::all(Val::Px(8.0)),
                 ..default()
             },
-            BackgroundColor(ICON_BACK),
         ))
         .with_children(|frame| {
             frame.spawn((
@@ -248,29 +219,36 @@ fn spawn_card(grid: &mut ChildSpawnerCommands, i: usize) {
             frame
                 .spawn((
                     OwnedBadge(i),
+                    Look::Badge,
                     Node {
                         display: Display::None,
                         position_type: PositionType::Absolute,
-                        top: Val::Px(3.0),
-                        right: Val::Px(3.0),
-                        padding: UiRect::axes(Val::Px(5.0), Val::Px(1.0)),
-                        border_radius: BorderRadius::all(Val::Px(6.0)),
+                        top: Val::Px(-6.0),
+                        right: Val::Px(-6.0),
+                        height: Val::Px(22.0),
+                        padding: UiRect::horizontal(Val::Px(6.0)),
+                        align_items: AlignItems::Center,
                         ..default()
                     },
-                    BackgroundColor(BUTTON_ACTIVE),
                 ))
                 .with_children(|badge| {
-                    badge.spawn((OwnedLabel(i), text("", 11.0, palette::PANEL_TEXT)));
+                    badge.spawn((
+                        OwnedLabel(i),
+                        uikit::Label,
+                        uikit::bold("", 11.0, uikit::INK),
+                    ));
                 });
         });
         card.spawn((
             OfferName(i),
-            text("", 12.0, palette::PANEL_TEXT),
+            uikit::Label,
+            uikit::bold("", 13.0, uikit::INK),
             TextLayout::no_wrap(),
         ));
         card.spawn((
             OfferPrice(i),
-            text("", 12.0, palette::GOLD),
+            uikit::Label,
+            uikit::bold("", 13.0, uikit::PRICE),
             TextLayout::no_wrap(),
         ));
     });
@@ -286,7 +264,17 @@ fn spawn_panel(mut commands: Commands) {
             ..default()
         })
         .with_children(|corner| {
-            corner.spawn(button(Tekst::Markt.tekst(), MarktButton::Toggle, 76.0));
+            corner
+                .spawn((
+                    ClickButton,
+                    MarktButton::Toggle,
+                    Look::Button,
+                    uikit::button_node(None),
+                ))
+                .with_children(|button| {
+                    button.spawn(uikit::icon_node(PixelIcon::Markt, 2.0));
+                    button.spawn(uikit::label(Tekst::Markt.tekst()));
+                });
         });
 
     commands
@@ -302,61 +290,52 @@ fn spawn_panel(mut commands: Commands) {
             centre
                 .spawn((
                     MarktPanel,
-                    Solid,
-                    Node {
+                    uikit::panel(Node {
                         display: Display::None,
                         width: Val::Px(PANEL_WIDTH),
                         flex_direction: FlexDirection::Column,
-                        row_gap: Val::Px(10.0),
-                        padding: UiRect::all(Val::Px(16.0)),
-                        border_radius: BorderRadius::all(Val::Px(14.0)),
+                        row_gap: Val::Px(12.0),
+                        padding: UiRect::all(Val::Px(uikit::WINDOW_PADDING)),
                         ..default()
-                    },
-                    BackgroundColor(palette::PANEL),
+                    }),
                 ))
                 .with_children(|panel| {
-                    panel
-                        .spawn(Node {
-                            justify_content: JustifyContent::SpaceBetween,
-                            align_items: AlignItems::Baseline,
-                            ..default()
-                        })
-                        .with_children(|top| {
-                            top.spawn(text(Tekst::Markt.tekst(), 18.0, palette::PANEL_TEXT));
-                            top.spawn((Balance, text("", 14.0, palette::GOLD)));
-                        });
-                    panel.spawn((EarnHint, text(&earn_hint(), 12.0, palette::PANEL_HINT)));
-                    // Tabs fill the row and wrap onto a next row when
-                    // there are many pages.
-                    panel
-                        .spawn(Node {
-                            flex_wrap: FlexWrap::Wrap,
-                            column_gap: Val::Px(6.0),
-                            row_gap: Val::Px(6.0),
-                            ..default()
-                        })
-                        .with_children(|tabs| {
-                            for (i, page) in markt().pages().iter().enumerate() {
-                                tabs.spawn((
-                                    ClickButton,
-                                    MarktButton::Page(i),
+                    uikit::spawn_title_bar(
+                        panel,
+                        Accent::Orange,
+                        Some(PixelIcon::Markt),
+                        Tekst::Markt.tekst(),
+                        |right| {
+                            right
+                                .spawn((
+                                    Look::Saldo,
                                     Node {
-                                        flex_grow: 1.0,
-                                        height: Val::Px(28.0),
-                                        padding: UiRect::horizontal(Val::Px(8.0)),
-                                        justify_content: JustifyContent::Center,
+                                        height: Val::Px(32.0),
+                                        padding: UiRect::new(
+                                            Val::Px(6.0),
+                                            Val::Px(12.0),
+                                            Val::ZERO,
+                                            Val::ZERO,
+                                        ),
+                                        column_gap: Val::Px(6.0),
                                         align_items: AlignItems::Center,
-                                        border_radius: BorderRadius::all(Val::Px(8.0)),
                                         ..default()
                                     },
-                                    BackgroundColor(BUTTON),
-                                    children![(
-                                        text(&page.name, 13.0, palette::PANEL_TEXT),
-                                        TextLayout::no_wrap(),
-                                    )],
-                                ));
-                            }
-                        });
+                                ))
+                                .with_children(|saldo| {
+                                    saldo.spawn(uikit::icon_node(PixelIcon::Knoop, 1.5));
+                                    saldo.spawn((Balance, uikit::bold("", 14.0, uikit::INK)));
+                                });
+                            right.spawn((MarktButton::Close, uikit::close_button()));
+                        },
+                    );
+                    panel.spawn((EarnHint, text(&earn_hint(), 13.0, uikit::MUTED)));
+                    // Tabs wrap onto a next row when there are many pages.
+                    panel.spawn(uikit::tab_row()).with_children(|tabs| {
+                        for (i, page) in markt().pages().iter().enumerate() {
+                            tabs.spawn((MarktButton::Page(i), uikit::tab(page.name.clone())));
+                        }
+                    });
                     panel
                         .spawn((
                             ColourRow,
@@ -367,19 +346,18 @@ fn spawn_panel(mut commands: Commands) {
                             },
                         ))
                         .with_children(|row| {
-                            row.spawn(text(Tekst::Kleur.tekst(), 13.0, palette::PANEL_HINT));
+                            row.spawn(text(Tekst::Kleur.tekst(), 13.0, uikit::MUTED));
                             for n in 0..=MAX_COLOURS {
                                 row.spawn((
                                     ClickButton,
                                     MarktButton::Colour(n),
+                                    Look::Tab,
                                     Node {
-                                        width: Val::Px(26.0),
-                                        height: Val::Px(26.0),
-                                        padding: UiRect::all(Val::Px(3.0)),
-                                        border_radius: BorderRadius::all(Val::Px(13.0)),
+                                        width: Val::Px(34.0),
+                                        height: Val::Px(34.0),
+                                        padding: UiRect::all(Val::Px(2.0)),
                                         ..default()
                                     },
-                                    BackgroundColor(BUTTON),
                                     children![(
                                         Node {
                                             width: Val::Percent(100.0),
@@ -395,8 +373,8 @@ fn spawn_panel(mut commands: Commands) {
                     panel
                         .spawn(Node {
                             flex_wrap: FlexWrap::Wrap,
-                            column_gap: Val::Px(8.0),
-                            row_gap: Val::Px(8.0),
+                            column_gap: Val::Px(12.0),
+                            row_gap: Val::Px(12.0),
                             ..default()
                         })
                         .with_children(|grid| {
@@ -406,13 +384,12 @@ fn spawn_panel(mut commands: Commands) {
                         });
                     panel.spawn((
                         MarktMessage,
-                        text("", 13.0, palette::PANEL_HINT),
+                        text("", 14.0, uikit::MUTED),
                         Node {
                             max_width: Val::Px(PANEL_WIDTH - 32.0),
                             ..default()
                         },
                     ));
-                    panel.spawn(button(Tekst::Sluit.tekst(), MarktButton::Close, 74.0));
                 });
         });
 }
@@ -455,7 +432,11 @@ fn is_member(session: Option<&Session>) -> bool {
     session.and_then(|s| s.user.as_ref()).is_some()
 }
 
-fn receive(mut incoming: MessageReader<Incoming>, mut ui: ResMut<MarktUi>) {
+fn receive(
+    mut incoming: MessageReader<Incoming>,
+    mut ui: ResMut<MarktUi>,
+    mut toasts: MessageWriter<Toast>,
+) {
     for Incoming(msg) in incoming.read() {
         match msg {
             ServerMsg::Bought { key, item } if ui.pending == Some(*key) => {
@@ -467,6 +448,7 @@ fn receive(mut incoming: MessageReader<Incoming>, mut ui: ResMut<MarktUi>) {
                     Some(price) => tekst!(GekochtVoorZitRugzak, name, price),
                     None => tekst!(GekochtZitRugzak, name),
                 };
+                toasts.write(Toast::good(ui.message.clone()));
             }
             ServerMsg::Error { code, message }
                 if ui.pending.is_some()
@@ -481,6 +463,7 @@ fn receive(mut incoming: MessageReader<Incoming>, mut ui: ResMut<MarktUi>) {
             {
                 ui.pending = None;
                 ui.message.clone_from(message);
+                toasts.write(Toast::bad(message.clone()));
             }
             // A new connection: nothing is underway any more.
             ServerMsg::Welcome { .. } => ui.pending = None,
@@ -550,7 +533,7 @@ fn close_for_other_panels(plekken: Option<Res<crate::plekken::Plekken>>, mut ui:
     }
 }
 
-#[allow(clippy::type_complexity)]
+#[allow(clippy::type_complexity, clippy::too_many_arguments)]
 fn show_panel(
     ui: Res<MarktUi>,
     knopen: Res<MyKnopen>,
@@ -563,9 +546,10 @@ fn show_panel(
         Query<&mut Node, With<ColourRow>>,
     )>,
     mut icons: Query<(&mut ItemIcon, &OfferIcon)>,
+    mut tiles: Query<(&MarktButton, &mut Off)>,
     mut texts: ParamSet<(
         Query<(&mut Text, &OfferName)>,
-        Query<(&mut Text, &mut TextColor, &OfferPrice)>,
+        Query<(&mut Text, &OfferPrice)>,
         Query<(&mut Text, &OwnedLabel)>,
         Query<&mut Text, With<Balance>>,
         Query<&mut Text, With<MarktMessage>>,
@@ -614,15 +598,18 @@ fn show_panel(
         }
     }
     let member = is_member(session.as_deref());
-    for (mut text, mut colour, OfferPrice(i)) in &mut texts.p1() {
+    for (mut text, OfferPrice(i)) in &mut texts.p1() {
         if let Some(o) = offer(*i) {
             text.0 = price_text(o.price);
-            let affordable = !member || knopen.0.is_some_and(|k| k >= o.price);
-            colour.0 = if affordable {
-                palette::GOLD
-            } else {
-                palette::PANEL_HINT
-            };
+        }
+    }
+    // Spul you cannot pay for yet looks grey, but can still be clicked
+    // to hear how many Knopen are missing.
+    for (action, mut off) in &mut tiles {
+        if let MarktButton::Offer(i) = action {
+            let affordable =
+                offer(*i).is_none_or(|o| !member || knopen.0.is_some_and(|k| k >= o.price));
+            off.set_if_neq(Off(!affordable));
         }
     }
     for (mut text, OwnedLabel(i)) in &mut texts.p2() {
@@ -640,28 +627,15 @@ fn show_panel(
     }
 }
 
-fn colour_buttons(
-    pointer: Res<PointerOnUi>,
-    ui: Res<MarktUi>,
-    mut buttons: Query<(Entity, &MarktButton, &mut BackgroundColor)>,
-) {
-    for (entity, action, mut background) in &mut buttons {
+fn colour_buttons(ui: Res<MarktUi>, mut buttons: Query<(&MarktButton, &mut On)>) {
+    for (action, mut on) in &mut buttons {
         let active = match action {
             MarktButton::Page(i) => *i == ui.page,
             MarktButton::Colour(n) => *n == ui.colour,
             MarktButton::Toggle => ui.open,
             _ => false,
         };
-        let colour = if active || pointer.pressed == Some(entity) {
-            BUTTON_ACTIVE
-        } else if pointer.button == Some(entity) {
-            BUTTON_HOVER
-        } else {
-            BUTTON
-        };
-        if background.0 != colour {
-            background.0 = colour;
-        }
+        on.set_if_neq(On(active));
     }
 }
 

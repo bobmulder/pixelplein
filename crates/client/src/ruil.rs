@@ -17,7 +17,7 @@ use crate::palette;
 use crate::plekken::Plekken;
 use crate::room::{self, MyRugzak, StatusLine};
 use crate::spul::catalogue;
-use crate::ui_hit::{ButtonClicked, ClickButton, PointerOnUi, Solid, UiHitPlugin};
+use crate::ui_hit::{ButtonClicked, ClickButton, Solid, UiHitPlugin};
 use pixelplein_tekst::{Tekst, tekst};
 
 /// Kinds of spul from the rugzak shown at once.
@@ -225,11 +225,6 @@ enum Label {
     Message,
 }
 
-const BUTTON: Color = Color::srgb(0.27, 0.33, 0.45);
-const BUTTON_HOVER: Color = Color::srgb(0.36, 0.43, 0.57);
-const BUTTON_ACTIVE: Color = Color::srgb(0.96, 0.55, 0.22);
-const AGREED: Color = Color::srgb(0.30, 0.55, 0.38);
-
 /// The ruil panel. Online only.
 pub struct RuilPlugin;
 
@@ -286,7 +281,7 @@ fn button(action: RuilButton, label: Option<Label>, caption: &str, width: f32) -
             border_radius: BorderRadius::all(Val::Px(8.0)),
             ..default()
         },
-        BackgroundColor(BUTTON),
+        crate::uikit::Look::Button,
         children![(caption, LabelSlot(label))],
     )
 }
@@ -332,7 +327,6 @@ struct TileCount(Slot);
 /// Size of a picture on a tile.
 const ICON: u32 = 52;
 /// The light square behind a picture, like a bit of floor.
-const ICON_BACK: Color = Color::srgb(0.965, 0.922, 0.847);
 /// Most kinds the other side shows.
 const MAX_THEIRS: usize = MAX_GIVEN;
 
@@ -350,7 +344,7 @@ fn spawn_tile(row: &mut ChildSpawnerCommands, slot: Slot, action: Option<RuilBut
             border_radius: BorderRadius::all(Val::Px(8.0)),
             ..default()
         },
-        BackgroundColor(BUTTON),
+        crate::uikit::Look::Button,
     ));
     if let Some(action) = action {
         tile.insert((ClickButton, action));
@@ -365,7 +359,7 @@ fn spawn_tile(row: &mut ChildSpawnerCommands, slot: Slot, action: Option<RuilBut
                 border_radius: BorderRadius::all(Val::Px(6.0)),
                 ..default()
             },
-            BackgroundColor(ICON_BACK),
+            crate::uikit::Look::Picture,
         ))
         .with_children(|frame| {
             frame.spawn((
@@ -389,7 +383,7 @@ fn spawn_tile(row: &mut ChildSpawnerCommands, slot: Slot, action: Option<RuilBut
                         border_radius: BorderRadius::all(Val::Px(5.0)),
                         ..default()
                     },
-                    BackgroundColor(BUTTON_ACTIVE),
+                    crate::uikit::Look::Badge,
                 ))
                 .with_children(|badge| {
                     badge.spawn((TileCount(slot), text("", 11.0, palette::PANEL_TEXT)));
@@ -427,7 +421,7 @@ fn spawn_panel(mut commands: Commands) {
                         border_radius: BorderRadius::all(Val::Px(14.0)),
                         ..default()
                     },
-                    BackgroundColor(palette::PANEL),
+                    crate::uikit::Look::Panel,
                 ))
                 .with_children(|panel| {
                     panel.spawn((Label::Title, text("", 16.0, palette::PANEL_TEXT)));
@@ -734,11 +728,7 @@ fn show_panel(
     }
 }
 
-fn colour_buttons(
-    pointer: Res<PointerOnUi>,
-    ui: Res<RuilUi>,
-    mut buttons: Query<(Entity, &RuilButton, &mut BackgroundColor)>,
-) {
+fn colour_buttons(ui: Res<RuilUi>, mut buttons: Query<(&RuilButton, &mut crate::uikit::On)>) {
     let pressed_already = ui.view.as_ref().is_some_and(|v| {
         if v.both_agree() {
             v.i_confirm
@@ -746,19 +736,10 @@ fn colour_buttons(
             v.i_agree
         }
     });
-    for (entity, action, mut background) in &mut buttons {
-        let colour = if pointer.pressed == Some(entity) {
-            BUTTON_ACTIVE
-        } else if *action == RuilButton::Agree && pressed_already {
-            AGREED
-        } else if pointer.button == Some(entity) {
-            BUTTON_HOVER
-        } else {
-            BUTTON
-        };
-        if background.0 != colour {
-            background.0 = colour;
-        }
+    for (action, mut on) in &mut buttons {
+        on.set_if_neq(crate::uikit::On(
+            *action == RuilButton::Agree && pressed_already,
+        ));
     }
 }
 

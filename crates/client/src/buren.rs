@@ -32,7 +32,8 @@ use crate::net::{Incoming, Outgoing, Session};
 use crate::palette;
 use crate::plekken::Plekken;
 use crate::room::{self, CurrentRoom, KeyboardTaken, StatusLine};
-use crate::ui_hit::{ButtonClicked, ClickButton, PointerOnUi, Solid, UiHitPlugin};
+use crate::ui_hit::{ButtonClicked, ClickButton, Solid, UiHitPlugin};
+use crate::uikit::{Look, On};
 use pixelplein_tekst::{Tekst, tekst};
 
 /// Vrienden shown in the lade at once.
@@ -678,9 +679,7 @@ enum Label {
 
 // The light "Speelblok" look of the visitekaartje: cream faces, a 2 px ink
 // rim, a coloured strip on top.
-const CREAM: Color = Color::srgb(0.984, 0.953, 0.894);
 const FACE: Color = Color::srgb(0.965, 0.949, 0.918);
-const FACE_HOVER: Color = Color::srgb(1.0, 0.86, 0.70);
 const WHITE: Color = Color::srgb(1.0, 1.0, 1.0);
 const HINT: Color = Color::srgb(0.353, 0.329, 0.439);
 const PINK: Color = Color::srgb(1.0, 0.416, 0.541);
@@ -690,7 +689,6 @@ const CYAN_BODY: Color = Color::srgb(0.933, 0.980, 0.992);
 const GREEN: Color = Color::srgb(0.290, 0.753, 0.478);
 const MINE: Color = Color::srgb(0.867, 0.953, 0.894);
 const REQUEST: Color = Color::srgb(1.0, 0.965, 0.839);
-const RED: Color = Color::srgb(0.847, 0.353, 0.251);
 const SHADOW: Color = Color::srgba(0.169, 0.137, 0.251, 0.45);
 const ONLINE_TEXT: Color = Color::srgb(0.180, 0.420, 0.278);
 
@@ -737,10 +735,26 @@ fn text(label: &str, size: f32, color: Color) -> impl Bundle {
 
 /// A block button: ink rim, thicker at the bottom, like a block you can
 /// press.
-fn face(action: BurenButton, width: Val, height: f32, colour: Color) -> impl Bundle {
+fn face(action: BurenButton, width: Val, height: f32) -> impl Bundle {
+    face_as(action, width, height, look_of(action))
+}
+
+/// The kit look of a button.
+fn look_of(action: BurenButton) -> Look {
+    match action {
+        BurenButton::Close | BurenButton::CloseWindow(_) => Look::Close,
+        BurenButton::Remove(_) => Look::Danger,
+        BurenButton::Talk(_) | BurenButton::Accept(_) | BurenButton::Send(_) => Look::Primary,
+        BurenButton::TabVrienden | BurenButton::TabVerzoeken => Look::Tab,
+        _ => Look::Button,
+    }
+}
+
+fn face_as(action: BurenButton, width: Val, height: f32, look: Look) -> impl Bundle {
     (
         ClickButton,
         action,
+        look,
         Node {
             width,
             height: Val::Px(height),
@@ -751,22 +765,25 @@ fn face(action: BurenButton, width: Val, height: f32, colour: Color) -> impl Bun
             flex_shrink: 0.0,
             ..default()
         },
-        BorderColor::all(palette::INK),
-        BackgroundColor(colour),
     )
 }
 
 fn button(label: &str, action: BurenButton, width: Val) -> impl Bundle {
     (
-        face(action, width, 30.0, FACE),
-        children![text(label, 13.0, palette::INK)],
+        face(action, width, 30.0),
+        children![(text(label, 13.0, palette::INK), crate::uikit::Label)],
     )
 }
 
 fn labelled(action: BurenButton, label: Label, width: Val, height: f32) -> impl Bundle {
     (
-        face(action, width, height, FACE),
-        children![(label, text("", 13.0, palette::INK), TextLayout::no_wrap())],
+        face(action, width, height),
+        children![(
+            label,
+            text("", 13.0, palette::INK),
+            TextLayout::no_wrap(),
+            crate::uikit::Label
+        )],
     )
 }
 
@@ -780,11 +797,9 @@ fn field(action: BurenButton, label: Label) -> impl Bundle {
             padding: UiRect::horizontal(Val::Px(8.0)),
             align_items: AlignItems::Center,
             overflow: Overflow::clip(),
-            border: UiRect::all(Val::Px(2.0)),
             ..default()
         },
-        BorderColor::all(palette::INK),
-        BackgroundColor(WHITE),
+        Look::Field,
         children![(label, text("", 13.0, palette::INK), TextLayout::no_wrap())],
     )
 }
@@ -803,12 +818,10 @@ fn badge(part: Part, label: Label) -> impl Bundle {
             padding: UiRect::horizontal(Val::Px(4.0)),
             justify_content: JustifyContent::Center,
             align_items: AlignItems::Center,
-            border: UiRect::all(Val::Px(2.0)),
             ..default()
         },
-        BorderColor::all(palette::INK),
-        BackgroundColor(PINK),
-        children![(label, text("", 11.0, palette::INK))],
+        Look::Badge,
+        children![(label, text("", 11.0, palette::INK), crate::uikit::Label)],
     )
 }
 
@@ -857,18 +870,9 @@ fn window_node(part: Part, width: f32, top: Option<f32>) -> impl Bundle {
             width: Val::Px(width),
             max_width: Val::Percent(100.0),
             flex_direction: FlexDirection::Column,
-            border: UiRect::all(Val::Px(2.0)),
             ..default()
         },
-        BorderColor::all(palette::INK),
-        BackgroundColor(CREAM),
-        BoxShadow::new(
-            SHADOW,
-            Val::Px(0.0),
-            Val::Px(5.0),
-            Val::Px(0.0),
-            Val::Px(0.0),
-        ),
+        Look::Panel,
     )
 }
 
@@ -887,10 +891,10 @@ fn strip(colour: Color) -> impl Bundle {
     )
 }
 
-fn small(label: &str, action: BurenButton, colour: Color) -> impl Bundle {
+fn small(label: &str, action: BurenButton, look: Look) -> impl Bundle {
     (
-        face(action, Val::Px(28.0), 28.0, colour),
-        children![text(label, 13.0, palette::INK)],
+        face_as(action, Val::Px(28.0), 28.0, look),
+        children![(text(label, 13.0, palette::INK), crate::uikit::Label)],
     )
 }
 
@@ -991,7 +995,7 @@ fn spawn_lade(commands: &mut Commands) {
         .with_children(|lade| {
             lade.spawn(strip(PINK)).with_children(|s| {
                 s.spawn(text(Tekst::Vrienden.tekst(), 18.0, palette::INK));
-                s.spawn(small("x", BurenButton::Close, RED));
+                s.spawn(small("x", BurenButton::Close, Look::Close));
             });
             lade.spawn(Node {
                 flex_direction: FlexDirection::Column,
@@ -1103,7 +1107,7 @@ fn spawn_lade(commands: &mut Commands) {
                             ));
                             r.spawn(button(Tekst::Ruil.tekst(), BurenButton::Ruil(i), Val::Auto));
                             r.spawn((
-                                face(BurenButton::Talk(i), Val::Auto, 30.0, CYAN),
+                                face(BurenButton::Talk(i), Val::Auto, 30.0),
                                 children![text(Tekst::Chat.tekst(), 13.0, palette::INK)],
                             ));
                         });
@@ -1152,7 +1156,7 @@ fn spawn_lade(commands: &mut Commands) {
                                 )],
                             ));
                             r.spawn((
-                                face(BurenButton::Accept(i), Val::Auto, 30.0, GREEN),
+                                face(BurenButton::Accept(i), Val::Auto, 30.0),
                                 children![text(Tekst::Ja.tekst(), 13.0, palette::INK)],
                             ));
                             r.spawn(button(
@@ -1181,7 +1185,7 @@ fn spawn_inbox(commands: &mut Commands) {
         .with_children(|inbox| {
             inbox.spawn(strip(CYAN)).with_children(|s| {
                 s.spawn(text(Tekst::Chats.tekst(), 18.0, palette::INK));
-                s.spawn(small("x", BurenButton::ToggleInbox, RED));
+                s.spawn(small("x", BurenButton::ToggleInbox, Look::Close));
             });
             inbox
                 .spawn((
@@ -1299,9 +1303,9 @@ fn spawn_window(commands: &mut Commands, slot: usize) {
                             TextLayout::no_wrap(),
                         ));
                     });
-                    s.spawn(small("...", BurenButton::Menu(slot), FACE));
-                    s.spawn(small("_", BurenButton::Minimise(slot), FACE));
-                    s.spawn(small("x", BurenButton::CloseWindow(slot), RED));
+                    s.spawn(small("...", BurenButton::Menu(slot), Look::Button));
+                    s.spawn(small("_", BurenButton::Minimise(slot), Look::Button));
+                    s.spawn(small("x", BurenButton::CloseWindow(slot), Look::Close));
                 });
             // The menu: report the conversation, or stop being Vrienden.
             win.spawn((
@@ -1329,7 +1333,7 @@ fn spawn_window(commands: &mut Commands, slot: usize) {
                     ));
                 }
                 menu.spawn((
-                    face(BurenButton::Remove(slot), Val::Auto, 30.0, RED),
+                    face(BurenButton::Remove(slot), Val::Auto, 30.0),
                     children![text(Tekst::GeenVriendenMeer.tekst(), 13.0, palette::INK)],
                 ));
             });
@@ -1408,7 +1412,7 @@ fn spawn_window(commands: &mut Commands, slot: usize) {
             .with_children(|bar| {
                 bar.spawn(field(BurenButton::FocusLine(slot), Label::Typed(slot)));
                 bar.spawn((
-                    face(BurenButton::Send(slot), Val::Auto, 32.0, GREEN),
+                    face(BurenButton::Send(slot), Val::Auto, 32.0),
                     children![text(Tekst::Stuur.tekst(), 13.0, palette::INK)],
                 ));
             });
@@ -1973,19 +1977,8 @@ fn show_panels(
     }
 }
 
-fn colour_buttons(
-    pointer: Res<PointerOnUi>,
-    ui: Res<BurenUi>,
-    mut buttons: Query<(Entity, &BurenButton, &mut BackgroundColor)>,
-) {
-    for (entity, action, mut background) in &mut buttons {
-        let base = match action {
-            BurenButton::FocusName | BurenButton::FocusLine(_) | BurenButton::Inbox(_) => WHITE,
-            BurenButton::Talk(_) => CYAN,
-            BurenButton::Accept(_) | BurenButton::Send(_) => GREEN,
-            BurenButton::Close | BurenButton::CloseWindow(_) | BurenButton::Remove(_) => RED,
-            _ => FACE,
-        };
+fn colour_buttons(ui: Res<BurenUi>, mut buttons: Query<(&BurenButton, &mut On)>) {
+    for (action, mut on) in &mut buttons {
         let active = match action {
             BurenButton::Toggle => ui.open,
             BurenButton::ToggleInbox => ui.inbox,
@@ -1997,22 +1990,7 @@ fn colour_buttons(
             }
             _ => false,
         };
-        let colour = if active {
-            match action {
-                BurenButton::Toggle | BurenButton::TabVrienden | BurenButton::TabVerzoeken => PINK,
-                BurenButton::ToggleInbox => CYAN,
-                _ => palette::darker(base, 0.06),
-            }
-        } else if pointer.pressed == Some(entity) {
-            palette::darker(base, 0.15)
-        } else if pointer.button == Some(entity) && base == FACE {
-            FACE_HOVER
-        } else {
-            base
-        };
-        if background.0 != colour {
-            background.0 = colour;
-        }
+        on.set_if_neq(On(active));
     }
 }
 
