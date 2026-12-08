@@ -24,6 +24,7 @@ use crate::net::{NetConfig, Reconnect, Session};
 use crate::palette;
 use crate::room::{self, KeyboardTaken, StatusLine};
 use crate::ui_hit::{ButtonClicked, ClickButton, PointerOnUi, Solid, UiHitPlugin};
+use pixelplein_tekst::{Tekst, tekst};
 
 /// Which field of the form gets the keys.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -127,13 +128,13 @@ impl AccountForm {
     /// Checks the fields for a new password; the reason if wrong.
     pub fn check_new_password(&self, token: &str) -> Result<ChangePassword, String> {
         if self.password.is_empty() {
-            return Err("Typ eerst je huidige wachtwoord.".to_owned());
+            return Err(Tekst::TypEerstHuidigeWachtwoord.tekst().to_owned());
         }
         if !valid_password(&self.new_password) {
             return Err(AuthError::new(AuthErrorCode::BadPassword).message);
         }
         if self.new_password == self.password {
-            return Err("Het nieuwe wachtwoord is hetzelfde als het oude.".to_owned());
+            return Err(Tekst::NieuweWachtwoordHetzelfdeOude.tekst().to_owned());
         }
         Ok(ChangePassword {
             token: token.to_owned(),
@@ -153,9 +154,7 @@ impl AccountForm {
         };
         self.message = match mode {
             Mode::Menu => String::new(),
-            Mode::Password => {
-                "Andere apparaten waar je bent ingelogd, worden uitgelogd.".to_owned()
-            }
+            Mode::Password => Tekst::AndereApparatenWaarBent.tekst().to_owned(),
             Mode::Delete => "Je account gaat voor altijd weg, met je plekken, je spul, je \
                 Knopen, je Buren en je berichten. Spul van anderen in je plekken gaat terug naar \
                 hun rugzak. Dit kan niet ongedaan worden."
@@ -231,7 +230,7 @@ pub fn outcome(status: u16, body: &[u8], request: Request) -> AuthOutcome {
     }
     match serde_json::from_slice::<AuthError>(body) {
         Ok(err) => AuthOutcome::Refused(err.message),
-        Err(_) => AuthOutcome::Refused(format!("De server antwoordde {status}.")),
+        Err(_) => AuthOutcome::Refused(tekst!(ServerAntwoordde, status)),
     }
 }
 
@@ -245,7 +244,7 @@ fn post(url: String, body: Vec<u8>, inbox: AuthInbox, kind: Request) {
     ehttp::fetch(request, move |result| {
         let outcome = match result {
             Ok(response) => outcome(response.status, &response.bytes, kind),
-            Err(err) => AuthOutcome::Refused(format!("Geen verbinding met de server ({err}).")),
+            Err(err) => AuthOutcome::Refused(tekst!(GeenVerbindingServer, err)),
         };
         inbox.push(outcome);
     });
@@ -399,7 +398,10 @@ fn spawn_form(mut commands: Commands) {
             corner
                 .spawn(button("", AccountButton::Toggle, 110.0))
                 .with_children(|b| {
-                    b.spawn((ToggleText, text("Inloggen", 14.0, palette::PANEL_TEXT)));
+                    b.spawn((
+                        ToggleText,
+                        text(Tekst::Inloggen.tekst(), 14.0, palette::PANEL_TEXT),
+                    ));
                 });
         });
 
@@ -429,7 +431,7 @@ fn spawn_form(mut commands: Commands) {
                 BackgroundColor(palette::PANEL),
             ))
             .with_children(|panel| {
-                panel.spawn(text("Je account", 16.0, palette::PANEL_TEXT));
+                panel.spawn(text(Tekst::JeAccount.tekst(), 16.0, palette::PANEL_TEXT));
                 panel
                     .spawn((
                         GuestPart,
@@ -440,9 +442,10 @@ fn spawn_form(mut commands: Commands) {
                         },
                     ))
                     .with_children(|guest| {
-                        for (label, field) in
-                            [("Naam", Field::Name), ("Wachtwoord", Field::Password)]
-                        {
+                        for (label, field) in [
+                            (Tekst::Naam.tekst(), Field::Name),
+                            (Tekst::Wachtwoord.tekst(), Field::Password),
+                        ] {
                             labelled_field(guest, label, field);
                         }
                         guest
@@ -452,13 +455,21 @@ fn spawn_form(mut commands: Commands) {
                                 ..default()
                             })
                             .with_children(|buttons| {
-                                buttons.spawn(button("Inloggen", AccountButton::LogIn, 92.0));
                                 buttons.spawn(button(
-                                    "Nieuw account",
+                                    Tekst::Inloggen.tekst(),
+                                    AccountButton::LogIn,
+                                    92.0,
+                                ));
+                                buttons.spawn(button(
+                                    Tekst::NieuwAccount.tekst(),
                                     AccountButton::Register,
                                     124.0,
                                 ));
-                                buttons.spawn(button("Sluit", AccountButton::Close, 56.0));
+                                buttons.spawn(button(
+                                    Tekst::Sluit.tekst(),
+                                    AccountButton::Close,
+                                    56.0,
+                                ));
                             });
                     });
                 panel
@@ -478,19 +489,23 @@ fn spawn_form(mut commands: Commands) {
                             .with_children(|menu| {
                                 menu.spawn(hrow(8.0)).with_children(|buttons| {
                                     buttons.spawn(button(
-                                        "Uitloggen",
+                                        Tekst::Uitloggen.tekst(),
                                         AccountButton::LogOut,
                                         100.0,
                                     ));
-                                    buttons.spawn(button("Sluit", AccountButton::Close, 56.0));
+                                    buttons.spawn(button(
+                                        Tekst::Sluit.tekst(),
+                                        AccountButton::Close,
+                                        56.0,
+                                    ));
                                 });
                                 menu.spawn(button(
-                                    "Wachtwoord wijzigen",
+                                    Tekst::WachtwoordWijzigen.tekst(),
                                     AccountButton::Show(Mode::Password),
                                     180.0,
                                 ));
                                 menu.spawn(button(
-                                    "Account verwijderen",
+                                    Tekst::AccountVerwijderen.tekst(),
                                     AccountButton::Show(Mode::Delete),
                                     180.0,
                                 ));
@@ -498,16 +513,24 @@ fn spawn_form(mut commands: Commands) {
                         member
                             .spawn((ModePart(Mode::Password), column(8.0)))
                             .with_children(|part| {
-                                labelled_field(part, "Huidig wachtwoord", Field::Password);
-                                labelled_field(part, "Nieuw wachtwoord", Field::NewPassword);
+                                labelled_field(
+                                    part,
+                                    Tekst::HuidigWachtwoord.tekst(),
+                                    Field::Password,
+                                );
+                                labelled_field(
+                                    part,
+                                    Tekst::NieuwWachtwoord.tekst(),
+                                    Field::NewPassword,
+                                );
                                 part.spawn(hrow(8.0)).with_children(|buttons| {
                                     buttons.spawn(button(
-                                        "Bewaar",
+                                        Tekst::Bewaar.tekst(),
                                         AccountButton::SavePassword,
                                         90.0,
                                     ));
                                     buttons.spawn(button(
-                                        "Terug",
+                                        Tekst::Terug.tekst(),
                                         AccountButton::Show(Mode::Menu),
                                         70.0,
                                     ));
@@ -516,15 +539,15 @@ fn spawn_form(mut commands: Commands) {
                         member
                             .spawn((ModePart(Mode::Delete), column(8.0)))
                             .with_children(|part| {
-                                labelled_field(part, "Je wachtwoord", Field::Password);
+                                labelled_field(part, Tekst::JeWachtwoord.tekst(), Field::Password);
                                 part.spawn(hrow(8.0)).with_children(|buttons| {
                                     buttons.spawn(button(
-                                        "Verwijder account",
+                                        Tekst::VerwijderAccount.tekst(),
                                         AccountButton::DeleteAccount,
                                         170.0,
                                     ));
                                     buttons.spawn(button(
-                                        "Terug",
+                                        Tekst::Terug.tekst(),
                                         AccountButton::Show(Mode::Menu),
                                         70.0,
                                     ));
@@ -553,11 +576,11 @@ fn send(
     request: Request,
 ) {
     let (Some(base), Ok(body)) = (http_base(&config.url), body) else {
-        form.message = "Dit spel heeft geen serveradres.".to_owned();
+        form.message = Tekst::DitSpelHeeftGeen.tekst().to_owned();
         return;
     };
     form.busy = true;
-    form.message = "Even geduld...".to_owned();
+    form.message = Tekst::EvenGeduld.tekst().to_owned();
     post(format!("{base}{path}"), body, inbox.clone(), request);
 }
 
@@ -589,7 +612,7 @@ fn delete_account(form: &mut AccountForm, config: &NetConfig, inbox: &AuthInbox)
         return;
     };
     if form.password.is_empty() {
-        form.message = "Typ eerst je wachtwoord.".to_owned();
+        form.message = Tekst::TypEerstWachtwoord.tekst().to_owned();
         return;
     }
     let body = serde_json::to_vec(&DeleteAccount {
@@ -673,7 +696,7 @@ fn press_buttons(
                 }
                 crate::storage::save_token(None);
                 form.open = false;
-                status.0 = "Uitgelogd. Je speelt nu als gast.".to_owned();
+                status.0 = Tekst::UitgelogdSpeeltNuGast.tekst().to_owned();
                 reconnect.write(Reconnect);
             }
         }
@@ -748,8 +771,7 @@ fn receive_answers(
             }
             AuthOutcome::PasswordChanged => {
                 form.switch(Mode::Menu);
-                form.message =
-                    "Je wachtwoord is gewijzigd. Andere apparaten zijn uitgelogd.".to_owned();
+                form.message = Tekst::WachtwoordGewijzigdAndereApparaten.tekst().to_owned();
             }
             AuthOutcome::AccountDeleted => {
                 crate::storage::save_token(None);
@@ -757,7 +779,7 @@ fn receive_answers(
                 form.switch(Mode::Menu);
                 form.open = false;
                 form.name.clear();
-                status.0 = "Je account is verwijderd. Je speelt nu als gast.".to_owned();
+                status.0 = Tekst::AccountVerwijderdSpeeltNu.tekst().to_owned();
                 reconnect.write(Reconnect);
             }
             AuthOutcome::Refused(reason) => {
@@ -815,18 +837,23 @@ fn show_form(
     }
     for mut text in &mut texts.p1() {
         text.0 = if form.message.is_empty() && !member {
-            "Nog geen account? Kies een naam en wachtwoord en klik op Nieuw account.".to_owned()
+            Tekst::GeenAccountKiesNaam.tekst().to_owned()
         } else {
             form.message.clone()
         };
     }
     if let Some(user) = &user {
         for mut text in &mut texts.p2() {
-            text.0 = format!("Je bent ingelogd als {}.", user.name);
+            text.0 = tekst!(BentIngelogd, name = user.name);
         }
     }
     for mut text in &mut texts.p3() {
-        text.0 = if member { "Account" } else { "Inloggen" }.to_owned();
+        text.0 = if member {
+            Tekst::Account.tekst()
+        } else {
+            Tekst::Inloggen.tekst()
+        }
+        .to_owned();
     }
 }
 

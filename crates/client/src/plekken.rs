@@ -31,6 +31,7 @@ use crate::net::{Incoming, Outgoing, Session};
 use crate::palette;
 use crate::room::{self, CurrentRoom, DestinationWanted, KeyboardTaken, PlekDetails};
 use crate::ui_hit::{ButtonClicked, ClickButton, PointerOnUi, Solid, UiHitPlugin};
+use pixelplein_tekst::{Tekst, tekst};
 
 /// Lines in the Plattegrond list: room for all of Pixelplein's own Plekken
 /// in the tab Het Plein.
@@ -54,10 +55,10 @@ impl Tab {
 
     pub fn label(self) -> &'static str {
         match self {
-            Tab::Plein => "Het Plein",
-            Tab::Popular => "Populair",
-            Tab::Mine => "Mijn plekken",
-            Tab::Search => "Zoeken",
+            Tab::Plein => Tekst::HetPlein.tekst(),
+            Tab::Popular => Tekst::Populair.tekst(),
+            Tab::Mine => Tekst::MijnPlekken.tekst(),
+            Tab::Search => Tekst::Zoeken.tekst(),
         }
     }
 
@@ -189,8 +190,8 @@ pub fn next_door(door: DoorMode) -> DoorMode {
 pub fn door_text(door: DoorMode) -> &'static str {
     match door {
         DoorMode::Open => "open",
-        DoorMode::Locked => "op slot",
-        DoorMode::Password => "met wachtwoord",
+        DoorMode::Locked => Tekst::OpSlot.tekst(),
+        DoorMode::Password => Tekst::MetWachtwoord.tekst(),
     }
 }
 
@@ -198,13 +199,13 @@ pub fn door_text(door: DoorMode) -> &'static str {
 pub fn row_text(room: &RoomSummary) -> String {
     let mut parts = vec![room.name.clone()];
     if let Some(owner) = &room.owner {
-        parts.push(format!("van {owner}"));
+        parts.push(tekst!(VanEigenaar, owner));
     }
     parts.push(format!("{}/{}", room.users, room.max_users));
     if room.door != DoorMode::Open {
         parts.push(
             match room.door {
-                DoorMode::Locked => "op slot",
+                DoorMode::Locked => Tekst::OpSlot.tekst(),
                 _ => "wachtwoord",
             }
             .to_owned(),
@@ -531,7 +532,12 @@ fn spawn_panels(mut commands: Commands) {
             ..default()
         })
         .with_children(|corner| {
-            button(corner, "Plattegrond", PlekButton::ToggleMap, 150.0);
+            button(
+                corner,
+                Tekst::Plattegrond.tekst(),
+                PlekButton::ToggleMap,
+                150.0,
+            );
             corner
                 .spawn((
                     Part::SettingsButton,
@@ -541,7 +547,12 @@ fn spawn_panels(mut commands: Commands) {
                     },
                 ))
                 .with_children(|b| {
-                    button(b, "Plek aanpassen", PlekButton::ToggleSettings, 150.0);
+                    button(
+                        b,
+                        Tekst::PlekAanpassen.tekst(),
+                        PlekButton::ToggleSettings,
+                        150.0,
+                    );
                 });
         });
 
@@ -576,7 +587,7 @@ fn spawn_panels(mut commands: Commands) {
 }
 
 fn spawn_map(panel: &mut ChildSpawnerCommands) {
-    panel.spawn(text("Plattegrond", 16.0, palette::PANEL_TEXT));
+    panel.spawn(text(Tekst::Plattegrond.tekst(), 16.0, palette::PANEL_TEXT));
     panel.spawn(row(6.0)).with_children(|tabs| {
         for tab in Tab::ALL {
             button(tabs, tab.label(), PlekButton::Tab(tab), 98.0);
@@ -586,7 +597,7 @@ fn spawn_map(panel: &mut ChildSpawnerCommands) {
         .spawn((Part::SearchRow, row(6.0)))
         .with_children(|search| {
             field(search, Field::Search, 330.0);
-            button(search, "Zoek", PlekButton::Search, 74.0);
+            button(search, Tekst::Zoek.tekst(), PlekButton::Search, 74.0);
         });
     panel.spawn(column(4.0)).with_children(|list| {
         for i in 0..LIST_ROWS {
@@ -619,21 +630,26 @@ fn spawn_map(panel: &mut ChildSpawnerCommands) {
             part.spawn((PasswordLabel, text("", 13.0, palette::PANEL_HINT)));
             part.spawn(row(6.0)).with_children(|r| {
                 field(r, Field::DoorPassword, 284.0);
-                button(r, "Naar binnen", PlekButton::EnterWithPassword, 120.0);
+                button(
+                    r,
+                    Tekst::NaarBinnen.tekst(),
+                    PlekButton::EnterWithPassword,
+                    120.0,
+                );
             });
         });
     panel
         .spawn((Part::BellRow, row(6.0)))
-        .with_children(|r| button(r, "Aanbellen", PlekButton::Ring, 120.0));
+        .with_children(|r| button(r, Tekst::Aanbellen.tekst(), PlekButton::Ring, 120.0));
     panel
         .spawn((Part::Create, column(6.0)))
         .with_children(|part| {
-            button(part, "Nieuwe plek", PlekButton::NewPlek, 130.0);
+            button(part, Tekst::NieuwePlek.tekst(), PlekButton::NewPlek, 130.0);
             part.spawn((Part::CreateForm, column(6.0)))
                 .with_children(|form| {
-                    form.spawn(text("Naam van je plek", 13.0, palette::PANEL_HINT));
+                    form.spawn(text(Tekst::NaamPlek.tekst(), 13.0, palette::PANEL_HINT));
                     field(form, Field::NewName, 412.0);
-                    form.spawn(text("Plattegrond", 13.0, palette::PANEL_HINT));
+                    form.spawn(text(Tekst::Plattegrond.tekst(), 13.0, palette::PANEL_HINT));
                     form.spawn(Node {
                         flex_wrap: FlexWrap::Wrap,
                         column_gap: Val::Px(6.0),
@@ -643,10 +659,10 @@ fn spawn_map(panel: &mut ChildSpawnerCommands) {
                     })
                     .with_children(|grid| {
                         for (i, layout) in LAYOUTS.iter().enumerate() {
-                            button(grid, layout.name, PlekButton::Layout(i), 133.0);
+                            button(grid, layout.name.tekst(), PlekButton::Layout(i), 133.0);
                         }
                     });
-                    button(form, "Maak plek", PlekButton::Create, 130.0);
+                    button(form, Tekst::MaakPlek.tekst(), PlekButton::Create, 130.0);
                 });
         });
     panel.spawn((
@@ -657,12 +673,19 @@ fn spawn_map(panel: &mut ChildSpawnerCommands) {
             ..default()
         },
     ));
-    button(panel, "Sluit", PlekButton::CloseMap, 74.0);
+    button(panel, Tekst::Sluit.tekst(), PlekButton::CloseMap, 74.0);
 }
 
 fn spawn_settings(panel: &mut ChildSpawnerCommands) {
-    panel.spawn(text("Plek aanpassen", 16.0, palette::PANEL_TEXT));
-    for (label, which) in [("Naam", Field::Name), ("Omschrijving", Field::Description)] {
+    panel.spawn(text(
+        Tekst::PlekAanpassen.tekst(),
+        16.0,
+        palette::PANEL_TEXT,
+    ));
+    for (label, which) in [
+        (Tekst::Naam.tekst(), Field::Name),
+        (Tekst::Omschrijving.tekst(), Field::Description),
+    ] {
         panel.spawn(text(label, 13.0, palette::PANEL_HINT));
         field(panel, which, 352.0);
     }
@@ -673,14 +696,14 @@ fn spawn_settings(panel: &mut ChildSpawnerCommands) {
         .spawn((Part::NewPassword, column(6.0)))
         .with_children(|part| {
             part.spawn(text(
-                "Nieuw wachtwoord (leeg laten houdt het oude)",
+                Tekst::NieuwWachtwoordLeegLaten.tekst(),
                 13.0,
                 palette::PANEL_HINT,
             ));
             field(part, Field::NewPassword, 352.0);
         });
     panel.spawn(row(6.0)).with_children(|r| {
-        r.spawn(text("Bezoekers", 13.0, palette::PANEL_HINT));
+        r.spawn(text(Tekst::Bezoekers.tekst(), 13.0, palette::PANEL_HINT));
         button(r, "-", PlekButton::FewerUsers, 30.0);
         r.spawn((
             UsersCount,
@@ -697,10 +720,10 @@ fn spawn_settings(panel: &mut ChildSpawnerCommands) {
         button(r, "", PlekButton::Wall, 170.0);
         button(r, "", PlekButton::Floor, 170.0);
     });
-    panel.spawn(text("Wie mag er bouwen?", 13.0, palette::PANEL_HINT));
+    panel.spawn(text(Tekst::WieBouwen.tekst(), 13.0, palette::PANEL_HINT));
     panel.spawn(row(6.0)).with_children(|r| {
         field(r, Field::RightsName, 230.0);
-        button(r, "Geef rechten", PlekButton::GiveRights, 116.0);
+        button(r, Tekst::GeefRechten.tekst(), PlekButton::GiveRights, 116.0);
     });
     for i in 0..RIGHTS_ROWS {
         panel.spawn((RightsRow(i), row(8.0))).with_children(|r| {
@@ -712,7 +735,7 @@ fn spawn_settings(panel: &mut ChildSpawnerCommands) {
                     ..default()
                 },
             ));
-            button(r, "Weg", PlekButton::TakeRights(i), 60.0);
+            button(r, Tekst::Weg.tekst(), PlekButton::TakeRights(i), 60.0);
         });
     }
     panel.spawn((
@@ -724,8 +747,8 @@ fn spawn_settings(panel: &mut ChildSpawnerCommands) {
         },
     ));
     panel.spawn(row(8.0)).with_children(|r| {
-        button(r, "Bewaar", PlekButton::Save, 90.0);
-        button(r, "Sluit", PlekButton::CloseSettings, 74.0);
+        button(r, Tekst::Bewaar.tekst(), PlekButton::Save, 90.0);
+        button(r, Tekst::Sluit.tekst(), PlekButton::CloseSettings, 74.0);
         button(r, "", PlekButton::Delete, 170.0);
     });
 }
@@ -758,8 +781,18 @@ fn spawn_doorbell(commands: &mut Commands) {
                 ))
                 .with_children(|panel| {
                     panel.spawn((DoorbellText, text("", 14.0, palette::PANEL_TEXT)));
-                    button(panel, "Doe open", PlekButton::AnswerBell(true), 96.0);
-                    button(panel, "Niet nu", PlekButton::AnswerBell(false), 80.0);
+                    button(
+                        panel,
+                        Tekst::DoeOpen.tekst(),
+                        PlekButton::AnswerBell(true),
+                        96.0,
+                    );
+                    button(
+                        panel,
+                        Tekst::NietNu.tekst(),
+                        PlekButton::AnswerBell(false),
+                        80.0,
+                    );
                 });
         });
 }
@@ -768,8 +801,8 @@ fn spawn_doorbell(commands: &mut Commands) {
 pub fn doorbell_text(bells: &[(UserId, String)]) -> String {
     match bells {
         [] => String::new(),
-        [(_, name)] => format!("{name} belt aan."),
-        [(_, name), rest @ ..] => format!("{name} belt aan (en nog {} meer).", rest.len()),
+        [(_, name)] => tekst!(BeltAan, name),
+        [(_, name), rest @ ..] => tekst!(BeltAanEnMeer, name, n = rest.len()),
     }
 }
 
@@ -782,7 +815,7 @@ fn is_member(session: Option<&Session>) -> bool {
 /// Asks the server for the list of the current tab.
 fn ask_list(plekken: &mut Plekken, outgoing: &mut MessageWriter<Outgoing>) {
     plekken.rooms.clear();
-    plekken.map_message = "Even kijken...".to_owned();
+    plekken.map_message = Tekst::EvenKijken.tekst().to_owned();
     outgoing.write(Outgoing(ClientMsg::ListRooms {
         tab: plekken.tab.request(&plekken.search),
     }));
@@ -803,7 +836,7 @@ fn go_to(
     plekken.locked = None;
     plekken.ringing = false;
     plekken.door_password.clear();
-    plekken.map_message = format!("Op weg naar {}...", room.name);
+    plekken.map_message = tekst!(OpWegNaar, room = room.name);
     outgoing.write(Outgoing(ClientMsg::JoinRoom {
         room_id: room.id,
         password: None,
@@ -813,7 +846,7 @@ fn go_to(
 fn save(plekken: &mut Plekken, outgoing: &mut MessageWriter<Outgoing>) {
     match plekken.draft.settings() {
         Ok(settings) => {
-            plekken.settings_message = "Bewaren...".to_owned();
+            plekken.settings_message = Tekst::Bewaren.tekst().to_owned();
             plekken.draft.password.clear();
             outgoing.write(Outgoing(ClientMsg::UpdateRoom { settings }));
         }
@@ -824,7 +857,7 @@ fn save(plekken: &mut Plekken, outgoing: &mut MessageWriter<Outgoing>) {
 fn give_rights(plekken: &mut Plekken, outgoing: &mut MessageWriter<Outgoing>) {
     let name = plekken.rights_name.trim().to_owned();
     if name.is_empty() {
-        plekken.settings_message = "Typ eerst de naam van een speler.".to_owned();
+        plekken.settings_message = Tekst::TypEerstNaamSpeler.tekst().to_owned();
         return;
     }
     plekken.rights_name.clear();
@@ -834,13 +867,13 @@ fn give_rights(plekken: &mut Plekken, outgoing: &mut MessageWriter<Outgoing>) {
 fn create(plekken: &mut Plekken, outgoing: &mut MessageWriter<Outgoing>) {
     let name = plekken.new_name.trim().to_owned();
     if !pixelplein_protocol::rooms::valid_room_name(&name) {
-        plekken.map_message = "Een plek heet 3 tot 30 tekens.".to_owned();
+        plekken.map_message = Tekst::PlekHeetTotTekens.tekst().to_owned();
         return;
     }
     let Some(layout) = LAYOUTS.get(plekken.new_layout) else {
         return;
     };
-    plekken.map_message = "Je plek wordt gemaakt...".to_owned();
+    plekken.map_message = Tekst::PlekWordtGemaakt.tekst().to_owned();
     outgoing.write(Outgoing(ClientMsg::CreateRoom {
         name,
         layout: layout.key.to_owned(),
@@ -852,7 +885,7 @@ fn enter_with_password(plekken: &mut Plekken, outgoing: &mut MessageWriter<Outgo
         return;
     };
     if plekken.door_password.is_empty() {
-        plekken.map_message = "Typ eerst het wachtwoord.".to_owned();
+        plekken.map_message = Tekst::TypEerstHetWachtwoord.tekst().to_owned();
         return;
     }
     outgoing.write(Outgoing(ClientMsg::JoinRoom {
@@ -862,7 +895,7 @@ fn enter_with_password(plekken: &mut Plekken, outgoing: &mut MessageWriter<Outgo
 }
 
 /// What the Plattegrond says while picking where a deurmat goes.
-pub const PICK_TEXT: &str = "Klik op de plek waar de deurmat heen gaat.";
+pub const PICK_TEXT: Tekst = Tekst::KlikPlekWaarDeurmat;
 
 /// The building panel asks where a deurmat should go: open the
 /// Plattegrond to pick a plek.
@@ -895,15 +928,15 @@ fn receive(
                 plekken.rooms.clone_from(rooms);
                 plekken.map_message = if !rooms.is_empty() {
                     if plekken.picking.is_some() {
-                        PICK_TEXT.to_owned()
+                        PICK_TEXT.tekst().to_owned()
                     } else {
                         String::new()
                     }
                 } else {
                     match plekken.tab {
-                        Tab::Popular => "Er is nu niemand in de plekken van spelers.",
-                        Tab::Mine => "Je hebt nog geen eigen plek.",
-                        Tab::Search => "Geen plekken gevonden.",
+                        Tab::Popular => Tekst::NuNiemandPlekkenSpelers.tekst(),
+                        Tab::Mine => Tekst::HebtGeenEigenPlek.tekst(),
+                        Tab::Search => Tekst::GeenPlekkenGevonden.tekst(),
                         Tab::Plein => "",
                     }
                     .to_owned()
@@ -931,7 +964,7 @@ fn receive(
             }
             ServerMsg::RoomUpdated { room } => {
                 if plekken.settings_open && room.id == details.info.id && room.is_owner {
-                    plekken.settings_message = "Bewaard.".to_owned();
+                    plekken.settings_message = Tekst::Bewaard.tekst().to_owned();
                     plekken.draft = Draft::of(room);
                 }
             }
@@ -939,10 +972,10 @@ fn receive(
                 plekken.settings_open = false;
                 plekken.confirm_delete = false;
                 plekken.focus = None;
-                plekken.map_message = format!("{name} is weggegooid.");
+                plekken.map_message = tekst!(Weggegooid, name);
                 if plekken.map_open && plekken.tab == Tab::Mine {
                     ask_list(&mut plekken, &mut outgoing);
-                    plekken.map_message = format!("{name} is weggegooid.");
+                    plekken.map_message = tekst!(Weggegooid, name);
                 }
             }
             ServerMsg::Doorbell { user, name } => {
@@ -955,8 +988,8 @@ fn receive(
                 plekken.ringing = false;
                 plekken.map_open = true;
                 plekken.map_message = match &plekken.locked {
-                    Some((_, name)) => format!("Bij {name} werd niet opengedaan."),
-                    None => "Er werd niet opengedaan.".to_owned(),
+                    Some((_, name)) => tekst!(NietOpengedaanBij, name),
+                    None => Tekst::NietOpengedaan.tekst().to_owned(),
                 };
             }
             ServerMsg::Error { code, message } => match code {
@@ -975,7 +1008,7 @@ fn receive(
                     plekken.asks_password = false;
                     plekken.map_open = true;
                     plekken.map_message = if plekken.locked.is_some() {
-                        format!("{message} Bel aan: wie binnen is en er mag bouwen, kan opendoen.")
+                        tekst!(BelWieBinnenBouwen, message)
                     } else {
                         message.clone()
                     };
@@ -1064,7 +1097,7 @@ fn press_buttons(
                 p.focus = (tab == Tab::Search).then_some(Field::Search);
                 if tab == Tab::Mine && !is_member(session.as_deref()) {
                     p.rooms.clear();
-                    p.map_message = "Log in (knop Inloggen) om eigen plekken te maken.".to_owned();
+                    p.map_message = Tekst::LogKnopInloggenEigen.tekst().to_owned();
                 } else {
                     ask_list(p, &mut outgoing);
                 }
@@ -1108,7 +1141,7 @@ fn press_buttons(
             }
             PlekButton::Delete => {
                 if p.confirm_delete {
-                    p.settings_message = "Weggooien...".to_owned();
+                    p.settings_message = Tekst::Weggooien.tekst().to_owned();
                     outgoing.write(Outgoing(ClientMsg::DeleteRoom {
                         room_id: details.info.id,
                     }));
@@ -1125,7 +1158,7 @@ fn press_buttons(
                     && !p.ringing
                 {
                     p.ringing = true;
-                    p.map_message = format!("Je belt aan bij {name}...");
+                    p.map_message = tekst!(JeBeltAan, name);
                     outgoing.write(Outgoing(ClientMsg::RingBell { room_id }));
                 }
             }
@@ -1239,22 +1272,22 @@ fn show_texts(
     for (mut text, label) in &mut texts.p0() {
         let new = match label.0 {
             PlekButton::Row(i) => plekken.rooms.get(i).map(row_text),
-            PlekButton::Door => Some(format!("Deur: {}", door_text(draft.door))),
-            PlekButton::Wall => Some(format!(
-                "Muur: {}",
-                palette::WALL_NAMES[usize::from(draft.wall) % palette::WALL_NAMES.len()]
+            PlekButton::Door => Some(tekst!(Deur, deur = door_text(draft.door))),
+            PlekButton::Wall => Some(tekst!(
+                Muur,
+                kleur = palette::WALL_NAMES[usize::from(draft.wall) % palette::WALL_NAMES.len()]
             )),
             PlekButton::Delete => Some(
                 if plekken.confirm_delete {
-                    "Ja, gooi weg"
+                    Tekst::JaGooiWeg.tekst()
                 } else {
-                    "Plek weggooien"
+                    Tekst::PlekWeggooien.tekst()
                 }
                 .to_owned(),
             ),
-            PlekButton::Floor => Some(format!(
-                "Vloer: {}",
-                palette::FLOOR_NAMES[usize::from(draft.floor) % palette::FLOOR_NAMES.len()]
+            PlekButton::Floor => Some(tekst!(
+                Vloer,
+                kleur = palette::FLOOR_NAMES[usize::from(draft.floor) % palette::FLOOR_NAMES.len()]
             )),
             _ => None,
         };
@@ -1295,7 +1328,7 @@ fn show_texts(
     }
     for mut text in &mut texts.p5() {
         text.0 = match &plekken.joining {
-            Some((_, name)) => format!("Wachtwoord voor {name}"),
+            Some((_, name)) => tekst!(WachtwoordVoor, name),
             None => String::new(),
         };
     }

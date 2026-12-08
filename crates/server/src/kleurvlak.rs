@@ -11,6 +11,7 @@ use pixelplein_protocol::kleurvlak::{
 use pixelplein_protocol::{
     AvatarId, ColouredTile, KleurvlakPhase, KleurvlakState, KleurvlakTeam, TilePos,
 };
+use pixelplein_tekst::Tekst;
 
 /// Send the state this often during a countdown or a game, in ticks.
 pub const STATE_EVERY: u16 = 2;
@@ -46,9 +47,11 @@ impl Kleurvlak {
                 self.ticks_left = COUNTDOWN_TICKS;
                 Ok(())
             }
-            KleurvlakPhase::Waiting => Err("Er zijn minstens twee spelers nodig."),
-            KleurvlakPhase::Countdown | KleurvlakPhase::Playing => Err("Het spel is al begonnen."),
-            KleurvlakPhase::Result => Err("Wacht even, het volgende spel kan zo beginnen."),
+            KleurvlakPhase::Waiting => Err(Tekst::ZijnMinstensTweeSpelers.tekst()),
+            KleurvlakPhase::Countdown | KleurvlakPhase::Playing => {
+                Err(Tekst::SpelAlBegonnen.tekst())
+            }
+            KleurvlakPhase::Result => Err(Tekst::WachtEvenVolgendeSpel.tekst()),
         }
     }
 
