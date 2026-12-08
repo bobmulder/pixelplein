@@ -52,6 +52,24 @@ pub struct PlekDetails {
     pub info: RoomInfo,
     /// Players with building rights; only sent to the owner.
     pub rights: Vec<String>,
+    /// Players who may always come in; only sent to the owner.
+    pub guests: Vec<String>,
+}
+
+impl PlekDetails {
+    /// Builders and guests, in the order the settings list them.
+    pub fn people(&self) -> Vec<Person> {
+        let builders = self.rights.iter().map(|n| Person::Builder(n.clone()));
+        let guests = self.guests.iter().map(|n| Person::Guest(n.clone()));
+        builders.chain(guests).collect()
+    }
+}
+
+/// Someone the owner of a plek named: a builder or a guest.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Person {
+    Builder(String),
+    Guest(String),
 }
 
 /// The spul in the current plek. Kept apart from [`CurrentRoom`], so a
@@ -260,6 +278,8 @@ pub struct AvatarAppeared {
     pub appearance: Appearance,
     /// A lasting gesture (sitting, dancing) it is making.
     pub gesture: Option<GestureKind>,
+    /// Asleep.
+    pub asleep: bool,
     /// The way it looks.
     pub dir: Direction,
 }

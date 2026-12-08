@@ -7,6 +7,7 @@
 
 mod deur;
 mod moderatie;
+mod tekening;
 
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::atomic::{AtomicU16, Ordering};
@@ -14,6 +15,7 @@ use std::sync::{Arc, OnceLock, RwLock};
 use std::time::Duration;
 
 use pixelplein_protocol::kleurvlak::{REWARD, REWARDS_PER_DAY};
+use pixelplein_protocol::rooms::MAX_ROOM_GUESTS;
 use pixelplein_protocol::{
     Appearance, AvatarId, AvatarState, AvatarStep, Catalogue, ChatMode, DICE_ROLLING, Direction,
     DoorMode, ErrorCode, GestureKind, Interaction, ItemId, ItemState, Markt, ModAction,
@@ -81,6 +83,9 @@ pub struct RoomTiming {
     pub tick: Duration,
     /// How long an empty Plek keeps running before it stops.
     pub idle_timeout: Duration,
+    /// How long an avatar stands still, doing nothing, before it falls
+    /// asleep.
+    pub doze: Duration,
 }
 
 impl Default for RoomTiming {
@@ -88,6 +93,7 @@ impl Default for RoomTiming {
         Self {
             tick: Duration::from_millis(500),
             idle_timeout: Duration::from_secs(60),
+            doze: Duration::from_secs(120),
         }
     }
 }
@@ -186,8 +192,32 @@ pub enum RoomCmd {
         name: String,
         give: bool,
     },
+    /// The owner puts a player on the guest list (`add`) or takes them off.
+    SetGuest {
+        avatar: AvatarId,
+        user: UserId,
+        name: String,
+        add: bool,
+    },
     /// Use an item: switch it, roll it, or go through it.
     UseItem {
+        avatar: AvatarId,
+        id: ItemId,
+    },
+    /// Draw dots on a whiteboard; the session checked them.
+    Draw {
+        avatar: AvatarId,
+        id: ItemId,
+        dots: Vec<pixelplein_protocol::tekening::Dot>,
+    },
+    /// Wipe a whiteboard. `admin`: a beheerder, who may everywhere.
+    WipeDrawing {
+        avatar: AvatarId,
+        id: ItemId,
+        admin: bool,
+    },
+    /// Report the drawing on a whiteboard.
+    ReportDrawing {
         avatar: AvatarId,
         id: ItemId,
     },
@@ -359,6 +389,7 @@ pub fn spawn(
         shared: shared.clone(),
         store: def.stored.then(|| db.clone()),
         rolling: BTreeMap::new(),
+        boards: BTreeMap::new(),
         open_doors: BTreeMap::new(),
         db,
         game: def.game.then(Kleurvlak::default),
@@ -367,6 +398,7 @@ pub fn spawn(
         bells: BTreeMap::new(),
         closing: false,
         automod: registry.automod().clone(),
+        doze: timing.doze,
     };
     for item in def.spul {
         let id = item.id.unwrap_or_else(|| actor.local_id());
@@ -399,6 +431,10 @@ struct Member {
     on_seat: bool,
     /// A teleport plate it walks to, to use on arrival.
     pending_use: Option<u64>,
+    /// Asleep: it did nothing for a while, or chose to sleep.
+    asleep: bool,
+    /// When it last did something: walked, talked, made a gesture.
+    active: Instant,
     /// What it took from a fridge, and until when it holds it.
     holding: Option<(Snack, Instant)>,
     out: Outbox,
@@ -432,6 +468,8 @@ struct RoomActor {
     rolling: BTreeMap<u64, (u8, u8)>,
     /// Fridges with the door open, with the ticks until it shuts.
     open_doors: BTreeMap<u64, u8>,
+    /// The drawings on whiteboards, by item id.
+    boards: BTreeMap<u64, tekening::Board>,
     /// For Knopen won in a game.
     db: Db,
     /// The game of the Kleurvlak plek.
@@ -446,6 +484,8 @@ struct RoomActor {
     closing: bool,
     /// Automatic mutes, which hold in every Plek.
     automod: Automod,
+    /// How long an avatar does nothing before it falls asleep.
+    doze: Duration,
 }
 
 impl RoomActor {
@@ -461,6 +501,7 @@ impl RoomActor {
         let mut ticker = tokio::time::interval(timing.tick);
         ticker.set_missed_tick_behavior(MissedTickBehavior::Skip);
         let mut empty_since = Some(Instant::now());
+        self.load_boards().await;
 
         loop {
             tokio::select! {
@@ -492,6 +533,7 @@ impl RoomActor {
         // still in the inbox is dropped with its reply channel, so the
         // sender looks the Plek up again and starts a fresh actor.
         rx.close();
+        self.save_boards().await;
         registry.remove(room_id, generation);
         tracing::info!(%room_id, "plek gestopt");
     }
@@ -552,7 +594,18 @@ impl RoomActor {
                 name,
                 give,
             } => self.set_rights(avatar, user, name, give).await,
+            RoomCmd::SetGuest {
+                avatar,
+                user,
+                name,
+                add,
+            } => self.set_guest(avatar, user, name, add).await,
             RoomCmd::UseItem { avatar, id } => self.use_item(avatar, id.0).await,
+            RoomCmd::Draw { avatar, id, dots } => self.draw(avatar, id, &dots),
+            RoomCmd::WipeDrawing { avatar, id, admin } => {
+                self.wipe_drawing(avatar, id, admin).await;
+            }
+            RoomCmd::ReportDrawing { avatar, id } => self.report_drawing(avatar, id).await,
             RoomCmd::SetItemTarget { avatar, id, target } => {
                 self.set_item_target(avatar, id.0, target).await;
             }
@@ -774,6 +827,7 @@ impl RoomActor {
                 return;
             }
         }
+        self.load_board(id).await;
         if self.items.get(&id).map(|p| p.interaction) == Some(Interaction::Teleport)
             && let Err(err) = db.pair_teleport(id, owner, &def).await
         {
@@ -853,6 +907,7 @@ impl RoomActor {
             Ok(_) => {
                 self.items.remove(&id.0);
                 self.rolling.remove(&id.0);
+                self.put_away_board(id.0).await;
                 for member in self.members.values_mut() {
                     if member.pending_use == Some(id.0) {
                         member.pending_use = None;
@@ -916,6 +971,7 @@ impl RoomActor {
                     if member.gesture != Some(GestureKind::Sit) || member.dir != dir {
                         member.gesture = Some(GestureKind::Sit);
                         member.dir = dir;
+                        member.asleep = false;
                         changes.push((id, Some(GestureKind::Sit)));
                     }
                     member.on_seat = true;
@@ -924,6 +980,7 @@ impl RoomActor {
                     member.on_seat = false;
                     if member.gesture == Some(GestureKind::Sit) {
                         member.gesture = None;
+                        member.asleep = false;
                         changes.push((id, None));
                     }
                 }
@@ -963,6 +1020,8 @@ impl RoomActor {
                 gesture: None,
                 on_seat: false,
                 pending_use: None,
+                asleep: false,
+                active: Instant::now(),
                 holding: None,
                 out,
             },
@@ -1008,6 +1067,7 @@ impl RoomActor {
                 .collect(),
         };
         self.send_to(id, snapshot);
+        self.send_boards(id);
         let holders: Vec<(AvatarId, Snack)> = self
             .members
             .iter()
@@ -1025,6 +1085,8 @@ impl RoomActor {
         if self.access().is_owner(user_id) {
             let names = self.rights_names();
             self.send_to(id, ServerMsg::RoomRights { names });
+            let names = self.guest_names();
+            self.send_to(id, ServerMsg::RoomGuests { names });
             let names = self.ban_names();
             self.send_to(id, ServerMsg::RoomBans { names });
         }
@@ -1045,6 +1107,7 @@ impl RoomActor {
         if !self.members.contains_key(&id) {
             return;
         }
+        self.wake(id);
         if !self.room.layout().is_tile(pos) || self.room.walk_to(id, pos).is_err() {
             self.send_error(
                 id,
@@ -1071,6 +1134,10 @@ impl RoomActor {
 
     fn rights_names(&self) -> Vec<String> {
         self.access().rights.into_values().collect()
+    }
+
+    fn guest_names(&self) -> Vec<String> {
+        self.access().guests.into_values().collect()
     }
 
     /// Tells every member how the Plek looks to them now.
@@ -1180,6 +1247,7 @@ impl RoomActor {
         for id in &removed {
             self.items.remove(id);
             self.rolling.remove(id);
+            self.put_away_board(*id).await;
         }
         for member in self.members.values_mut() {
             member.pending_use = None;
@@ -1260,6 +1328,60 @@ impl RoomActor {
         self.send_room_updates(Some(user));
     }
 
+    async fn set_guest(&mut self, avatar: AvatarId, user: UserId, name: String, add: bool) {
+        if !self.owner_of(avatar) {
+            self.send_error(
+                avatar,
+                ErrorCode::NoRights,
+                Tekst::AlleenEigenaarKiestGasten.tekst().to_owned(),
+            );
+            return;
+        }
+        let access = self.access();
+        if access.is_owner(user) {
+            self.send_error(
+                avatar,
+                ErrorCode::BadSettings,
+                Tekst::JijMagAltijdBinnen.tekst().to_owned(),
+            );
+            return;
+        }
+        if add && !access.guests.contains_key(&user) && access.guests.len() >= MAX_ROOM_GUESTS {
+            self.send_error(
+                avatar,
+                ErrorCode::BadSettings,
+                tekst!(GastenlijstVol, MAX_ROOM_GUESTS),
+            );
+            return;
+        }
+        let Some(db) = self.store.clone() else {
+            return;
+        };
+        let saved = if add {
+            db.add_guest(self.info.id, user).await
+        } else {
+            db.remove_guest(self.info.id, user).await
+        };
+        if let Err(err) = saved {
+            tracing::error!(room_id = %self.info.id, %err, "gastenlijst opslaan mislukt");
+            self.send_error(
+                avatar,
+                ErrorCode::Internal,
+                Tekst::GastenlijstKonNietBewaard.tekst().to_owned(),
+            );
+            return;
+        }
+        self.change_access(|access| {
+            if add {
+                access.guests.insert(user, name);
+            } else {
+                access.guests.remove(&user);
+            }
+        });
+        let names = self.guest_names();
+        self.send_to(avatar, ServerMsg::RoomGuests { names });
+    }
+
     fn chat(&mut self, from: AvatarId, text: String, mode: ChatMode) {
         let Some(member) = self.members.get(&from) else {
             return;
@@ -1269,6 +1391,7 @@ impl RoomActor {
             return;
         }
         self.remember_chat(from, &text, mode);
+        self.wake(from);
         let msg = ServerMsg::ChatMessage { from, text, mode };
         match mode {
             ChatMode::Say | ChatMode::Shout => self.broadcast(&msg),
@@ -1298,16 +1421,29 @@ impl RoomActor {
         }
         member.appearance = appearance;
         self.broadcast(&ServerMsg::AvatarAppearance { id, appearance });
+        self.wake(id);
     }
 
     fn gesture(&mut self, id: AvatarId, kind: GestureKind) {
         let Some(member) = self.members.get_mut(&id) else {
             return;
         };
-        match kind {
-            // Waving is over at once; it does not replace sitting or dancing.
-            GestureKind::Wave => {}
-            GestureKind::Dance | GestureKind::Sit => {
+        member.active = Instant::now();
+        if kind == GestureKind::Sleep {
+            if member.asleep {
+                return;
+            }
+            // Sleeping stops walking and dancing, but not sitting.
+            let _ = self.room.stop(id);
+            if member.gesture == Some(GestureKind::Dance) {
+                member.gesture = None;
+            }
+            member.asleep = true;
+        } else {
+            // Anything else wakes up. A brief gesture (waving, jumping, a
+            // face) is over at once; it does not replace sitting or dancing.
+            member.asleep = false;
+            if kind.is_lasting() {
                 let _ = self.room.stop(id);
                 member.gesture = Some(kind);
             }
@@ -1318,12 +1454,49 @@ impl RoomActor {
         });
     }
 
+    /// `id` did something: it is awake now, and everyone sees it wake up.
+    fn wake(&mut self, id: AvatarId) {
+        let Some(member) = self.members.get_mut(&id) else {
+            return;
+        };
+        member.active = Instant::now();
+        if !member.asleep {
+            return;
+        }
+        member.asleep = false;
+        let kind = member.gesture;
+        self.broadcast(&ServerMsg::AvatarGesture { id, kind });
+    }
+
+    /// Avatars that stood still too long without doing anything fall
+    /// asleep. Dancing keeps them awake.
+    fn doze(&mut self) {
+        let now = Instant::now();
+        let mut sleepers = Vec::new();
+        for (&id, member) in &mut self.members {
+            let idle = now.saturating_duration_since(member.active) >= self.doze;
+            let walking = self.room.avatar(id).is_some_and(|a| a.is_walking());
+            if idle && !member.asleep && !walking && member.gesture != Some(GestureKind::Dance) {
+                member.asleep = true;
+                sleepers.push(id);
+            }
+        }
+        for id in sleepers {
+            self.broadcast(&ServerMsg::AvatarGesture {
+                id,
+                kind: Some(GestureKind::Sleep),
+            });
+        }
+    }
+
     async fn tick(&mut self) {
+        self.save_boards().await;
         self.roll_dice().await;
         self.shut_doors().await;
         self.finish_snacks();
         self.walk().await;
         self.play().await;
+        self.doze();
     }
 
     /// Moves everyone who walks one step.
@@ -1600,16 +1773,17 @@ impl RoomActor {
                 ErrorCode::CannotUse,
                 Tekst::DitSpulNietsDoen.tekst().to_owned(),
             ),
+            Interaction::Draw => self.open_board(avatar, id),
             Interaction::Toggle | Interaction::Cycle(_) | Interaction::Play(_) => {
                 let state = placed.interaction.next_state(placed.state);
                 self.set_state(id, state).await;
             }
-            Interaction::Fridge => {
+            Interaction::Fridge | Interaction::IceCart => {
                 let before = self
                     .members
                     .get(&avatar)
                     .and_then(|m| m.holding.map(|(s, _)| s));
-                let snack = pick_snack(before);
+                let snack = pick_snack(before, placed.interaction.treats());
                 if let Some(member) = self.members.get_mut(&avatar) {
                     member.holding = Some((snack, Instant::now() + HOLD_TIME));
                 }
@@ -1710,6 +1884,7 @@ impl RoomActor {
             z: avatar.z(),
             dir: member.dir,
             gesture: member.gesture,
+            asleep: member.asleep,
             appearance: member.appearance,
         })
     }
@@ -1761,21 +1936,25 @@ impl RoomActor {
 }
 
 /// A number from 1 to 6.
-/// Something from the fridge, never what the avatar held already.
-fn pick_snack(before: Option<Snack>) -> Snack {
+/// Something from `choices`, never what the avatar held already if there
+/// is anything else.
+fn pick_snack(before: Option<Snack>, choices: &[Snack]) -> Snack {
+    if let [only] = choices {
+        return *only;
+    }
     let mut byte = [0u8; 1];
     for _ in 0..16 {
         if getrandom::fill(&mut byte).is_err() {
             break;
         }
-        let snack = Snack::ALL[usize::from(byte[0]) % Snack::ALL.len()];
+        let snack = choices[usize::from(byte[0]) % choices.len()];
         if Some(snack) != before {
             return snack;
         }
     }
     // The next one along, without randomness.
-    let i = before.and_then(|b| Snack::ALL.iter().position(|&s| s == b));
-    Snack::ALL[i.map_or(0, |i| (i + 1) % Snack::ALL.len())]
+    let i = before.and_then(|b| choices.iter().position(|&s| s == b));
+    choices[i.map_or(0, |i| (i + 1) % choices.len())]
 }
 
 /// A number from 1 to 6, never `before`: every throw shows another number.

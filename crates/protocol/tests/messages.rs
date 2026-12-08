@@ -16,6 +16,7 @@ fn avatar(id: u32, name: &str) -> AvatarState {
         z: 2,
         dir: Direction::SouthEast,
         gesture: None,
+        asleep: false,
         appearance: Appearance {
             skin: 2,
             body: 7,
@@ -108,6 +109,18 @@ fn client_samples() -> Vec<(&'static str, ClientMsg)> {
         ("pickup_all", ClientMsg::PickupAll),
         ("use_item", ClientMsg::UseItem { id: ItemId(12) }),
         (
+            "draw",
+            ClientMsg::Draw {
+                id: ItemId(12),
+                dots: vec![(0, 1), (43, 6)],
+            },
+        ),
+        ("wipe_drawing", ClientMsg::WipeDrawing { id: ItemId(12) }),
+        (
+            "report_drawing",
+            ClientMsg::ReportDrawing { id: ItemId(12) },
+        ),
+        (
             "place_owned",
             ClientMsg::PlaceOwned {
                 id: ItemId(31),
@@ -184,6 +197,18 @@ fn client_samples() -> Vec<(&'static str, ClientMsg)> {
             },
         ),
         (
+            "add_guest",
+            ClientMsg::AddGuest {
+                name: "Noor".into(),
+            },
+        ),
+        (
+            "remove_guest",
+            ClientMsg::RemoveGuest {
+                name: "Noor".into(),
+            },
+        ),
+        (
             "delete_room",
             ClientMsg::DeleteRoom {
                 room_id: RoomId(101),
@@ -234,6 +259,27 @@ fn client_samples() -> Vec<(&'static str, ClientMsg)> {
             ClientMsg::SendPrivate {
                 to: UserId(7),
                 text: "Kom je naar mijn plek?".into(),
+            },
+        ),
+        (
+            "chat_history",
+            ClientMsg::ChatHistory {
+                with: UserId(7),
+                before: Some(120),
+            },
+        ),
+        (
+            "chat_read",
+            ClientMsg::ChatRead {
+                with: UserId(7),
+                upto: 121,
+            },
+        ),
+        (
+            "report_chat",
+            ClientMsg::ReportChat {
+                with: UserId(7),
+                reason: ReportReason::Bullying,
             },
         ),
         ("ruil_ask", ClientMsg::RuilAsk { user: UserId(7) }),
@@ -525,6 +571,22 @@ fn server_samples() -> Vec<(&'static str, ServerMsg)> {
             },
         ),
         (
+            "drawing",
+            ServerMsg::Drawing {
+                id: ItemId(12),
+                pixels: String::new(),
+                by: Some("Noor".into()),
+            },
+        ),
+        (
+            "drawing_dots",
+            ServerMsg::DrawingDots {
+                id: ItemId(12),
+                dots: vec![(43, 6)],
+                by: "Noor".into(),
+            },
+        ),
+        (
             "item_changed",
             ServerMsg::ItemChanged {
                 id: ItemId(12),
@@ -589,6 +651,12 @@ fn server_samples() -> Vec<(&'static str, ServerMsg)> {
             "room_rights",
             ServerMsg::RoomRights {
                 names: vec!["Tegelfan".into(), "Mira".into()],
+            },
+        ),
+        (
+            "room_guests",
+            ServerMsg::RoomGuests {
+                names: vec!["Noor".into()],
             },
         ),
         (
@@ -681,7 +749,39 @@ fn server_samples() -> Vec<(&'static str, ServerMsg)> {
                     to: UserId(7),
                     text: "Kom je naar mijn plek?".into(),
                     sent_at: 1_796_000_000,
+                    id: 121,
                 },
+            },
+        ),
+        (
+            "chats",
+            ServerMsg::Chats {
+                chats: vec![ChatSummary {
+                    with: UserId(9),
+                    name: "Sem".into(),
+                    last: PrivateMessage {
+                        from: UserId(9),
+                        to: UserId(7),
+                        text: "zullen we ruilen?".into(),
+                        sent_at: 1_796_000_000,
+                        id: 121,
+                    },
+                    unread: 2,
+                }],
+            },
+        ),
+        (
+            "chat_history",
+            ServerMsg::ChatHistory {
+                with: UserId(9),
+                messages: vec![PrivateMessage {
+                    from: UserId(7),
+                    to: UserId(9),
+                    text: "hoi!".into(),
+                    sent_at: 1_795_999_000,
+                    id: 120,
+                }],
+                more: true,
             },
         ),
         (
@@ -826,6 +926,9 @@ fn client_kind(msg: &ClientMsg) -> &'static str {
         ClientMsg::PickupAll => "pickup_all",
         ClientMsg::UseItem { .. } => "use_item",
         ClientMsg::SetItemTarget { .. } => "set_item_target",
+        ClientMsg::Draw { .. } => "draw",
+        ClientMsg::WipeDrawing { .. } => "wipe_drawing",
+        ClientMsg::ReportDrawing { .. } => "report_drawing",
         ClientMsg::PlaceOwned { .. } => "place_owned",
         ClientMsg::Buy { .. } => "buy",
         ClientMsg::ListRugzak => "list_rugzak",
@@ -835,6 +938,8 @@ fn client_kind(msg: &ClientMsg) -> &'static str {
         ClientMsg::SaveLayout { .. } => "save_layout",
         ClientMsg::GiveRights { .. } => "give_rights",
         ClientMsg::TakeRights { .. } => "take_rights",
+        ClientMsg::AddGuest { .. } => "add_guest",
+        ClientMsg::RemoveGuest { .. } => "remove_guest",
         ClientMsg::DeleteRoom { .. } => "delete_room",
         ClientMsg::RingBell { .. } => "ring_bell",
         ClientMsg::AnswerBell { .. } => "answer_bell",
@@ -843,6 +948,9 @@ fn client_kind(msg: &ClientMsg) -> &'static str {
         ClientMsg::RemoveBuur { .. } => "remove_buur",
         ClientMsg::FollowBuur { .. } => "follow_buur",
         ClientMsg::SendPrivate { .. } => "send_private",
+        ClientMsg::ChatHistory { .. } => "chat_history",
+        ClientMsg::ChatRead { .. } => "chat_read",
+        ClientMsg::ReportChat { .. } => "report_chat",
         ClientMsg::RuilAsk { .. } => "ruil_ask",
         ClientMsg::RuilAnswer { .. } => "ruil_answer",
         ClientMsg::RuilOffer { .. } => "ruil_offer",
@@ -875,6 +983,9 @@ const CLIENT_KINDS: &[&str] = &[
     "pickup_all",
     "use_item",
     "set_item_target",
+    "draw",
+    "wipe_drawing",
+    "report_drawing",
     "place_owned",
     "buy",
     "list_rugzak",
@@ -892,6 +1003,9 @@ const CLIENT_KINDS: &[&str] = &[
     "remove_buur",
     "follow_buur",
     "send_private",
+    "chat_history",
+    "chat_read",
+    "report_chat",
     "ruil_ask",
     "ruil_answer",
     "ruil_offer",
@@ -924,6 +1038,8 @@ fn server_kind(msg: &ServerMsg) -> &'static str {
         ServerMsg::ItemMoved { .. } => "item_moved",
         ServerMsg::ItemRemoved { .. } => "item_removed",
         ServerMsg::ItemChanged { .. } => "item_changed",
+        ServerMsg::Drawing { .. } => "drawing",
+        ServerMsg::DrawingDots { .. } => "drawing_dots",
         ServerMsg::Wallet { .. } => "wallet",
         ServerMsg::Bought { .. } => "bought",
         ServerMsg::Rugzak { .. } => "rugzak",
@@ -932,6 +1048,7 @@ fn server_kind(msg: &ServerMsg) -> &'static str {
         ServerMsg::RoomCreated { .. } => "room_created",
         ServerMsg::RoomUpdated { .. } => "room_updated",
         ServerMsg::RoomRights { .. } => "room_rights",
+        ServerMsg::RoomGuests { .. } => "room_guests",
         ServerMsg::RoomDeleted { .. } => "room_deleted",
         ServerMsg::Doorbell { .. } => "doorbell",
         ServerMsg::DoorbellDone { .. } => "doorbell_done",
@@ -942,6 +1059,8 @@ fn server_kind(msg: &ServerMsg) -> &'static str {
         ServerMsg::BuurRequested { .. } => "buur_requested",
         ServerMsg::BuurAsked { .. } => "buur_asked",
         ServerMsg::PrivateMsg { .. } => "private_msg",
+        ServerMsg::Chats { .. } => "chats",
+        ServerMsg::ChatHistory { .. } => "chat_history",
         ServerMsg::RuilAsked { .. } => "ruil_asked",
         ServerMsg::RuilState { .. } => "ruil_state",
         ServerMsg::RuilClosed { .. } => "ruil_closed",
@@ -970,6 +1089,8 @@ const SERVER_KINDS: &[&str] = &[
     "item_moved",
     "item_removed",
     "item_changed",
+    "drawing",
+    "drawing_dots",
     "wallet",
     "bought",
     "rugzak",
@@ -988,6 +1109,8 @@ const SERVER_KINDS: &[&str] = &[
     "buur_requested",
     "buur_asked",
     "private_msg",
+    "chats",
+    "chat_history",
     "ruil_asked",
     "ruil_state",
     "ruil_closed",
@@ -1212,4 +1335,29 @@ fn avatars_without_appearance_get_the_default() {
     let old = r#"{"id":1,"user":2,"name":"Oud","pos":{"x":1,"y":2},"z":0,"dir":"south"}"#;
     let avatar: AvatarState = serde_json::from_str(old).expect("decodes");
     assert_eq!(avatar.appearance, Appearance::default());
+}
+
+#[test]
+fn every_gesture_has_a_name_on_the_wire() {
+    for kind in GestureKind::ALL {
+        let msg = ClientMsg::Gesture { kind };
+        let back: ClientMsg = decode(&encode(&msg)).expect("round trip");
+        assert_eq!(back, msg);
+    }
+    assert_eq!(
+        encode(&ClientMsg::Gesture {
+            kind: GestureKind::Jump
+        }),
+        r#"{"t":"gesture","kind":"jump"}"#
+    );
+    // Awake is left out, so older snapshots read the same.
+    let awake = avatar(1, "Noor");
+    assert!(!encode(&awake).contains("asleep"));
+    let asleep = AvatarState {
+        asleep: true,
+        ..avatar(1, "Noor")
+    };
+    assert!(encode(&asleep).contains(r#""asleep":true"#));
+    let back: AvatarState = decode(&encode(&asleep)).expect("round trip");
+    assert!(back.asleep);
 }

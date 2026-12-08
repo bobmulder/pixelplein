@@ -4,6 +4,7 @@
 mod deur;
 mod kaartje;
 mod moderatie;
+mod tekening;
 
 use std::collections::HashSet;
 use std::time::Instant;
@@ -33,6 +34,7 @@ use crate::limits::{RateLimit, Repeats, clean_chat};
 use crate::plein::{BUILTIN_ROOMS, Entry as Door, builtin_room};
 use crate::room::{OUTBOX_CAPACITY, RoomCmd, RoomEvent, RoomGone, RoomHandle, markt};
 use crate::ruil::{Ruil, Swap};
+use crate::store::StoredRoom;
 use pixelplein_tekst::{Tekst, tekst};
 
 /// Times a session tries to enter a Plek whose actor is just stopping.
@@ -264,6 +266,7 @@ struct Session {
     list_limit: RateLimit,
     slow_limit: RateLimit,
     report_limit: RateLimit,
+    draw_limit: RateLimit,
     gesture_limit: RateLimit,
     join_limit: RateLimit,
     /// All messages of this connection.
@@ -306,6 +309,7 @@ impl Session {
             list_limit: RateLimit::list(),
             slow_limit: RateLimit::slow(),
             report_limit: RateLimit::report(),
+            draw_limit: RateLimit::draw(),
             gesture_limit: RateLimit::gesture(),
             join_limit: RateLimit::join(),
             msg_limit: RateLimit::messages(),
@@ -411,6 +415,8 @@ impl Session {
             ClientMsg::SaveLayout { layout } => self.save_layout(&layout).await,
             ClientMsg::GiveRights { name } => self.set_rights(&name, true).await,
             ClientMsg::TakeRights { name } => self.set_rights(&name, false).await,
+            ClientMsg::AddGuest { name } => self.set_guest(&name, true).await,
+            ClientMsg::RemoveGuest { name } => self.set_guest(&name, false).await,
             ClientMsg::DeleteRoom { room_id } => self.delete_room(room_id).await,
             ClientMsg::RingBell { room_id } => self.ring_bell(room_id).await,
             ClientMsg::AnswerBell { user, open } => self.answer_bell(user, open).await,
@@ -425,6 +431,9 @@ impl Session {
                     .await
             }
             ClientMsg::SetItemTarget { id, room_id } => self.set_item_target(id, room_id).await,
+            ClientMsg::Draw { id, dots } => self.draw(id, dots).await,
+            ClientMsg::WipeDrawing { id } => self.wipe_drawing(id).await,
+            ClientMsg::ReportDrawing { id } => self.report_drawing(id).await,
             ClientMsg::PlaceOwned { id, pos, rot } => {
                 let Some(owner) = self.account() else {
                     return needs_account();
@@ -445,6 +454,9 @@ impl Session {
             ClientMsg::RemoveBuur { user } => self.remove_buur(user).await,
             ClientMsg::FollowBuur { user } => self.follow_buur(user).await,
             ClientMsg::SendPrivate { to, text } => self.send_private(to, &text).await,
+            ClientMsg::ChatHistory { with, before } => self.chat_history(with, before).await,
+            ClientMsg::ChatRead { with, upto } => self.chat_read(with, upto).await,
+            ClientMsg::ReportChat { with, reason } => self.report_chat(with, reason).await,
             ClientMsg::RuilAsk { user } => self.ruil_ask(user).await,
             ClientMsg::RuilAnswer { user, accept } => self.ruil_answer(user, accept).await,
             ClientMsg::RuilOffer { items } => self.ruil_offer(items).await,
@@ -589,6 +601,10 @@ impl Session {
             }
         };
         reply.msgs.push(ServerMsg::Buren { buren, requests });
+        match self.state.db.chats(info.id).await {
+            Ok(chats) => reply.msgs.push(ServerMsg::Chats { chats }),
+            Err(err) => tracing::error!(%err, "gesprekken opzoeken mislukt"),
+        }
         match self.state.db.take_waiting(info.id).await {
             Ok(waiting) => reply
                 .msgs
@@ -951,7 +967,7 @@ impl Session {
         if other == me {
             return Reply::error(
                 ErrorCode::NotBuren,
-                Tekst::KuntEigenBuurZijn.tekst().to_owned(),
+                Tekst::KuntEigenVriendZijn.tekst().to_owned(),
             );
         }
         match self.state.db.ask_buur(me, other).await {
@@ -1041,7 +1057,7 @@ impl Session {
             return not_buren();
         }
         let Some(place) = self.state.presence.place(other) else {
-            return Reply::error(ErrorCode::BuurAway, Tekst::BuurNuPlek.tekst().to_owned());
+            return Reply::error(ErrorCode::BuurAway, Tekst::VriendNuPlek.tekst().to_owned());
         };
         let Some(me) = self.account() else {
             return needs_account();
@@ -1081,31 +1097,76 @@ impl Session {
             return muted;
         }
         let text = self.state.filter.censor(&text);
-        let msg = PrivateMessage {
+        let mut msg = PrivateMessage {
             from: me,
             to,
             text,
             sent_at: crate::db::unix_now(),
+            id: 0,
         };
+        // Kept first, so the message carries its number; kept as delivered
+        // when they are online, and set waiting again if it did not reach
+        // them after all.
+        let online = self.state.presence.is_online(to);
+        match self.state.db.store_private(&msg, online).await {
+            Ok(Some(id)) => msg.id = id,
+            Ok(None) => {
+                return Reply::error(
+                    ErrorCode::BuurAway,
+                    Tekst::WachtenAlVeelBerichten.tekst().to_owned(),
+                );
+            }
+            Err(err) => {
+                tracing::error!(%err, "bericht bewaren mislukt");
+                if !online {
+                    return internal();
+                }
+            }
+        }
         let delivered = self
             .state
             .presence
             .send(to, ServerMsg::PrivateMsg { msg: msg.clone() });
-        match self.state.db.store_private(&msg, delivered).await {
-            Ok(true) => Reply::send(ServerMsg::PrivateMsg { msg }),
-            Ok(false) => Reply::error(
-                ErrorCode::BuurAway,
-                Tekst::WachtenAlVeelBerichten.tekst().to_owned(),
-            ),
+        if online
+            && !delivered
+            && msg.id != 0
+            && let Err(err) = self.state.db.undeliver(msg.id).await
+        {
+            tracing::error!(%err, "bericht terugzetten mislukt");
+        }
+        Reply::send(ServerMsg::PrivateMsg { msg })
+    }
+
+    /// A page of the kept conversation with `with`. Also after you stopped
+    /// being Vrienden: it is your own conversation.
+    async fn chat_history(&mut self, with: UserId, before: Option<u64>) -> Reply {
+        let Some((me, _)) = self.account_name() else {
+            return needs_account();
+        };
+        if !self.list_limit.allow(Instant::now()) {
+            return too_fast();
+        }
+        match self.state.db.chat_history(me, with, before).await {
+            Ok((messages, more)) => Reply::send(ServerMsg::ChatHistory {
+                with,
+                messages,
+                more,
+            }),
             Err(err) => {
-                tracing::error!(%err, "bericht bewaren mislukt");
-                if delivered {
-                    Reply::send(ServerMsg::PrivateMsg { msg })
-                } else {
-                    internal()
-                }
+                tracing::error!(%err, "gesprek lezen mislukt");
+                internal()
             }
         }
+    }
+
+    async fn chat_read(&mut self, with: UserId, upto: u64) -> Reply {
+        let Some((me, _)) = self.account_name() else {
+            return needs_account();
+        };
+        if let Err(err) = self.state.db.mark_read(me, with, upto).await {
+            tracing::error!(%err, "gelezen bewaren mislukt");
+        }
+        Reply::none()
     }
 
     /// The account the player is logged in with; `None` before `Hello`.
@@ -1182,7 +1243,8 @@ impl Session {
         let reply = self.enter(room_id, None, arrive).await;
         match reply.msgs.first() {
             Some(&ServerMsg::Error {
-                code: code @ (ErrorCode::RoomLocked | ErrorCode::PasswordNeeded),
+                code:
+                    code @ (ErrorCode::RoomLocked | ErrorCode::RoomPrivate | ErrorCode::PasswordNeeded),
                 ..
             }) => Reply::error(code, Tekst::DeurAndereKantSlot.tekst().to_owned()),
             _ => reply,
@@ -1221,6 +1283,12 @@ impl Session {
                 return Reply::error(
                     ErrorCode::RoomLocked,
                     room_error_text(ErrorCode::RoomLocked),
+                );
+            }
+            Door::Private => {
+                return Reply::error(
+                    ErrorCode::RoomPrivate,
+                    room_error_text(ErrorCode::RoomPrivate),
                 );
             }
             Door::Password(hash) => {
@@ -1309,7 +1377,19 @@ impl Session {
                 db.rooms_by_ids(&busy).await
             }
             RoomTab::Mine => match self.user.as_ref() {
-                Some(user) => db.rooms_of(user.info.id, MAX_LISTED_ROOMS).await,
+                Some(user) => {
+                    let id = user.info.id;
+                    match db.rooms_of(id, MAX_LISTED_ROOMS).await {
+                        Ok(mut own) => {
+                            let room_left = MAX_LISTED_ROOMS.saturating_sub(own.len());
+                            db.rooms_welcome(id, room_left).await.map(|welcome| {
+                                own.extend(welcome);
+                                own
+                            })
+                        }
+                        Err(err) => Err(err),
+                    }
+                }
                 _ => Ok(Vec::new()),
             },
             RoomTab::Search { query } => {
@@ -1324,8 +1404,12 @@ impl Session {
                 return internal();
             }
         };
+        // A private Plek is only in the list of its owner and of who is
+        // welcome there.
+        let listed = |room: &&StoredRoom| tab == RoomTab::Mine || room.door != DoorMode::Private;
         let mut rooms: Vec<RoomSummary> = stored
             .iter()
+            .filter(listed)
             .map(|room| room.summary(registry.users(room.id)))
             .collect();
         if tab == RoomTab::Popular {
@@ -1444,25 +1528,45 @@ impl Session {
             .await
     }
 
-    async fn set_rights(&mut self, name: &str, give: bool) -> Reply {
+    /// The account with this name, for rights or the guest list.
+    async fn player_named(&mut self, name: &str) -> Result<(UserId, String), Reply> {
         if self.room.is_none() {
-            return not_in_room();
+            return Err(not_in_room());
         }
         if !self.list_limit.allow(Instant::now()) {
-            return too_fast();
+            return Err(too_fast());
         }
-        let (user, name) = match self.state.db.user_by_name(name.trim()).await {
-            Ok(Some(found)) => found,
-            Ok(None) => {
-                return Reply::error(
-                    ErrorCode::UnknownPlayer,
-                    tekst!(GeenSpelerAccountHeet, name = name.trim()),
-                );
-            }
+        match self.state.db.user_by_name(name.trim()).await {
+            Ok(Some(found)) => Ok(found),
+            Ok(None) => Err(Reply::error(
+                ErrorCode::UnknownPlayer,
+                tekst!(GeenSpelerAccountHeet, name = name.trim()),
+            )),
             Err(err) => {
                 tracing::error!(%err, "speler opzoeken mislukt");
-                return internal();
+                Err(internal())
             }
+        }
+    }
+
+    async fn set_guest(&mut self, name: &str, add: bool) -> Reply {
+        let (user, name) = match self.player_named(name).await {
+            Ok(found) => found,
+            Err(reply) => return reply,
+        };
+        self.send_to_room(|avatar| RoomCmd::SetGuest {
+            avatar,
+            user,
+            name,
+            add,
+        })
+        .await
+    }
+
+    async fn set_rights(&mut self, name: &str, give: bool) -> Reply {
+        let (user, name) = match self.player_named(name).await {
+            Ok(found) => found,
+            Err(reply) => return reply,
         };
         self.send_to_room(|avatar| RoomCmd::SetRights {
             avatar,
@@ -1698,7 +1802,7 @@ fn ruil_busy() -> Reply {
 }
 
 fn not_buren() -> Reply {
-    Reply::error(ErrorCode::NotBuren, Tekst::NietJeBuur.tekst().to_owned())
+    Reply::error(ErrorCode::NotBuren, Tekst::NietJeVriend.tekst().to_owned())
 }
 
 fn not_in_room() -> Reply {
@@ -1724,6 +1828,7 @@ fn room_error_text(code: ErrorCode) -> String {
         ErrorCode::RoomNotFound => Tekst::PlekBestaat.tekst(),
         ErrorCode::RoomFull => Tekst::DezePlekVol.tekst(),
         ErrorCode::RoomLocked => Tekst::DezePlekSlot.tekst(),
+        ErrorCode::RoomPrivate => Tekst::DezePlekPrive.tekst(),
         ErrorCode::PasswordNeeded => Tekst::DezePlekHeeftWachtwoord.tekst(),
         _ => Tekst::GingIetsMisServer.tekst(),
     }

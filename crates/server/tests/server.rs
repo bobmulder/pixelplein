@@ -37,6 +37,7 @@ fn fast() -> RoomTiming {
     RoomTiming {
         tick: Duration::from_millis(50),
         idle_timeout: Duration::from_secs(60),
+        ..RoomTiming::default()
     }
 }
 
@@ -477,6 +478,7 @@ async fn an_empty_plek_stops_and_starts_again() -> TestResult {
     let (url, state) = start_server(RoomTiming {
         tick: Duration::from_millis(20),
         idle_timeout: Duration::from_millis(100),
+        ..RoomTiming::default()
     })
     .await;
     let (mut bot, _) = joined(&url, "Sluiter").await?;
@@ -500,6 +502,7 @@ async fn fifty_bots_walk_and_talk_without_errors() {
     let (url, _) = start_server(RoomTiming {
         tick: Duration::from_millis(100),
         idle_timeout: Duration::from_secs(60),
+        ..RoomTiming::default()
     })
     .await;
     let report = load::run(LoadConfig {
@@ -731,6 +734,76 @@ async fn bots_walk_around_spul_and_sit_on_chairs() -> TestResult {
         _ => None,
     })
     .await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn faces_jumps_and_falling_asleep() -> TestResult {
+    let (url, _) = start_server(RoomTiming {
+        tick: Duration::from_millis(50),
+        idle_timeout: Duration::from_secs(60),
+        doze: Duration::from_millis(400),
+    })
+    .await;
+    let (mut a, me) = joined(&url, "Slaper").await?;
+    let sleeps = |m: &ServerMsg| match m {
+        ServerMsg::AvatarGesture {
+            id,
+            kind: Some(GestureKind::Sleep),
+        } if *id == me => Some(()),
+        _ => None,
+    };
+
+    // Doing nothing for a while: asleep, and a newcomer sees it.
+    a.expect(DEFAULT_TIMEOUT, sleeps).await?;
+    let snapshot = Bot::login(&url, "Kijker").await?.join(PLEIN_ID).await?;
+    let slaper = snapshot
+        .avatars
+        .iter()
+        .find(|s| s.id == me)
+        .ok_or(BotError::Timeout)?;
+    assert!(slaper.asleep);
+    assert_eq!(slaper.gesture, None);
+
+    // Talking wakes up.
+    a.send(&ClientMsg::Chat {
+        text: "hoi".into(),
+        mode: ChatMode::Say,
+    })
+    .await?;
+    a.expect(DEFAULT_TIMEOUT, |m| match m {
+        ServerMsg::AvatarGesture { id, kind: None } if *id == me => Some(()),
+        _ => None,
+    })
+    .await?;
+
+    // A brief gesture goes to everyone and changes nothing that lasts.
+    a.send(&ClientMsg::Gesture {
+        kind: GestureKind::Laugh,
+    })
+    .await?;
+    a.expect(DEFAULT_TIMEOUT, |m| match m {
+        ServerMsg::AvatarGesture {
+            id,
+            kind: Some(GestureKind::Laugh),
+        } if *id == me => Some(()),
+        _ => None,
+    })
+    .await?;
+
+    // Sleeping by choice stops dancing.
+    for kind in [GestureKind::Dance, GestureKind::Sleep] {
+        a.send(&ClientMsg::Gesture { kind }).await?;
+    }
+    a.expect(DEFAULT_TIMEOUT, sleeps).await?;
+    let snapshot = Bot::login(&url, "Kijker2").await?.join(PLEIN_ID).await?;
+    let slaper = snapshot
+        .avatars
+        .iter()
+        .find(|s| s.id == me)
+        .ok_or(BotError::Timeout)?;
+    assert!(slaper.asleep);
+    assert_eq!(slaper.gesture, None, "no longer dancing");
     Ok(())
 }
 

@@ -16,6 +16,7 @@
 //! | [`toetsenbord::ToetsenbordPlugin`] | The on-screen keyboard of a phone (browser only). |
 //! | [`chat::ChatPlugin`] | Chat bar and balloons. |
 //! | [`mobiel::MobielPlugin`] | The layout on a phone: nothing on top of each other. |
+//! | [`uikit::UiKitPlugin`] | The UI kit: looks of panels, buttons and tiles, fonts, icons, tooltips, toasts. |
 //! | [`hud::HudPlugin`] | Status line: connection, plek, who is there. |
 //! | [`editor::EditorPlugin`] | The look editor and gesture buttons. |
 //! | [`spul::SpulPlugin`] | Spul, drawn from boxes and blobs in code. |
@@ -29,6 +30,7 @@
 //! | [`ruil::RuilPlugin`] | Ruilen spul with a Buur in the same plek (online only). |
 //! | [`kleurvlak::KleurvlakPlugin`] | The minigame Kleurvlak: coloured tiles and scoreboard (online only). |
 //! | [`kaartje::KaartjePlugin`] | Click an avatar: its visitekaartje with what you can do (online only). |
+//! | [`whiteboard::WhiteboardPlugin`] | Draw on a whiteboard together (online only). |
 //! | [`moderatie::ModeratiePlugin`] | People in the plek: report, mute, send away, ban; reports for beheerders (online only). |
 //! | [`net::NetPlugin`] | The connection to the server, with reconnecting. |
 //! | [`offline::OfflinePlugin`] | The local room: route on click, tick every 500 ms. |
@@ -69,6 +71,8 @@ pub mod tekenen;
 pub mod toetsenbord;
 pub mod touch;
 pub mod ui_hit;
+pub mod uikit;
+pub mod whiteboard;
 
 use net::NetConfig;
 use pixelplein_protocol::Appearance;
@@ -167,6 +171,7 @@ impl Plugin for PixelpleinPlugin {
             .unwrap_or_else(|| Appearance::from_seed(u64::from(random_below(u32::MAX))));
         app.insert_resource(ClearColor(BACKGROUND))
             .insert_resource(room::MyLook(look))
+            .add_plugins(uikit::UiKitPlugin)
             .add_plugins((
                 input::InputPlugin,
                 touch::TouchPlugin,
@@ -199,6 +204,7 @@ impl Plugin for PixelpleinPlugin {
                     kleurvlak::KleurvlakPlugin,
                     moderatie::ModeratiePlugin,
                     kaartje::KaartjePlugin,
+                    whiteboard::WhiteboardPlugin,
                 ));
             }
         }

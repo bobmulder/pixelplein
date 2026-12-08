@@ -6,6 +6,12 @@
 //! opens the keyboard. When a form with text fields is open (login,
 //! Plattegrond, Buren), a tap anywhere opens it too.
 //!
+//! While such a form is open the field covers the whole screen (on a touch
+//! screen), so every tap lands on the field itself and the phone opens its
+//! keyboard on its own: a field that only gets the focus from code is not
+//! enough on every phone. The page passes those taps on, and this plugin
+//! hands them to the game as touches ([`tap_messages`]).
+//!
 //! Each frame this plugin reads what is in that field and turns the
 //! changes into ordinary [`KeyboardInput`] messages: added text, Backspace
 //! and Enter. The chat bar and the forms then work as with a real
@@ -13,6 +19,7 @@
 
 use bevy::input::ButtonState;
 use bevy::input::keyboard::{Key, KeyboardInput, NativeKeyCode};
+use bevy::input::touch::{TouchInput, TouchPhase};
 use bevy::prelude::*;
 
 /// What changed in the text field since the last frame: first press
@@ -71,6 +78,31 @@ pub fn key_messages(change: &FieldChange, keys: &[String], window: Entity) -> Ve
     out
 }
 
+/// Taps the page caught on its text field, at `taps` (logical pixels
+/// from the top left), as touches that start and end in one frame: the
+/// game sees them as quick taps ([`crate::touch`]). Ids count up from
+/// `next_id`.
+pub fn tap_messages(taps: &[Vec2], window: Entity, next_id: &mut u64) -> Vec<TouchInput> {
+    let mut out = Vec::new();
+    for &position in taps {
+        let id = *next_id;
+        *next_id += 1;
+        for phase in [TouchPhase::Started, TouchPhase::Ended] {
+            out.push(TouchInput {
+                phase,
+                position,
+                window,
+                force: None,
+                id,
+            });
+        }
+    }
+    out
+}
+
+/// Ids of passed-on taps start here, far from the browser's own.
+pub const FIRST_TAP_ID: u64 = 1 << 40;
+
 /// The bridge to the page's text field. Does nothing outside the browser.
 pub struct ToetsenbordPlugin;
 
@@ -81,6 +113,7 @@ impl Plugin for ToetsenbordPlugin {
             crate::room::register(app);
             app.init_resource::<crate::mobiel::ChatBarAside>()
                 .add_message::<KeyboardInput>()
+                .add_message::<TouchInput>()
                 .init_resource::<web::LastValue>()
                 .add_systems(PreUpdate, web::read_field.after(bevy::input::InputSystems));
         }
@@ -106,6 +139,7 @@ mod web {
         value: String,
         wanted: Option<bool>,
         bar: Option<bool>,
+        next_tap: u64,
     }
 
     /// `window.pixelplein`, set up by the page.
@@ -134,6 +168,7 @@ mod web {
         aside: Res<crate::mobiel::ChatBarAside>,
         windows: Query<Entity, With<PrimaryWindow>>,
         mut keys: MessageWriter<bevy::input::keyboard::KeyboardInput>,
+        mut touches: MessageWriter<bevy::input::touch::TouchInput>,
     ) {
         let Some(bridge) = bridge() else {
             return;
@@ -151,6 +186,33 @@ mod web {
         if last.bar != Some(bar) {
             last.bar = Some(bar);
             call(&bridge, "balk", Some(&JsValue::from_bool(bar)));
+        }
+        // Taps on the field while it covers the screen: pass them on.
+        let taps: Vec<Vec2> = call(&bridge, "neemTikken", None)
+            .and_then(|v| v.dyn_into::<Array>().ok())
+            .map(|a| {
+                a.iter()
+                    .filter_map(|t| {
+                        let t = t.dyn_into::<Array>().ok()?;
+                        Some(Vec2::new(
+                            t.get(0).as_f64()? as f32,
+                            t.get(1).as_f64()? as f32,
+                        ))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        if !taps.is_empty()
+            && let Ok(window) = windows.single()
+        {
+            if last.next_tap == 0 {
+                last.next_tap = super::FIRST_TAP_ID;
+            }
+            touches.write_batch(super::tap_messages(&taps, window, &mut last.next_tap));
+            // The tap may pick another field in the form: start the page's
+            // field over, so it holds only what is typed from now on.
+            call(&bridge, "leeg", None);
+            last.value.clear();
         }
         let value = call(&bridge, "waarde", None)
             .and_then(|v| v.as_string())
@@ -180,6 +242,20 @@ mod web {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_passed_on_tap_starts_and_ends_at_once() {
+        let mut id = FIRST_TAP_ID;
+        let taps = [Vec2::new(10.0, 20.0), Vec2::new(30.0, 40.0)];
+        let out = tap_messages(&taps, Entity::PLACEHOLDER, &mut id);
+        assert_eq!(out.len(), 4);
+        assert_eq!(out[0].phase, TouchPhase::Started);
+        assert_eq!(out[1].phase, TouchPhase::Ended);
+        assert_eq!((out[0].id, out[1].id), (FIRST_TAP_ID, FIRST_TAP_ID));
+        assert_eq!(out[2].id, FIRST_TAP_ID + 1);
+        assert_eq!(out[3].position, Vec2::new(30.0, 40.0));
+        assert_eq!(id, FIRST_TAP_ID + 2);
+    }
 
     #[test]
     fn typing_and_erasing_become_keys() {
