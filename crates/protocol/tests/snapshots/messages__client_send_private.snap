@@ -1,0 +1,5 @@
+---
+source: crates/protocol/tests/messages.rs
+expression: encode(&msg)
+---
+{"t":"send_private","to":7,"text":"Kom je naar mijn plek?"}

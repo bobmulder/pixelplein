@@ -2,7 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::ids::{AvatarId, ItemId, RoomId};
+use crate::buren::{Buur, BuurRequest, PrivateMessage};
+use crate::ids::{AvatarId, ItemId, RoomId, UserId};
 use crate::markt::RugzakItem;
 use crate::rooms::{RoomSettings, RoomSummary, RoomTab};
 use crate::types::{
@@ -85,6 +86,18 @@ pub enum ClientMsg {
     GiveRights { name: String },
     /// Take building rights away again.
     TakeRights { name: String },
+    /// Ask the player with this account name to be your Buur. If they
+    /// asked you already, you are Buren at once. Needs an account.
+    AskBuur { name: String },
+    /// Answer a request of `user` to be Buren.
+    AnswerBuur { user: UserId, accept: bool },
+    /// Stop being Buren with `user`.
+    RemoveBuur { user: UserId },
+    /// Go to the Plek your Buur `user` is in; its door decides as always.
+    FollowBuur { user: UserId },
+    /// Send your Buur `to` a private message. It waits for them if they
+    /// are offline.
+    SendPrivate { to: UserId, text: String },
     /// Keep-alive and latency check; the server answers [`ServerMsg::Pong`].
     Ping { nonce: u32 },
 }
@@ -163,6 +176,26 @@ pub enum ServerMsg {
     /// Who may build in your Plek; sent to its owner on entering and on
     /// every change.
     RoomRights { names: Vec<String> },
+    /// Your Buren and the open requests to you; sent after logging in with
+    /// an account.
+    Buren {
+        buren: Vec<Buur>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        requests: Vec<BuurRequest>,
+    },
+    /// A Buur came online, went offline or to another Plek, or you just
+    /// became Buren.
+    BuurChanged { buur: Buur },
+    /// You and `user` are no longer Buren.
+    BuurRemoved { user: UserId },
+    /// Someone asks to be your Buur.
+    BuurRequested { request: BuurRequest },
+    /// Your request to `name` went out; they will see it when they are
+    /// online.
+    BuurAsked { name: String },
+    /// A private message to you, or one of yours that went out. Messages
+    /// that waited while you were offline come after [`ServerMsg::Buren`].
+    PrivateMsg { msg: PrivateMessage },
     /// A request was refused or failed. `message` is shown to the player.
     Error { code: ErrorCode, message: String },
     /// Answer to [`ClientMsg::Ping`] with the same nonce.

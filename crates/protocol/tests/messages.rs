@@ -197,6 +197,28 @@ fn client_samples() -> Vec<(&'static str, ClientMsg)> {
                 },
             },
         ),
+        (
+            "ask_buur",
+            ClientMsg::AskBuur {
+                name: "Mira".into(),
+            },
+        ),
+        (
+            "answer_buur",
+            ClientMsg::AnswerBuur {
+                user: UserId(7),
+                accept: true,
+            },
+        ),
+        ("remove_buur", ClientMsg::RemoveBuur { user: UserId(7) }),
+        ("follow_buur", ClientMsg::FollowBuur { user: UserId(7) }),
+        (
+            "send_private",
+            ClientMsg::SendPrivate {
+                to: UserId(7),
+                text: "Kom je naar mijn plek?".into(),
+            },
+        ),
     ]
 }
 
@@ -474,6 +496,77 @@ fn server_samples() -> Vec<(&'static str, ServerMsg)> {
                 names: vec!["Tegelfan".into(), "Mira".into()],
             },
         ),
+        (
+            "buren",
+            ServerMsg::Buren {
+                buren: vec![
+                    Buur {
+                        user: UserId(7),
+                        name: "Mira".into(),
+                        online: true,
+                        place: Some(BuurPlace {
+                            id: RoomId(1),
+                            name: "Het Plein".into(),
+                        }),
+                    },
+                    Buur {
+                        user: UserId(8),
+                        name: "Noor".into(),
+                        online: false,
+                        place: None,
+                    },
+                ],
+                requests: vec![BuurRequest {
+                    user: UserId(9),
+                    name: "Sem".into(),
+                }],
+            },
+        ),
+        (
+            "buren_empty",
+            ServerMsg::Buren {
+                buren: Vec::new(),
+                requests: Vec::new(),
+            },
+        ),
+        (
+            "buur_changed",
+            ServerMsg::BuurChanged {
+                buur: Buur {
+                    user: UserId(8),
+                    name: "Noor".into(),
+                    online: true,
+                    place: None,
+                },
+            },
+        ),
+        ("buur_removed", ServerMsg::BuurRemoved { user: UserId(8) }),
+        (
+            "buur_requested",
+            ServerMsg::BuurRequested {
+                request: BuurRequest {
+                    user: UserId(9),
+                    name: "Sem".into(),
+                },
+            },
+        ),
+        (
+            "buur_asked",
+            ServerMsg::BuurAsked {
+                name: "Mira".into(),
+            },
+        ),
+        (
+            "private_msg",
+            ServerMsg::PrivateMsg {
+                msg: PrivateMessage {
+                    from: UserId(9),
+                    to: UserId(7),
+                    text: "Kom je naar mijn plek?".into(),
+                    sent_at: 1_796_000_000,
+                },
+            },
+        ),
     ]
 }
 
@@ -502,6 +595,11 @@ fn client_kind(msg: &ClientMsg) -> &'static str {
         ClientMsg::UpdateRoom { .. } => "update_room",
         ClientMsg::GiveRights { .. } => "give_rights",
         ClientMsg::TakeRights { .. } => "take_rights",
+        ClientMsg::AskBuur { .. } => "ask_buur",
+        ClientMsg::AnswerBuur { .. } => "answer_buur",
+        ClientMsg::RemoveBuur { .. } => "remove_buur",
+        ClientMsg::FollowBuur { .. } => "follow_buur",
+        ClientMsg::SendPrivate { .. } => "send_private",
         ClientMsg::Ping { .. } => "ping",
     }
 }
@@ -527,6 +625,11 @@ const CLIENT_KINDS: &[&str] = &[
     "update_room",
     "give_rights",
     "take_rights",
+    "ask_buur",
+    "answer_buur",
+    "remove_buur",
+    "follow_buur",
+    "send_private",
     "ping",
 ];
 
@@ -552,6 +655,12 @@ fn server_kind(msg: &ServerMsg) -> &'static str {
         ServerMsg::RoomCreated { .. } => "room_created",
         ServerMsg::RoomUpdated { .. } => "room_updated",
         ServerMsg::RoomRights { .. } => "room_rights",
+        ServerMsg::Buren { .. } => "buren",
+        ServerMsg::BuurChanged { .. } => "buur_changed",
+        ServerMsg::BuurRemoved { .. } => "buur_removed",
+        ServerMsg::BuurRequested { .. } => "buur_requested",
+        ServerMsg::BuurAsked { .. } => "buur_asked",
+        ServerMsg::PrivateMsg { .. } => "private_msg",
         ServerMsg::Error { .. } => "error",
         ServerMsg::Pong { .. } => "pong",
     }
@@ -577,6 +686,12 @@ const SERVER_KINDS: &[&str] = &[
     "room_created",
     "room_updated",
     "room_rights",
+    "buren",
+    "buur_changed",
+    "buur_removed",
+    "buur_requested",
+    "buur_asked",
+    "private_msg",
     "error",
     "pong",
 ];

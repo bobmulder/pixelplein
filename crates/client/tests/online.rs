@@ -1017,3 +1017,103 @@ fn knopen_rugzak_and_the_markt_follow_the_server() {
     app.update();
     assert_eq!(app.world().resource::<MyRugzak>().count("kruk"), 1);
 }
+
+#[test]
+fn buren_and_private_messages_follow_the_server() {
+    use pixelplein_client::buren::{BurenButton, BurenPlugin, BurenUi};
+    use pixelplein_protocol::{Buur, BuurPlace, BuurRequest, PrivateMessage, RoomId};
+
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(
+            TICK_SECONDS / 4.0,
+        )))
+        .add_plugins((NetLogicPlugin, AvatarPlugin, ChatPlugin, BurenPlugin));
+    app.update();
+    receive(
+        &mut app,
+        ServerMsg::Welcome {
+            user: UserInfo {
+                id: UserId(10),
+                name: "Mira".to_owned(),
+                guest: false,
+            },
+            protocol: PROTOCOL_VERSION,
+        },
+    );
+    let noor = Buur {
+        user: UserId(11),
+        name: "Noor".to_owned(),
+        online: true,
+        place: Some(BuurPlace {
+            id: RoomId(120),
+            name: "De hal".to_owned(),
+        }),
+    };
+    receive(
+        &mut app,
+        ServerMsg::Buren {
+            buren: vec![noor.clone()],
+            requests: vec![BuurRequest {
+                user: UserId(12),
+                name: "Sem".to_owned(),
+            }],
+        },
+    );
+    receive(
+        &mut app,
+        ServerMsg::PrivateMsg {
+            msg: PrivateMessage {
+                from: UserId(11),
+                to: UserId(10),
+                text: "Kom je?".to_owned(),
+                sent_at: 1,
+            },
+        },
+    );
+    app.update();
+    assert_eq!(app.world().resource::<BurenUi>().waiting(), 2);
+
+    // Saying yes to Sem, then opening the messages with Noor and answering.
+    click(&mut app, BurenButton::Toggle);
+    click(&mut app, BurenButton::Accept(0));
+    assert!(sent(&mut app).contains(&ClientMsg::AnswerBuur {
+        user: UserId(12),
+        accept: true
+    }));
+    click(&mut app, BurenButton::Talk(0));
+    assert_eq!(app.world().resource::<BurenUi>().waiting(), 0);
+    assert!(
+        app.world()
+            .resource::<pixelplein_client::room::KeyboardTaken>()
+            .buren,
+        "typing goes to the message"
+    );
+    app.world_mut().resource_mut::<BurenUi>().line = "Ik kom eraan".to_owned();
+    click(&mut app, BurenButton::Send);
+    assert!(sent(&mut app).contains(&ClientMsg::SendPrivate {
+        to: UserId(11),
+        text: "Ik kom eraan".to_owned()
+    }));
+
+    // Following Noor closes the panel.
+    click(&mut app, BurenButton::Back);
+    click(&mut app, BurenButton::Follow(0));
+    assert!(sent(&mut app).contains(&ClientMsg::FollowBuur { user: UserId(11) }));
+    assert!(!app.world().resource::<BurenUi>().open);
+
+    // Noor goes offline: no following any more.
+    receive(
+        &mut app,
+        ServerMsg::BuurChanged {
+            buur: Buur {
+                online: false,
+                place: None,
+                ..noor
+            },
+        },
+    );
+    app.update();
+    let ui = app.world().resource::<BurenUi>();
+    assert!(!ui.list[0].online && ui.list[0].place.is_none());
+}

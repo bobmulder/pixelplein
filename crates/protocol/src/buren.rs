@@ -1,0 +1,82 @@
+//! Buren and private messages (design M11): players with an account ask
+//! each other to be Buren, see which Buren are online and where, follow
+//! them to their Plek and send them messages, which wait for them when
+//! they are offline.
+
+use serde::{Deserialize, Serialize};
+
+use crate::{RoomId, UserId};
+
+/// Most Buren one account can have.
+pub const MAX_BUREN: usize = 200;
+
+/// Most open requests one account can receive; more are refused until it
+/// answers some.
+pub const MAX_BUUR_REQUESTS: usize = 50;
+
+/// Longest private message, counted in characters.
+pub const MAX_PRIVATE_CHARS: usize = 200;
+
+/// Most messages that wait for one offline player; more are refused until
+/// they log in.
+pub const MAX_WAITING_PRIVATE: usize = 100;
+
+/// Where a Buur is right now.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BuurPlace {
+    pub id: RoomId,
+    pub name: String,
+}
+
+/// One of your Buren, with whether they are online and in which Plek.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Buur {
+    pub user: UserId,
+    pub name: String,
+    pub online: bool,
+    /// The Plek they are in, when online and in one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub place: Option<BuurPlace>,
+}
+
+/// Someone who asked to be your Buur.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BuurRequest {
+    pub user: UserId,
+    pub name: String,
+}
+
+/// A private message between two Buren.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PrivateMessage {
+    pub from: UserId,
+    pub to: UserId,
+    pub text: String,
+    /// When it was sent, in seconds since 1970-01-01 (UTC).
+    pub sent_at: i64,
+}
+
+/// The text of a private message without control characters and spaces
+/// around it; `None` when that leaves nothing or more than
+/// [`MAX_PRIVATE_CHARS`].
+pub fn clean_private(text: &str) -> Option<String> {
+    let clean: String = text.chars().filter(|c| !c.is_control()).collect();
+    let clean = clean.trim();
+    (1..=MAX_PRIVATE_CHARS)
+        .contains(&clean.chars().count())
+        .then(|| clean.to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn private_text_is_cleaned_and_limited() {
+        assert_eq!(clean_private(" hoi\u{7} "), Some("hoi".to_owned()));
+        assert_eq!(clean_private("  "), None);
+        let max = "é".repeat(MAX_PRIVATE_CHARS);
+        assert_eq!(clean_private(&max), Some(max.clone()));
+        assert_eq!(clean_private(&format!("{max}a")), None);
+    }
+}

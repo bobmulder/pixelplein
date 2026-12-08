@@ -214,11 +214,13 @@ pub struct KeyboardTaken {
     pub account: bool,
     /// The Plattegrond or the plek settings.
     pub plekken: bool,
+    /// The Buren panel.
+    pub buren: bool,
 }
 
 impl KeyboardTaken {
     pub fn any(&self) -> bool {
-        self.account || self.plekken
+        self.account || self.plekken || self.buren
     }
 }
 

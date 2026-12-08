@@ -1,0 +1,5 @@
+---
+source: crates/protocol/tests/messages.rs
+expression: encode(&msg)
+---
+{"t":"buur_changed","buur":{"user":8,"name":"Noor","online":true}}
