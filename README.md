@@ -27,7 +27,7 @@ trunk build --release          # bouwt de browserclient naar dist/ (eerste keer 
 cargo run -p pixelplein-server # serveert dist/ en het spel op http://127.0.0.1:8080
 ```
 
-Open daarna <http://127.0.0.1:8080> in twee tabbladen (of twee browsers) en je ziet elkaar op Het Plein. Klik op een tegel om te lopen, typ en druk op Enter om te praten (begin met `!` om te roepen, of met `@naam` om te fluisteren: alleen jij en die speler zien het), sleep om te schuiven en scroll om te zoomen. Met de knop **Uiterlijk** linksonder kies je huid, kleur, patroon, hoofddeksel en ogen, en kun je zwaaien, dansen en zitten; de anderen zien het meteen, en de browser onthoudt je uiterlijk voor de volgende keer.
+Open daarna <http://127.0.0.1:8080> in twee browsers (of een gewoon en een privévenster), maak in elk een account en je ziet elkaar op Het Plein. Klik op een tegel om te lopen, typ en druk op Enter om te praten (begin met `!` om te roepen, of met `@naam` om te fluisteren: alleen jij en die speler zien het), sleep om te schuiven en scroll om te zoomen. Op een telefoon of tablet tik je om te lopen, sleep je met één vinger en knijp je met twee om te zoomen; tik op de chatbalk om het toetsenbord te openen. Met de knop **Uiterlijk** linksonder kies je huid, kleur, patroon, hoofddeksel en ogen, en kun je zwaaien, dansen en zitten; de anderen zien het meteen, en de browser onthoudt je uiterlijk voor de volgende keer.
 
 Met **Plattegrond** rechtsboven ga je naar een andere plek: de plekken van het Plein, de drukste plekken van spelers, je eigen plekken, of zoek op naam. Onder *Het Plein* staan ook de vijf Pleinplekken die Pixelplein zelf inricht: **Koffiehuis Het Kopje**, **Het Stadspark**, **De Lounge**, **De Speelhal** (met een deurmat naar Kleurvlak) en **De Leeszaal**. Je komt er ook lopend: op het terras achter op Het Plein ligt voor elk een deurmat, en in elke plek ligt naast de deur een mat terug. In de **Proefplek** mag iedereen spul neerzetten. Klik daar op **Bouwen** rechtsonder: kies iets uit je rugzak en klik op de vloer om het neer te zetten (rechts klikken draait het, Esc stopt; rood betekent dat het daar niet past). Klik tijdens het bouwen op spul om het te draaien, te verplaatsen of op te pakken. Loop je naar een stoel, bank of bed, dan ga je zitten. De Proefplek begint een minuut nadat de laatste vertrekt weer zoals nieuw.
 
@@ -45,15 +45,14 @@ In de plek **Kleurvlak** (via de Plattegrond) speel je het minispel Kleurvlak. Z
 
 Met de knop **Mensen** (onder de Markt) zie je wie er in de plek is, en met **Fluister** fluister je tegen iemand. Gedraagt iemand zich niet, klik dan op **Meld** en kies waarom; de beheerders krijgen je melding met de laatste regels chat erbij. In je eigen plek kun je spelers ook **dempen** (vijf minuten niet praten), **wegsturen** (naar Het Plein) of **bannen** (ze komen er niet meer in, tot je onderaan de lijst op **Hef op** klikt). Ban vraagt eerst of je het zeker weet. Scheldwoorden worden in de chat en in privéberichten sterretjes, en een naam of plek met zo'n woord kan niet. De lijst staat in `assets/data/woordfilter.txt`; een eigen lijst kies je met `PIXELPLEIN_WOORDFILTER=/pad/naar/lijst.txt`. Wie hetzelfde bericht te vaak herhaalt, wordt even tegengehouden.
 
-Een **beheerder** kan dat in elke plek, en heeft onder **Mensen** ook de knop **Overal**: die bant een account zeven dagen uit heel Pixelplein (een gast wordt weggestuurd en kan onder die naam niet terug). Onder **Meldingen** leest een beheerder de open meldingen, met **Afgehandeld** en **Ban overal**. Een account maak je beheerder met `cargo run -p pixelplein-server -- beheerder NAAM` (met `weg` erachter is het weer een gewone speler; in Docker: `docker compose exec pixelplein /app/pixelplein-server beheerder NAAM`). De speler moet daarna opnieuw inloggen. Met `PIXELPLEIN_GASTEN=uit` laat de server alleen spelers met een account binnen.
+Een **beheerder** kan dat in elke plek, en heeft onder **Mensen** ook de knop **Overal**: die bant een account zeven dagen uit heel Pixelplein. Onder **Meldingen** leest een beheerder de open meldingen, met **Afgehandeld** en **Ban overal**. Een account maak je beheerder met `cargo run -p pixelplein-server -- beheerder NAAM` (met `weg` erachter is het weer een gewone speler; in Docker: `docker compose exec pixelplein /app/pixelplein-server beheerder NAAM`). De speler moet daarna opnieuw inloggen.
 
-Met **Inloggen** rechtsboven maak je een account (naam en wachtwoord) of log je in. Een account houdt je naam en je uiterlijk vast, ook als de server opnieuw start; de browser onthoudt dat je ingelogd bent (30 dagen). Zonder account speel je gewoon als gast. De server bewaart alles in `pixelplein.db` (een SQLite-bestand in de map waar hij draait; een ander bestand kies je met `PIXELPLEIN_DB=sqlite:///pad/naar/bestand.db`).
+Op Pixelplein speel je alleen met een account; gasten zijn er niet. Wie niet is ingelogd, ziet het inlogscherm: log in met je naam of e-mailadres en wachtwoord, of maak een nieuw account met een naam, e-mailadres en wachtwoord (en een vinkje dat je 16 jaar of ouder bent). Een account houdt je naam en je uiterlijk vast, ook als de server opnieuw start; de browser onthoudt dat je ingelogd bent (30 dagen). Onder **Account** rechtsboven wijzig je je e-mailadres of wachtwoord. Een account van voor de e-mailadressen krijgt na het inloggen de vraag er een in te vullen. Mail verstuurt Pixelplein (nog) niet. De server bewaart alles in `pixelplein.db` (een SQLite-bestand in de map waar hij draait; een ander bestand kies je met `PIXELPLEIN_DB=sqlite:///pad/naar/bestand.db`).
 
 Met opties in het adres:
 
 | Adres | Wat |
 |---|---|
-| `http://127.0.0.1:8080/?naam=Mira` | Speel als Mira (anders krijg je een gastnaam zoals `Gast4821`) |
 | `http://127.0.0.1:8080/?offline` | Zonder server, in een eigen proefplek |
 | `http://127.0.0.1:8080/?server=ws://andere-host:8080/ws` | Met een andere server |
 
@@ -69,7 +68,7 @@ docker compose up --build      # bouwt server en browserclient en start ze op ht
 
 De eerste keer bouwen duurt een tijdje (de server en de wasm-client worden in de image gecompileerd). De database staat in het volume `pixelplein-data`, dus accounts, plekken en spul blijven bewaard als de container opnieuw start; `docker compose down -v` gooit ze weg. De container meldt zich gezond via `GET /health` (Docker toont `healthy`) en stopt netjes bij `docker compose stop`. Zonder compose kan het ook: `docker build -t pixelplein .` en `docker run -p 8080:8080 -v pixelplein-data:/data pixelplein`.
 
-Instellen gaat met omgevingsvariabelen: `PIXELPLEIN_ADDR` (standaard `0.0.0.0:8080` in de container), `PIXELPLEIN_DB` (standaard `sqlite:///data/pixelplein.db`), `PIXELPLEIN_WOORDFILTER` (een eigen woordenlijst), `PIXELPLEIN_GASTEN=uit` (alleen accounts) en `RUST_LOG` (standaard `info`). Zit je achter een proxy met een eigen certificaat, geef dat dan mee aan de build: `docker build --secret id=extra_ca,src=pad/naar/ca.crt .`
+Instellen gaat met omgevingsvariabelen: `PIXELPLEIN_ADDR` (standaard `0.0.0.0:8080` in de container), `PIXELPLEIN_DB` (standaard `sqlite:///data/pixelplein.db`), `PIXELPLEIN_WOORDFILTER` (een eigen woordenlijst), `PIXELPLEIN_NIEUWE_ACCOUNTS` (hoeveel nieuwe accounts per tien minuten, standaard 20; hoger voor een loadtest) en `RUST_LOG` (standaard `info`). Zit je achter een proxy met een eigen certificaat, geef dat dan mee aan de build: `docker build --secret id=extra_ca,src=pad/naar/ca.crt .`
 
 ### Andere commando's
 
@@ -78,9 +77,9 @@ Instellen gaat met omgevingsvariabelen: `PIXELPLEIN_ADDR` (standaard `0.0.0.0:80
 | Server op een ander adres | `PIXELPLEIN_ADDR=0.0.0.0:9000 cargo run -p pixelplein-server` |
 | Account beheerder maken (of `… NAAM weg`) | `cargo run -p pixelplein-server -- beheerder NAAM` |
 | Browserclient uit een andere map | `PIXELPLEIN_WEB_DIR=pad/naar/dist cargo run -p pixelplein-server` |
-| Client native (venster), online | `cargo run -p pixelplein-client -- --naam Mira` (optie `--server ws://…/ws`) |
+| Client native (venster), online | `cargo run -p pixelplein-client` (optie `--server ws://…/ws`) |
 | Client native, offline | `cargo run -p pixelplein-client -- --offline` |
-| Loadtest tegen een draaiende server (50 bots, 60 s) | `cargo run --release -p pixelplein-bot -- --users 50 --seconds 60` |
+| Loadtest tegen een draaiende server (50 bots, 60 s) | `cargo run --release -p pixelplein-bot -- --users 50 --seconds 60` (elke bot maakt een account: start de server met `PIXELPLEIN_NIEUWE_ACCOUNTS=1000`) |
 | Alle tests | `cargo test --workspace` |
 | Alle controles (fmt, clippy, tests, wasm, trunk) | `scripts/check.sh` |
 | Controles zonder de trage trunk-build | `SKIP_TRUNK=1 scripts/check.sh` |

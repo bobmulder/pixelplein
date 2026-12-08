@@ -335,7 +335,7 @@ mod tests {
     use super::*;
 
     async fn account(db: &Db, name: &str) -> UserId {
-        db.register(name, "geheimpje")
+        db.register(name, &format!("{}@example.nl", name), "geheimpje")
             .await
             .expect("account")
             .account

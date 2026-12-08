@@ -537,6 +537,8 @@ fn spawn_button(mut commands: Commands, on: Res<SoundOn>) {
     commands.spawn((
         SoundButton,
         ClickButton,
+        // On a phone the status line is at the bottom: under Plattegrond.
+        crate::mobiel::Verschuif::top_right(46.0, 12.0),
         Node {
             position_type: PositionType::Absolute,
             top: Val::Px(48.0),

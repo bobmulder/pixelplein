@@ -21,6 +21,8 @@ type TestResult = Result<(), BotError>;
 async fn start_server(timing: RoomTiming) -> (String, AppState) {
     let state = AppState::in_memory(ServerConfig {
         timing,
+        // Every bot makes an account; fifty of them in one test.
+        new_accounts: 1000,
         ..ServerConfig::default()
     })
     .await
@@ -186,7 +188,7 @@ async fn appearance_set_before_entering_is_used() -> TestResult {
 }
 
 #[tokio::test]
-async fn guests_start_with_different_looks() -> TestResult {
+async fn new_accounts_start_with_different_looks() -> TestResult {
     let (url, _) = start_server(fast()).await;
     let mut present = Vec::new();
     for name in ["Anna", "Bram", "Cato", "Dirk", "Eva"] {
@@ -352,25 +354,16 @@ async fn invalid_messages_get_errors() -> TestResult {
     .await?;
     bot.expect_error(ErrorCode::NotLoggedIn).await?;
 
-    for name in ["x", "veel-te-lange-naam-hier", "met spatie", ""] {
-        bot.send(&ClientMsg::Hello {
-            version: PROTOCOL_VERSION,
-            token: None,
-            guest_name: Some(name.into()),
-        })
-        .await?;
-        bot.expect_error(ErrorCode::BadName).await?;
-    }
     bot.send(&ClientMsg::Hello {
         version: PROTOCOL_VERSION,
         token: Some("abc".into()),
-        guest_name: None,
     })
     .await?;
     bot.expect_error(ErrorCode::BadToken).await?;
 
-    bot.hello("Proever").await?;
-    bot.hello("Nogmaals")
+    let token = pixelplein_bot::account_token(&url, "Proever").await?;
+    bot.hello(&token).await?;
+    bot.hello(&token)
         .await
         .err()
         .filter(|e| {
@@ -384,10 +377,10 @@ async fn invalid_messages_get_errors() -> TestResult {
         })
         .ok_or(BotError::Timeout)?;
 
-    // A taken name, in any case.
+    // The same account a second time.
     let mut other = Bot::connect(&url).await?;
     other
-        .hello("PROEVER")
+        .hello(&token)
         .await
         .err()
         .filter(|e| {
@@ -481,7 +474,6 @@ async fn wrong_version_is_refused_and_closed() -> TestResult {
     bot.send(&ClientMsg::Hello {
         version: PROTOCOL_VERSION + 1,
         token: None,
-        guest_name: Some("Oudje".into()),
     })
     .await?;
     bot.expect_error(ErrorCode::VersionMismatch).await?;

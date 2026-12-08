@@ -384,7 +384,9 @@ mod tests {
         let db = Db::memory().await.expect("database");
         let mut ids = Vec::new();
         for name in ["Mira", "Noor", "Sem"] {
-            db.register(name, "geheimpje").await.expect("register");
+            db.register(name, &format!("{}@example.nl", name), "geheimpje")
+                .await
+                .expect("register");
             let (id, _) = db.user_by_name(name).await.expect("db").expect("user");
             ids.push(id);
         }

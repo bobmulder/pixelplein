@@ -59,9 +59,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let filter = pixelplein_server::filter::WordFilter::from_env()?;
     tracing::info!("woordfilter met {} woorden", filter.len());
     let config = pixelplein_server::ServerConfig::from_env();
-    if !config.guests {
-        tracing::info!("gasten kunnen niet binnen; alleen accounts");
-    }
     let state = pixelplein_server::AppState::new(config, db.clone()).with_filter(filter);
     pixelplein_server::serve(listener, state, &web_dir).await?;
     db.close().await;
