@@ -22,6 +22,7 @@ fn config() -> ServerConfig {
         timing: RoomTiming {
             tick: Duration::from_millis(50),
             idle_timeout: Duration::from_millis(300),
+            ..RoomTiming::default()
         },
         ..ServerConfig::default()
     }
