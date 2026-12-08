@@ -59,6 +59,14 @@ CAT = [
     ('sneeuwpop', ds_obj3.snowman, 1, 1), ('slee', ds_obj3.sled, 1, 2),
     ('openhaard', ds_obj3.fireplace, 2, 1), ('cadeautjes', ds_obj3.presents, 1, 1),
     ('skirek', ds_obj3.skis, 1, 1), ('iglo', ds_obj3.igloo, 2, 2),
+    # Ronde 3: speeltuin.
+    ('schommel', ds_obj3.swing, 1, 1), ('glijbaan', ds_obj3.slide, 1, 2),
+    ('wip', ds_obj3.seesaw, 2, 1), ('zandbak', ds_obj3.sandpit, 2, 2),
+    ('ballenbak', ds_obj3.ball_pit, 2, 2), ('trampoline', ds_obj3.trampoline, 2, 2),
+    # Ronde 3: keukenhoek.
+    ('eettafel', ds_obj3.dining_table, 2, 1), ('kookeiland', ds_obj3.kitchen_island, 2, 1),
+    ('broodrooster', ds_obj3.toaster, 1, 1), ('magnetron', ds_obj3.microwave, 1, 1),
+    ('vaatwasser', ds_obj3.dishwasher, 1, 1), ('pedaalemmer', ds_obj3.pedal_bin, 1, 1),
 ]
 
 
