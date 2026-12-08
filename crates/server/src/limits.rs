@@ -5,10 +5,7 @@ use std::time::{Duration, Instant};
 
 use pixelplein_protocol::MAX_CHAT_CHARS;
 
-/// Shortest guest name, in characters.
-pub const MIN_NAME_CHARS: usize = 3;
-/// Longest guest name, in characters.
-pub const MAX_NAME_CHARS: usize = 16;
+pub use pixelplein_protocol::auth::{MAX_NAME_CHARS, MIN_NAME_CHARS};
 
 /// Chat messages allowed per [`CHAT_WINDOW`].
 pub const CHAT_LIMIT: usize = 5;
@@ -28,14 +25,15 @@ pub const APPEARANCE_WINDOW: Duration = Duration::from_secs(2);
 pub const BUILD_LIMIT: usize = 10;
 /// Window of the build limit.
 pub const BUILD_WINDOW: Duration = Duration::from_secs(2);
+/// Register and login tries allowed per [`AUTH_WINDOW`], per name.
+pub const AUTH_LIMIT: usize = 5;
+/// Window of the login limit.
+pub const AUTH_WINDOW: Duration = Duration::from_secs(60);
 
-/// Checks a guest name: 3 to 16 characters from `A-Z a-z 0-9 _ -`.
+/// Checks a guest name: 3 to 16 characters from `A-Z a-z 0-9 _ -`, the
+/// same rules as for accounts.
 pub fn valid_guest_name(name: &str) -> bool {
-    let len = name.chars().count();
-    (MIN_NAME_CHARS..=MAX_NAME_CHARS).contains(&len)
-        && name
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+    pixelplein_protocol::auth::valid_name(name)
 }
 
 /// Cleans a chat message: drops control characters and trims spaces.

@@ -23,6 +23,7 @@
 //! This protocol is Pixelplein's own design; it is not compatible with any
 //! other game's server protocol.
 
+pub mod auth;
 mod catalogue;
 mod codec;
 mod ids;

@@ -2,14 +2,17 @@
 //!
 //! - `GET /health` answers `ok`, for monitoring.
 //! - `GET /ws` upgrades to a WebSocket that speaks `pixelplein-protocol`.
+//! - `POST /api/register`, `/api/login` and `/api/logout` handle accounts
+//!   (see [`pixelplein_protocol::auth`] and [`api`]).
 //! - Every other path serves the browser client from the web folder
 //!   (`dist/` from `trunk build`, or `PIXELPLEIN_WEB_DIR`).
 //!
 //! Each connection runs a session task (see [`session`]) and each active
-//! Plek runs an actor (see [`room`]) that owns the Plek's state. In the MVP
-//! there is one Plek, the Plein ([`plein::PLEIN_ID`]); players enter as
-//! guests.
+//! Plek runs an actor (see [`room`]) that owns the Plek's state. Players
+//! enter as guests or with an account ([`db`]).
 
+pub mod api;
+pub mod db;
 pub mod limits;
 pub mod plein;
 pub mod registry;
@@ -23,12 +26,16 @@ use std::sync::atomic::AtomicU64;
 
 use axum::extract::{State, WebSocketUpgrade};
 use axum::response::Response;
-use axum::{Router, routing::get};
+use axum::{
+    Router,
+    routing::{get, post},
+};
 use dashmap::DashMap;
 use pixelplein_protocol::MAX_FRAME_BYTES;
 use tokio::net::TcpListener;
 use tower_http::services::ServeDir;
 
+pub use db::Db;
 pub use registry::RoomRegistry;
 pub use room::RoomTiming;
 
@@ -55,22 +62,35 @@ pub struct ServerConfig {
     pub timing: RoomTiming,
 }
 
+/// Guests get user ids from here up, far above any account's id.
+pub const GUEST_ID_BASE: u64 = 1 << 40;
+
 /// State shared by all connections.
 #[derive(Debug, Clone)]
 pub struct AppState {
     pub registry: RoomRegistry,
-    /// Guest names in use, lowercased.
+    pub db: Db,
+    /// Names of everyone logged in, guests and accounts, lowercased.
     names: Arc<DashMap<String, ()>>,
     next_user: Arc<AtomicU64>,
+    /// Register and login tries per lowercased name.
+    auth_limits: Arc<DashMap<String, limits::RateLimit>>,
 }
 
 impl AppState {
-    pub fn new(config: ServerConfig) -> Self {
+    pub fn new(config: ServerConfig, db: Db) -> Self {
         Self {
             registry: RoomRegistry::new(config.timing),
+            db,
             names: Arc::new(DashMap::new()),
-            next_user: Arc::new(AtomicU64::new(1)),
+            next_user: Arc::new(AtomicU64::new(GUEST_ID_BASE)),
+            auth_limits: Arc::new(DashMap::new()),
         }
+    }
+
+    /// Starts a server state with a fresh database in memory; for tests.
+    pub async fn in_memory(config: ServerConfig) -> Result<Self, db::DbError> {
+        Ok(Self::new(config, Db::memory().await?))
     }
 
     /// Number of players logged in right now.
@@ -79,21 +99,15 @@ impl AppState {
     }
 }
 
-/// Builds the HTTP router with the default configuration.
-pub fn router() -> Router {
-    app(ServerConfig::default())
-}
-
-/// Builds the HTTP router for `config`.
-pub fn app(config: ServerConfig) -> Router {
-    app_with_state(AppState::new(config))
-}
-
-/// Builds the HTTP router around existing state, so tests can look inside.
+/// Builds the HTTP router around the server state.
 pub fn app_with_state(state: AppState) -> Router {
+    use pixelplein_protocol::auth::{LOGIN_PATH, LOGOUT_PATH, REGISTER_PATH};
     Router::new()
         .route("/health", get(health))
         .route("/ws", get(ws))
+        .route(REGISTER_PATH, post(api::register))
+        .route(LOGIN_PATH, post(api::login))
+        .route(LOGOUT_PATH, post(api::logout))
         .with_state(state)
 }
 
@@ -139,9 +153,15 @@ pub fn listen_addr() -> Result<SocketAddr, std::net::AddrParseError> {
         .parse()
 }
 
-/// Serves the router on `listener` until ctrl-c is pressed.
-pub async fn serve(listener: TcpListener, web_dir: &Path) -> std::io::Result<()> {
-    serve_router(listener, with_web_client(router(), web_dir)).await
+/// Serves the game for `state` on `listener` until ctrl-c is pressed.
+pub async fn serve(listener: TcpListener, state: AppState, web_dir: &Path) -> std::io::Result<()> {
+    serve_router(listener, with_web_client(app_with_state(state), web_dir)).await
+}
+
+/// Reads the database address from the environment, falling back to
+/// [`db::DEFAULT_DB`].
+pub fn db_url() -> String {
+    std::env::var(db::DB_ENV).unwrap_or_else(|_| db::DEFAULT_DB.to_owned())
 }
 
 /// Serves `router` on `listener` until ctrl-c is pressed. For tests that
@@ -161,11 +181,19 @@ pub async fn serve_router(listener: TcpListener, router: Router) -> std::io::Res
 mod tests {
     use super::*;
 
+    async fn router() -> Router {
+        app_with_state(
+            AppState::in_memory(ServerConfig::default())
+                .await
+                .expect("database"),
+        )
+    }
+
     #[tokio::test]
     async fn health_answers_ok() {
         let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
         let addr = listener.local_addr().expect("local addr");
-        tokio::spawn(axum::serve(listener, router()).into_future());
+        tokio::spawn(axum::serve(listener, router().await).into_future());
 
         let mut stream = tokio::net::TcpStream::connect(addr).await.expect("connect");
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -201,13 +229,13 @@ mod tests {
         std::fs::write(dir.join("index.html"), "<p>Pixelplein</p>").expect("index");
         std::fs::write(dir.join("spel.js"), "// js").expect("js");
 
-        let page = get(with_web_client(router(), &dir), "/").await;
+        let page = get(with_web_client(router().await, &dir), "/").await;
         assert!(page.starts_with("HTTP/1.1 200"), "{page}");
         assert!(page.ends_with("<p>Pixelplein</p>"), "{page}");
-        let js = get(with_web_client(router(), &dir), "/spel.js").await;
+        let js = get(with_web_client(router().await, &dir), "/spel.js").await;
         assert!(js.contains("text/javascript"), "{js}");
         // The game routes still win.
-        let health = get(with_web_client(router(), &dir), "/health").await;
+        let health = get(with_web_client(router().await, &dir), "/health").await;
         assert!(health.ends_with("ok"), "{health}");
 
         std::fs::remove_dir_all(&dir).expect("clean up");
@@ -215,7 +243,11 @@ mod tests {
 
     #[tokio::test]
     async fn explains_a_missing_web_client() {
-        let page = get(with_web_client(router(), Path::new("/bestaat/niet")), "/").await;
+        let page = get(
+            with_web_client(router().await, Path::new("/bestaat/niet")),
+            "/",
+        )
+        .await;
         assert!(page.starts_with("HTTP/1.1 404"), "{page}");
         assert!(page.contains("trunk build"), "{page}");
     }

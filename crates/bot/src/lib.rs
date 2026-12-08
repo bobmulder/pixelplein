@@ -44,6 +44,8 @@ pub enum BotError {
     Unexpected(Box<ServerMsg>),
     /// The Plek's floor plan does not parse.
     Layout(LayoutError),
+    /// An HTTP request failed.
+    Http(String),
 }
 
 impl fmt::Display for BotError {
@@ -56,6 +58,7 @@ impl fmt::Display for BotError {
             Self::Server { code, message } => write!(f, "server error {code:?}: {message}"),
             Self::Unexpected(msg) => write!(f, "unexpected message: {msg:?}"),
             Self::Layout(err) => write!(f, "floor plan: {err}"),
+            Self::Http(err) => write!(f, "http: {err}"),
         }
     }
 }
@@ -116,12 +119,28 @@ impl Bot {
         self.avatar
     }
 
+    /// Connects and logs in with the session token of an account.
+    pub async fn login_token(url: &str, token: &str) -> Result<Self, BotError> {
+        let mut bot = Self::connect(url).await?;
+        bot.hello_with(Some(token.to_owned()), None).await?;
+        Ok(bot)
+    }
+
     /// Sends `Hello` as a guest and waits for `Welcome`.
     pub async fn hello(&mut self, name: &str) -> Result<&UserInfo, BotError> {
+        self.hello_with(None, Some(name.to_owned())).await
+    }
+
+    /// Sends `Hello` with a token or guest name and waits for `Welcome`.
+    pub async fn hello_with(
+        &mut self,
+        token: Option<String>,
+        guest_name: Option<String>,
+    ) -> Result<&UserInfo, BotError> {
         self.send(&ClientMsg::Hello {
             version: PROTOCOL_VERSION,
-            token: None,
-            guest_name: Some(name.to_owned()),
+            token,
+            guest_name,
         })
         .await?;
         let user = self
@@ -232,6 +251,45 @@ impl Bot {
     pub async fn close(mut self) {
         let _ = self.ws.close(None).await;
     }
+}
+
+/// Posts `body` as JSON to `path` on the HTTP server at `addr` (such as
+/// `127.0.0.1:8080`) and returns the status code and the body of the
+/// answer. A minimal HTTP/1.1 client for tests of the account endpoints.
+pub async fn post_json<T: serde::Serialize>(
+    addr: &str,
+    path: &str,
+    body: &T,
+) -> Result<(u16, String), BotError> {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let body = serde_json::to_string(body).map_err(|e| BotError::Http(e.to_string()))?;
+    let mut stream = TcpStream::connect(addr)
+        .await
+        .map_err(|e| BotError::Http(e.to_string()))?;
+    let request = format!(
+        "POST {path} HTTP/1.1\r\nHost: {addr}\r\nContent-Type: application/json\r\n\
+         Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    stream
+        .write_all(request.as_bytes())
+        .await
+        .map_err(|e| BotError::Http(e.to_string()))?;
+    let mut response = String::new();
+    stream
+        .read_to_string(&mut response)
+        .await
+        .map_err(|e| BotError::Http(e.to_string()))?;
+    let status = response
+        .split_whitespace()
+        .nth(1)
+        .and_then(|s| s.parse().ok())
+        .ok_or_else(|| BotError::Http(format!("odd answer: {response}")))?;
+    let body = response
+        .split_once("\r\n\r\n")
+        .map(|(_, b)| b.to_owned())
+        .unwrap_or_default();
+    Ok((status, body))
 }
 
 #[cfg(test)]

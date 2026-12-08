@@ -17,11 +17,13 @@
 //! | [`editor::EditorPlugin`] | The look editor and gesture buttons. |
 //! | [`spul::SpulPlugin`] | Spul, drawn from boxes and blobs in code. |
 //! | [`build::BuildPlugin`] | The rugzak: place, turn, move and pick up spul. |
+//! | [`account::AccountPlugin`] | Log in or make an account (online only). |
 //! | [`net::NetPlugin`] | The connection to the server, with reconnecting. |
 //! | [`offline::OfflinePlugin`] | The local room: route on click, tick every 500 ms. |
 
 use bevy::prelude::*;
 
+pub mod account;
 pub mod avatar;
 pub mod build;
 pub mod camera;
@@ -97,7 +99,11 @@ impl Mode {
     fn online(url: String, name: Option<&str>) -> Self {
         let fallback = random_guest_name();
         let guest_name = name.map_or_else(|| fallback.clone(), |n| clean_name(n, &fallback));
-        Self::Online(NetConfig { url, guest_name })
+        Self::Online(NetConfig {
+            url,
+            guest_name,
+            token: storage::load_token(),
+        })
     }
 
     /// In the browser: from the page's address. The server is the one
@@ -163,7 +169,7 @@ impl Plugin for PixelpleinPlugin {
             }
             Mode::Online(config) => {
                 app.insert_resource(config.clone())
-                    .add_plugins(net::NetPlugin);
+                    .add_plugins((net::NetPlugin, account::AccountPlugin));
             }
         }
     }
@@ -195,6 +201,7 @@ mod tests {
         Mode::Online(NetConfig {
             url: url.to_owned(),
             guest_name: name.to_owned(),
+            token: None,
         })
     }
 

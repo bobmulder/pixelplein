@@ -99,6 +99,10 @@ pub enum BuildRequest {
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RoomChosen(pub u64);
 
+/// A form has the keyboard, so typing does not go to the chat bar.
+#[derive(Resource, Default, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct KeyboardTaken(pub bool);
+
 /// One line about the connection, shown at the top of the screen.
 #[derive(Resource, Default, Debug, Clone, PartialEq, Eq)]
 pub struct StatusLine(pub String);
@@ -187,6 +191,7 @@ pub enum RoomSystems {
 pub fn register(app: &mut App) {
     app.init_resource::<CurrentRoom>()
         .init_resource::<StatusLine>()
+        .init_resource::<KeyboardTaken>()
         .init_resource::<MyLook>()
         .init_resource::<RoomSpul>()
         .add_message::<BuildRequest>()

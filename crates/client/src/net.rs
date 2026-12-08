@@ -41,7 +41,14 @@ pub struct NetConfig {
     pub url: String,
     /// The guest name to ask for. Changes when the name is taken.
     pub guest_name: String,
+    /// Session token of an account; without one we play as a guest.
+    pub token: Option<String>,
 }
+
+/// Close the connection and connect again straight away, for example
+/// after logging in, so the new hello carries the token.
+#[derive(Message, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Reconnect;
 
 /// A message from the server.
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
@@ -60,6 +67,9 @@ pub struct Session {
     pub room: Option<RoomId>,
     /// Names tried after the first one was taken.
     name_tries: u32,
+    /// Send our look after the next welcome even as an account: a new
+    /// account takes along the look the guest made.
+    pub bring_look: bool,
 }
 
 /// Turns server messages into the plek on screen and player actions into
@@ -72,6 +82,7 @@ impl Plugin for NetLogicPlugin {
         app.add_message::<Incoming>()
             .add_message::<Outgoing>()
             .add_message::<TileClicked>()
+            .add_message::<Reconnect>()
             .init_resource::<Session>()
             .add_systems(
                 Update,
@@ -102,7 +113,7 @@ fn handle_incoming(
     mut session: ResMut<Session>,
     mut current: ResMut<CurrentRoom>,
     mut status: ResMut<StatusLine>,
-    my_look: Res<MyLook>,
+    mut my_look: ResMut<MyLook>,
     mut outgoing: MessageWriter<Outgoing>,
     mut appeared: MessageWriter<AvatarAppeared>,
     mut stepped: MessageWriter<AvatarStepped>,
@@ -116,10 +127,13 @@ fn handle_incoming(
             ServerMsg::Welcome { user, .. } => {
                 status.0 = format!("Je bent binnen als {}", user.name);
                 session.user = Some(user.clone());
-                // Our look first, so we enter the plek in it.
-                outgoing.write(Outgoing(ClientMsg::SetAppearance {
-                    appearance: my_look.0,
-                }));
+                // Our look first, so we enter the plek in it. An account
+                // has its own saved look, unless it is brand new.
+                if user.guest || std::mem::take(&mut session.bring_look) {
+                    outgoing.write(Outgoing(ClientMsg::SetAppearance {
+                        appearance: my_look.0,
+                    }));
+                }
                 outgoing.write(Outgoing(ClientMsg::JoinRoom {
                     room_id: session.room.unwrap_or(PLEIN_ID),
                     password: None,
@@ -142,7 +156,14 @@ fn handle_incoming(
                 *current = CurrentRoom::new(room.name.clone(), layout);
                 current.id = room.id.0;
                 current.may_build = room.may_build;
-                current.own = avatars.iter().find(|a| Some(a.user) == me).map(|a| a.id.0);
+                let own = avatars.iter().find(|a| Some(a.user) == me);
+                current.own = own.map(|a| a.id.0);
+                // An account comes with its saved look: show it in the editor.
+                if let Some(own) = own
+                    && session.user.as_ref().is_some_and(|u| !u.guest)
+                {
+                    my_look.set_if_neq(MyLook(own.appearance));
+                }
                 session.room = Some(room.id);
                 *spul = RoomSpul::from_items(items);
                 appeared.write_batch(avatars.iter().map(appeared_from));
@@ -188,7 +209,15 @@ fn handle_incoming(
             }
             ServerMsg::Pong { .. } => {}
             ServerMsg::Error { code, message } => {
-                if *code == ErrorCode::BadName
+                if *code == ErrorCode::BadToken
+                    && session.user.is_none()
+                    && let Some(config) = config.as_mut()
+                {
+                    // The session ran out: play on as a guest.
+                    config.token = None;
+                    crate::storage::save_token(None);
+                    outgoing.write(Outgoing(hello(None, &config.guest_name)));
+                } else if *code == ErrorCode::BadName
                     && session.user.is_none()
                     && session.name_tries < MAX_NAME_TRIES
                     && let Some(config) = config.as_mut()
@@ -196,7 +225,7 @@ fn handle_incoming(
                     // Most likely the name is taken: try it with a number.
                     session.name_tries += 1;
                     config.guest_name = numbered_name(&config.guest_name, session.name_tries);
-                    outgoing.write(Outgoing(hello(&config.guest_name)));
+                    outgoing.write(Outgoing(hello(None, &config.guest_name)));
                 }
                 status.0 = message.clone();
             }
@@ -298,11 +327,12 @@ pub fn chat_message(line: &str) -> ClientMsg {
     }
 }
 
-/// The hello message for a guest called `name`.
-pub fn hello(name: &str) -> ClientMsg {
+/// The hello message: with the session token of an account if there is
+/// one, otherwise as the guest `name`.
+pub fn hello(token: Option<&str>, name: &str) -> ClientMsg {
     ClientMsg::Hello {
         version: PROTOCOL_VERSION,
-        token: None,
+        token: token.map(str::to_owned),
         guest_name: Some(name.to_owned()),
     }
 }
@@ -373,8 +403,19 @@ fn pump_socket(
     mut status: ResMut<StatusLine>,
     mut current: ResMut<CurrentRoom>,
     mut incoming: MessageWriter<Incoming>,
+    mut reconnect: MessageReader<Reconnect>,
 ) {
     let now = time.elapsed_secs_f64();
+    if reconnect.read().count() > 0 {
+        if let Some(mut socket) = link.socket.take() {
+            socket.sender.close();
+        }
+        link.attempts = 0;
+        link.retry_at = 0.0;
+        session.user = None;
+        session.name_tries = 0;
+        current.own = None;
+    }
     if link.socket.is_none() {
         if now < link.retry_at {
             let wait = (link.retry_at - now).ceil();
@@ -404,9 +445,10 @@ fn pump_socket(
             match event {
                 WsEvent::Opened => {
                     socket.open = true;
-                    socket
-                        .sender
-                        .send(WsMessage::Text(encode(&hello(&config.guest_name))));
+                    socket.sender.send(WsMessage::Text(encode(&hello(
+                        config.token.as_deref(),
+                        &config.guest_name,
+                    ))));
                 }
                 WsEvent::Message(WsMessage::Text(text)) => match decode::<ServerMsg>(&text) {
                     Ok(msg) => {

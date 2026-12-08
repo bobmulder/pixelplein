@@ -10,6 +10,7 @@ publish.workspace = true
 
 [dependencies]
 bevy = { workspace = true, features = ["2d", "ui", "default_font"] }
+ehttp.workspace = true
 ewebsock.workspace = true
 pixelplein-protocol.workspace = true
 pixelplein-world.workspace = true
