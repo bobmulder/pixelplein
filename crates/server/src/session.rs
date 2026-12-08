@@ -11,6 +11,7 @@ use std::time::Instant;
 use axum::extract::ws::{Message, WebSocket};
 use dashmap::mapref::entry::Entry;
 use pixelplein_protocol::buren::{MAX_PRIVATE_CHARS, clean_private};
+use pixelplein_protocol::markt::PAY;
 use pixelplein_protocol::rooms::{
     DEFAULT_ROOM_USERS, MAX_LISTED_ROOMS, MAX_OWN_ROOMS, MAX_SEARCH_CHARS, layout,
     settings_problem, valid_room_name,
@@ -41,11 +42,13 @@ pub async fn run(mut socket: WebSocket, state: AppState) {
     let mut session = Session::new(state);
     loop {
         let waiting_for_hello = session.user.is_none();
+        let pay_due = session.pay_due();
         let event = tokio::select! {
             frame = socket.recv() => Event::Frame(frame),
             msg = recv_from_room(&mut session.room) => Event::Room(msg),
             msg = recv_direct(&mut session.direct) => Event::Direct(msg),
             msg = recv_bell(&mut session.ringing) => Event::Bell(msg),
+            () = sleep_until(pay_due) => Event::Pay,
             () = tokio::time::sleep_until(hello_deadline), if waiting_for_hello => {
                 Event::HelloTimeout
             }
@@ -86,6 +89,7 @@ pub async fn run(mut socket: WebSocket, state: AppState) {
                 session.direct = None;
                 Reply::none()
             }
+            Event::Pay => session.pay().await,
             Event::Bell(Some(msg)) => session.bell_answered(msg).await,
             Event::Bell(None) => session.bell_gone(),
             Event::Room(Some(RoomEvent::MoveTo { room, arrive })) => {
@@ -131,6 +135,8 @@ pub async fn run(mut socket: WebSocket, state: AppState) {
 
 enum Event {
     HelloTimeout,
+    /// Time for the pay of an account in a plek.
+    Pay,
     Frame(Option<Result<Message, axum::Error>>),
     Room(Option<RoomEvent>),
     Direct(Option<ServerMsg>),
@@ -140,6 +146,13 @@ enum Event {
 async fn recv_direct(direct: &mut Option<mpsc::Receiver<ServerMsg>>) -> Option<ServerMsg> {
     match direct {
         Some(direct) => direct.recv().await,
+        None => std::future::pending().await,
+    }
+}
+
+async fn sleep_until(at: Option<tokio::time::Instant>) {
+    match at {
+        Some(at) => tokio::time::sleep_until(at).await,
         None => std::future::pending().await,
     }
 }
@@ -218,6 +231,8 @@ struct Session {
     slow_limit: RateLimit,
     report_limit: RateLimit,
     repeats: Repeats,
+    /// When an account in a plek earns its next pay.
+    pay_at: tokio::time::Instant,
 }
 
 struct LoggedIn {
@@ -251,6 +266,47 @@ impl Session {
             slow_limit: RateLimit::slow(),
             report_limit: RateLimit::report(),
             repeats: Repeats::default(),
+            pay_at: tokio::time::Instant::now(),
+        }
+    }
+
+    /// When the next pay is due: only for an account that is in a plek.
+    fn pay_due(&self) -> Option<tokio::time::Instant> {
+        (self.account().is_some() && self.room.is_some()).then_some(self.pay_at)
+    }
+
+    /// Starts counting towards the next pay again if the last count ran
+    /// out while we were not in a plek.
+    fn count_pay_from_now(&mut self) {
+        let now = tokio::time::Instant::now();
+        if self.pay_at <= now {
+            self.pay_at = now + self.state.config.pay_interval;
+        }
+    }
+
+    /// Pays an account for its time in a plek, a few times a day.
+    async fn pay(&mut self) -> Reply {
+        self.pay_at = tokio::time::Instant::now() + self.state.config.pay_interval;
+        let Some(user) = self.account() else {
+            return Reply::none();
+        };
+        match self.state.db.pay(user, today()).await {
+            Ok(Some(knopen)) => Reply {
+                msgs: vec![
+                    ServerMsg::Wallet { knopen, bonus: 0 },
+                    ServerMsg::Notice {
+                        text: format!(
+                            "Bedankt voor je bezoek: {PAY} Knopen erbij! Je hebt er nu {knopen}."
+                        ),
+                    },
+                ],
+                close: false,
+            },
+            Ok(None) => Reply::none(),
+            Err(err) => {
+                tracing::error!(%err, "aanwezigheidsloon mislukt");
+                Reply::none()
+            }
         }
     }
 
@@ -1237,6 +1293,7 @@ impl Session {
                         avatar,
                         inbox,
                     });
+                    self.count_pay_from_now();
                     return Reply::none();
                 }
                 Ok(Err(code)) => return Reply::error(code, room_error_text(code)),

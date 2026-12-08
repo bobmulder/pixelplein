@@ -70,6 +70,9 @@ Maat van een idee: **S** is een middag, **M** is een mijlpaal van gewone grootte
 | ✅ | Account verwijderen: plekken, spul, Knopen, Buren en berichten gaan mee; spul van anderen gaat terug naar hun rugzak. Meldingen blijven voor de beheerders | PR #22 |
 | ✅ | Knopen: 200 bij de start, 25 per dag dat je langskomt, auditregel per mutatie | M10 |
 | ✅ | De Markt met vier pagina's (`assets/data/markt.ron`), kopen is één keer per klik, saldo nooit onder nul | M10 |
+| ✅ | Geld dat voelt: saldo altijd in beeld naast de statusregel (met "+5" of "-10" na een wijziging), te dure aanbiedingen gedimd met wat er nog ontbreekt, de Markt zegt hoe je Knopen verdient | PR (dit) |
+| ✅ | Knopen verdienen door er te zijn: 5 per 10 minuten in een plek met een account, hoogstens 30 per dag (auditregel `aanwezig`) | PR (dit) |
+| ✅ | Bouwpaneel in de Proefplek heet **Proberen (gratis)** en zegt dat het spul weer verdwijnt; alleen in je eigen plek is het je **Rugzak** | PR (dit) |
 | ✅ | Rugzak: gekocht en opgepakt spul, plaatsen vanuit de rugzak | M10 |
 | ✅ | Buren: verzoek, ja/nee, online-status en plek, volgen | M11 |
 | ✅ | Privéberichten, ook aan Buren die offline zijn; teller op de knop | M11 |
@@ -125,6 +128,7 @@ Verzoeken die Bob zelf deed, met hun stand. Een wens die gebouwd is, gaat naar *
 | ✅ | Featurelijst met bouwstatus | Gebouwd: dit document (PR #20) |
 | ✅ | Online testen op een kleine DigitalOcean-server, met automatische uitrol | Gebouwd: https://pixelplein.madebybob.dev, main rolt vanzelf uit (PR #23) |
 | 🟡 | Markt mooier, met plaatjes van het spul zelf | Wordt gebouwd |
+| ✅ | Geldsysteem: kopen op de Markt moet echt iets kosten | Gebouwd: saldo in beeld, verdienen door er te zijn, Proefplek duidelijk als gratis proefruimte. Echt geld betalen hoort er niet bij |
 | 🟡 | Publieke plekken standaard ingericht | Wordt gebouwd |
 | ⬜ | Meer meubels | 55 objecten ontworpen in de stijlgids; in het spel staan er nog 15 |
 

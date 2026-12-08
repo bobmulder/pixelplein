@@ -83,6 +83,9 @@ pub struct ServerConfig {
     /// New accounts allowed on the whole server per
     /// [`limits::REGISTER_WINDOW`].
     pub new_accounts: usize,
+    /// How long an account stays in a plek for one
+    /// [`markt::PAY`](pixelplein_protocol::markt::PAY).
+    pub pay_interval: Duration,
 }
 
 impl Default for ServerConfig {
@@ -92,6 +95,7 @@ impl Default for ServerConfig {
             guests: true,
             hello_timeout: HELLO_TIMEOUT,
             new_accounts: limits::REGISTER_LIMIT,
+            pay_interval: Duration::from_secs(pixelplein_protocol::markt::PAY_INTERVAL_SECS),
         }
     }
 }

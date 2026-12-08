@@ -115,6 +115,26 @@ struct PickLabel(String);
 #[derive(Component)]
 struct EmptyHint;
 
+/// The title of the panel: "Rugzak", or that the spul here is only to try.
+#[derive(Component)]
+struct PanelTitle;
+
+/// Under the spul where it is free: that it does not stay.
+#[derive(Component)]
+struct TryHint;
+
+const TRY_HINT: &str = "Hier is alles gratis om te proberen, en het verdwijnt weer. \
+Eigen spul voor je eigen plek koop je met Knopen in de Markt.";
+
+/// The title of the building panel.
+pub fn panel_title(from_rugzak: bool) -> &'static str {
+    if from_rugzak {
+        "Rugzak"
+    } else {
+        "Proberen (gratis)"
+    }
+}
+
 const EMPTY_RUGZAK: &str = "Je rugzak is leeg. Koop spul in de Markt (knop Markt bovenaan).";
 
 /// Whether spul here comes from the player's own rugzak (a player's plek)
@@ -259,7 +279,7 @@ fn spawn_panel(mut commands: Commands) {
                     BackgroundColor(palette::PANEL),
                 ))
                 .with_children(|panel| {
-                    panel.spawn(label("Rugzak", 15.0, palette::PANEL_TEXT));
+                    panel.spawn((PanelTitle, label("Rugzak", 15.0, palette::PANEL_TEXT)));
                     panel
                         .spawn(Node {
                             flex_wrap: FlexWrap::Wrap,
@@ -272,6 +292,15 @@ fn spawn_panel(mut commands: Commands) {
                                 grid.spawn(pick_button(&def.key, &def.name));
                             }
                         });
+                    panel.spawn((
+                        TryHint,
+                        label(TRY_HINT, 12.0, palette::PANEL_HINT),
+                        Node {
+                            display: Display::None,
+                            max_width: Val::Px(260.0),
+                            ..default()
+                        },
+                    ));
                     panel.spawn((
                         EmptyHint,
                         label(EMPTY_RUGZAK, 13.0, palette::PANEL_HINT),
@@ -540,12 +569,14 @@ fn show_panel(
         Query<&mut Node, With<DestinationRow>>,
         Query<(&mut Node, &BuildButton)>,
         Query<&mut Node, With<EmptyHint>>,
+        Query<&mut Node, With<TryHint>>,
     )>,
     mut texts: ParamSet<(
         Query<&mut Text, With<SelectionName>>,
         Query<&mut Text, With<ToolHint>>,
         Query<&mut Text, With<ToggleLabel>>,
         Query<(&mut Text, &PickLabel)>,
+        Query<&mut Text, With<PanelTitle>>,
     )>,
 ) {
     if !building.is_changed()
@@ -573,6 +604,15 @@ fn show_panel(
         } else {
             Display::None
         };
+    }
+    for mut node in &mut nodes.p6() {
+        node.display = if owned { Display::None } else { Display::Flex };
+    }
+    for mut text in &mut texts.p4() {
+        let title = panel_title(owned);
+        if text.0 != title {
+            title.clone_into(&mut text.0);
+        }
     }
     for (mut text, PickLabel(def)) in &mut texts.p3() {
         let name = catalogue()
@@ -726,6 +766,13 @@ fn draw_ghost(
 mod tests {
     use super::*;
     use pixelplein_protocol::{ItemId, ItemState};
+
+    #[test]
+    fn the_free_proefplek_spul_does_not_look_like_a_rugzak() {
+        assert_eq!(panel_title(true), "Rugzak");
+        assert_eq!(panel_title(false), "Proberen (gratis)");
+        assert!(TRY_HINT.contains("Markt"));
+    }
 
     fn spul_with_table() -> RoomSpul {
         RoomSpul::from_items(&[ItemState {

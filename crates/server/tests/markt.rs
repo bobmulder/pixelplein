@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use pixelplein_bot::{Bot, BotError, post_json};
 use pixelplein_protocol::auth::{Credentials, LOGIN_PATH, LoggedIn, REGISTER_PATH};
-use pixelplein_protocol::markt::{DAY_BONUS, START_KNOPEN};
+use pixelplein_protocol::markt::{DAY_BONUS, PAY, START_KNOPEN};
 use pixelplein_protocol::{
     ClientMsg, ErrorCode, ItemId, ItemState, PROEFPLEK_ID, RoomSummary, RugzakItem, ServerMsg,
     TilePos,
@@ -20,7 +20,12 @@ type TestResult = Result<(), BotError>;
 const WAIT: Duration = Duration::from_secs(5);
 
 async fn server() -> String {
+    server_paying_every(Duration::from_secs(600)).await
+}
+
+async fn server_paying_every(pay_interval: Duration) -> String {
     let config = ServerConfig {
+        pay_interval,
         timing: RoomTiming {
             tick: Duration::from_millis(50),
             idle_timeout: Duration::from_millis(300),
@@ -126,6 +131,27 @@ async fn the_daily_bonus_comes_once_a_day() -> TestResult {
         (START_KNOPEN + DAY_BONUS, 0),
         "only the first visit"
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn time_in_a_plek_earns_knopen() -> TestResult {
+    let addr = server_paying_every(Duration::from_millis(300)).await;
+    let (mut bot, (start, _), _) = player(&addr, "Blijver", REGISTER_PATH).await?;
+    bot.send(&ClientMsg::JoinRoom {
+        room_id: PROEFPLEK_ID,
+        password: None,
+    })
+    .await?;
+    assert_eq!(wallet(&mut bot).await?, (start + PAY, 0));
+    let notice = bot
+        .expect(WAIT, |msg| match msg {
+            ServerMsg::Notice { text } => Some(text.clone()),
+            _ => None,
+        })
+        .await?;
+    assert!(notice.contains("Knopen erbij"), "{notice}");
+    assert_eq!(wallet(&mut bot).await?, (start + 2 * PAY, 0));
     Ok(())
 }
 
