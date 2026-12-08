@@ -31,6 +31,7 @@ mod ids;
 pub mod markt;
 mod messages;
 pub mod rooms;
+pub mod ruil;
 mod types;
 
 pub use buren::{Buur, BuurPlace, BuurRequest, PrivateMessage};
@@ -40,6 +41,7 @@ pub use ids::{AvatarId, ItemId, RoomId, UserId};
 pub use markt::{Markt, RugzakItem};
 pub use messages::{ClientMsg, ServerMsg};
 pub use rooms::{DoorMode, LAYOUTS, LayoutDef, ROOM_COLOURS, RoomSettings, RoomSummary, RoomTab};
+pub use ruil::RuilView;
 pub use types::{
     Appearance, AvatarState, AvatarStep, BODY_COLOURS, ChatMode, Direction, ErrorCode, Eyes,
     GestureKind, Hat, ItemState, Pattern, RoomInfo, SKIN_TONES, TilePos, UserInfo,
@@ -47,7 +49,7 @@ pub use types::{
 
 /// Version of the wire protocol. The server refuses clients that speak
 /// another version.
-pub const PROTOCOL_VERSION: u32 = 7;
+pub const PROTOCOL_VERSION: u32 = 8;
 
 /// Longest chat message, counted in characters (Unicode scalar values).
 /// Shared so the client can stop typing at the same limit the server

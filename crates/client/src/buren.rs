@@ -18,7 +18,7 @@ use crate::markt::MarktUi;
 use crate::net::{Incoming, Outgoing, Session};
 use crate::palette;
 use crate::plekken::Plekken;
-use crate::room::{self, KeyboardTaken, StatusLine};
+use crate::room::{self, CurrentRoom, KeyboardTaken, StatusLine};
 use crate::ui_hit::{ButtonClicked, ClickButton, PointerOnUi, Solid, UiHitPlugin};
 
 /// Buren shown in the list at once.
@@ -250,6 +250,8 @@ pub enum BurenButton {
     Close,
     /// Go to the plek of Buur `n` in the list.
     Follow(usize),
+    /// Ask Buur `n`, in the same plek, to ruil.
+    Ruil(usize),
     /// Open the messages with Buur `n` in the list.
     Talk(usize),
     Accept(usize),
@@ -463,6 +465,7 @@ fn spawn_panel(mut commands: Commands) {
                                 78.0,
                             ));
                             row.spawn(button("Volg", BurenButton::Follow(i), 52.0));
+                            row.spawn(button("Ruil", BurenButton::Ruil(i), 52.0));
                         });
                     }
                     list.spawn((Label::RequestsTitle, text("", 13.0, palette::PANEL_HINT)));
@@ -566,6 +569,13 @@ fn press_buttons(
                 if let Some(buur) = ui.list.get(i).filter(|b| b.place.is_some()) {
                     outgoing.write(Outgoing(ClientMsg::FollowBuur { user: buur.user }));
                     ui.open = false;
+                }
+            }
+            BurenButton::Ruil(i) => {
+                if let Some(buur) = ui.list.get(i) {
+                    let (user, name) = (buur.user, buur.name.clone());
+                    outgoing.write(Outgoing(ClientMsg::RuilAsk { user }));
+                    ui.message = format!("Gevraagd of {name} wil ruilen.");
                 }
             }
             BurenButton::Talk(i) => {
@@ -680,6 +690,7 @@ fn displayed(on: bool) -> Display {
 fn show_panel(
     ui: Res<BurenUi>,
     session: Option<Res<Session>>,
+    current: Res<CurrentRoom>,
     mut nodes: Query<
         (&mut Node, Option<&Part>, Option<&BurenButton>),
         Or<(With<Part>, With<BurenButton>)>,
@@ -687,10 +698,16 @@ fn show_panel(
     mut labels: Query<(&Label, &mut Text, &mut TextColor)>,
 ) {
     let session_changed = session.as_ref().is_some_and(|s| s.is_changed());
-    if !ui.is_changed() && !session_changed {
+    if !ui.is_changed() && !session_changed && !current.is_changed() {
         return;
     }
     let member = ui.member;
+    let here = |i: usize| {
+        ui.list
+            .get(i)
+            .and_then(|b| b.place.as_ref())
+            .map(|p| p.id.0 == current.id)
+    };
     let talking = ui.talking.and_then(|u| ui.buur(u));
     for (mut node, part, action) in &mut nodes {
         let display = match (part, action) {
@@ -699,9 +716,8 @@ fn show_panel(
             (Some(Part::Talk), _) => displayed(member && talking.is_some()),
             (Some(Part::Row(i)), _) => displayed(*i < ui.list.len()),
             (Some(Part::Request(i)), _) => displayed(*i < ui.requests.len()),
-            (None, Some(BurenButton::Follow(i))) => {
-                displayed(ui.list.get(*i).is_some_and(|b| b.place.is_some()))
-            }
+            (None, Some(BurenButton::Follow(i))) => displayed(here(*i) == Some(false)),
+            (None, Some(BurenButton::Ruil(i))) => displayed(here(*i) == Some(true)),
             _ => continue,
         };
         if node.display != display {

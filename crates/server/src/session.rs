@@ -12,6 +12,7 @@ use pixelplein_protocol::rooms::{
     DEFAULT_ROOM_USERS, MAX_LISTED_ROOMS, MAX_OWN_ROOMS, MAX_SEARCH_CHARS, layout,
     settings_problem, valid_room_name,
 };
+use pixelplein_protocol::ruil::MAX_RUIL_ITEMS;
 use pixelplein_protocol::{
     Appearance, AvatarId, BuurPlace, BuurRequest, ChatMode, ClientMsg, DoorMode, ErrorCode,
     GestureKind, ItemId, PROTOCOL_VERSION, PrivateMessage, RoomId, RoomSettings, RoomSummary,
@@ -25,6 +26,7 @@ use crate::knopen::{BuyError, today};
 use crate::limits::{RateLimit, clean_chat, valid_guest_name};
 use crate::plein::{BUILTIN_ROOMS, Entry as Door, builtin_room};
 use crate::room::{OUTBOX_CAPACITY, RoomCmd, RoomEvent, RoomGone, RoomHandle, markt};
+use crate::ruil::{Ruil, Swap};
 
 /// Times a session tries to enter a Plek whose actor is just stopping.
 const JOIN_ATTEMPTS: usize = 3;
@@ -105,7 +107,7 @@ pub async fn run(mut socket: WebSocket, state: AppState) {
         }
     }
     session.leave_room().await;
-    session.go_offline();
+    session.go_offline().await;
 }
 
 enum Event {
@@ -283,6 +285,11 @@ impl Session {
             ClientMsg::RemoveBuur { user } => self.remove_buur(user).await,
             ClientMsg::FollowBuur { user } => self.follow_buur(user).await,
             ClientMsg::SendPrivate { to, text } => self.send_private(to, &text).await,
+            ClientMsg::RuilAsk { user } => self.ruil_ask(user).await,
+            ClientMsg::RuilAnswer { user, accept } => self.ruil_answer(user, accept).await,
+            ClientMsg::RuilOffer { items } => self.ruil_offer(items).await,
+            ClientMsg::RuilAgree => self.ruil_agree().await,
+            ClientMsg::RuilStop => self.ruil_stop().await,
         }
     }
 
@@ -443,12 +450,266 @@ impl Session {
         self.tell_buren();
     }
 
-    /// Goes offline for our Buren.
-    fn go_offline(&mut self) {
-        if let Some(user) = self.account() {
+    /// Goes offline for our Buren, and stops our ruil.
+    async fn go_offline(&mut self) {
+        if let Some((user, name)) = self.account_name() {
+            if let Some(ruil) = self.state.ruilen.lock().await.forget(user) {
+                let other = ruil.users[1 - ruil.side(user)];
+                self.state.presence.send(
+                    other,
+                    ServerMsg::RuilClosed {
+                        reason: format!("{name} is weg. De ruil is gestopt."),
+                    },
+                );
+            }
             self.state.presence.leave(user);
             self.tell_buren();
         }
+    }
+
+    /// Asks Buur `other`, in the same Plek, to ruil.
+    async fn ruil_ask(&mut self, other: UserId) -> Reply {
+        let Some((me, name)) = self.account_name() else {
+            return needs_account();
+        };
+        if !self.build_limit.allow(Instant::now()) {
+            return too_fast();
+        }
+        if !self.buren.contains(&other) {
+            return Reply::error(
+                ErrorCode::NoRuil,
+                "Je kunt alleen ruilen met een Buur.".to_owned(),
+            );
+        }
+        if let Some(problem) = self.not_together(other) {
+            return problem;
+        }
+        let mut book = self.state.ruilen.lock().await;
+        if book.busy(me) || book.busy(other) {
+            return ruil_busy();
+        }
+        book.ask(me, other);
+        self.state
+            .presence
+            .send(other, ServerMsg::RuilAsked { user: me, name });
+        Reply::none()
+    }
+
+    /// Refuses when `other` is not in the same Plek as we are.
+    fn not_together(&self, other: UserId) -> Option<Reply> {
+        let presence = &self.state.presence;
+        let here = self.account().and_then(|me| presence.place(me));
+        let together =
+            here.is_some_and(|here| presence.place(other).is_some_and(|p| p.id == here.id));
+        (!together).then(|| {
+            Reply::error(
+                ErrorCode::NoRuil,
+                "Ruilen kan alleen met een Buur in dezelfde plek.".to_owned(),
+            )
+        })
+    }
+
+    async fn ruil_answer(&mut self, other: UserId, accept: bool) -> Reply {
+        let Some((me, name)) = self.account_name() else {
+            return needs_account();
+        };
+        let mut book = self.state.ruilen.lock().await;
+        if !book.take_ask(other, me) {
+            return Reply::error(
+                ErrorCode::NoRuil,
+                "Dat verzoek om te ruilen is er niet meer.".to_owned(),
+            );
+        }
+        let presence = &self.state.presence;
+        if !accept {
+            presence.send(
+                other,
+                ServerMsg::RuilClosed {
+                    reason: format!("{name} wil nu niet ruilen."),
+                },
+            );
+            return Reply::none();
+        }
+        if book.busy(me) || book.busy(other) {
+            return ruil_busy();
+        }
+        if let Some(problem) = self.not_together(other) {
+            return problem;
+        }
+        let other_name = match self.state.db.name_of(other).await {
+            Ok(Some(name)) => name,
+            Ok(None) => return Reply::none(),
+            Err(err) => {
+                tracing::error!(%err, "naam opzoeken mislukt");
+                return internal();
+            }
+        };
+        let ruil = Ruil::new((other, other_name), (me, name));
+        presence.send(other, ServerMsg::RuilState { ruil: ruil.view(0) });
+        let mine = ruil.view(1);
+        book.open(ruil);
+        Reply::send(ServerMsg::RuilState { ruil: mine })
+    }
+
+    async fn ruil_offer(&mut self, items: Vec<ItemId>) -> Reply {
+        let Some(me) = self.account() else {
+            return needs_account();
+        };
+        if !self.build_limit.allow(Instant::now()) {
+            return too_fast();
+        }
+        let mut wanted = Vec::new();
+        for id in items {
+            if !wanted.contains(&id) {
+                wanted.push(id);
+            }
+        }
+        if wanted.len() > MAX_RUIL_ITEMS {
+            return Reply::error(
+                ErrorCode::NotForSale,
+                format!("Je kunt hoogstens {MAX_RUIL_ITEMS} dingen tegelijk ruilen."),
+            );
+        }
+        let mut book = self.state.ruilen.lock().await;
+        if book.of(me).is_none() {
+            return no_ruil();
+        }
+        let rugzak = match self.state.db.rugzak(me).await {
+            Ok(rugzak) => rugzak,
+            Err(err) => {
+                tracing::error!(%err, "rugzak opzoeken mislukt");
+                return internal();
+            }
+        };
+        let mut offer = Vec::new();
+        for id in wanted {
+            match rugzak.iter().find(|item| item.id == id) {
+                Some(item) => offer.push(item.clone()),
+                None => {
+                    return Reply::error(
+                        ErrorCode::NotForSale,
+                        "Dat zit niet in je rugzak.".to_owned(),
+                    );
+                }
+            }
+        }
+        let Some(ruil) = book.of(me) else {
+            return no_ruil();
+        };
+        let side = ruil.side(me);
+        ruil.offer(side, offer);
+        self.state.presence.send(
+            ruil.users[1 - side],
+            ServerMsg::RuilState {
+                ruil: ruil.view(1 - side),
+            },
+        );
+        Reply::send(ServerMsg::RuilState {
+            ruil: ruil.view(side),
+        })
+    }
+
+    async fn ruil_agree(&mut self) -> Reply {
+        let Some(me) = self.account() else {
+            return needs_account();
+        };
+        let mut book = self.state.ruilen.lock().await;
+        let Some(ruil) = book.of(me) else {
+            return no_ruil();
+        };
+        let side = ruil.side(me);
+        let other = ruil.users[1 - side];
+        if !ruil.agree(side) {
+            self.state.presence.send(
+                other,
+                ServerMsg::RuilState {
+                    ruil: ruil.view(1 - side),
+                },
+            );
+            return Reply::send(ServerMsg::RuilState {
+                ruil: ruil.view(side),
+            });
+        }
+        // Both confirmed: swap, and the ruil is over either way.
+        let Some(ruil) = book.close(me) else {
+            return no_ruil();
+        };
+        let ids = |side: usize| -> Vec<ItemId> { ruil.offers[side].iter().map(|i| i.id).collect() };
+        let (a_items, b_items) = (ids(0), ids(1));
+        let swap = self
+            .state
+            .db
+            .ruil_swap(ruil.users[0], &a_items, ruil.users[1], &b_items)
+            .await;
+        let outcome = match swap {
+            Ok(Swap::Done { a_got, b_got }) => {
+                tracing::info!(a = %ruil.users[0], b = %ruil.users[1], "geruild");
+                [
+                    ServerMsg::RuilDone {
+                        gave: a_items,
+                        got: a_got,
+                    },
+                    ServerMsg::RuilDone {
+                        gave: b_items,
+                        got: b_got,
+                    },
+                ]
+            }
+            Ok(Swap::Vanished) => {
+                let reason = "Er is spul uit de ruil verdwenen. Er is niets geruild.".to_owned();
+                [
+                    ServerMsg::RuilClosed {
+                        reason: reason.clone(),
+                    },
+                    ServerMsg::RuilClosed { reason },
+                ]
+            }
+            Ok(Swap::Full) => {
+                let reason = "Een rugzak zou te vol worden. Er is niets geruild.".to_owned();
+                [
+                    ServerMsg::RuilClosed {
+                        reason: reason.clone(),
+                    },
+                    ServerMsg::RuilClosed { reason },
+                ]
+            }
+            Err(err) => {
+                tracing::error!(%err, "ruilen mislukt");
+                let reason = "Het ruilen is mislukt. Er is niets geruild.".to_owned();
+                [
+                    ServerMsg::RuilClosed {
+                        reason: reason.clone(),
+                    },
+                    ServerMsg::RuilClosed { reason },
+                ]
+            }
+        };
+        let [for_a, for_b] = outcome;
+        let (mine, theirs) = if side == 0 {
+            (for_a, for_b)
+        } else {
+            (for_b, for_a)
+        };
+        self.state.presence.send(other, theirs);
+        Reply::send(mine)
+    }
+
+    async fn ruil_stop(&mut self) -> Reply {
+        let Some((me, name)) = self.account_name() else {
+            return needs_account();
+        };
+        let Some(ruil) = self.state.ruilen.lock().await.close(me) else {
+            return no_ruil();
+        };
+        self.state.presence.send(
+            ruil.users[1 - ruil.side(me)],
+            ServerMsg::RuilClosed {
+                reason: format!("{name} stopte de ruil."),
+            },
+        );
+        Reply::send(ServerMsg::RuilClosed {
+            reason: "Je stopte de ruil.".to_owned(),
+        })
     }
 
     /// Tells our Buren who are online how we are now: online or not, and
@@ -1172,6 +1433,17 @@ fn needs_account() -> Reply {
     Reply::error(
         ErrorCode::NotLoggedIn,
         "Daarvoor heb je een account nodig: klik op Inloggen.".to_owned(),
+    )
+}
+
+fn no_ruil() -> Reply {
+    Reply::error(ErrorCode::NoRuil, "Je bent niet aan het ruilen.".to_owned())
+}
+
+fn ruil_busy() -> Reply {
+    Reply::error(
+        ErrorCode::NoRuil,
+        "Een van jullie is al aan het ruilen.".to_owned(),
     )
 }
 

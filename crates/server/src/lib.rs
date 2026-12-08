@@ -19,6 +19,7 @@ pub mod limits;
 pub mod plein;
 pub mod registry;
 pub mod room;
+pub mod ruil;
 pub mod session;
 pub mod store;
 
@@ -75,6 +76,8 @@ pub struct AppState {
     pub db: Db,
     /// Players with an account who are online, for their Buren.
     pub presence: buren::Presence,
+    /// Ruilen underway and requests to ruil.
+    pub ruilen: ruil::Ruilen,
     /// Names of everyone logged in, guests and accounts, lowercased.
     names: Arc<DashMap<String, ()>>,
     next_user: Arc<AtomicU64>,
@@ -88,6 +91,7 @@ impl AppState {
             registry: RoomRegistry::new(config.timing),
             db,
             presence: buren::Presence::default(),
+            ruilen: ruil::Ruilen::default(),
             names: Arc::new(DashMap::new()),
             next_user: Arc::new(AtomicU64::new(GUEST_ID_BASE)),
             auth_limits: Arc::new(DashMap::new()),

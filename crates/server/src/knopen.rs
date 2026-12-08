@@ -45,11 +45,11 @@ fn knopen(value: i64) -> u32 {
     u32::try_from(value).unwrap_or(0)
 }
 
-fn item_db_id(id: u64) -> i64 {
+pub(crate) fn item_db_id(id: u64) -> i64 {
     i64::try_from(id).unwrap_or(-1)
 }
 
-fn item_id(id: i64) -> ItemId {
+pub(crate) fn item_id(id: i64) -> ItemId {
     ItemId(u64::try_from(id).unwrap_or(0))
 }
 

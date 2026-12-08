@@ -1117,3 +1117,79 @@ fn buren_and_private_messages_follow_the_server() {
     let ui = app.world().resource::<BurenUi>();
     assert!(!ui.list[0].online && ui.list[0].place.is_none());
 }
+
+#[test]
+fn a_ruil_follows_the_server_and_buttons_become_messages() {
+    use pixelplein_client::room::MyRugzak;
+    use pixelplein_client::ruil::{RuilButton, RuilPlugin, RuilUi};
+    use pixelplein_protocol::{RugzakItem, RuilView};
+
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(
+            TICK_SECONDS / 4.0,
+        )))
+        .add_plugins((NetLogicPlugin, AvatarPlugin, ChatPlugin, RuilPlugin));
+    app.update();
+    let stoel = RugzakItem {
+        id: ItemId(40),
+        def: "stoel".into(),
+    };
+    let lamp = RugzakItem {
+        id: ItemId(50),
+        def: "lamp".into(),
+    };
+    receive(
+        &mut app,
+        ServerMsg::Rugzak {
+            items: vec![stoel.clone()],
+        },
+    );
+    receive(
+        &mut app,
+        ServerMsg::RuilAsked {
+            user: UserId(11),
+            name: "Noor".into(),
+        },
+    );
+    app.update();
+    click(&mut app, RuilButton::Yes);
+    assert!(sent(&mut app).contains(&ClientMsg::RuilAnswer {
+        user: UserId(11),
+        accept: true
+    }));
+    let mut view = RuilView {
+        with: UserId(11),
+        name: "Noor".into(),
+        mine: Vec::new(),
+        theirs: vec![lamp.clone()],
+        i_agree: false,
+        they_agree: false,
+        i_confirm: false,
+        they_confirm: false,
+    };
+    receive(&mut app, ServerMsg::RuilState { ruil: view.clone() });
+    app.update();
+    click(&mut app, RuilButton::Add(0));
+    assert!(sent(&mut app).contains(&ClientMsg::RuilOffer {
+        items: vec![ItemId(40)]
+    }));
+    view.mine = vec![stoel.clone()];
+    receive(&mut app, ServerMsg::RuilState { ruil: view });
+    app.update();
+    click(&mut app, RuilButton::Agree);
+    assert!(sent(&mut app).contains(&ClientMsg::RuilAgree));
+
+    // Done: the stoel goes, the lamp comes.
+    receive(
+        &mut app,
+        ServerMsg::RuilDone {
+            gave: vec![ItemId(40)],
+            got: vec![lamp],
+        },
+    );
+    app.update();
+    assert!(!app.world().resource::<RuilUi>().open());
+    let rugzak = app.world().resource::<MyRugzak>();
+    assert_eq!((rugzak.count("stoel"), rugzak.count("lamp")), (0, 1));
+}

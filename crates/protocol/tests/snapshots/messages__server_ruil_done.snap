@@ -1,0 +1,5 @@
+---
+source: crates/protocol/tests/messages.rs
+expression: encode(&msg)
+---
+{"t":"ruil_done","gave":[40],"got":[{"id":50,"def":"lamp"}]}

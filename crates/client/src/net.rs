@@ -258,7 +258,12 @@ fn handle_incoming(
             | ServerMsg::BuurRemoved { .. }
             | ServerMsg::BuurRequested { .. }
             | ServerMsg::BuurAsked { .. }
-            | ServerMsg::PrivateMsg { .. } => {}
+            | ServerMsg::PrivateMsg { .. }
+            // And the ruil panel these.
+            | ServerMsg::RuilAsked { .. }
+            | ServerMsg::RuilState { .. }
+            | ServerMsg::RuilClosed { .. }
+            | ServerMsg::RuilDone { .. } => {}
             ServerMsg::Error { code, message } => {
                 if *code == ErrorCode::BadToken
                     && session.user.is_none()

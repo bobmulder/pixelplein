@@ -1,0 +1,5 @@
+---
+source: crates/protocol/tests/messages.rs
+expression: encode(&msg)
+---
+{"t":"ruil_state","ruil":{"with":9,"name":"Sem","mine":[{"id":40,"def":"stoel"}],"theirs":[{"id":50,"def":"lamp"}],"i_agree":true,"they_agree":true,"i_confirm":false,"they_confirm":true}}

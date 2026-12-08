@@ -21,6 +21,7 @@
 //! | [`plekken::PlekkenPlugin`] | The Plattegrond and the settings of your own plek (online only). |
 //! | [`markt::MarktPlugin`] | The Markt: buy spul with Knopen (online only). |
 //! | [`buren::BurenPlugin`] | Buren, following them and private messages (online only). |
+//! | [`ruil::RuilPlugin`] | Ruilen spul with a Buur in the same plek (online only). |
 //! | [`net::NetPlugin`] | The connection to the server, with reconnecting. |
 //! | [`offline::OfflinePlugin`] | The local room: route on click, tick every 500 ms. |
 
@@ -43,6 +44,7 @@ pub mod palette;
 pub mod plekken;
 pub mod render;
 pub mod room;
+pub mod ruil;
 pub mod shape;
 pub mod spul;
 pub mod storage;
@@ -180,6 +182,7 @@ impl Plugin for PixelpleinPlugin {
                     plekken::PlekkenPlugin,
                     markt::MarktPlugin,
                     buren::BurenPlugin,
+                    ruil::RuilPlugin,
                 ));
             }
         }
