@@ -222,6 +222,9 @@ pub enum ServerMsg {
     /// All steps taken in one tick, in a single message.
     AvatarMoves { moves: Vec<AvatarStep> },
     /// An avatar made a gesture; `None` ends a lasting gesture.
+    /// `Sleep` means it fell asleep; any other one means it is awake (to
+    /// wake a sleeper the server sends the lasting gesture again, or
+    /// `None`).
     AvatarGesture {
         id: AvatarId,
         #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -16,6 +16,7 @@ fn avatar(id: u32, name: &str) -> AvatarState {
         z: 2,
         dir: Direction::SouthEast,
         gesture: None,
+        asleep: false,
         appearance: Appearance {
             skin: 2,
             body: 7,
@@ -1334,4 +1335,29 @@ fn avatars_without_appearance_get_the_default() {
     let old = r#"{"id":1,"user":2,"name":"Oud","pos":{"x":1,"y":2},"z":0,"dir":"south"}"#;
     let avatar: AvatarState = serde_json::from_str(old).expect("decodes");
     assert_eq!(avatar.appearance, Appearance::default());
+}
+
+#[test]
+fn every_gesture_has_a_name_on_the_wire() {
+    for kind in GestureKind::ALL {
+        let msg = ClientMsg::Gesture { kind };
+        let back: ClientMsg = decode(&encode(&msg)).expect("round trip");
+        assert_eq!(back, msg);
+    }
+    assert_eq!(
+        encode(&ClientMsg::Gesture {
+            kind: GestureKind::Jump
+        }),
+        r#"{"t":"gesture","kind":"jump"}"#
+    );
+    // Awake is left out, so older snapshots read the same.
+    let awake = avatar(1, "Noor");
+    assert!(!encode(&awake).contains("asleep"));
+    let asleep = AvatarState {
+        asleep: true,
+        ..avatar(1, "Noor")
+    };
+    assert!(encode(&asleep).contains(r#""asleep":true"#));
+    let back: AvatarState = decode(&encode(&asleep)).expect("round trip");
+    assert!(back.asleep);
 }

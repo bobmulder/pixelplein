@@ -274,6 +274,7 @@ fn show_room(
             z: avatar.z(),
             appearance: look.0,
             gesture: None,
+            asleep: false,
             dir: pixelplein_protocol::Direction::South,
         });
     }
@@ -306,7 +307,7 @@ fn echo_looks(
         });
     }
     for GestureChosen(kind) in gestures.read() {
-        if matches!(kind, GestureKind::Dance | GestureKind::Sit) {
+        if kind.is_lasting() || *kind == GestureKind::Sleep {
             let _ = local.room.stop(PLAYER);
         }
         gestured.write(AvatarGestured {

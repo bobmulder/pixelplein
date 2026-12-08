@@ -278,6 +278,8 @@ pub struct AvatarAppeared {
     pub appearance: Appearance,
     /// A lasting gesture (sitting, dancing) it is making.
     pub gesture: Option<GestureKind>,
+    /// Asleep.
+    pub asleep: bool,
     /// The way it looks.
     pub dir: Direction,
 }

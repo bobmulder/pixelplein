@@ -25,7 +25,7 @@ pub const APPEARANCE_LIMIT: usize = 5;
 /// Window of the appearance limit.
 pub const APPEARANCE_WINDOW: Duration = Duration::from_secs(2);
 
-/// Gestures (wave, dance, sit) allowed per [`GESTURE_WINDOW`]. Every
+/// Gestures (waving, dancing, a face, ...) allowed per [`GESTURE_WINDOW`]. Every
 /// gesture goes to everyone in the Plek: without a limit one player could
 /// fill the queue of everyone else, and whoever falls behind is dropped.
 pub const GESTURE_LIMIT: usize = 5;

@@ -53,12 +53,54 @@ pub enum ChatMode {
 }
 
 /// A one-off or lasting body action of an avatar.
+///
+/// Dancing and sitting last until the avatar walks. Sleeping lasts until
+/// the avatar does anything at all, and comes on its own after a while of
+/// standing still; it can go with sitting ([`AvatarState::asleep`]). The
+/// rest is over in a moment and changes nothing that lasts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum GestureKind {
     Wave,
     Dance,
     Sit,
+    Jump,
+    Laugh,
+    Angry,
+    Surprised,
+    Sad,
+    Wink,
+    Clap,
+    Point,
+    Sleep,
+}
+
+impl GestureKind {
+    /// Every gesture, in the order of the actions menu.
+    pub const ALL: [Self; 12] = [
+        Self::Wave,
+        Self::Dance,
+        Self::Sit,
+        Self::Jump,
+        Self::Clap,
+        Self::Point,
+        Self::Laugh,
+        Self::Wink,
+        Self::Surprised,
+        Self::Sad,
+        Self::Angry,
+        Self::Sleep,
+    ];
+
+    /// Dancing and sitting last until the avatar walks away.
+    pub fn is_lasting(self) -> bool {
+        matches!(self, Self::Dance | Self::Sit)
+    }
+
+    /// Over in a moment: everything but dancing, sitting and sleeping.
+    pub fn is_brief(self) -> bool {
+        !self.is_lasting() && self != Self::Sleep
+    }
 }
 
 /// Why the server refused or could not carry out a request.
@@ -310,6 +352,10 @@ pub struct AvatarState {
     /// A lasting gesture (sitting, dancing), if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gesture: Option<GestureKind>,
+    /// Asleep: after a while without doing anything, or by choice. A
+    /// sleeper can sit at the same time.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub asleep: bool,
     #[serde(default)]
     pub appearance: Appearance,
 }
