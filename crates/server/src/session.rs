@@ -23,6 +23,7 @@ use pixelplein_protocol::{
 use tokio::sync::mpsc;
 
 use crate::AppState;
+use crate::automod::Strike;
 use crate::buren::{Asked, DIRECT_CAPACITY};
 use crate::knopen::{BuyError, today};
 use crate::limits::{RateLimit, Repeats, clean_chat};
@@ -981,14 +982,14 @@ impl Session {
                 tekst!(BerichtTotTekensLang, MAX_PRIVATE_CHARS),
             );
         };
-        if !self.chat_limit.allow(Instant::now()) {
-            return too_fast();
+        if let Some(muted) = self.auto_muted() {
+            return muted;
         }
-        if !self.repeats.allow(Instant::now(), &text) {
-            return Reply::error(
-                ErrorCode::RateLimited,
-                Tekst::ZeiNetAlZeg.tekst().to_owned(),
-            );
+        if let Some(refused) = self.spam_check(&text).await {
+            return refused;
+        }
+        if let Some(muted) = self.filter_check(&text).await {
+            return muted;
         }
         let text = self.state.filter.censor(&text);
         let msg = PrivateMessage {
@@ -1420,18 +1421,97 @@ impl Session {
                 ),
             );
         };
-        if !self.chat_limit.allow(Instant::now()) {
-            return too_fast();
+        // Checked here and not in the Plek, so a message sent before the
+        // mute still arrives.
+        if let Some(muted) = self.auto_muted() {
+            return muted;
         }
-        if !self.repeats.allow(Instant::now(), &text) {
-            return Reply::error(
-                ErrorCode::RateLimited,
-                Tekst::ZeiNetAlZeg.tekst().to_owned(),
-            );
+        if let Some(refused) = self.spam_check(&text).await {
+            return refused;
+        }
+        if let Some(muted) = self.filter_check(&text).await {
+            return muted;
         }
         let text = self.state.filter.censor(&text);
         self.send_to_room(|avatar| RoomCmd::Chat { avatar, text, mode })
             .await
+    }
+
+    /// An error if the server muted us by itself and the mute still holds.
+    fn auto_muted(&self) -> Option<Reply> {
+        let me = self.account()?;
+        let left = self
+            .state
+            .registry
+            .automod()
+            .muted(me, std::time::Instant::now())?;
+        let minutes = left.as_secs().div_ceil(60).max(1);
+        Some(Reply::error(
+            ErrorCode::Muted,
+            tekst!(NogAutomatischGedempt, minutes),
+        ))
+    }
+
+    /// Refuses a message sent too fast or said too often; each refusal
+    /// counts towards an automatic mute.
+    async fn spam_check(&mut self, text: &str) -> Option<Reply> {
+        let now = Instant::now();
+        let refused = if !self.chat_limit.allow(now) {
+            too_fast()
+        } else if !self.repeats.allow(now, text) {
+            Reply::error(
+                ErrorCode::RateLimited,
+                Tekst::ZeiNetAlZeg.tekst().to_owned(),
+            )
+        } else {
+            return None;
+        };
+        Some(self.strike(Strike::Spam).await.unwrap_or(refused))
+    }
+
+    /// Counts a word from the filter towards an automatic mute. Returns
+    /// a reply only if that mute came now: the message is not sent.
+    async fn filter_check(&mut self, text: &str) -> Option<Reply> {
+        if !self.state.filter.catches(text) {
+            return None;
+        }
+        self.strike(Strike::Filter).await
+    }
+
+    /// Counts `strike` against us. If it mutes us, the Plek tells us and
+    /// keeps a report; outside a Plek we hear it here. Returns the reply
+    /// for a mute, if one came.
+    async fn strike(&mut self, strike: Strike) -> Option<Reply> {
+        let me = self.account()?;
+        let mute = self
+            .state
+            .registry
+            .automod()
+            .strike(me, strike, std::time::Instant::now())?;
+        if self.room.is_some() {
+            let reply = self
+                .send_to_room(|avatar| RoomCmd::AutoMuted { avatar, mute })
+                .await;
+            return Some(reply);
+        }
+        let name = self.account_name().map(|(_, n)| n).unwrap_or_default();
+        self.state
+            .db
+            .log_moderation(&crate::moderatie::LogEntry {
+                target: Some(me),
+                target_name: name,
+                action: "demp",
+                reason: mute.reason.key(),
+                minutes: Some(mute.minutes()),
+                room_name: String::new(),
+                by: None,
+            })
+            .await;
+        let minutes = mute.minutes();
+        Some(Reply::error(
+            ErrorCode::Muted,
+            tekst!(NogAutomatischGedempt, minutes),
+        ))
     }
 
     async fn gesture(&mut self, kind: GestureKind) -> Reply {

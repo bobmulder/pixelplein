@@ -473,4 +473,16 @@ crate::teksten! {
     SpelerBestaat: "Die speler bestaat niet.",
     VerbannenPixelpleinDagen: "{name} is verbannen uit Pixelplein voor {days} dagen.",
     BanOpgeheven: "De ban van {name} is opgeheven.",
+
+    // ── Automatische moderatie (server)
+    AutomatischGedemptFilter: "Je gebruikte te vaak woorden die hier niet mogen. Je bent automatisch gedempt: {minutes} minuten niet praten.",
+    AutomatischGedemptSpam: "Je stuurde te veel berichten achter elkaar. Je bent automatisch gedempt: {minutes} minuten niet praten.",
+    AutomatischGedemptMeldingen: "Meerdere spelers hebben je gemeld. Je bent automatisch gedempt: {minutes} minuten niet praten. Een beheerder kijkt ernaar.",
+    NogAutomatischGedempt: "Je bent automatisch gedempt. Over {minutes} min mag je weer praten.",
+    PixelpleinAutomatisch: "Pixelplein (automatisch)",
+    // Het moderatielogboek op de opdrachtregel
+    LogMinuten: "{minutes} min",
+    LogInPlek: "in {room}",
+    LogDoor: "door {by}",
+    LogAutomatisch: "automatisch",
 }
