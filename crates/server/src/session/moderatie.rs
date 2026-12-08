@@ -11,6 +11,7 @@ use pixelplein_protocol::{
 use tokio::sync::oneshot;
 
 use super::{Reply, Session, internal, needs_account, not_in_room, too_fast};
+use crate::automod::Strike;
 use crate::db::unix_now;
 use crate::moderatie::{LogEntry, NewReport};
 use crate::room::RoomCmd;
@@ -156,6 +157,7 @@ impl Session {
         match self.state.db.store_report(&report).await {
             Ok(id) => {
                 tracing::info!(report = id, target = %with, "melding over privéchat");
+                self.chat_report_strike(me, with, target_name.clone()).await;
                 Reply::send(ServerMsg::Notice {
                     text: tekst!(BedanktMeldingOverBeheerders, name = target_name),
                 })
@@ -168,6 +170,41 @@ impl Session {
                 )
             }
         }
+    }
+
+    /// A report about a private chat counts towards the automatic mute,
+    /// like one in a Plek. The mute holds wherever they are; it is logged
+    /// and they hear it at once if they are online.
+    async fn chat_report_strike(&self, me: UserId, with: UserId, name: String) {
+        let strike = Strike::Report { by: me };
+        let Some(mute) =
+            self.state
+                .registry
+                .automod()
+                .strike(with, strike, std::time::Instant::now())
+        else {
+            return;
+        };
+        let minutes = mute.minutes();
+        tracing::info!(target = %with, minutes, "automatisch gedempt na meldingen over privéchat");
+        self.state
+            .db
+            .log_moderation(&LogEntry {
+                target: Some(with),
+                target_name: name,
+                action: "demp",
+                reason: mute.reason.key(),
+                minutes: Some(minutes),
+                room_name: Tekst::Privechat.tekst().to_owned(),
+                by: None,
+            })
+            .await;
+        self.state.presence.send(
+            with,
+            ServerMsg::Notice {
+                text: tekst!(AutomatischGedemptMeldingen, minutes),
+            },
+        );
     }
 
     pub(super) async fn global_ban(&mut self, user: UserId, days: u16) -> Reply {
