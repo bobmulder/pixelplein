@@ -190,3 +190,90 @@ def igloo(cv, o, x, y, V):
     cube(L, o, x+0.7, x+1.3, y+1.6, y+2.0, 0, 22, s, V)
     cube(L, o, x+0.82, x+1.18, y+1.99, y+2.0, 0, 16, hx('#3A4A6A'), V)
     finish(cv, L, V)
+
+
+# ---- speeltuin
+def swing(cv, o, x, y, V):
+    """Schommel: een rek met een zitje aan twee kettingen."""
+    L = _L(cv); f = V['terra']; m = V['metal']
+    for a in (0.1, 0.84):
+        cube(L, o, x+a, x+a+0.06, y+0.2, y+0.26, 0, 70, f, V)
+        cube(L, o, x+a, x+a+0.06, y+0.74, y+0.8, 0, 70, f, V)
+        cube(L, o, x+a, x+a+0.06, y+0.2, y+0.8, 66, 70, f, V)
+    cube(L, o, x+0.1, x+0.9, y+0.47, y+0.53, 70, 73, f, V)
+    finish(cv, L, V); S = _L(cv)
+    for a in (0.3, 0.66):
+        cube(S, o, x+a, x+a+0.03, y+0.49, y+0.51, 16, 70, m, V)
+    cube(S, o, x+0.26, x+0.74, y+0.4, y+0.6, 13, 16, V['geel'], V)
+    finish(cv, S, V)
+
+
+def slide(cv, o, x, y, V):
+    """Glijbaan, 1 bij 2: een trapje achter, de baan naar voren."""
+    L = _L(cv); c = V['geel']; m = V['metal']
+    for a in (0.2, 0.74):
+        cube(L, o, x+a, x+a+0.06, y+0.1, y+0.16, 0, 52, m, V)
+        cube(L, o, x+a, x+a+0.06, y+0.5, y+0.56, 0, 52, m, V)
+    for i in range(5):
+        cube(L, o, x+0.26, x+0.74, y+0.1, y+0.16, 8+i*10, 10+i*10, m, V)
+    cube(L, o, x+0.2, x+0.8, y+0.1, y+0.56, 50, 54, V['terra'], V)
+    for i, (b, h) in enumerate(((0.56, 46), (0.76, 38), (0.96, 30), (1.16, 22), (1.36, 14), (1.56, 6))):
+        cube(L, o, x+0.24, x+0.76, y+b, y+b+0.22, h, h+4, c, V)
+        cube(L, o, x+0.2, x+0.24, y+b, y+b+0.22, h, h+8, shade(c, 0.1), V)
+        cube(L, o, x+0.76, x+0.8, y+b, y+b+0.22, h, h+8, shade(c, 0.1), V)
+    cube(L, o, x+0.24, x+0.76, y+1.78, y+1.92, 0, 6, c, V)
+    finish(cv, L, V)
+
+
+def seesaw(cv, o, x, y, V, tilt=1):
+    """Wip, 2 bij 1: een balk over een bok, de ene kant omlaag."""
+    L = _L(cv); c = V['groen']; m = V['metal']
+    cube(L, o, x+0.85, x+1.15, y+0.35, y+0.65, 0, 14, m, V)
+    for i in range(8):
+        a = 0.08+i*0.23
+        h = 14 + (i-3.5)*2.6*tilt
+        cube(L, o, x+a, x+a+0.23, y+0.38, y+0.62, h, h+3, c, V)
+    for (a, k) in ((0.2, -1), (1.72, 1)):
+        h = 14 + k*9*tilt + 3
+        cube(L, o, x+a, x+a+0.06, y+0.44, y+0.56, h, h+8, V['terra'], V)
+    finish(cv, L, V)
+
+
+def sandpit(cv, o, x, y, V):
+    """Zandbak, 2 bij 2, met een rand om op te zitten."""
+    L = _L(cv); w = V['wood']
+    cube(L, o, x+0.05, x+1.95, y+0.05, y+1.95, 0, 6, SAND, V)
+    for (a0, a1, b0, b1) in ((0.0, 2.0, 0.0, 0.16), (0.0, 2.0, 1.84, 2.0), (0.0, 0.16, 0.16, 1.84), (1.84, 2.0, 0.16, 1.84)):
+        cube(L, o, x+a0, x+a1, y+b0, y+b1, 0, 12, w, V)
+    finish(cv, L, V); I = _L(cv)
+    cube(I, o, x+0.5, x+0.9, y+0.5, y+0.9, 6, 12, light(SAND, 0.06), V)
+    cube(I, o, x+1.2, x+1.5, y+1.1, y+1.4, 6, 16, V['roze'], V)
+    cube(I, o, x+1.18, x+1.52, y+1.08, y+1.42, 16, 18, light(V['roze'], 0.15), V)
+    finish(cv, I, V)
+
+
+def ball_pit(cv, o, x, y, V):
+    """Ballenbak, 2 bij 2: zachte rand en een zee van ballen."""
+    L = _L(cv); e = V['hemel']
+    cube(L, o, x+0.05, x+1.95, y+0.05, y+1.95, 0, 10, light(e, 0.2), V)
+    for (a0, a1, b0, b1) in ((0.0, 2.0, 0.0, 0.18), (0.0, 2.0, 1.82, 2.0), (0.0, 0.18, 0.18, 1.82), (1.82, 2.0, 0.18, 1.82)):
+        cube(L, o, x+a0, x+a1, y+b0, y+b1, 0, 18, e, V)
+    finish(cv, L, V); B = _L(cv)
+    cols = [V['roze'], V['geel'], V['groen'], hx('#3A8AE0'), V['violet']]
+    k = 0
+    for i in range(6):
+        for j in range(6):
+            a = 0.22+i*0.27; b = 0.22+j*0.27
+            h = 10 + ((i*7+j*3) % 3)
+            cube(B, o, x+a, x+a+0.2, y+b, y+b+0.2, h, h+5, cols[k % 5], V); k += 1
+    finish(cv, B, V)
+
+
+def trampoline(cv, o, x, y, V):
+    """Trampoline, 2 bij 2: een rond-ish mat op poten met een rand."""
+    L = _L(cv); m = V['metal']; r = V['violet']
+    for (a, b) in ((0.25, 0.25), (1.65, 0.25), (0.25, 1.65), (1.65, 1.65)):
+        cube(L, o, x+a, x+a+0.1, y+b, y+b+0.1, 0, 12, m, V)
+    cube(L, o, x+0.15, x+1.85, y+0.15, y+1.85, 12, 15, r, V)
+    cube(L, o, x+0.3, x+1.7, y+0.3, y+1.7, 15, 15.5, hx('#2E2A3A'), V)
+    finish(cv, L, V)

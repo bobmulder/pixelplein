@@ -189,6 +189,43 @@ fn on_extras(key: &str, state: u8) -> Option<Vec<Piece>> {
 
 /// A box from the generated tables of the design system, for an item of
 /// kind `key` showing `state`.
+/// Colours of the balls in a ball pit, in the order the stijlgids uses.
+const BALLS: [u32; 5] = [0xFF6A8A, 0xFFD84A, 0x4AC07A, 0x3A8AE0, 0x8A6AF0];
+
+/// A block of the design system as spul in `state` shows it, from group
+/// `group`: the seat of a swing swung forward, a seesaw tipped the other
+/// way, the balls of a ball pit stirred, the mat of a trampoline bouncing.
+fn ds_move(key: &str, state: u8, group: usize, p: spul_ds::DsPiece) -> spul_ds::DsPiece {
+    let (u0, u1, v0, v1, h0, h1, rgb) = p;
+    match (key, state, group) {
+        (_, 0, _) => p,
+        ("schommel", _, 1) => {
+            let (dv, dh) = (0.3, 6.0);
+            let top = if h1 >= 70.0 { h1 } else { h1 + dh };
+            (u0, u1, v0 + dv, v1 + dv, h0 + dh, top, rgb)
+        }
+        // The seesaw is the same both ways round: mirror it along its width.
+        ("wip", _, _) => (2.0 - u1, 2.0 - u0, v0, v1, h0, h1, rgb),
+        ("ballenbak", _, 1) => {
+            let i = BALLS.iter().position(|&c| c == rgb).unwrap_or(0);
+            (
+                u0,
+                u1,
+                v0,
+                v1,
+                h0,
+                h1,
+                BALLS[(i + usize::from(state)) % BALLS.len()],
+            )
+        }
+        ("trampoline", _, _) if h0 >= 12.0 => {
+            let dh = if state % 2 == 1 { -4.0 } else { 3.0 };
+            (u0, u1, v0, v1, h0 + dh, h1 + dh, rgb)
+        }
+        _ => p,
+    }
+}
+
 /// How far a block of the design system rises while the item is on: the
 /// hat of a snowman raised to greet, the lid of a present lifted off.
 fn ds_lift(key: &str, h0: f32) -> f32 {
@@ -678,11 +715,12 @@ fn pieces(key: &str, state: u8) -> Groups {
                 .map(|groups| {
                     groups
                         .iter()
-                        .map(|group| {
+                        .enumerate()
+                        .map(|(g, group)| {
                             group
                                 .iter()
                                 .filter(|&&p| state != 0 || !ds_only_when_on(key, p))
-                                .map(|&p| ds_piece(key, state, p))
+                                .map(|&p| ds_piece(key, state, ds_move(key, state, g, p)))
                                 .collect()
                         })
                         .collect()
@@ -1243,6 +1281,17 @@ mod tests {
             look("ijskar", 1),
             "an ice cream comes out"
         );
+        assert_ne!(
+            look("ballenbak", 1),
+            look("ballenbak", 2),
+            "the balls are stirred"
+        );
+        assert_ne!(
+            look("trampoline", 1),
+            look("trampoline", 2),
+            "the mat bounces"
+        );
+        assert_ne!(look("wip", 0), look("wip", 1), "the seesaw tips over");
         let balls: Vec<String> = (0..=3).map(|s| look("strandbal", s)).collect();
         for (i, a) in balls.iter().enumerate() {
             assert!(
