@@ -41,6 +41,7 @@ fn avatar(id: u32, user: u64, name: &str, pos: TilePos, z: i16) -> AvatarState {
         z,
         dir: Direction::South,
         gesture: None,
+        asleep: false,
         appearance: Appearance::from_seed(u64::from(id)),
     }
 }
@@ -288,12 +289,13 @@ fn look_of(app: &mut App, id: u32) -> Option<Appearance> {
         .map(|(_, look)| look.0)
 }
 
+/// The gesture an avatar shows: a brief one first, else a lasting one.
 fn gesture_of(app: &mut App, id: u32) -> Option<GestureKind> {
     let mut query = app.world_mut().query::<(&AvatarView, &Gesture)>();
     query
         .iter(app.world())
         .find(|(view, _)| view.id == id)
-        .and_then(|(_, gesture)| gesture.kind)
+        .and_then(|(_, gesture)| gesture.brief.or(gesture.kind))
 }
 
 fn crowned() -> Appearance {
@@ -380,6 +382,7 @@ fn start_server(rt: &tokio::runtime::Runtime) -> String {
             timing: RoomTiming {
                 tick: Duration::from_millis(50),
                 idle_timeout: Duration::from_secs(60),
+                ..RoomTiming::default()
             },
             ..ServerConfig::default()
         })

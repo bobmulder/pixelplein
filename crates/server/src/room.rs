@@ -76,6 +76,9 @@ pub struct RoomTiming {
     pub tick: Duration,
     /// How long an empty Plek keeps running before it stops.
     pub idle_timeout: Duration,
+    /// How long an avatar stands still, doing nothing, before it falls
+    /// asleep.
+    pub doze: Duration,
 }
 
 impl Default for RoomTiming {
@@ -83,6 +86,7 @@ impl Default for RoomTiming {
         Self {
             tick: Duration::from_millis(500),
             idle_timeout: Duration::from_secs(60),
+            doze: Duration::from_secs(120),
         }
     }
 }
@@ -361,6 +365,7 @@ pub fn spawn(
         bells: BTreeMap::new(),
         closing: false,
         automod: registry.automod().clone(),
+        doze: timing.doze,
     };
     for item in def.spul {
         let id = item.id.unwrap_or_else(|| actor.local_id());
@@ -393,6 +398,10 @@ struct Member {
     on_seat: bool,
     /// A teleport plate it walks to, to use on arrival.
     pending_use: Option<u64>,
+    /// Asleep: it did nothing for a while, or chose to sleep.
+    asleep: bool,
+    /// When it last did something: walked, talked, made a gesture.
+    active: Instant,
     out: Outbox,
 }
 
@@ -436,6 +445,8 @@ struct RoomActor {
     closing: bool,
     /// Automatic mutes, which hold in every Plek.
     automod: Automod,
+    /// How long an avatar does nothing before it falls asleep.
+    doze: Duration,
 }
 
 impl RoomActor {
@@ -906,6 +917,7 @@ impl RoomActor {
                     if member.gesture != Some(GestureKind::Sit) || member.dir != dir {
                         member.gesture = Some(GestureKind::Sit);
                         member.dir = dir;
+                        member.asleep = false;
                         changes.push((id, Some(GestureKind::Sit)));
                     }
                     member.on_seat = true;
@@ -914,6 +926,7 @@ impl RoomActor {
                     member.on_seat = false;
                     if member.gesture == Some(GestureKind::Sit) {
                         member.gesture = None;
+                        member.asleep = false;
                         changes.push((id, None));
                     }
                 }
@@ -953,6 +966,8 @@ impl RoomActor {
                 gesture: None,
                 on_seat: false,
                 pending_use: None,
+                asleep: false,
+                active: Instant::now(),
                 out,
             },
         );
@@ -1020,6 +1035,7 @@ impl RoomActor {
         if !self.members.contains_key(&id) {
             return;
         }
+        self.wake(id);
         if !self.room.layout().is_tile(pos) || self.room.walk_to(id, pos).is_err() {
             self.send_error(
                 id,
@@ -1244,6 +1260,7 @@ impl RoomActor {
             return;
         }
         self.remember_chat(from, &text, mode);
+        self.wake(from);
         let msg = ServerMsg::ChatMessage { from, text, mode };
         match mode {
             ChatMode::Say | ChatMode::Shout => self.broadcast(&msg),
@@ -1273,16 +1290,29 @@ impl RoomActor {
         }
         member.appearance = appearance;
         self.broadcast(&ServerMsg::AvatarAppearance { id, appearance });
+        self.wake(id);
     }
 
     fn gesture(&mut self, id: AvatarId, kind: GestureKind) {
         let Some(member) = self.members.get_mut(&id) else {
             return;
         };
-        match kind {
-            // Waving is over at once; it does not replace sitting or dancing.
-            GestureKind::Wave => {}
-            GestureKind::Dance | GestureKind::Sit => {
+        member.active = Instant::now();
+        if kind == GestureKind::Sleep {
+            if member.asleep {
+                return;
+            }
+            // Sleeping stops walking and dancing, but not sitting.
+            let _ = self.room.stop(id);
+            if member.gesture == Some(GestureKind::Dance) {
+                member.gesture = None;
+            }
+            member.asleep = true;
+        } else {
+            // Anything else wakes up. A brief gesture (waving, jumping, a
+            // face) is over at once; it does not replace sitting or dancing.
+            member.asleep = false;
+            if kind.is_lasting() {
                 let _ = self.room.stop(id);
                 member.gesture = Some(kind);
             }
@@ -1293,10 +1323,46 @@ impl RoomActor {
         });
     }
 
+    /// `id` did something: it is awake now, and everyone sees it wake up.
+    fn wake(&mut self, id: AvatarId) {
+        let Some(member) = self.members.get_mut(&id) else {
+            return;
+        };
+        member.active = Instant::now();
+        if !member.asleep {
+            return;
+        }
+        member.asleep = false;
+        let kind = member.gesture;
+        self.broadcast(&ServerMsg::AvatarGesture { id, kind });
+    }
+
+    /// Avatars that stood still too long without doing anything fall
+    /// asleep. Dancing keeps them awake.
+    fn doze(&mut self) {
+        let now = Instant::now();
+        let mut sleepers = Vec::new();
+        for (&id, member) in &mut self.members {
+            let idle = now.saturating_duration_since(member.active) >= self.doze;
+            let walking = self.room.avatar(id).is_some_and(|a| a.is_walking());
+            if idle && !member.asleep && !walking && member.gesture != Some(GestureKind::Dance) {
+                member.asleep = true;
+                sleepers.push(id);
+            }
+        }
+        for id in sleepers {
+            self.broadcast(&ServerMsg::AvatarGesture {
+                id,
+                kind: Some(GestureKind::Sleep),
+            });
+        }
+    }
+
     async fn tick(&mut self) {
         self.roll_dice().await;
         self.walk().await;
         self.play().await;
+        self.doze();
     }
 
     /// Moves everyone who walks one step.
@@ -1634,6 +1700,7 @@ impl RoomActor {
             z: avatar.z(),
             dir: member.dir,
             gesture: member.gesture,
+            asleep: member.asleep,
             appearance: member.appearance,
         })
     }

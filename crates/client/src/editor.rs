@@ -1,6 +1,9 @@
-//! The look editor (design M6): a button "Uiterlijk" at the bottom left
-//! opens a panel to change skin, body colour, pattern, hat and eyes, and to
-//! wave, dance or sit.
+//! The look editor (design M6) and the actions menu. A button
+//! "Uiterlijk" at the bottom left opens a panel to change skin, body
+//! colour, pattern, hat and eyes. The button "Acties" next to it opens a
+//! panel with every gesture: waving, dancing, sitting, jumping, clapping,
+//! pointing, the faces and sleeping. The chat knows them too, as `/zwaai`
+//! and so on ([`crate::chat::gesture_command`]).
 //!
 //! A change shows on the player's own avatar at once. The new look goes to
 //! the server ([`LookChosen`]) a moment after the last click, so clicking
@@ -112,6 +115,8 @@ pub fn value_name(appearance: &Appearance, field: Field) -> String {
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EditorButton {
     Toggle,
+    /// Opens and closes the actions menu.
+    Actions,
     Previous(Field),
     Next(Field),
     Gesture(GestureKind),
@@ -120,6 +125,34 @@ pub enum EditorButton {
 /// The panel that opens and closes.
 #[derive(Component)]
 struct EditorPanel;
+
+/// The actions menu.
+#[derive(Component)]
+struct ActionsPanel;
+
+/// The label of `kind` on its button in the actions menu.
+pub fn gesture_label(kind: GestureKind) -> &'static str {
+    match kind {
+        GestureKind::Wave => Tekst::Zwaai,
+        GestureKind::Dance => Tekst::Dans,
+        GestureKind::Sit => Tekst::Zit,
+        GestureKind::Jump => Tekst::Spring,
+        GestureKind::Clap => Tekst::Klap,
+        GestureKind::Point => Tekst::Wijs,
+        GestureKind::Laugh => Tekst::Lach,
+        GestureKind::Wink => Tekst::Knipoog,
+        GestureKind::Surprised => Tekst::Verbaasd,
+        GestureKind::Sad => Tekst::Verdrietig,
+        GestureKind::Angry => Tekst::Boos,
+        GestureKind::Sleep => Tekst::Slaap,
+    }
+    .tekst()
+}
+
+/// Buttons in one row of the actions menu.
+const ACTION_COLUMNS: usize = 3;
+/// Width of a button in the actions menu.
+const ACTION_WIDTH: f32 = 92.0;
 
 /// The text that shows the current choice of a field.
 #[derive(Component)]
@@ -238,34 +271,79 @@ fn spawn_editor(mut commands: Commands, look: Res<MyLook>) {
                                 row.spawn(button(">", EditorButton::Next(field), 28.0));
                             });
                     }
+                });
+            column
+                .spawn((
+                    ActionsPanel,
+                    Solid,
+                    Node {
+                        display: Display::None,
+                        flex_direction: FlexDirection::Column,
+                        row_gap: Val::Px(8.0),
+                        padding: UiRect::all(Val::Px(12.0)),
+                        border_radius: BorderRadius::all(Val::Px(14.0)),
+                        ..default()
+                    },
+                    BackgroundColor(palette::PANEL),
+                ))
+                .with_children(|panel| {
+                    let gap = 6.0;
+                    let width = ACTION_COLUMNS as f32 * (ACTION_WIDTH + gap) - gap;
                     panel
                         .spawn(Node {
-                            column_gap: Val::Px(6.0),
-                            margin: UiRect::top(Val::Px(6.0)),
+                            flex_wrap: FlexWrap::Wrap,
+                            column_gap: Val::Px(gap),
+                            row_gap: Val::Px(gap),
+                            width: Val::Px(width),
                             ..default()
                         })
-                        .with_children(|row| {
-                            for (label, kind) in [
-                                (Tekst::Zwaai.tekst(), GestureKind::Wave),
-                                (Tekst::Dans.tekst(), GestureKind::Dance),
-                                (Tekst::Zit.tekst(), GestureKind::Sit),
-                            ] {
-                                row.spawn(button(label, EditorButton::Gesture(kind), 80.0));
+                        .with_children(|grid| {
+                            for kind in GestureKind::ALL {
+                                grid.spawn(button(
+                                    gesture_label(kind),
+                                    EditorButton::Gesture(kind),
+                                    ACTION_WIDTH,
+                                ));
                             }
                         });
+                    panel.spawn((
+                        Text::new(Tekst::ActiesHint.tekst()),
+                        TextFont::from_font_size(12.0),
+                        TextColor(palette::PANEL_HINT),
+                        Node {
+                            width: Val::Px(width),
+                            ..default()
+                        },
+                    ));
                 });
-            column.spawn(button(
-                Tekst::Uiterlijk.tekst(),
-                EditorButton::Toggle,
-                104.0,
-            ));
+            column
+                .spawn(Node {
+                    column_gap: Val::Px(6.0),
+                    ..default()
+                })
+                .with_children(|row| {
+                    row.spawn(button(
+                        Tekst::Uiterlijk.tekst(),
+                        EditorButton::Toggle,
+                        104.0,
+                    ));
+                    row.spawn(button(Tekst::Acties.tekst(), EditorButton::Actions, 80.0));
+                });
         });
 }
+
+/// The look editor and the actions menu, and which of the two each is.
+type Panels<'w, 's> = Query<
+    'w,
+    's,
+    (&'static mut Node, Has<ActionsPanel>),
+    Or<(With<EditorPanel>, With<ActionsPanel>)>,
+>;
 
 fn press_buttons(
     mut clicked: MessageReader<ButtonClicked>,
     buttons: Query<&EditorButton>,
-    mut panels: Query<&mut Node, With<EditorPanel>>,
+    mut panels: Panels,
     mut look: ResMut<MyLook>,
     mut pending: ResMut<PendingLook>,
     current: Res<CurrentRoom>,
@@ -276,9 +354,11 @@ fn press_buttons(
             continue;
         };
         match *action {
-            EditorButton::Toggle => {
-                for mut node in &mut panels {
-                    node.display = if node.display == Display::None {
+            EditorButton::Toggle | EditorButton::Actions => {
+                // One of the two panels at a time.
+                let actions = *action == EditorButton::Actions;
+                for (mut node, is_actions) in &mut panels {
+                    node.display = if is_actions == actions && node.display == Display::None {
                         Display::Flex
                     } else {
                         Display::None
@@ -363,6 +443,16 @@ mod tests {
         for i in 0..50 {
             look = step(look, Field::ALL[i % 5], if i % 3 == 0 { -1 } else { 1 });
             assert!(look.is_valid());
+        }
+    }
+
+    #[test]
+    fn every_gesture_has_a_button() {
+        let labels: std::collections::HashSet<_> =
+            GestureKind::ALL.iter().map(|&k| gesture_label(k)).collect();
+        assert_eq!(labels.len(), GestureKind::ALL.len());
+        for label in labels {
+            assert!(label.is_ascii(), "{label} needs a character the font lacks");
         }
     }
 

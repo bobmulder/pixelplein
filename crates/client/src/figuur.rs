@@ -85,13 +85,28 @@ pub const HAIR_COLOURS: [Color; 8] = [
     Color::srgb(0.541, 0.353, 0.188),
 ];
 
-/// The faces of design board 05.
+/// The seven faces of design board 05.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Expression {
     Plain,
     Happy,
     Surprised,
     Sleepy,
+    Wink,
+    Sad,
+    Angry,
+}
+
+impl Expression {
+    pub const ALL: [Self; 7] = [
+        Self::Plain,
+        Self::Happy,
+        Self::Surprised,
+        Self::Wink,
+        Self::Sad,
+        Self::Angry,
+        Self::Sleepy,
+    ];
 }
 
 /// Everything the figure is drawn from.
@@ -179,6 +194,12 @@ pub struct Frame {
     pub wave: bool,
     /// Both arms up, dancing.
     pub arms_up: bool,
+    /// The right arm stretched out forward, pointing.
+    pub point: bool,
+    /// Both arms forward to clap: `Some(true)` with the hands together.
+    pub clap: Option<bool>,
+    /// A face for a moment instead of the one of the look.
+    pub face: Option<Expression>,
 }
 
 /// A box of the figure in its own pixels: `x` across, `y` forward (after
@@ -387,7 +408,38 @@ pub fn figure_shape(outfit: &Outfit, frame: Frame) -> ShapeBuilder {
     for sx in [-1.0, 1.0] {
         let x0 = if sx < 0.0 { -tw - aw } else { tw };
         let raised = frame.arms_up || (frame.wave && sx > 0.0);
-        if raised && side {
+        let pointing = frame.point && sx > 0.0 && !raised;
+        if let (Some(shut), false) = (frame.clap, raised) {
+            // Both arms forward at belly height, under the big head: the
+            // hands apart beside the body, or together in front of it.
+            let (lo, hi) = (leg + 3.0, leg + 6.0);
+            cb(x0, x0 + aw, -1.5, 2.5, lo, shoulder, tp);
+            if shut {
+                let (h0, h1) = if sx < 0.0 { (-3.0, 0.0) } else { (0.0, 3.0) };
+                let (f0, f1) = if sx < 0.0 { (x0, h0) } else { (h1, x0 + aw) };
+                cb(f0.min(f1), f0.max(f1), 2.5, 5.5, lo, hi, tp);
+                cb(h0, h1, 4.0, 8.0, lo - 0.5, hi + 1.0, sk);
+            } else {
+                let (h0, h1) = if sx < 0.0 {
+                    (x0 - 2.0, x0 + 1.0)
+                } else {
+                    (x0 + aw - 1.0, x0 + aw + 2.0)
+                };
+                cb(x0, x0 + aw, 2.5, 5.5, lo, hi, tp);
+                cb(h0, h1, 4.0, 8.0, lo - 0.5, hi + 1.0, sk);
+            }
+        } else if pointing && side {
+            // In profile: straight out in front, at shoulder height.
+            let (lo, hi) = (shoulder - 3.0, shoulder);
+            cb(x0, x0 + aw, -1.5, hy + 2.0, lo, hi, tp);
+            cb(x0, x0 + aw, hy + 2.0, hy + 5.0, lo, hi, sk);
+        } else if pointing {
+            // Otherwise out to the side, where the big head does not hide
+            // it.
+            let (lo, hi) = (shoulder - 3.0, shoulder);
+            cb(tw, tw + 11.0, -1.5, 1.5, lo, hi, tp);
+            cb(tw + 11.0, tw + 14.0, -1.5, 1.5, lo, hi + 0.5, sk);
+        } else if raised && side {
             // In profile a raised arm reaches forward and up, in front of
             // the face.
             cb(x0, x0 + aw, 2.0, hy + 4.0, shoulder - 3.0, shoulder, tp);
@@ -409,37 +461,29 @@ pub fn figure_shape(outfit: &Outfit, frame: Frame) -> ShapeBuilder {
                 shoulder + 10.0,
                 sk,
             );
-        } else if raised && flat {
-            // From the front or back it goes out sideways and up, next to
-            // the head.
-            let (a, b) = (tw + 4.0, tw + aw + 4.0);
+        } else if raised {
+            // From the front, the back or along the grid it goes out
+            // sideways and up, next to the head: the big head would hide
+            // an arm straight up.
+            // Along the grid the head is seen corner first, so the arm
+            // reaches further out, and a little back, to show beside it.
+            let (out, y0, up) = if flat {
+                (4.0, -2.0, 7.0)
+            } else if back {
+                // Turned round before drawing: this is still behind.
+                (8.0, 3.0, 13.0)
+            } else {
+                (8.0, -7.0, 13.0)
+            };
+            let (a, b) = (tw + out, tw + aw + out);
             let (o0, o1, f0, f1) = if sx < 0.0 {
                 (-b, -tw, -b, -a)
             } else {
                 (tw, b, a, b)
             };
-            cb(o0, o1, -2.0, 2.0, shoulder - 3.0, shoulder, tp);
-            cb(f0, f1, -2.0, 2.0, shoulder, shoulder + 7.0, tp);
-            cb(f0, f1, -2.0, 2.0, shoulder + 7.0, shoulder + 10.0, sk);
-        } else if raised {
-            cb(
-                x0,
-                x0 + aw,
-                -2.0,
-                2.0,
-                shoulder - 1.0,
-                shoulder + ARM - 1.0,
-                tp,
-            );
-            cb(
-                x0,
-                x0 + aw,
-                -2.0,
-                2.0,
-                shoulder + ARM - 1.0,
-                shoulder + ARM + 2.0,
-                sk,
-            );
+            cb(o0, o1, y0, y0 + 4.0, shoulder - 3.0, shoulder, tp);
+            cb(f0, f1, y0, y0 + 4.0, shoulder, shoulder + up, tp);
+            cb(f0, f1, y0, y0 + 4.0, shoulder + up, shoulder + up + 3.0, sk);
         } else {
             let dy = -step * sx * 2.0;
             cb(
@@ -696,6 +740,7 @@ pub fn figure_shape(outfit: &Outfit, frame: Frame) -> ShapeBuilder {
         // In profile the nose sticks out of the front of the head.
         cb(-1.0, 1.0, hy, hy + 1.5, h0 + hd * 0.36, h0 + hd * 0.46, sk);
     }
+    let expression = frame.face.unwrap_or(outfit.face);
     let mut shape = ShapeBuilder::new();
     if flat {
         let boxes: Vec<Flat> = parts.iter().map(|p| Flat::of(p, view)).collect();
@@ -715,13 +760,13 @@ pub fn figure_shape(outfit: &Outfit, frame: Frame) -> ShapeBuilder {
     }
     match view {
         _ if back => {}
-        View::Diagonal => face(&mut shape, outfit, h0, |x, up| {
+        View::Diagonal => face(&mut shape, outfit, expression, h0, |x, up| {
             blok::screen(x * S, HEAD_HALF_Y * S, up)
         }),
-        View::Front => face(&mut shape, outfit, h0, |x, up| {
+        View::Front => face(&mut shape, outfit, expression, h0, |x, up| {
             flat_screen(x, HEAD_HALF_Y, up)
         }),
-        View::Side => side_face(&mut shape, outfit, h0),
+        View::Side => side_face(&mut shape, outfit, expression, h0),
     }
     if frame.mirror {
         shape.mirror_x();
@@ -729,52 +774,104 @@ pub fn figure_shape(outfit: &Outfit, frame: Frame) -> ShapeBuilder {
     shape
 }
 
+/// How an eye of a face is drawn.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Eye {
+    Open,
+    Shut,
+    Happy,
+    Big,
+}
+
+/// The eyes of `ex`: the left one (on the screen) and the right one. As
+/// `ek` in `design/stijl/ds_eng.py`.
+fn eyes_of(ex: Expression) -> (Eye, Eye) {
+    match ex {
+        Expression::Plain | Expression::Angry | Expression::Sad => (Eye::Open, Eye::Open),
+        Expression::Happy => (Eye::Happy, Eye::Happy),
+        Expression::Surprised => (Eye::Big, Eye::Big),
+        Expression::Wink => (Eye::Open, Eye::Happy),
+        Expression::Sleepy => (Eye::Shut, Eye::Shut),
+    }
+}
+
 /// Eyes, brows, nose, mouth and cheeks on the front of the head; `at`
 /// gives the screen point (`y` down) of a spot `x` pixels across the
-/// front of the head and `up` pixels above the floor.
-fn face(shape: &mut ShapeBuilder, outfit: &Outfit, h0: f32, at: impl Fn(f32, f32) -> Vec2) {
+/// front of the head and `up` pixels above the floor. As `face` in
+/// `design/stijl/ds_eng.py`.
+fn face(
+    shape: &mut ShapeBuilder,
+    outfit: &Outfit,
+    ex: Expression,
+    h0: f32,
+    at: impl Fn(f32, f32) -> Vec2,
+) {
     let sk = outfit.skin;
     let e1 = at(-EYE_SPREAD - 0.5, h0 + HEAD * 0.55);
     let e2 = at(EYE_SPREAD - 0.5, h0 + HEAD * 0.55);
     let mut px = |x: f32, y: f32, w: f32, h: f32, c: Color| pixels(shape, Vec2::new(x, y), w, h, c);
-    for p in [e1, e2] {
-        match outfit.face {
-            Expression::Plain => {
+    let brow = shade(outfit.hair_colour, 0.3);
+    let (left, right) = eyes_of(ex);
+    for (i, (p, eye)) in [(e1, left), (e2, right)].into_iter().enumerate() {
+        match eye {
+            Eye::Open => {
                 px(p.x - 2.0, p.y - 3.0, 4.0, 4.0, WHITE);
                 px(p.x - 1.0, p.y - 2.0, 2.0, 3.0, INK);
                 px(p.x - 1.0, p.y - 2.0, 1.0, 1.0, WHITE);
             }
-            Expression::Sleepy => px(p.x - 2.0, p.y - 1.0, 4.0, 1.0, INK),
-            Expression::Happy => {
+            Eye::Shut => px(p.x - 2.0, p.y - 1.0, 4.0, 1.0, INK),
+            Eye::Happy => {
                 px(p.x - 1.0, p.y - 2.0, 2.0, 1.0, INK);
                 px(p.x - 2.0, p.y - 1.0, 1.0, 1.0, INK);
                 px(p.x + 1.0, p.y - 1.0, 1.0, 1.0, INK);
             }
-            Expression::Surprised => {
+            Eye::Big => {
                 px(p.x - 2.0, p.y - 4.0, 4.0, 5.0, WHITE);
                 px(p.x - 1.0, p.y - 3.0, 2.0, 4.0, INK);
                 px(p.x - 1.0, p.y - 3.0, 1.0, 1.0, WHITE);
             }
         }
-        let brow = shade(outfit.hair_colour, 0.3);
-        if outfit.face == Expression::Surprised {
-            px(p.x - 2.0, p.y - 7.0, 4.0, 1.0, brow);
-        } else {
-            px(p.x - 2.0, p.y - 5.0, 4.0, 1.0, brow);
+        // Brows slope down to the nose when angry, up when sad.
+        let inward_down = match ex {
+            Expression::Angry => Some(true),
+            Expression::Sad => Some(false),
+            _ => None,
+        };
+        match inward_down {
+            Some(down) => {
+                let (outer, inner) = if (i == 0) == down {
+                    (p.x - 2.0, p.x + 1.0)
+                } else {
+                    (p.x + 1.0, p.x - 2.0)
+                };
+                px(outer, p.y - 6.0, 1.0, 1.0, brow);
+                px(p.x - 1.0, p.y - 5.0, 2.0, 1.0, brow);
+                px(inner, p.y - 4.0, 1.0, 1.0, brow);
+            }
+            None if ex == Expression::Surprised => px(p.x - 2.0, p.y - 7.0, 4.0, 1.0, brow),
+            None => px(p.x - 2.0, p.y - 5.0, 4.0, 1.0, brow),
         }
-        px(p.x - 3.0, p.y + 2.0, 2.0, 1.0, sk.mix(&BLUSH, 0.45));
+        if ex != Expression::Angry {
+            px(p.x - 3.0, p.y + 2.0, 2.0, 1.0, sk.mix(&BLUSH, 0.45));
+        }
     }
     let nose = at(-0.5, h0 + HEAD * 0.4);
     px(nose.x, nose.y - 1.0, 1.0, 2.0, shade(sk, 0.22));
     let m = at(-0.5, h0 + HEAD * 0.24);
     let mc = shade(sk, 0.5);
-    match outfit.face {
-        Expression::Happy => {
+    match ex {
+        Expression::Happy | Expression::Wink => {
             px(m.x - 2.0, m.y - 1.0, 5.0, 2.0, MOUTH);
             px(m.x - 1.0, m.y - 1.0, 3.0, 1.0, WHITE);
         }
         Expression::Surprised => px(m.x - 1.0, m.y - 2.0, 2.0, 3.0, MOUTH),
         Expression::Sleepy => px(m.x, m.y, 2.0, 1.0, mc),
+        Expression::Sad => {
+            px(m.x - 2.0, m.y, 1.0, 1.0, mc);
+            px(m.x - 1.0, m.y - 1.0, 3.0, 1.0, mc);
+            px(m.x + 2.0, m.y, 1.0, 1.0, mc);
+        }
+        Expression::Angry => px(m.x - 2.0, m.y, 5.0, 1.0, mc),
         Expression::Plain => {
             px(m.x - 2.0, m.y - 1.0, 1.0, 1.0, mc);
             px(m.x - 1.0, m.y, 3.0, 1.0, mc);
@@ -786,7 +883,7 @@ fn face(shape: &mut ShapeBuilder, outfit: &Outfit, h0: f32, at: impl Fn(f32, f32
 /// The face in profile, facing left: one eye just behind the front of the
 /// head, the mouth at the front edge and the cheek behind the eye. As
 /// `side_face` in `design/stijl/ds_eng.py`.
-fn side_face(shape: &mut ShapeBuilder, outfit: &Outfit, h0: f32) {
+fn side_face(shape: &mut ShapeBuilder, outfit: &Outfit, ex: Expression, h0: f32) {
     let sk = outfit.skin;
     let (hx, hy) = (HEAD_HALF_X, HEAD_HALF_Y);
     let e = flat_screen(-(hy - 2.0), hx, h0 + HEAD * 0.55);
@@ -794,37 +891,141 @@ fn side_face(shape: &mut ShapeBuilder, outfit: &Outfit, h0: f32) {
     let mut px = |x: f32, y: f32, w: f32, h: f32, c: Color| pixels(shape, Vec2::new(x, y), w, h, c);
     let brow = shade(outfit.hair_colour, 0.3);
     let mc = shade(sk, 0.5);
-    match outfit.face {
-        Expression::Plain => {
+    // The eye seen is the one nearest: in profile a wink keeps it open.
+    match eyes_of(ex).0 {
+        Eye::Open => {
             px(e.x - 2.0, e.y - 3.0, 4.0, 4.0, WHITE);
             px(e.x - 2.0, e.y - 2.0, 2.0, 3.0, INK);
             px(e.x - 2.0, e.y - 2.0, 1.0, 1.0, WHITE);
-            px(e.x - 2.0, e.y - 5.0, 4.0, 1.0, brow);
-            px(m.x - 1.0, m.y, 2.0, 1.0, mc);
-            px(m.x + 1.0, m.y - 1.0, 1.0, 1.0, mc);
         }
-        Expression::Happy => {
+        Eye::Shut => px(e.x - 2.0, e.y - 1.0, 4.0, 1.0, INK),
+        Eye::Happy => {
             px(e.x - 1.0, e.y - 2.0, 2.0, 1.0, INK);
             px(e.x - 2.0, e.y - 1.0, 1.0, 1.0, INK);
             px(e.x + 1.0, e.y - 1.0, 1.0, 1.0, INK);
-            px(e.x - 2.0, e.y - 5.0, 4.0, 1.0, brow);
-            px(m.x - 1.0, m.y - 1.0, 3.0, 2.0, MOUTH);
-            px(m.x - 1.0, m.y - 1.0, 2.0, 1.0, WHITE);
         }
-        Expression::Surprised => {
+        Eye::Big => {
             px(e.x - 2.0, e.y - 4.0, 4.0, 5.0, WHITE);
             px(e.x - 2.0, e.y - 3.0, 2.0, 4.0, INK);
             px(e.x - 2.0, e.y - 3.0, 1.0, 1.0, WHITE);
-            px(e.x - 2.0, e.y - 7.0, 4.0, 1.0, brow);
-            px(m.x - 1.0, m.y - 2.0, 2.0, 3.0, MOUTH);
-        }
-        Expression::Sleepy => {
-            px(e.x - 2.0, e.y - 1.0, 4.0, 1.0, INK);
-            px(e.x - 2.0, e.y - 5.0, 4.0, 1.0, brow);
-            px(m.x, m.y, 1.0, 1.0, mc);
         }
     }
-    px(e.x + 2.0, e.y + 2.0, 2.0, 1.0, sk.mix(&BLUSH, 0.45));
+    match ex {
+        Expression::Angry => {
+            px(e.x - 2.0, e.y - 5.0, 2.0, 1.0, brow);
+            px(e.x, e.y - 6.0, 2.0, 1.0, brow);
+        }
+        Expression::Sad => {
+            px(e.x - 2.0, e.y - 6.0, 2.0, 1.0, brow);
+            px(e.x, e.y - 5.0, 2.0, 1.0, brow);
+        }
+        Expression::Surprised => px(e.x - 2.0, e.y - 7.0, 4.0, 1.0, brow),
+        _ => px(e.x - 2.0, e.y - 5.0, 4.0, 1.0, brow),
+    }
+    match ex {
+        Expression::Happy | Expression::Wink => {
+            px(m.x - 1.0, m.y - 1.0, 3.0, 2.0, MOUTH);
+            px(m.x - 1.0, m.y - 1.0, 2.0, 1.0, WHITE);
+        }
+        Expression::Surprised => px(m.x - 1.0, m.y - 2.0, 2.0, 3.0, MOUTH),
+        Expression::Sad => {
+            px(m.x - 1.0, m.y - 1.0, 1.0, 1.0, mc);
+            px(m.x, m.y, 2.0, 1.0, mc);
+        }
+        Expression::Angry => px(m.x - 1.0, m.y, 3.0, 1.0, mc),
+        Expression::Sleepy => px(m.x, m.y, 1.0, 1.0, mc),
+        Expression::Plain => {
+            px(m.x - 1.0, m.y, 2.0, 1.0, mc);
+            px(m.x + 1.0, m.y - 1.0, 1.0, 1.0, mc);
+        }
+    }
+    if ex != Expression::Angry {
+        px(e.x + 2.0, e.y + 2.0, 2.0, 1.0, sk.mix(&BLUSH, 0.45));
+    }
+}
+
+/// A little sign next to the head while an avatar makes a gesture: the
+/// z's of a sleeper, an exclamation mark, a tear.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Emote {
+    /// Asleep: one, two or three z's (0, 1 or 2), growing.
+    Zzz(u8),
+    /// Surprised.
+    Bang,
+    /// Angry: a red mark.
+    Anger,
+    /// Sad: a tear.
+    Drop,
+    /// Dancing: a note.
+    Note,
+    /// Laughing.
+    Haha,
+}
+
+const EMOTE_RED: Color = Color::srgb(0.886, 0.247, 0.247);
+const EMOTE_BLUE: Color = Color::srgb(0.427, 0.722, 0.933);
+const EMOTE_YELLOW: Color = Color::srgb(0.996, 0.835, 0.322);
+
+/// Draws `rows` (`#` is a cell of two by two pixels) with its top left at
+/// `at` (screen pixels, `y` down), in `fill` with an ink outline.
+fn glyph(shape: &mut ShapeBuilder, rows: &[&str], at: Vec2, fill: Color) {
+    let cells: Vec<Vec2> = rows
+        .iter()
+        .enumerate()
+        .flat_map(|(y, row)| {
+            row.bytes()
+                .enumerate()
+                .filter(|&(_, b)| b == b'#')
+                .map(move |(x, _)| Vec2::new(x as f32, y as f32))
+        })
+        .collect();
+    // Every cell is two pixels across, with a one pixel outline.
+    for c in &cells {
+        pixels(shape, at + *c * 2.0 - Vec2::ONE, 4.0, 4.0, INK);
+    }
+    for c in &cells {
+        pixels(shape, at + *c * 2.0, 2.0, 2.0, fill);
+    }
+}
+
+/// The shape of `emote`, its bottom left at the origin.
+pub fn emote_shape(emote: Emote) -> ShapeBuilder {
+    let mut shape = ShapeBuilder::new();
+    let at = |x: f32, rows: usize| Vec2::new(x, -(rows as f32) * 2.0);
+    match emote {
+        Emote::Zzz(count) => {
+            let small = ["####", "..#.", ".#..", "####"];
+            let big = ["#####", "...#.", "..#..", ".#...", "#####"];
+            glyph(&mut shape, &small, at(0.0, 4), WHITE);
+            if count >= 1 {
+                glyph(&mut shape, &small, at(10.0, 4) - Vec2::Y * 10.0, WHITE);
+            }
+            if count >= 2 {
+                glyph(&mut shape, &big, at(20.0, 5) - Vec2::Y * 20.0, WHITE);
+            }
+        }
+        Emote::Bang => {
+            let rows = ["#", "#", "#", ".", "#"];
+            glyph(&mut shape, &rows, at(0.0, rows.len()), EMOTE_YELLOW);
+        }
+        Emote::Anger => {
+            let rows = [".#.#.", "##.##", ".....", "##.##", ".#.#."];
+            glyph(&mut shape, &rows, at(0.0, rows.len()), EMOTE_RED);
+        }
+        Emote::Drop => {
+            let rows = [".#.", ".#.", "###", "###", ".#."];
+            glyph(&mut shape, &rows, at(0.0, rows.len()), EMOTE_BLUE);
+        }
+        Emote::Note => {
+            let rows = ["..##", "..#.", "###.", "##.."];
+            glyph(&mut shape, &rows, at(0.0, rows.len()), EMOTE_YELLOW);
+        }
+        Emote::Haha => {
+            let rows = ["#.#.###", "###.#.#", "#.#.###", "#.#.#.#"];
+            glyph(&mut shape, &rows, at(0.0, rows.len()), EMOTE_YELLOW);
+        }
+    }
+    shape
 }
 
 #[cfg(test)]
@@ -932,6 +1133,66 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    #[test]
+    fn every_face_arm_and_sign_draws() {
+        let outfit = Outfit::of(&Appearance::default());
+        let plain = figure_shape(&outfit, Frame::default()).triangle_count();
+        for view in [View::Diagonal, View::Front, View::Side] {
+            for back in [false, true] {
+                for (point, clap) in [(true, None), (false, Some(false)), (false, Some(true))] {
+                    let frame = Frame {
+                        view,
+                        back,
+                        point,
+                        clap,
+                        ..Frame::default()
+                    };
+                    let shape = figure_shape(&outfit, frame);
+                    let (lo, hi) = shape.bounds().expect("drawn");
+                    assert!(lo.x >= -40.0 && hi.x <= 40.0, "{frame:?} {lo} {hi}");
+                }
+                for face in Expression::ALL {
+                    let frame = Frame {
+                        view,
+                        back,
+                        face: Some(face),
+                        ..Frame::default()
+                    };
+                    assert!(figure_shape(&outfit, frame).triangle_count() > 40);
+                }
+            }
+        }
+        // Each face looks different from the front.
+        let faces: std::collections::HashSet<usize> = Expression::ALL
+            .iter()
+            .map(|&face| {
+                let frame = Frame {
+                    face: Some(face),
+                    ..Frame::default()
+                };
+                let shape = figure_shape(&outfit, frame);
+                shape
+                    .triangles()
+                    .map(|(t, c)| ((t[0].x + t[1].y * 3.0) * (c[0] + 2.0 * c[2])) as i64)
+                    .sum::<i64>() as usize
+            })
+            .collect();
+        assert_eq!(faces.len(), Expression::ALL.len());
+        assert!(plain > 40);
+        for emote in [
+            Emote::Zzz(0),
+            Emote::Zzz(2),
+            Emote::Bang,
+            Emote::Anger,
+            Emote::Drop,
+            Emote::Note,
+            Emote::Haha,
+        ] {
+            let (lo, _) = emote_shape(emote).bounds().expect("drawn");
+            assert!(lo.y >= -1.5, "{emote:?} starts at its foot");
         }
     }
 

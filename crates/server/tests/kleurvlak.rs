@@ -25,6 +25,7 @@ async fn server() -> String {
         timing: RoomTiming {
             tick: Duration::from_millis(20),
             idle_timeout: Duration::from_millis(500),
+            ..RoomTiming::default()
         },
         ..ServerConfig::default()
     };
