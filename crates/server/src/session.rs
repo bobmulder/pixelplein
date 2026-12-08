@@ -52,6 +52,18 @@ pub async fn run(mut socket: WebSocket, state: AppState) {
             }
         };
         let reply = match event {
+            Event::Frame(Some(Ok(Message::Text(_) | Message::Binary(_))))
+                if !session.msg_limit.allow(Instant::now()) =>
+            {
+                tracing::warn!("verbinding gesloten: te veel berichten");
+                Reply {
+                    msgs: vec![ServerMsg::Error {
+                        code: ErrorCode::RateLimited,
+                        message: Tekst::RustigWachtEvenOpnieuw.tekst().to_owned(),
+                    }],
+                    close: true,
+                }
+            }
             Event::Frame(Some(Ok(Message::Text(text)))) => {
                 match decode::<ClientMsg>(text.as_str()) {
                     Ok(msg) => session.handle(msg).await,
@@ -216,6 +228,10 @@ struct Session {
     list_limit: RateLimit,
     slow_limit: RateLimit,
     report_limit: RateLimit,
+    gesture_limit: RateLimit,
+    join_limit: RateLimit,
+    /// All messages of this connection.
+    msg_limit: RateLimit,
     repeats: Repeats,
 }
 
@@ -249,6 +265,9 @@ impl Session {
             list_limit: RateLimit::list(),
             slow_limit: RateLimit::slow(),
             report_limit: RateLimit::report(),
+            gesture_limit: RateLimit::gesture(),
+            join_limit: RateLimit::join(),
+            msg_limit: RateLimit::messages(),
             repeats: Repeats::default(),
         }
     }
@@ -266,6 +285,9 @@ impl Session {
                 Tekst::StuurEerstHelloBericht.tekst().to_owned(),
             ),
             ClientMsg::JoinRoom { room_id, password } => {
+                if !self.join_limit.allow(Instant::now()) {
+                    return too_fast();
+                }
                 // Going somewhere else: stop waiting at a door.
                 self.stop_ringing().await;
                 self.join_room(room_id, password).await
@@ -1487,6 +1509,12 @@ impl Session {
     }
 
     async fn gesture(&mut self, kind: GestureKind) -> Reply {
+        if self.room.is_none() {
+            return not_in_room();
+        }
+        if !self.gesture_limit.allow(Instant::now()) {
+            return too_fast();
+        }
         self.send_to_room(|avatar| RoomCmd::Gesture { avatar, kind })
             .await
     }
