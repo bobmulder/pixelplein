@@ -6,10 +6,11 @@
 // lopen. stackable: er kan ander spul op. interaction (ontwerp M13): wat er
 // gebeurt als je erop dubbelklikt: Toggle (aan/uit), Dice (dobbelen),
 // Teleport (naar de gekoppelde plaat), Doormat (stap erop en je gaat naar
-// de bestemming), Kleedhokje (stap erin en je komt er in zwemkleding uit, of
-// weer aangekleed), Springplank (in de rij om eraf te springen). pool_only:
-// alleen voor het zwembad, niet op de Markt. wall: hangt aan een achterste
-// muur in plaats van op de vloer te staan (lengte 1, hoogte 0).
+// de bestemming), Draw (een tekenvel opent; iedereen tekent mee), Kleedhokje
+// (stap erin en je komt er in zwemkleding uit, of weer aangekleed),
+// Springplank (in de rij om eraf te springen). pool_only: alleen voor het
+// zwembad, niet op de Markt. wall: hangt aan een achterste muur in plaats van
+// op de vloer te staan (lengte 1, hoogte 0).
 [
     (key: "stoel", name: "Stoel", width: 1, length: 1, height: 1, sittable: true, colours: 4),
     (key: "kruk", name: "Kruk", width: 1, length: 1, height: 1, sittable: true, colours: 4),
@@ -36,12 +37,12 @@
     (key: "nachtkastje", name: "Nachtkastje", width: 1, length: 1, height: 1),
     (key: "bureau", name: "Bureau", width: 2, length: 1, height: 4),
     (key: "keukenblok", name: "Keukenblok", width: 2, length: 1, height: 3),
-    (key: "koelkast", name: "Koelkast", width: 1, length: 1, height: 4),
+    (key: "koelkast", name: "Koelkast", width: 1, length: 1, height: 4, interaction: Fridge),
     (key: "barkruk", name: "Barkruk", width: 1, length: 1, height: 2, sittable: true, colours: 4),
     (key: "cafetafel", name: "Bistrotafel", width: 1, length: 1, height: 2),
     (key: "bijzettafel", name: "Bijzettafel met lamp", width: 1, length: 1, height: 3, interaction: Toggle),
-    (key: "platenspeler", name: "Platenspeler", width: 1, length: 1, height: 2, interaction: Toggle),
-    (key: "piano", name: "Piano", width: 2, length: 1, height: 4),
+    (key: "platenspeler", name: "Platenspeler", width: 1, length: 1, height: 2, interaction: Cycle(4)),
+    (key: "piano", name: "Piano", width: 2, length: 1, height: 4, interaction: Play(4)),
     (key: "aquarium", name: "Aquarium", width: 2, length: 1, height: 3),
     (key: "bad", name: "Bad", width: 2, length: 1, height: 2),
     (key: "kapstok", name: "Kapstok", width: 1, length: 1, height: 5),
@@ -59,10 +60,10 @@
     (key: "archiefkast", name: "Archiefkast", width: 1, length: 1, height: 4),
     (key: "waterkoeler", name: "Waterkoeler", width: 1, length: 1, height: 4),
     (key: "printer", name: "Printer", width: 1, length: 1, height: 3),
-    (key: "whiteboard", name: "Whiteboard", width: 2, length: 1, height: 4),
+    (key: "whiteboard", name: "Whiteboard", width: 2, length: 1, height: 4, interaction: Draw),
     (key: "bar", name: "Bar", width: 2, length: 1, height: 4),
     (key: "koffiemachine", name: "Koffiemachine", width: 1, length: 1, height: 4, interaction: Toggle),
-    (key: "jukebox", name: "Jukebox", width: 1, length: 1, height: 4, interaction: Toggle, colours: 4),
+    (key: "jukebox", name: "Jukebox", width: 1, length: 1, height: 4, interaction: Cycle(5), colours: 4),
     (key: "dj-tafel", name: "Draaitafel", width: 2, length: 1, height: 2),
     (key: "speaker", name: "Speaker", width: 1, length: 1, height: 3),
     (key: "parkbank", name: "Parkbank", width: 2, length: 1, height: 1, sittable: true),
@@ -72,7 +73,7 @@
     (key: "hek", name: "Hek", width: 2, length: 1, height: 2),
     (key: "fontein", name: "Fontein", width: 2, length: 2, height: 3, interaction: Toggle),
     (key: "picknicktafel", name: "Picknicktafel", width: 2, length: 2, height: 2),
-    (key: "parasol", name: "Parasol", width: 1, length: 1, height: 5, colours: 4),
+    (key: "parasol", name: "Parasol", width: 1, length: 1, height: 5, interaction: Toggle, colours: 4),
     (key: "schildersezel", name: "Schildersezel", width: 1, length: 1, height: 4),
     (key: "wereldbol", name: "Wereldbol", width: 1, length: 1, height: 3),
     (key: "dozen", name: "Dozen", width: 1, length: 1, height: 3),
@@ -90,4 +91,46 @@
     (key: "springplank", name: "Springplank", width: 1, length: 2, height: 5, interaction: Springplank, pool_only: true),
     (key: "ligbed", name: "Ligbed", width: 1, length: 2, height: 1, sittable: true, pool_only: true),
     (key: "reddingsboei", name: "Reddingsboei", width: 1, length: 1, height: 4, pool_only: true),
+    // Ronde 3: strand.
+    (key: "ligstoel", name: "Ligstoel", width: 1, length: 2, height: 1, sittable: true, colours: 4),
+    (key: "zandkasteel", name: "Zandkasteel", width: 1, length: 1, height: 3, interaction: Toggle),
+    (key: "surfplank", name: "Surfplank", width: 1, length: 1, height: 5, colours: 4),
+    (key: "strandbal", name: "Strandbal", width: 1, length: 1, height: 2, interaction: Play(3), colours: 4),
+    (key: "emmertje", name: "Emmertje", width: 1, length: 1, height: 2, colours: 4),
+    (key: "ijskar", name: "IJskar", width: 1, length: 1, height: 5, interaction: IceCart),
+    // Ronde 3: winter.
+    (key: "sneeuwpop", name: "Sneeuwpop", width: 1, length: 1, height: 4, interaction: Toggle),
+    (key: "slee", name: "Slee", width: 1, length: 2, height: 1, sittable: true, colours: 4),
+    (key: "openhaard", name: "Open haard", width: 2, length: 1, height: 4, interaction: Toggle),
+    (key: "cadeautjes", name: "Cadeautjes", width: 1, length: 1, height: 2, interaction: Toggle),
+    (key: "skirek", name: "Ski's", width: 1, length: 1, height: 5, colours: 4),
+    (key: "iglo", name: "Iglo", width: 2, length: 2, height: 4),
+    // Ronde 3: speeltuin.
+    (key: "schommel", name: "Schommel", width: 1, length: 1, height: 1, sittable: true, interaction: Toggle),
+    (key: "glijbaan", name: "Glijbaan", width: 1, length: 2, height: 4, colours: 4),
+    (key: "wip", name: "Wip", width: 2, length: 1, height: 2, interaction: Toggle, colours: 4),
+    (key: "zandbak", name: "Zandbak", width: 2, length: 2, height: 1, sittable: true),
+    (key: "ballenbak", name: "Ballenbak", width: 2, length: 2, height: 1, sittable: true, interaction: Play(4)),
+    (key: "trampoline", name: "Trampoline", width: 2, length: 2, height: 1, interaction: Play(2), colours: 4),
+    // Ronde 3: keukenhoek.
+    (key: "eettafel", name: "Eettafel", width: 2, length: 1, height: 2, stackable: true, colours: 4),
+    (key: "kookeiland", name: "Kookeiland", width: 2, length: 1, height: 2, stackable: true, colours: 4),
+    (key: "broodrooster", name: "Broodrooster", width: 1, length: 1, height: 3, interaction: Toggle, colours: 4),
+    (key: "magnetron", name: "Magnetron", width: 1, length: 1, height: 3, interaction: Toggle),
+    (key: "vaatwasser", name: "Vaatwasser", width: 1, length: 1, height: 3, interaction: Toggle),
+    (key: "pedaalemmer", name: "Pedaalemmer", width: 1, length: 1, height: 2, interaction: Toggle, colours: 4),
+    // Ronde 3: losse stukken.
+    (key: "discobal", name: "Discobal", width: 1, length: 1, height: 5, interaction: Toggle),
+    (key: "fotohokje", name: "Fotohokje", width: 1, length: 1, height: 6, interaction: Toggle, colours: 4),
+    (key: "hangmat", name: "Hangmat", width: 2, length: 1, height: 2, sittable: true, colours: 4),
+    (key: "zitzak", name: "Zitzak", width: 1, length: 1, height: 1, sittable: true, colours: 4),
+    (key: "lavalamp", name: "Lavalamp", width: 1, length: 1, height: 3, interaction: Toggle, colours: 4),
+    (key: "staandeklok", name: "Staande klok", width: 1, length: 1, height: 6, interaction: Play(2)),
+    // Ronde 3: kamperen.
+    (key: "tent", name: "Tent", width: 2, length: 2, height: 4, interaction: Toggle, colours: 4),
+    (key: "kampvuur", name: "Kampvuur", width: 1, length: 1, height: 1, interaction: Toggle),
+    (key: "klapstoel", name: "Klapstoel", width: 1, length: 1, height: 1, sittable: true, colours: 4),
+    (key: "koelbox", name: "Koelbox", width: 1, length: 1, height: 2, interaction: Fridge, colours: 4),
+    (key: "campinglamp", name: "Campinglamp", width: 1, length: 1, height: 5, interaction: Toggle),
+    (key: "kano", name: "Kano", width: 1, length: 2, height: 1, colours: 4),
 ]

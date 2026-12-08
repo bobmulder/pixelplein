@@ -41,6 +41,7 @@ fn avatar(id: u32, user: u64, name: &str, pos: TilePos, z: i16) -> AvatarState {
         z,
         dir: Direction::South,
         gesture: None,
+        asleep: false,
         appearance: Appearance::from_seed(u64::from(id)),
     }
 }
@@ -152,6 +153,36 @@ fn snapshot_draws_the_plek_and_its_avatars() {
     receive(&mut app, ServerMsg::AvatarLeft { id: AvatarId(2) });
     app.update();
     assert_eq!(avatar_ids(&mut app), vec![1, 3]);
+}
+
+#[test]
+fn a_teleport_within_the_plek_keeps_the_avatar() {
+    let mut app = logic_app();
+    enter_room(&mut app);
+    // Two plates in one Plek: the server takes Noor away and puts her
+    // back on the other plate, in the same tick.
+    receive(&mut app, ServerMsg::AvatarLeft { id: AvatarId(2) });
+    receive(
+        &mut app,
+        ServerMsg::AvatarJoined {
+            avatar: avatar(2, 11, "Noor", TilePos::new(4, 1), 0),
+        },
+    );
+    app.update();
+    assert_eq!(avatar_ids(&mut app), vec![1, 2]);
+    let there = standing_translation(TilePos::new(4, 1), 0);
+    assert_eq!(motion_of(&mut app, 2).map(|m| m.translation()), Some(there));
+
+    // Who comes in and goes again before we look is not drawn.
+    receive(
+        &mut app,
+        ServerMsg::AvatarJoined {
+            avatar: avatar(3, 12, "Sem", TilePos::new(0, 2), 0),
+        },
+    );
+    receive(&mut app, ServerMsg::AvatarLeft { id: AvatarId(3) });
+    app.update();
+    assert_eq!(avatar_ids(&mut app), vec![1, 2]);
 }
 
 #[test]
@@ -288,12 +319,13 @@ fn look_of(app: &mut App, id: u32) -> Option<Appearance> {
         .map(|(_, look)| look.0)
 }
 
+/// The gesture an avatar shows: a brief one first, else a lasting one.
 fn gesture_of(app: &mut App, id: u32) -> Option<GestureKind> {
     let mut query = app.world_mut().query::<(&AvatarView, &Gesture)>();
     query
         .iter(app.world())
         .find(|(view, _)| view.id == id)
-        .and_then(|(_, gesture)| gesture.kind)
+        .and_then(|(_, gesture)| gesture.brief.or(gesture.kind))
 }
 
 fn crowned() -> Appearance {
@@ -381,6 +413,7 @@ fn start_server(rt: &tokio::runtime::Runtime) -> String {
             timing: RoomTiming {
                 tick: Duration::from_millis(50),
                 idle_timeout: Duration::from_secs(60),
+                ..RoomTiming::default()
             },
             ..ServerConfig::default()
         })
@@ -882,10 +915,30 @@ fn the_plattegrond_and_the_plek_settings_become_messages() {
         app.world().resource::<Plekken>().settings_message,
         "Bewaard."
     );
-    click(&mut app, PlekButton::TakeRights(0));
+    click(&mut app, PlekButton::RemovePerson(0));
     assert!(sent(&mut app).contains(&ClientMsg::TakeRights {
         name: "Noor".to_owned()
     }));
+
+    // Guests come after the builders; Weg on their line takes them off.
+    receive(
+        &mut app,
+        ServerMsg::RoomGuests {
+            names: vec!["Sam".to_owned()],
+        },
+    );
+    app.update();
+    click(&mut app, PlekButton::RemovePerson(1));
+    assert!(sent(&mut app).contains(&ClientMsg::RemoveGuest {
+        name: "Sam".to_owned()
+    }));
+
+    // The door is four buttons: a click chooses one.
+    click(&mut app, PlekButton::Door(DoorMode::Private));
+    assert_eq!(
+        app.world().resource::<Plekken>().draft.door,
+        DoorMode::Private
+    );
 }
 
 #[test]
@@ -1105,7 +1158,7 @@ fn knopen_rugzak_and_the_markt_follow_the_server() {
 }
 
 #[test]
-fn buren_and_private_messages_follow_the_server() {
+fn vrienden_and_chats_follow_the_server() {
     use pixelplein_client::buren::{BurenButton, BurenPlugin, BurenUi};
     use pixelplein_protocol::{Buur, BuurPlace, BuurRequest, PrivateMessage, RoomId};
 
@@ -1154,39 +1207,56 @@ fn buren_and_private_messages_follow_the_server() {
                 to: UserId(10),
                 text: "Kom je?".to_owned(),
                 sent_at: 1,
+                id: 5,
             },
         },
     );
     app.update();
-    assert_eq!(app.world().resource::<BurenUi>().waiting(), 2);
+    assert_eq!(app.world().resource::<BurenUi>().waiting(), 1);
+    assert_eq!(app.world().resource::<BurenUi>().unread(), 1);
 
-    // Saying yes to Sem, then opening the messages with Noor and answering.
+    // Saying yes to Sem, then opening the chat with Noor and answering.
     click(&mut app, BurenButton::Toggle);
+    click(&mut app, BurenButton::TabVerzoeken);
     click(&mut app, BurenButton::Accept(0));
     assert!(sent(&mut app).contains(&ClientMsg::AnswerBuur {
         user: UserId(12),
         accept: true
     }));
     click(&mut app, BurenButton::Talk(0));
-    assert_eq!(app.world().resource::<BurenUi>().waiting(), 0);
+    assert_eq!(app.world().resource::<BurenUi>().unread(), 0);
+    let asked = sent(&mut app);
+    assert!(asked.contains(&ClientMsg::ChatHistory {
+        with: UserId(11),
+        before: None
+    }));
+    assert!(asked.contains(&ClientMsg::ChatRead {
+        with: UserId(11),
+        upto: 5
+    }));
     assert!(
         app.world()
             .resource::<pixelplein_client::room::KeyboardTaken>()
             .buren,
         "typing goes to the message"
     );
-    app.world_mut().resource_mut::<BurenUi>().line = "Ik kom eraan".to_owned();
-    click(&mut app, BurenButton::Send);
+    app.world_mut()
+        .resource_mut::<BurenUi>()
+        .chats
+        .get_mut(&11)
+        .expect("conversation")
+        .line = "Ik kom eraan".to_owned();
+    click(&mut app, BurenButton::Send(0));
     assert!(sent(&mut app).contains(&ClientMsg::SendPrivate {
         to: UserId(11),
         text: "Ik kom eraan".to_owned()
     }));
 
-    // Following Noor closes the panel.
-    click(&mut app, BurenButton::Back);
+    // Following Noor closes the lade; the chat window stays.
     click(&mut app, BurenButton::Follow(0));
     assert!(sent(&mut app).contains(&ClientMsg::FollowBuur { user: UserId(11) }));
     assert!(!app.world().resource::<BurenUi>().open);
+    assert_eq!(app.world().resource::<BurenUi>().windows, [11]);
 
     // Noor goes offline: no following any more.
     receive(

@@ -164,6 +164,7 @@ impl RoomActor {
             }
             self.items.remove(&id);
             self.rolling.remove(&id);
+            self.boards.remove(&id);
             for member in self.members.values_mut() {
                 if member.pending_use == Some(id) {
                     member.pending_use = None;

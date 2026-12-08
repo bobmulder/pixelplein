@@ -9,8 +9,8 @@ use pixelplein_bot::{Bot, BotError, JoinedRoom, post_json};
 use pixelplein_protocol::auth::{LoggedIn, REGISTER_PATH, Registration};
 use pixelplein_protocol::rooms::DEFAULT_ROOM_USERS;
 use pixelplein_protocol::{
-    ClientMsg, DICE_ROLLING, DoorMode, ErrorCode, ItemId, ItemState, RoomId, RoomSettings,
-    RoomSummary, ServerMsg, TilePos,
+    AvatarId, ClientMsg, DICE_ROLLING, DoorMode, ErrorCode, ItemId, ItemState, RoomId,
+    RoomSettings, RoomSummary, ServerMsg, Snack, TilePos,
 };
 use pixelplein_server::plein::{
     BUILTIN_TELEPORT, CAFE_ID, PLEIN_ID, PLEIN_TELEPORT_AT, PROEFPLEK_ID, PROEFPLEK_TELEPORT_AT,
@@ -28,6 +28,7 @@ fn config() -> ServerConfig {
         timing: RoomTiming {
             tick: Duration::from_millis(50),
             idle_timeout: Duration::from_millis(300),
+            ..RoomTiming::default()
         },
         ..ServerConfig::default()
     }
@@ -107,6 +108,15 @@ async fn changed(bot: &mut Bot, id: ItemId) -> Result<u8, BotError> {
     .await
 }
 
+/// What avatar `who` holds now, from the next message about it.
+async fn held(bot: &mut Bot, who: AvatarId) -> Result<Option<Snack>, BotError> {
+    bot.expect(WAIT, |msg| match msg {
+        ServerMsg::AvatarHolds { id, snack } if *id == who => Some(*snack),
+        _ => None,
+    })
+    .await
+}
+
 async fn use_item(bot: &mut Bot, id: ItemId) -> TestResult {
     bot.send(&ClientMsg::UseItem { id }).await
 }
@@ -145,8 +155,20 @@ async fn the_lamp_switches_and_the_dice_rolls_for_everyone() -> TestResult {
     let dice = find(&joined, "dobbelsteen");
     use_item(&mut a, dice.id).await?;
     assert_eq!(changed(&mut b, dice.id).await?, DICE_ROLLING);
-    let rolled = changed(&mut b, dice.id).await?;
+    let mut rolled = changed(&mut b, dice.id).await?;
     assert!((1..=6).contains(&rolled), "rolled {rolled}");
+    // Every throw shows another number.
+    for _ in 0..6 {
+        tokio::time::sleep(Duration::from_millis(250)).await;
+        use_item(&mut a, dice.id).await?;
+        assert_eq!(changed(&mut b, dice.id).await?, DICE_ROLLING);
+        let next = changed(&mut b, dice.id).await?;
+        assert!(
+            (1..=6).contains(&next) && next != rolled,
+            "{rolled} then {next}"
+        );
+        rolled = next;
+    }
 
     // A plant does nothing; an unknown id is refused too.
     let plant = find(&joined, "plant");
@@ -154,6 +176,60 @@ async fn the_lamp_switches_and_the_dice_rolls_for_everyone() -> TestResult {
     a.expect_error(ErrorCode::CannotUse).await?;
     use_item(&mut a, ItemId(999_999)).await?;
     a.expect_error(ErrorCode::BadPlacement).await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_jukebox_goes_round_its_songs_and_a_piano_never_stops() -> TestResult {
+    let addr = server().await;
+    let mut owner = player(&addr, "Muzikant", REGISTER_PATH).await?;
+    let room = create(&mut owner, "Muziekkamer", "woonkamer").await?;
+    owner.join(room.id).await?;
+    let jukebox = place(&mut owner, "jukebox", TilePos::new(2, 2)).await?;
+    let mut states = Vec::new();
+    for _ in 0..5 {
+        tokio::time::sleep(Duration::from_millis(250)).await;
+        use_item(&mut owner, jukebox.id).await?;
+        states.push(changed(&mut owner, jukebox.id).await?);
+    }
+    assert_eq!(states, [1, 2, 3, 4, 0], "four songs, then off");
+    tokio::time::sleep(Duration::from_millis(250)).await;
+    let piano = place(&mut owner, "piano", TilePos::new(4, 4)).await?;
+    let mut states = Vec::new();
+    for _ in 0..5 {
+        tokio::time::sleep(Duration::from_millis(250)).await;
+        use_item(&mut owner, piano.id).await?;
+        states.push(changed(&mut owner, piano.id).await?);
+    }
+    assert_eq!(states, [1, 2, 3, 4, 1], "another tune every time");
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_fridge_gives_something_to_hold_that_newcomers_see_too() -> TestResult {
+    let addr = server().await;
+    let mut owner = player(&addr, "Smulpaap", REGISTER_PATH).await?;
+    let room = create(&mut owner, "Keuken", "woonkamer").await?;
+    owner.join(room.id).await?;
+    let me = owner.avatar().expect("an avatar");
+    let fridge = place(&mut owner, "koelkast", TilePos::new(2, 2)).await?;
+    tokio::time::sleep(Duration::from_millis(250)).await;
+    use_item(&mut owner, fridge.id).await?;
+    let first = held(&mut owner, me).await?.expect("something to hold");
+    assert_eq!(changed(&mut owner, fridge.id).await?, 1, "the door opens");
+    assert_eq!(changed(&mut owner, fridge.id).await?, 0, "and shuts again");
+    tokio::time::sleep(Duration::from_millis(250)).await;
+    use_item(&mut owner, fridge.id).await?;
+    let second = held(&mut owner, me).await?.expect("something else");
+    assert_ne!(first, second, "another snack each time");
+
+    let mut guest = player(&addr, "Binnenloper", REGISTER_PATH).await?;
+    guest.join(room.id).await?;
+    assert_eq!(
+        held(&mut guest, me).await?,
+        Some(second),
+        "a newcomer sees it"
+    );
     Ok(())
 }
 
@@ -382,5 +458,25 @@ async fn states_and_destinations_survive_a_restart() -> TestResult {
     for suffix in ["", "-wal", "-shm"] {
         let _ = std::fs::remove_file(format!("{}{suffix}", path.display()));
     }
+    Ok(())
+}
+
+#[tokio::test]
+async fn two_plates_in_one_plek_hop_you_across() -> TestResult {
+    let addr = server().await;
+    let mut owner = player(&addr, "Hopper", REGISTER_PATH).await?;
+    let room = create(&mut owner, "Hopkamer", "kamertje").await?;
+    owner.join(room.id).await?;
+    let a = place(&mut owner, "teleportplaat", TilePos::new(2, 2)).await?;
+    let b = place(&mut owner, "teleportplaat", TilePos::new(5, 5)).await?;
+    let me = owner.avatar().expect("avatar");
+    use_item(&mut owner, a.id).await?;
+    let pos = owner
+        .expect(WAIT, |msg| match msg {
+            ServerMsg::AvatarJoined { avatar } if avatar.id == me => Some(avatar.pos),
+            _ => None,
+        })
+        .await?;
+    assert_eq!(pos, b.pos);
     Ok(())
 }

@@ -6,6 +6,10 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <title>Pixelplein</title>
+    <link data-trunk rel="copy-file" href="../design/stijl/logo/app-icoon.png" />
+    <link data-trunk rel="copy-file" href="../design/stijl/logo/woordmerk-1x.png" />
+    <link rel="icon" type="image/png" href="app-icoon.png" />
+    <link rel="apple-touch-icon" href="app-icoon.png" />
     <!-- Echte grootte van de wasm in bytes, ingevuld door
          scripts/wasm-grootte.sh (een trunk-hook) voor de voortgangsbalk. -->
     <meta name="pixelplein-wasm-bytes" content="" />
@@ -88,6 +92,22 @@
       @media (max-width: 699.98px) {
         #toetsenbord { bottom: 60px; }
       }
+      /* A form with text fields is open (login, Plattegrond, Buren): the
+         field covers the whole screen, so every tap lands on it and the
+         phone opens its keyboard by itself. The page passes the tap on to
+         the game. */
+      @media (pointer: coarse) {
+        #toetsenbord.formulier {
+          left: 0;
+          top: 0;
+          bottom: auto;
+          width: 100%;
+          height: 100%;
+          transform: none;
+        }
+      }
+      /* A panel lies over the chat bar: taps go through to the game. */
+      #toetsenbord.opzij:not(.formulier) { pointer-events: none; }
 
       /* Laadscherm (stijl Grote koppen): crème kaart met een inktrand van
          2 px en een harde schaduw, pixellogo, blokjesbalk. */
@@ -123,9 +143,10 @@
       }
       #woordmerk {
         display: block;
+        image-rendering: pixelated;
         margin: 14px auto 22px;
         width: 100%;
-        max-width: 300px;
+        max-width: 330px; /* twee keer de echte grootte: scherpe pixels */
         height: auto;
       }
       .balk {
@@ -191,7 +212,7 @@
     <div id="laden" role="status" aria-live="polite">
       <div class="kaart">
         <svg id="figuur" viewBox="0 0 16 22" shape-rendering="crispEdges" aria-hidden="true"></svg>
-        <svg id="woordmerk" shape-rendering="crispEdges" role="img" aria-label="Pixelplein"></svg>
+        <img id="woordmerk" src="woordmerk-1x.png" width="165" height="39" alt="Pixelplein" />
         <div class="balk onbepaald" aria-hidden="true"><div class="vulling"></div></div>
         <p id="status">Pixelplein wordt opgehaald…</p>
         <p id="hint"></p>
@@ -250,35 +271,8 @@
         const figuur = $("figuur");
         FIGUUR.forEach((rij, y) => [...rij].forEach((t, x) => KLEUR[t] && svg(figuur, KLEUR[t], x, y)));
 
-        // Het woord PIXELPLEIN in blokletters van 5×7, oranje met een
-        // harde inktschaduw.
-        const LETTER = {
-          P: ["####.", "#...#", "#...#", "####.", "#....", "#....", "#...."],
-          I: ["###", ".#.", ".#.", ".#.", ".#.", ".#.", "###"],
-          X: ["#...#", "#...#", ".#.#.", "..#..", ".#.#.", "#...#", "#...#"],
-          E: ["#####", "#....", "#....", "####.", "#....", "#....", "#####"],
-          L: ["#....", "#....", "#....", "#....", "#....", "#....", "#####"],
-          N: ["#...#", "##..#", "#.#.#", "#..##", "#...#", "#...#", "#...#"],
-        };
-        const merk = $("woordmerk");
-        let x = 0;
-        const cellen = [];
-        for (const teken of "PIXELPLEIN") {
-          const l = LETTER[teken];
-          l.forEach((rij, y) => [...rij].forEach((t, dx) => t === "#" && cellen.push([x + dx, y])));
-          x += l[0].length + 2;
-        }
-        // Elke letter is een blok: een inktrand eromheen, licht bovenvlak,
-        // en een donkere zijkant eronder.
-        const bezet = new Set(cellen.map(([cx, cy]) => `${cx},${cy}`));
-        for (const [cx, cy] of cellen) {
-          for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 2; dy++) {
-            svg(merk, "#2b2340", cx + dx + 1, cy + dy + 1);
-          }
-        }
-        cellen.forEach(([cx, cy]) => svg(merk, "#c4562a", cx + 1, cy + 2));
-        cellen.forEach(([cx, cy]) => svg(merk, bezet.has(`${cx},${cy - 1}`) ? "#ff8a3d" : "#ffc08f", cx + 1, cy + 1));
-        merk.setAttribute("viewBox", `0 0 ${x + 1} 11`);
+        // Het woordmerk is een plaatje uit design/stijl/logo.py.
+
 
         const laden = $("laden");
         const balk = laden.querySelector(".balk");
@@ -378,6 +372,7 @@
       (function () {
         var veld = document.getElementById("toetsenbord");
         var toetsen = [];
+        var tikken = [];
         var wil = false;
         veld.addEventListener("keydown", function (e) {
           if (e.key === "Enter") {
@@ -390,8 +385,18 @@
             veld.blur();
           }
         });
-        // A form with text fields is open: a tap opens the keyboard. It
-        // has to happen inside the tap itself, or iOS keeps it closed.
+        // While a form is open the field covers the screen: pass each tap
+        // on to the game, which then knows which button or field it hit.
+        veld.addEventListener("touchend", function (e) {
+          if (!wil) return;
+          for (var i = 0; i < e.changedTouches.length; i++) {
+            var t = e.changedTouches[i];
+            tikken.push([t.clientX, t.clientY]);
+          }
+        });
+        // Where the field does not cover the screen (a mouse next to a
+        // touch screen): a tap still tries to open the keyboard, inside
+        // the tap itself, or iOS keeps it closed.
         document.addEventListener("touchend", function (e) {
           if (wil && e.target !== veld && document.activeElement !== veld) {
             veld.focus({ preventScroll: true });
@@ -401,14 +406,17 @@
           waarde: function () { return veld.value; },
           neemToetsen: function () { var t = toetsen; toetsen = []; return t; },
           leeg: function () { veld.value = ""; },
+          neemTikken: function () { var t = tikken; tikken = []; return t; },
           balk: function (zichtbaar) {
-            veld.style.visibility = zichtbaar ? "" : "hidden";
+            // Never hidden: a hidden field cannot get the focus.
+            veld.classList.toggle("opzij", !zichtbaar);
             if (!zichtbaar && document.activeElement === veld && !wil) {
               veld.blur();
             }
           },
           wilToetsen: function (aan) {
             wil = aan;
+            veld.classList.toggle("formulier", aan);
             if (!aan && document.activeElement === veld) {
               veld.blur();
             }

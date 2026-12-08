@@ -168,7 +168,11 @@ impl LocalRoom {
         let state = self.states.get(&id).copied().unwrap_or(0);
         let next = match def.interaction {
             Interaction::None => return Ok(SpulChange::Refused(Tekst::DitSpulNietsDoen.tekst())),
-            Interaction::Toggle => u8::from(state == 0),
+            // Without a server the fridge only opens and shuts.
+            Interaction::Fridge | Interaction::IceCart => u8::from(state == 0),
+            Interaction::Toggle | Interaction::Cycle(_) | Interaction::Play(_) => {
+                def.interaction.next_state(state)
+            }
             Interaction::Dice => {
                 // A fixed order that looks random enough for one player.
                 const ORDER: [u8; 6] = [4, 2, 6, 1, 5, 3];
@@ -181,6 +185,7 @@ impl LocalRoom {
             | Interaction::Springplank => {
                 return Ok(SpulChange::Refused(OFFLINE_TRAVEL.tekst()));
             }
+            Interaction::Draw => return Ok(SpulChange::Refused(Tekst::BordAlleenOnline.tekst())),
         };
         self.states.insert(id, next);
         self.item(id)
@@ -272,6 +277,8 @@ fn show_room(
             z: avatar.z(),
             appearance: look.0,
             gesture: None,
+            asleep: false,
+            dir: pixelplein_protocol::Direction::South,
         });
     }
 }
@@ -303,7 +310,7 @@ fn echo_looks(
         });
     }
     for GestureChosen(kind) in gestures.read() {
-        if matches!(kind, GestureKind::Dance | GestureKind::Sit) {
+        if kind.is_lasting() || *kind == GestureKind::Sleep {
             let _ = local.room.stop(PLAYER);
         }
         gestured.write(AvatarGestured {

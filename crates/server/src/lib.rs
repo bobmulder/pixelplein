@@ -32,6 +32,7 @@ pub mod ruil;
 pub mod session;
 pub mod store;
 pub mod zwembad;
+pub mod tekening;
 
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};

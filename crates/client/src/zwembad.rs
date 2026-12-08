@@ -367,7 +367,7 @@ fn spawn_panel(mut commands: Commands) {
                             }
                             row.spawn(button(
                                 ZwemKnop::Spring,
-                                Tekst::Spring.tekst().to_owned(),
+                                Tekst::SpringNu.tekst().to_owned(),
                                 80.0,
                             ));
                             for s in SCORES {
@@ -844,7 +844,7 @@ mod tests {
         assert!(end.at.x < tower.x && end.at.x > landing.x);
         assert!(end.at.y > tower.y + 40.0);
         assert!(end.at.z > tile_depth(TilePos::new(7, 3)));
-        assert!(!end.facing.back);
+        assert!(!end.facing.drawn().1, "facing the viewer");
         assert!((plank_seconds() - 10.0).abs() < f32::EPSILON);
     }
 }

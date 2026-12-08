@@ -24,6 +24,7 @@ async fn server() -> String {
     let config = ServerConfig {
         timing: RoomTiming {
             tick: Duration::from_millis(20),
+            doze: Duration::from_secs(120),
             idle_timeout: Duration::from_millis(500),
         },
         ..ServerConfig::default()

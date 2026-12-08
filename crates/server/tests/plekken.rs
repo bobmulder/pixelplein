@@ -26,6 +26,7 @@ fn config() -> ServerConfig {
         timing: RoomTiming {
             tick: Duration::from_millis(50),
             idle_timeout: Duration::from_millis(300),
+            ..RoomTiming::default()
         },
         ..ServerConfig::default()
     }
@@ -412,6 +413,143 @@ async fn the_door_can_be_locked_or_need_a_password() -> TestResult {
     door.door = DoorMode::Password;
     save(&mut owner, door).await?;
     visitor.join_with(room.id, Some("sesam")).await?;
+    Ok(())
+}
+
+async fn guests(bot: &mut Bot) -> Result<Vec<String>, BotError> {
+    bot.expect(WAIT, |msg| match msg {
+        ServerMsg::RoomGuests { names } => Some(names.clone()),
+        _ => None,
+    })
+    .await
+}
+
+#[tokio::test]
+async fn a_private_plek_lets_only_guests_in_and_stays_off_the_lists() -> TestResult {
+    let addr = server().await;
+    let mut owner = player(&addr, "Hutbaas").await?;
+    let mut guest = player(&addr, "Gastje").await?;
+    let mut stranger = player(&addr, "Vreemde").await?;
+    let room = create(&mut owner, "Geheime hut", "kamertje").await?;
+    owner.join(room.id).await?;
+    assert_eq!(guests(&mut owner).await?, Vec::<String>::new());
+
+    let mut door = settings("Geheime hut");
+    door.door = DoorMode::Private;
+    let info = save(&mut owner, door.clone()).await?;
+    assert_eq!(info.door, DoorMode::Private);
+
+    // Names must exist.
+    owner
+        .send(&ClientMsg::AddGuest {
+            name: "Niemand".into(),
+        })
+        .await?;
+    let err = guests(&mut owner).await;
+    assert!(
+        matches!(
+            &err,
+            Err(BotError::Server {
+                code: ErrorCode::UnknownPlayer,
+                ..
+            })
+        ),
+        "{err:?}"
+    );
+    owner
+        .send(&ClientMsg::AddGuest {
+            name: "gastje".into(),
+        })
+        .await?;
+    assert_eq!(guests(&mut owner).await?, ["Gastje"]);
+
+    // Nobody else finds it on the Plattegrond.
+    for tab in [
+        RoomTab::Popular,
+        RoomTab::Search {
+            query: "Geheime".into(),
+        },
+    ] {
+        let rooms = list(&mut stranger, tab.clone()).await?;
+        assert!(rooms.iter().all(|r| r.id != room.id), "{tab:?}: {rooms:?}");
+    }
+    // The guest finds it under Mijn plekken; the owner too.
+    let mine = list(&mut guest, RoomTab::Mine).await?;
+    assert!(mine.iter().any(|r| r.id == room.id), "{mine:?}");
+    let mine = list(&mut owner, RoomTab::Mine).await?;
+    assert!(mine.iter().any(|r| r.id == room.id), "{mine:?}");
+    assert!(list(&mut stranger, RoomTab::Mine).await?.is_empty());
+
+    // The stranger is refused, even with ringing; the guest walks in.
+    let err = stranger.join(room.id).await;
+    assert!(
+        matches!(
+            &err,
+            Err(BotError::Server {
+                code: ErrorCode::RoomPrivate,
+                ..
+            })
+        ),
+        "{err:?}"
+    );
+    stranger
+        .send(&ClientMsg::RingBell { room_id: room.id })
+        .await?;
+    let rang = guests(&mut stranger).await;
+    assert!(
+        matches!(
+            &rang,
+            Err(BotError::Server {
+                code: ErrorCode::RoomPrivate,
+                ..
+            })
+        ),
+        "{rang:?}"
+    );
+    let joined = guest.join(room.id).await?;
+    assert!(!joined.may_build, "a guest does not build");
+    guest.send(&ClientMsg::LeaveRoom).await?;
+
+    // The owner changes settings at most five times in two seconds.
+    tokio::time::sleep(Duration::from_millis(2100)).await;
+
+    // A guest also skips a locked door, where others must ring.
+    door.door = DoorMode::Locked;
+    save(&mut owner, door.clone()).await?;
+    guest.join(room.id).await?;
+    guest.send(&ClientMsg::LeaveRoom).await?;
+    let err = stranger.join(room.id).await;
+    assert!(
+        matches!(
+            &err,
+            Err(BotError::Server {
+                code: ErrorCode::RoomLocked,
+                ..
+            })
+        ),
+        "{err:?}"
+    );
+
+    // Off the list, the private door is shut for them too.
+    door.door = DoorMode::Private;
+    save(&mut owner, door).await?;
+    owner
+        .send(&ClientMsg::RemoveGuest {
+            name: "Gastje".into(),
+        })
+        .await?;
+    assert!(guests(&mut owner).await?.is_empty());
+    let err = guest.join(room.id).await;
+    assert!(
+        matches!(
+            &err,
+            Err(BotError::Server {
+                code: ErrorCode::RoomPrivate,
+                ..
+            })
+        ),
+        "{err:?}"
+    );
     Ok(())
 }
 

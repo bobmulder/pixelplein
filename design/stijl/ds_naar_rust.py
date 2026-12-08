@@ -1,6 +1,6 @@
 """Zet het spul van het design system om in Rust voor de client.
 
-Draait elke tekenfunctie uit ds_eng.py, blk2.py en ds_obj2.py met een
+Draait elke tekenfunctie uit ds_eng.py, blk2.py, ds_obj2.py en ds_obj3.py met een
 nep-`cube` die de blokken opschrijft in plaats van ze te tekenen, en schrijft
 ze als tabellen naar crates/client/src/spul_ds.rs. Zo tekent het spel
 precies dezelfde blokken als de stijlgids. Losse pixels (vissen in het
@@ -12,7 +12,7 @@ Draaien vanuit deze map, met Pillow geïnstalleerd:
     python3 ds_naar_rust.py
 """
 import math, os
-import blk2, ds_eng, ds_obj2
+import blk2, ds_eng, ds_obj2, ds_obj3
 from eng import hx, WHITE
 
 H = hx
@@ -51,6 +51,30 @@ CAT = [
     ('fontein', ds_obj2.fountain, 2, 2), ('picknicktafel', ds_obj2.picnic, 2, 2),
     ('parasol', ds_obj2.parasol, 1, 1), ('schildersezel', ds_obj2.easel, 1, 1),
     ('wereldbol', ds_obj2.globe, 1, 1), ('dozen', ds_obj2.boxes, 1, 1), ('kerstboom', ds_obj2.xmas_tree, 1, 1),
+    # Ronde 3: strand.
+    ('ligstoel', ds_obj3.deck_chair, 1, 2), ('zandkasteel', ds_obj3.sandcastle, 1, 1),
+    ('surfplank', ds_obj3.surfboard, 1, 1), ('strandbal', ds_obj3.beach_ball, 1, 1),
+    ('emmertje', ds_obj3.bucket, 1, 1), ('ijskar', ds_obj3.ice_cart, 1, 1),
+    # Ronde 3: winter.
+    ('sneeuwpop', ds_obj3.snowman, 1, 1), ('slee', ds_obj3.sled, 1, 2),
+    ('openhaard', ds_obj3.fireplace, 2, 1), ('cadeautjes', ds_obj3.presents, 1, 1),
+    ('skirek', ds_obj3.skis, 1, 1), ('iglo', ds_obj3.igloo, 2, 2),
+    # Ronde 3: speeltuin.
+    ('schommel', ds_obj3.swing, 1, 1), ('glijbaan', ds_obj3.slide, 1, 2),
+    ('wip', ds_obj3.seesaw, 2, 1), ('zandbak', ds_obj3.sandpit, 2, 2),
+    ('ballenbak', ds_obj3.ball_pit, 2, 2), ('trampoline', ds_obj3.trampoline, 2, 2),
+    # Ronde 3: keukenhoek.
+    ('eettafel', ds_obj3.dining_table, 2, 1), ('kookeiland', ds_obj3.kitchen_island, 2, 1),
+    ('broodrooster', ds_obj3.toaster, 1, 1), ('magnetron', ds_obj3.microwave, 1, 1),
+    ('vaatwasser', ds_obj3.dishwasher, 1, 1), ('pedaalemmer', ds_obj3.pedal_bin, 1, 1),
+    # Ronde 3: losse stukken.
+    ('discobal', ds_obj3.disco_ball, 1, 1), ('fotohokje', ds_obj3.photo_booth, 1, 1),
+    ('hangmat', ds_obj3.hammock, 2, 1), ('zitzak', ds_obj3.beanbag, 1, 1),
+    ('lavalamp', ds_obj3.lava_lamp, 1, 1), ('staandeklok', ds_obj3.grandfather_clock, 1, 1),
+    # Ronde 3: kamperen.
+    ('tent', ds_obj3.tent, 2, 2), ('kampvuur', ds_obj3.campfire, 1, 1),
+    ('klapstoel', ds_obj3.camp_chair, 1, 1), ('koelbox', ds_obj3.cool_box, 1, 1),
+    ('campinglamp', ds_obj3.camp_lamp, 1, 1), ('kano', ds_obj3.canoe, 1, 2),
 ]
 
 
@@ -75,7 +99,7 @@ def nep_finish(cv, L, V, kind='obj'):
     cv.put(L)
 
 
-for m in (blk2, ds_eng, ds_obj2):
+for m in (blk2, ds_eng, ds_obj2, ds_obj3):
     for name, fn in (('cube', nep_cube), ('finish', nep_finish), ('Layer', NepLaag)):
         if hasattr(m, name): setattr(m, name, fn)
 

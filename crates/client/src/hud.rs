@@ -6,8 +6,8 @@
 use bevy::prelude::*;
 
 use crate::avatar::AvatarView;
-use crate::palette;
 use crate::room::{self, CurrentRoom, MyKnopen, StatusLine};
+use crate::uikit::{self, Look, PixelIcon};
 use pixelplein_tekst::{Tekst, tekst};
 
 /// Shows [`StatusLine`] with the plek's name and the number of avatars.
@@ -24,6 +24,12 @@ impl Plugin for HudPlugin {
 
 #[derive(Component)]
 struct StatusText;
+
+/// The row at the top with the status line and the Knopen. It grows when
+/// its line wraps, and what sits under it moves along (see
+/// [`crate::geluid`]).
+#[derive(Component, Debug, Clone, Copy, Default)]
+pub struct StatusRow;
 
 #[derive(Component)]
 struct KnopenPill;
@@ -75,8 +81,10 @@ pub fn status_text(status: &str, room: &str, present: usize) -> String {
 
 fn pill() -> Node {
     Node {
-        padding: UiRect::axes(Val::Px(12.0), Val::Px(6.0)),
-        border_radius: BorderRadius::all(Val::Px(12.0)),
+        height: Val::Px(36.0),
+        padding: UiRect::axes(Val::Px(14.0), Val::ZERO),
+        column_gap: Val::Px(6.0),
+        align_items: AlignItems::Center,
         ..default()
     }
 }
@@ -84,6 +92,7 @@ fn pill() -> Node {
 fn spawn_status(mut commands: Commands) {
     commands
         .spawn((
+            StatusRow,
             // On a phone: at the bottom, above the chat bar.
             crate::mobiel::Verschuif::bottom(crate::mobiel::STATUS_BOTTOM_COMPACT),
             // Under the panels, which on a phone can reach this far down,
@@ -103,30 +112,21 @@ fn spawn_status(mut commands: Commands) {
             },
         ))
         .with_children(|row| {
-            row.spawn((pill(), BackgroundColor(palette::PANEL)))
-                .with_children(|panel| {
-                    panel.spawn((
-                        StatusText,
-                        Text::new(""),
-                        TextFont::from_font_size(14.0),
-                        TextColor(palette::PANEL_TEXT),
-                    ));
-                });
+            row.spawn((pill(), Look::Pill)).with_children(|panel| {
+                panel.spawn((StatusText, uikit::bold("", 14.0, uikit::INK)));
+            });
             row.spawn((
                 KnopenPill,
+                Look::Saldo,
                 Node {
                     display: Display::None,
+                    padding: UiRect::new(Val::Px(6.0), Val::Px(14.0), Val::ZERO, Val::ZERO),
                     ..pill()
                 },
-                BackgroundColor(palette::GOLD),
             ))
             .with_children(|panel| {
-                panel.spawn((
-                    KnopenText,
-                    Text::new(""),
-                    TextFont::from_font_size(14.0),
-                    TextColor(palette::INK),
-                ));
+                panel.spawn(uikit::icon_node(PixelIcon::Knoop, 2.0));
+                panel.spawn((KnopenText, uikit::bold("", 14.0, uikit::INK)));
             });
         });
 }

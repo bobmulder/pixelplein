@@ -35,10 +35,11 @@ mod messages;
 pub mod moderatie;
 pub mod rooms;
 pub mod ruil;
+pub mod tekening;
 mod types;
 pub mod zwembad;
 
-pub use buren::{Buur, BuurPlace, BuurRequest, PrivateMessage};
+pub use buren::{Buur, BuurPlace, BuurRequest, ChatSummary, PrivateMessage};
 pub use catalogue::{
     Catalogue, DICE_ROLLING, Interaction, ItemDef, MAX_COLOURS, SPUL_RON, colour_key,
     place_error_text, split_colour,
@@ -54,13 +55,13 @@ pub use rooms::{DoorMode, LAYOUTS, LayoutDef, ROOM_COLOURS, RoomSettings, RoomSu
 pub use ruil::RuilView;
 pub use types::{
     Appearance, AvatarState, AvatarStep, BODY_COLOURS, ChatMode, Direction, ErrorCode, Eyes,
-    GestureKind, Hat, ItemState, Pattern, RoomInfo, SKIN_TONES, TilePos, UserInfo,
+    GestureKind, Hat, ItemState, Pattern, RoomInfo, SKIN_TONES, Snack, TilePos, UserInfo,
 };
 pub use zwembad::{DiveMove, DiveResult, Judging, Springplank};
 
 /// Version of the wire protocol. The server refuses clients that speak
 /// another version.
-pub const PROTOCOL_VERSION: u32 = 15;
+pub const PROTOCOL_VERSION: u32 = 19;
 
 /// Longest chat message, counted in characters (Unicode scalar values).
 /// Shared so the client can stop typing at the same limit the server

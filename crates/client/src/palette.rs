@@ -110,10 +110,12 @@ pub fn outline(color: Color) -> Color {
 }
 /// The player's own name label, and other things that are "yours".
 pub const ACCENT_DARK: Color = Color::srgb(0.788, 0.333, 0.122);
-/// Panels on screen: the chat bar and the status line.
-pub const PANEL: Color = Color::srgba(0.169, 0.137, 0.251, 0.9);
-pub const PANEL_TEXT: Color = Color::srgb(0.984, 0.953, 0.894);
-pub const PANEL_HINT: Color = Color::srgb(0.75, 0.72, 0.80);
+/// Panels on screen; the look itself comes from [`crate::uikit`].
+pub const PANEL: Color = crate::uikit::CREAM;
+/// Text in panels: ink.
+pub const PANEL_TEXT: Color = crate::uikit::INK;
+/// Hints in panels.
+pub const PANEL_HINT: Color = crate::uikit::MUTED;
 
 /// The shadow under an avatar: plum, not grey.
 pub const SHADOW: Color = Color::srgba(0.231, 0.184, 0.361, 0.28);
@@ -239,6 +241,12 @@ pub const TEAM_COLOURS: [Color; 4] = [
     Color::srgb(0.384, 0.722, 0.408),
     Color::srgb(0.612, 0.482, 0.878),
 ];
+
+/// A colour written as `0xRRGGBB`.
+pub fn hex(rgb: u32) -> Color {
+    let channel = |shift: u32| ((rgb >> shift) & 0xFF) as u8;
+    Color::srgb_u8(channel(16), channel(8), channel(0))
+}
 
 #[cfg(test)]
 mod tests {

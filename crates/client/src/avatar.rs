@@ -4,22 +4,25 @@
 //! [`TICK_SECONDS`] on [`AvatarStepped`], turn to where they walk and
 //! put one leg in front of the other on the way. Gestures change the
 //! frame: a raised arm to wave, both arms up and a hop to dance, lower to
-//! sit. Figures move in whole pixels, so the pixel grid stays still.
+//! sit, a jump, clapping hands, a pointing arm, and a face for a moment
+//! (laughing, a wink, surprised, sad, angry). A sleeper shuts its eyes and
+//! z's rise next to its head. Figures move in whole pixels, so the pixel
+//! grid stays still.
 
 use std::collections::HashMap;
 use std::f32::consts::PI;
 
 use bevy::prelude::*;
-use pixelplein_protocol::{Appearance, DiveMove, GestureKind};
-use pixelplein_world::TilePos;
+use pixelplein_protocol::{Appearance, Direction, DiveMove, GestureKind, Snack};
+use pixelplein_world::{Height, TilePos};
 
-use crate::figuur::{self, Frame, Outfit};
+use crate::figuur::{self, Emote, Expression, Frame, Outfit, Posture, View};
 use crate::iso::{layer, tile_translation};
-use crate::palette;
 use crate::render::WATER_SINK;
+use crate::palette;
 use crate::room::{
-    self, AvatarAppeared, AvatarGestured, AvatarGone, AvatarRestyled, AvatarStepped, CurrentRoom,
-    TICK_SECONDS,
+    self, AvatarAppeared, AvatarGestured, AvatarGone, AvatarHeld, AvatarRestyled, AvatarStepped,
+    CurrentRoom, RoomSpul, TICK_SECONDS,
 };
 
 /// How high the avatar bobs during a step, in pixels.
@@ -30,8 +33,9 @@ pub const HEAD_TOP: f32 = figuur::HAIR_TOP + 8.0;
 pub const LABEL_HEIGHT: f32 = HEAD_TOP + 5.0;
 /// How long a wave lasts, in seconds.
 pub const WAVE_SECONDS: f32 = 2.0;
-/// How much lower a sitting avatar is drawn.
-const SIT_DROP: f32 = 8.0;
+/// Where a sign next to the head starts: right of the head, at the
+/// height of the eyes.
+const EMOTE_AT: Vec2 = Vec2::new(17.0, figuur::HAIR_TOP - 6.0);
 
 /// An avatar on screen, for the avatar with this id in the room.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
@@ -47,13 +51,85 @@ pub struct AvatarName(pub String);
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Look(pub Appearance);
 
-/// The gesture the avatar is making, and for how long.
+/// The gestures the avatar is making, and for how long.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Default)]
 pub struct Gesture {
+    /// A lasting gesture: dancing or sitting.
     pub kind: Option<GestureKind>,
     /// Seconds since it started.
     pub time: f32,
+    /// A brief gesture on top of it (waving, a face), until it is over.
+    pub brief: Option<GestureKind>,
+    /// Seconds since the brief gesture started.
+    pub brief_time: f32,
+    /// Asleep.
+    pub asleep: bool,
 }
+
+/// How long a brief gesture lasts, in seconds.
+pub fn brief_seconds(kind: GestureKind) -> f32 {
+    match kind {
+        GestureKind::Wave => WAVE_SECONDS,
+        GestureKind::Jump => 1.2,
+        GestureKind::Wink => 1.5,
+        GestureKind::Clap | GestureKind::Point | GestureKind::Surprised => 2.0,
+        GestureKind::Laugh | GestureKind::Angry => 2.5,
+        GestureKind::Sad => 3.0,
+        GestureKind::Dance | GestureKind::Sit | GestureKind::Sleep => 0.0,
+    }
+}
+
+impl Gesture {
+    /// Lasting `kind` from the start, asleep or not.
+    pub fn starting(kind: Option<GestureKind>, asleep: bool) -> Self {
+        Self {
+            kind,
+            asleep,
+            ..Self::default()
+        }
+    }
+
+    /// Takes in a gesture the server sent: `None` ends dancing or sitting,
+    /// `Sleep` falls asleep (and stops dancing), anything else wakes up.
+    pub fn apply(&mut self, kind: Option<GestureKind>) {
+        match kind {
+            Some(GestureKind::Sleep) => {
+                self.asleep = true;
+                self.brief = None;
+                if self.kind == Some(GestureKind::Dance) {
+                    self.kind = None;
+                }
+            }
+            Some(k) if k.is_brief() => {
+                self.asleep = false;
+                self.brief = Some(k);
+                self.brief_time = 0.0;
+            }
+            lasting => {
+                self.asleep = false;
+                if self.kind != lasting {
+                    self.kind = lasting;
+                    self.time = 0.0;
+                }
+            }
+        }
+    }
+
+    /// Lets `dt` seconds pass; a brief gesture ends when its time is up.
+    pub fn advance(&mut self, dt: f32) {
+        self.time += dt;
+        self.brief_time += dt;
+        if let Some(brief) = self.brief
+            && self.brief_time >= brief_seconds(brief)
+        {
+            self.brief = None;
+        }
+    }
+}
+
+/// What the avatar holds, taken from a fridge.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Holding(pub Option<Snack>);
 
 /// The step the avatar is drawing: from one translation to the next.
 #[derive(Component, Debug, Clone, Copy, PartialEq)]
@@ -105,6 +181,14 @@ pub struct Pose {
     pub arms_up: bool,
     /// Dancing steps from one foot to the other: -1, 0 or 1.
     pub step: i8,
+    /// The right arm pointing forward.
+    pub point: bool,
+    /// Clapping: `Some(true)` with the hands together.
+    pub clap: Option<bool>,
+    /// A face instead of the one of the look.
+    pub face: Option<Expression>,
+    /// A sign next to the head, and how far it floats up.
+    pub emote: Option<(Emote, f32)>,
 }
 
 impl Pose {
@@ -113,65 +197,169 @@ impl Pose {
         wave: false,
         arms_up: false,
         step: 0,
+        point: false,
+        clap: None,
+        face: None,
+        emote: None,
     };
 
-    /// The pose for `kind` after `time` seconds.
+    /// The pose for a lasting gesture `kind` after `time` seconds.
     pub fn of(kind: Option<GestureKind>, time: f32) -> Self {
         match kind {
-            None => Self::STANDING,
-            Some(GestureKind::Wave) => Self {
-                wave: true,
-                ..Self::STANDING
-            },
             Some(GestureKind::Dance) => {
                 let beat = (time * 7.0).sin();
                 Self {
                     lift: (beat.abs() * 3.0).round(),
-                    wave: false,
                     arms_up: (time * 3.5).sin() > 0.0,
                     step: if beat > 0.0 { 1 } else { -1 },
+                    emote: Some((Emote::Note, ((time * 3.5).sin() * 2.0).round())),
+                    ..Self::STANDING
                 }
             }
-            Some(GestureKind::Sit) => Self {
-                lift: -SIT_DROP,
-                ..Self::STANDING
+            // Where and how it sits is the seat's business: see
+            // [`seat_posture`].
+            Some(GestureKind::Sit) => Self::STANDING,
+            Some(brief) => Self::STANDING.with_brief(brief, time),
+            None => Self::STANDING,
+        }
+    }
+
+    /// The pose for everything `gesture` holds at this moment.
+    pub fn of_gesture(gesture: &Gesture) -> Self {
+        let mut pose = Self::of(gesture.kind, gesture.time);
+        if gesture.asleep {
+            let rise = (gesture.time * 0.8) % 3.0;
+            pose.arms_up = false;
+            pose.face = Some(Expression::Sleepy);
+            pose.emote = Some((Emote::Zzz(rise as u8), 0.0));
+        }
+        if let Some(brief) = gesture.brief {
+            pose = pose.with_brief(brief, gesture.brief_time);
+        }
+        pose
+    }
+
+    /// This pose with brief gesture `kind`, `time` seconds into it, on top.
+    pub fn with_brief(self, kind: GestureKind, time: f32) -> Self {
+        // Arms and face come from the brief gesture; dancing feet go on.
+        let base = Self {
+            wave: false,
+            arms_up: false,
+            emote: None,
+            ..self
+        };
+        // A gentle hop for the faces, quick at the start.
+        let start_hop = if time < 0.25 { 2.0 } else { 0.0 };
+        match kind {
+            GestureKind::Wave => Self { wave: true, ..base },
+            GestureKind::Jump => {
+                // Two hops; arms up while in the air.
+                let hop = (time / 0.6 * std::f32::consts::PI).sin().abs();
+                Self {
+                    lift: base.lift + (hop * 12.0).round(),
+                    arms_up: hop > 0.4,
+                    face: Some(Expression::Happy),
+                    ..base
+                }
+            }
+            GestureKind::Clap => Self {
+                clap: Some((time * 9.0).sin() > 0.0),
+                face: Some(Expression::Happy),
+                ..base
             },
+            GestureKind::Point => Self {
+                point: true,
+                ..base
+            },
+            GestureKind::Laugh => Self {
+                lift: base.lift + ((time * 16.0).sin().abs() * 2.0).round(),
+                face: Some(Expression::Happy),
+                emote: Some((Emote::Haha, (time * 4.0).round().min(6.0))),
+                ..base
+            },
+            GestureKind::Wink => Self {
+                face: Some(Expression::Wink),
+                ..base
+            },
+            GestureKind::Surprised => Self {
+                lift: base.lift + start_hop,
+                face: Some(Expression::Surprised),
+                emote: Some((Emote::Bang, start_hop)),
+                ..base
+            },
+            GestureKind::Sad => Self {
+                face: Some(Expression::Sad),
+                emote: Some((Emote::Drop, -(time * 3.0).round().min(6.0))),
+                ..base
+            },
+            GestureKind::Angry => Self {
+                step: if (time * 8.0).sin() > 0.0 { 1 } else { -1 },
+                face: Some(Expression::Angry),
+                emote: Some((Emote::Anger, ((time * 12.0).sin() * 1.0).round())),
+                ..base
+            },
+            GestureKind::Dance | GestureKind::Sit | GestureKind::Sleep => self,
         }
     }
 }
 
-/// Which way the avatar looks, from its last step.
-#[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct Facing {
-    /// Walking away from the viewer.
-    pub back: bool,
-    /// Walking to the right (front) or the left (back).
-    pub mirror: bool,
-}
+/// Which way the avatar looks: one of eight directions on screen, from
+/// its last step.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Facing(pub Direction);
 
-impl Facing {
-    /// The facing after a step on screen by `delta` (world units, `y` up),
-    /// keeping what a step straight along one screen axis does not say.
-    pub fn after(self, delta: Vec2) -> Self {
-        let back = if delta.y.abs() < 0.5 {
-            self.back
-        } else {
-            delta.y > 0.0
-        };
-        let mirror = if delta.x.abs() < 0.5 {
-            self.mirror
-        } else if back {
-            delta.x < 0.0
-        } else {
-            delta.x > 0.0
-        };
-        Self { back, mirror }
+impl Default for Facing {
+    /// Facing the lower left, as the figure is drawn on the design board.
+    fn default() -> Self {
+        Self(Direction::SouthWest)
     }
 }
 
-/// The tile an avatar stands on or walks to, to know when it swims.
-#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
-pub struct OnTile(pub TilePos);
+impl Facing {
+    /// The facing after a step on screen by `delta` (world units, `y` up):
+    /// the nearest of the eight ways a step can go. A step along one grid
+    /// axis goes twice as far across as up or down.
+    pub fn after(self, delta: Vec2) -> Self {
+        if delta.length_squared() < 0.25 {
+            return self;
+        }
+        let ways = [
+            (Direction::South, Vec2::new(0.0, -1.0)),
+            (Direction::SouthWest, Vec2::new(-2.0, -1.0)),
+            (Direction::West, Vec2::new(-1.0, 0.0)),
+            (Direction::NorthWest, Vec2::new(-2.0, 1.0)),
+            (Direction::North, Vec2::new(0.0, 1.0)),
+            (Direction::NorthEast, Vec2::new(2.0, 1.0)),
+            (Direction::East, Vec2::new(1.0, 0.0)),
+            (Direction::SouthEast, Vec2::new(2.0, -1.0)),
+        ];
+        let along = delta.normalize();
+        let best = ways
+            .iter()
+            .max_by(|a, b| {
+                along
+                    .dot(a.1.normalize())
+                    .total_cmp(&along.dot(b.1.normalize()))
+            })
+            .map_or(self.0, |w| w.0);
+        Self(best)
+    }
+
+    /// How the figure is drawn for this facing: the view, from behind,
+    /// mirrored.
+    pub fn drawn(self) -> (View, bool, bool) {
+        match self.0 {
+            Direction::SouthWest => (View::Diagonal, false, false),
+            Direction::SouthEast => (View::Diagonal, false, true),
+            Direction::NorthEast => (View::Diagonal, true, false),
+            Direction::NorthWest => (View::Diagonal, true, true),
+            Direction::South => (View::Front, false, false),
+            Direction::North => (View::Front, true, false),
+            Direction::West => (View::Side, false, false),
+            Direction::East => (View::Side, false, true),
+        }
+    }
+}
 
 /// An avatar standing on the end of the springplank, drawn there instead
 /// of on its tile: `at` is the world point of its feet.
@@ -227,7 +415,7 @@ impl Airborne {
             scale: Vec2::ONE,
             arms_up: false,
         };
-        let back = if self.facing.mirror { 1.0 } else { -1.0 };
+        let back = if self.facing.drawn().2 { 1.0 } else { -1.0 };
         match self.moves.get(i) {
             Some(DiveMove::Salto) => pose.turn = back * u * std::f32::consts::TAU,
             Some(DiveMove::Schroef) => {
@@ -247,18 +435,102 @@ impl Airborne {
     }
 }
 
+/// The avatar's shadow on the floor; gone in the water and in the air.
+#[derive(Component)]
+struct Shadow;
+
+/// How far a swimmer is drawn below its tile: the water lies
+/// [`WATER_SINK`] lower, and only what is above the waterline shows.
+pub const SWIM_DROP: f32 = figuur::WATERLINE + WATER_SINK - 2.0;
+
+/// A standing frame for `facing`, as on the plank or in the air.
+fn plain_frame(facing: Facing) -> Frame {
+    let (view, back, mirror) = facing.drawn();
+    Frame {
+        view,
+        back,
+        mirror,
+        ..Frame::default()
+    }
+}
+
+/// The frame of a swimmer: arms taking turns, faster on the move.
+pub fn swim_frame(facing: Facing, moving: bool, time: f32) -> Frame {
+    let pace = if moving { 2.6 } else { 0.9 };
+    Frame {
+        step: if (time * pace).fract() < 0.5 { 1 } else { -1 },
+        swim: true,
+        ..plain_frame(facing)
+    }
+}
+
+/// The tile an avatar stands on, or is walking to.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AvatarTile(pub TilePos);
+
+/// How the avatar holds its body: standing, or sitting or lying on the
+/// spul it sits on.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Seated(pub Posture);
+
+/// How an avatar sits on the item `key` of `height` half steps, turned
+/// `rot`, standing on the tile `offset` from the item's first tile, and
+/// the way it then looks. The seat heights and backrests are measured on
+/// the drawings in `spul.rs` and `spul_ds.rs`.
+pub fn seat_posture(key: &str, height: Height, rot: u8, offset: (i8, i8)) -> (Posture, Direction) {
+    let facing = Direction::from_rotation(rot);
+    if key == "bed" {
+        let (dx, dy) = offset;
+        return (Posture::Lie { rot, dx, dy }, facing);
+    }
+    // The top of the seat and how far the backrest pushes the hips
+    // forward (negative) or lets them back (positive), in pixels.
+    let (surface, back) = match key {
+        "stoel" => (19, 4),
+        "bank" => (16, -3),
+        "fauteuil" => (16, 1),
+        "barkruk" => (30, 0),
+        "wc" => (18, 2),
+        "parkbank" => (16, 2),
+        "zitzak" => (13, 3),
+        "hangmat" => (17, 0),
+        "klapstoel" => (16, 3),
+        _ => (16, 0),
+    };
+    let base = i32::from(height) * HALF_STEP;
+    let clamp = |v: i32| v.clamp(i32::from(i8::MIN), i32::from(i8::MAX)) as i8;
+    (
+        Posture::Sit {
+            hip: clamp(surface - base),
+            back,
+            floor: clamp(-base),
+        },
+        facing,
+    )
+}
+
+/// Sitting on the floor, or on something the client does not know.
+const FLOOR_SIT: Posture = Posture::Sit {
+    hip: 4,
+    back: 0,
+    floor: 0,
+};
+
+/// Pixels per half step of height.
+const HALF_STEP: i32 = pixelplein_world::HALF_STEP_PIXELS as i32;
+
 /// The part of the avatar that bobs and poses (everything but the shadow
 /// and the label).
 #[derive(Component)]
 pub struct Figure;
 
+/// The sign next to an avatar's head, hidden when there is none.
+#[derive(Component, Debug, Default)]
+pub struct EmoteView(Option<Emote>);
+
 /// The name label above an avatar.
 #[derive(Component)]
 pub struct NameLabel;
-
-/// The avatar's shadow on the floor; gone in the water and in the air.
-#[derive(Component)]
-struct Shadow;
 
 /// Shared drawing resources. Missing in headless tests, where avatars are
 /// then only positions with a label.
@@ -267,6 +539,8 @@ struct AvatarAssets {
     white: Handle<ColorMaterial>,
     /// Every figure drawn so far, by look and frame.
     figures: HashMap<(Appearance, Frame), Handle<Mesh>>,
+    /// Every sign drawn so far.
+    emotes: HashMap<Emote, Handle<Mesh>>,
     shadow: Handle<ColorMaterial>,
     shadow_mesh: Handle<Mesh>,
 }
@@ -287,7 +561,9 @@ impl Plugin for AvatarPlugin {
                 spawn_avatars,
                 restyle,
                 gestures,
+                holdings,
                 start_steps,
+                seat_avatars,
                 draw_figures,
                 animate,
             )
@@ -318,6 +594,7 @@ fn load_assets(
     commands.insert_resource(AvatarAssets {
         white: materials.add(ColorMaterial::from(Color::WHITE)),
         figures: HashMap::new(),
+        emotes: HashMap::new(),
         shadow: materials.add(ColorMaterial {
             color: palette::SHADOW,
             alpha_mode: bevy::sprite_render::AlphaMode2d::Blend,
@@ -361,13 +638,12 @@ fn spawn_avatars(
             AvatarView { id: avatar.id },
             AvatarName(avatar.name.clone()),
             Look(avatar.appearance),
-            Gesture {
-                kind: avatar.gesture,
-                time: 0.0,
-            },
+            Gesture::starting(avatar.gesture, avatar.asleep),
             AvatarMotion::idle(at),
-            OnTile(avatar.pos),
-            Facing::default(),
+            Holding::default(),
+            Facing(avatar.dir),
+            AvatarTile(avatar.pos),
+            Seated::default(),
             Transform::from_translation(at),
             Visibility::default(),
         ));
@@ -389,6 +665,11 @@ fn spawn_avatars(
                 FigureFrame(None),
                 Transform::from_xyz(0.0, 0.0, 0.03),
                 Visibility::default(),
+            ));
+            root.spawn((
+                EmoteView::default(),
+                Transform::from_xyz(EMOTE_AT.x, EMOTE_AT.y, 0.05),
+                Visibility::Hidden,
             ));
             if let Some(assets) = &assets {
                 root.spawn((
@@ -429,6 +710,16 @@ fn restyle(
     }
 }
 
+fn holdings(mut held: MessageReader<AvatarHeld>, mut avatars: Query<(&AvatarView, &mut Holding)>) {
+    for change in held.read() {
+        for (view, mut holding) in &mut avatars {
+            if view.id == change.id {
+                holding.set_if_neq(Holding(change.snack));
+            }
+        }
+    }
+}
+
 fn gestures(
     mut gestured: MessageReader<AvatarGestured>,
     mut avatars: Query<(&AvatarView, &mut Gesture)>,
@@ -436,10 +727,7 @@ fn gestures(
     for change in gestured.read() {
         for (view, mut gesture) in &mut avatars {
             if view.id == change.id {
-                *gesture = Gesture {
-                    kind: change.kind,
-                    time: 0.0,
-                };
+                gesture.apply(change.kind);
             }
         }
     }
@@ -463,7 +751,7 @@ fn draw_figures(avatars: Query<&Children, Changed<Look>>, mut frames: Query<&mut
 
 fn start_steps(
     mut stepped: MessageReader<AvatarStepped>,
-    mut avatars: Query<(&AvatarView, &mut AvatarMotion, &mut Facing, &mut OnTile)>,
+    mut avatars: Query<(&AvatarView, &mut AvatarMotion, &mut Facing, &mut AvatarTile)>,
 ) {
     for step in stepped.read() {
         for (view, mut motion, mut facing, mut tile) in &mut avatars {
@@ -482,6 +770,47 @@ fn start_steps(
     }
 }
 
+/// Puts sitting avatars in the posture of what they sit on, facing the way
+/// it faces; everyone else stands.
+fn seat_avatars(
+    spul: Option<Res<RoomSpul>>,
+    mut avatars: Query<(
+        &AvatarTile,
+        &AvatarMotion,
+        &Gesture,
+        &mut Facing,
+        &mut Seated,
+    )>,
+) {
+    for (tile, motion, gesture, mut facing, mut seated) in &mut avatars {
+        let sitting = gesture.kind == Some(GestureKind::Sit) && motion.progress >= 1.0;
+        let posture = if !sitting {
+            Posture::Stand
+        } else {
+            let seat = spul.as_ref().and_then(|spul| {
+                let (id, item) = spul
+                    .furniture
+                    .top_at(tile.0, None)
+                    .filter(|(_, item)| item.shape.sittable)?;
+                let key = spul.defs.get(&id)?;
+                let offset = (
+                    i8::try_from(tile.0.x - item.pos.x).unwrap_or(0),
+                    i8::try_from(tile.0.y - item.pos.y).unwrap_or(0),
+                );
+                Some(seat_posture(key, item.shape.height, item.rot, offset))
+            });
+            match seat {
+                Some((posture, way)) => {
+                    facing.set_if_neq(Facing(way));
+                    posture
+                }
+                None => FLOOR_SIT,
+            }
+        };
+        seated.set_if_neq(Seated(posture));
+    }
+}
+
 type Avatars<'w, 's> = Query<
     'w,
     's,
@@ -490,10 +819,12 @@ type Avatars<'w, 's> = Query<
         &'static mut Gesture,
         &'static mut Transform,
         &'static Facing,
+        &'static Seated,
         &'static Look,
+        &'static Holding,
         &'static Children,
         (
-            &'static OnTile,
+            &'static AvatarTile,
             Option<&'static OnPlank>,
             Option<&'static mut Airborne>,
         ),
@@ -511,39 +842,58 @@ type Figures<'w, 's> = Query<
     ),
     (With<Figure>, Without<AvatarMotion>, Without<Shadow>),
 >;
+type Emotes<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static mut Transform,
+        &'static mut EmoteView,
+        &'static mut Visibility,
+    ),
+    (Without<Figure>, Without<AvatarMotion>, Without<Shadow>),
+>;
 
 /// The frame of a figure facing `facing`, `progress` into a step, posed
 /// as `pose`.
-pub fn frame_for(facing: Facing, walking: bool, progress: f32, pose: &Pose) -> Frame {
+pub fn frame_for(
+    facing: Facing,
+    walking: bool,
+    progress: f32,
+    pose: &Pose,
+    snack: Option<Snack>,
+) -> Frame {
+    frame_held(facing, walking, progress, pose, snack, Posture::Stand)
+}
+
+/// [`frame_for`], with the body held in `posture`.
+pub fn frame_held(
+    facing: Facing,
+    walking: bool,
+    progress: f32,
+    pose: &Pose,
+    snack: Option<Snack>,
+    posture: Posture,
+) -> Frame {
     let step = if walking {
         if progress < 0.5 { 1 } else { -1 }
     } else {
         pose.step
     };
+    let (view, back, mirror) = facing.drawn();
     Frame {
-        back: facing.back,
-        mirror: facing.mirror,
+        view,
+        back,
+        mirror,
         step,
         wave: pose.wave,
         arms_up: pose.arms_up,
+        point: pose.point,
+        clap: pose.clap,
+        face: pose.face,
+        snack,
+        posture,
         swim: false,
-    }
-}
-
-/// How far a swimmer is drawn below its tile: the water lies
-/// [`WATER_SINK`] lower, and only what is above the waterline shows.
-pub const SWIM_DROP: f32 = figuur::WATERLINE + WATER_SINK - 2.0;
-
-/// The frame of a swimmer: arms taking turns, faster on the move.
-pub fn swim_frame(facing: Facing, moving: bool, time: f32) -> Frame {
-    let pace = if moving { 2.6 } else { 0.9 };
-    Frame {
-        back: facing.back,
-        mirror: facing.mirror,
-        step: if (time * pace).fract() < 0.5 { 1 } else { -1 },
-        wave: false,
-        arms_up: false,
-        swim: true,
     }
 }
 
@@ -554,56 +904,63 @@ fn animate(
     mut meshes: Option<ResMut<Assets<Mesh>>>,
     mut avatars: Avatars,
     mut figures: Figures,
+    mut emotes: Emotes,
     (mut shadows, current): (Query<&mut Visibility, With<Shadow>>, Res<CurrentRoom>),
 ) {
     let dt = time.delta_secs();
     let advance = dt / TICK_SECONDS;
     let mut assets = assets;
     let now = time.elapsed_secs();
-    for (mut motion, mut gesture, mut transform, facing, look, children, (tile, plank, air)) in
-        &mut avatars
+    for (
+        mut motion,
+        mut gesture,
+        mut transform,
+        facing,
+        seated,
+        look,
+        holding,
+        children,
+        (tile, plank, mut air),
+    ) in &mut avatars
     {
         if motion.progress < 1.0 {
             motion.progress = (motion.progress + advance).min(1.0);
         }
-        gesture.time += dt;
-        if gesture.kind == Some(GestureKind::Wave) && gesture.time >= WAVE_SECONDS {
-            gesture.kind = None;
-        }
+        gesture.advance(dt);
         // Whole pixels only, so the pixel grid does not shimmer while
         // walking.
         let at = motion.translation();
         transform.translation = Vec3::new(at.x.round(), at.y.round(), at.z);
-        let pose = Pose::of(gesture.kind, gesture.time);
+        let pose = Pose::of_gesture(&gesture);
         let walking = motion.progress < 1.0 && motion.from != motion.to;
+        let mut frame = frame_held(
+            *facing,
+            walking,
+            motion.progress,
+            &pose,
+            holding.0,
+            seated.0,
+        );
         let swimming = look.0.swim
             && current
                 .layout
                 .as_ref()
                 .is_some_and(|layout| layout.is_water(tile.0));
-        let mut frame = frame_for(*facing, walking, motion.progress, &pose);
         let mut lift = motion.bob() + pose.lift;
-        let mut air = air;
         let mut turn = (0.0, Vec2::ONE);
         if let Some(air) = air.as_deref_mut() {
             air.time += dt;
             let p = air.pose();
             transform.translation = Vec3::new(p.at.x.round(), p.at.y.round(), p.at.z);
             frame = Frame {
-                back: air.facing.back,
-                mirror: air.facing.mirror,
                 arms_up: p.arms_up,
-                ..Frame::default()
+                ..plain_frame(air.facing)
             };
             lift = 0.0;
             turn = (p.turn, p.scale);
         } else if let Some(plank) = plank {
             transform.translation = Vec3::new(plank.at.x.round(), plank.at.y.round(), plank.at.z);
-            frame = Frame {
-                back: plank.facing.back,
-                mirror: plank.facing.mirror,
-                ..Frame::default()
-            };
+            frame = plain_frame(plank.facing);
             lift = 0.0;
         } else if swimming {
             frame = swim_frame(*facing, walking, now);
@@ -617,6 +974,31 @@ fn animate(
                 } else {
                     Visibility::Hidden
                 });
+                continue;
+            }
+            if let Ok((entity, mut at, mut shown, mut visible)) = emotes.get_mut(child) {
+                let emote = pose.emote.map(|(e, _)| e);
+                let rise = pose.emote.map_or(0.0, |(_, r)| r);
+                at.translation.y = (EMOTE_AT.y + motion.bob() + pose.lift + rise).round();
+                visible.set_if_neq(if emote.is_some() {
+                    Visibility::Inherited
+                } else {
+                    Visibility::Hidden
+                });
+                if let (Some(emote), true) = (emote, shown.0 != emote)
+                    && let (Some(assets), Some(meshes)) = (assets.as_mut(), meshes.as_mut())
+                {
+                    let handle = assets
+                        .emotes
+                        .entry(emote)
+                        .or_insert_with(|| meshes.add(figuur::emote_shape(emote).build()))
+                        .clone();
+                    commands
+                        .entity(entity)
+                        .insert((Mesh2d(handle), MeshMaterial2d(assets.white.clone())));
+                    shown.0 = Some(emote);
+                }
+                continue;
             }
             let Ok((entity, mut figure, mut shown, mesh)) = figures.get_mut(child) else {
                 continue;
@@ -678,47 +1060,76 @@ mod tests {
     #[test]
     fn figures_turn_to_where_they_walk() {
         let start = Facing::default();
-        // Down and to the left on screen: the front view as drawn.
+        // A step along one grid axis: the four diagonal views.
         assert_eq!(
-            start.after(Vec2::new(-32.0, -16.0)),
-            Facing {
-                back: false,
-                mirror: false
-            }
+            start.after(Vec2::new(-32.0, -16.0)).drawn(),
+            (View::Diagonal, false, false)
         );
         assert_eq!(
-            start.after(Vec2::new(32.0, -16.0)),
-            Facing {
-                back: false,
-                mirror: true
-            }
+            start.after(Vec2::new(32.0, -16.0)).drawn(),
+            (View::Diagonal, false, true)
         );
         assert_eq!(
-            start.after(Vec2::new(32.0, 16.0)),
-            Facing {
-                back: true,
-                mirror: false
-            }
+            start.after(Vec2::new(32.0, 16.0)).drawn(),
+            (View::Diagonal, true, false)
         );
         assert_eq!(
-            start.after(Vec2::new(-32.0, 16.0)),
-            Facing {
-                back: true,
-                mirror: true
-            }
+            start.after(Vec2::new(-32.0, 16.0)).drawn(),
+            (View::Diagonal, true, true)
         );
-        // A step straight up keeps looking the same way sideways.
-        let right = start.after(Vec2::new(32.0, -16.0));
-        assert!(right.after(Vec2::new(0.0, 32.0)).back);
+        // A diagonal step on the grid goes straight along the screen.
+        assert_eq!(start.after(Vec2::new(0.0, -32.0)), Facing(Direction::South));
+        assert_eq!(start.after(Vec2::new(0.0, 32.0)), Facing(Direction::North));
+        assert_eq!(start.after(Vec2::new(64.0, 0.0)), Facing(Direction::East));
+        assert_eq!(start.after(Vec2::new(-64.0, 0.0)), Facing(Direction::West));
+        assert_eq!(
+            Facing(Direction::South).drawn(),
+            (View::Front, false, false)
+        );
+        assert_eq!(Facing(Direction::North).drawn(), (View::Front, true, false));
+        assert_eq!(Facing(Direction::West).drawn(), (View::Side, false, false));
+        assert_eq!(Facing(Direction::East).drawn(), (View::Side, false, true));
+        // Going up a step on the stairs still reads as the same way.
+        assert_eq!(
+            start.after(Vec2::new(32.0, -8.0)),
+            Facing(Direction::SouthEast)
+        );
+        // Standing still keeps the facing.
+        assert_eq!(
+            Facing(Direction::East).after(Vec2::ZERO),
+            Facing(Direction::East)
+        );
+    }
+
+    #[test]
+    fn every_way_has_its_own_frame() {
+        let pose = Pose::STANDING;
+        let frames: std::collections::HashSet<_> = [
+            Direction::North,
+            Direction::NorthEast,
+            Direction::East,
+            Direction::SouthEast,
+            Direction::South,
+            Direction::SouthWest,
+            Direction::West,
+            Direction::NorthWest,
+        ]
+        .into_iter()
+        .map(|d| frame_for(Facing(d), false, 1.0, &pose, None))
+        .collect();
+        assert_eq!(frames.len(), 8);
     }
 
     #[test]
     fn walking_alternates_the_legs() {
         let pose = Pose::STANDING;
-        let a = frame_for(Facing::default(), true, 0.2, &pose);
-        let b = frame_for(Facing::default(), true, 0.7, &pose);
+        let a = frame_for(Facing::default(), true, 0.2, &pose, None);
+        let b = frame_for(Facing::default(), true, 0.7, &pose, None);
         assert_ne!(a.step, b.step);
-        assert_eq!(frame_for(Facing::default(), false, 1.0, &pose).step, 0);
+        assert_eq!(
+            frame_for(Facing::default(), false, 1.0, &pose, None).step,
+            0
+        );
     }
 
     #[test]
@@ -734,13 +1145,155 @@ mod tests {
     }
 
     #[test]
+    fn brief_gestures_go_over_lasting_ones() {
+        let mut g = Gesture::starting(Some(GestureKind::Sit), false);
+        g.apply(Some(GestureKind::Laugh));
+        assert_eq!(g.kind, Some(GestureKind::Sit), "still sitting");
+        let pose = Pose::of_gesture(&g);
+        assert_eq!(pose.face, Some(Expression::Happy));
+        g.advance(brief_seconds(GestureKind::Laugh) + 0.1);
+        assert_eq!(g.brief, None);
+        assert_eq!(Pose::of_gesture(&g).face, None);
+        assert_eq!(g.kind, Some(GestureKind::Sit));
+
+        // Falling asleep keeps sitting but stops dancing; anything wakes.
+        g.apply(Some(GestureKind::Sleep));
+        assert!(g.asleep && g.kind == Some(GestureKind::Sit));
+        let pose = Pose::of_gesture(&g);
+        assert_eq!(pose.face, Some(Expression::Sleepy));
+        assert!(matches!(pose.emote, Some((Emote::Zzz(_), _))));
+        g.apply(Some(GestureKind::Sit));
+        assert!(!g.asleep);
+        g.apply(Some(GestureKind::Dance));
+        g.apply(Some(GestureKind::Sleep));
+        assert_eq!(g.kind, None);
+        g.apply(None);
+        assert!(!g.asleep);
+    }
+
+    #[test]
+    fn every_brief_gesture_shows_something() {
+        for kind in GestureKind::ALL.into_iter().filter(|k| k.is_brief()) {
+            assert!(brief_seconds(kind) > 0.5, "{kind:?}");
+            let poses: Vec<Pose> = (0..10)
+                .map(|i| Pose::STANDING.with_brief(kind, i as f32 * 0.1))
+                .collect();
+            assert!(
+                poses.iter().any(|p| *p != Pose::STANDING),
+                "{kind:?} looks like standing"
+            );
+        }
+        let jump: Vec<f32> = (0..12)
+            .map(|i| Pose::of(Some(GestureKind::Jump), i as f32 * 0.1).lift)
+            .collect();
+        assert!(jump.iter().any(|&l| l >= 10.0), "{jump:?}");
+        assert!(
+            (0..20).any(|i| Pose::of(Some(GestureKind::Clap), i as f32 * 0.05).clap == Some(true))
+        );
+    }
+
+    #[test]
     fn poses_for_gestures() {
         assert_eq!(Pose::of(None, 3.0), Pose::STANDING);
         assert!(Pose::of(Some(GestureKind::Wave), 0.3).wave);
-        assert!(Pose::of(Some(GestureKind::Sit), 1.0).lift < 0.0);
+        assert_eq!(Pose::of(Some(GestureKind::Sit), 1.0), Pose::STANDING);
         let steps: Vec<i8> = (0..20)
             .map(|i| Pose::of(Some(GestureKind::Dance), i as f32 * 0.1).step)
             .collect();
         assert!(steps.contains(&1) && steps.contains(&-1));
+    }
+
+    #[test]
+    fn seats_set_the_height_and_the_way_to_look() {
+        // A chair is one half step high; its seat is 3 pixels above that.
+        let (posture, way) = seat_posture("stoel", 1, 0, (0, 0));
+        assert_eq!(
+            posture,
+            Posture::Sit {
+                hip: 3,
+                back: 4,
+                floor: -16
+            }
+        );
+        assert_eq!(way, Direction::SouthWest);
+        // A bar stool is two half steps: the feet hang far above the floor.
+        let (Posture::Sit { hip, floor, .. }, way) = seat_posture("barkruk", 2, 6, (0, 0)) else {
+            panic!("sits");
+        };
+        assert_eq!((hip, floor), (-2, -32));
+        assert_eq!(way, Direction::SouthEast);
+        // On a bed you lie down.
+        assert_eq!(
+            seat_posture("bed", 1, 2, (1, 0)).0,
+            Posture::Lie {
+                rot: 2,
+                dx: 1,
+                dy: 0
+            }
+        );
+    }
+
+    #[test]
+    fn sitting_avatars_take_the_posture_of_their_seat() {
+        use pixelplein_world::{Item, ItemShape};
+        let mut app = App::new();
+        let mut spul = RoomSpul::default();
+        let shape = ItemShape {
+            width: 1,
+            length: 1,
+            height: 1,
+            sittable: true,
+            walkable: false,
+            stackable: false,
+            wall: false,
+        };
+        spul.furniture.insert(
+            7,
+            Item {
+                shape,
+                pos: TilePos::new(2, 2),
+                rot: 4,
+                z: 0,
+            },
+        );
+        spul.defs.insert(7, "stoel".to_owned());
+        app.insert_resource(spul);
+        app.add_systems(Update, seat_avatars);
+        let sit = |tile: TilePos| {
+            (
+                AvatarTile(tile),
+                AvatarMotion::idle(Vec3::ZERO),
+                Gesture::starting(Some(GestureKind::Sit), false),
+                Facing::default(),
+                Seated::default(),
+            )
+        };
+        let on_chair = app.world_mut().spawn(sit(TilePos::new(2, 2))).id();
+        let on_floor = app.world_mut().spawn(sit(TilePos::new(0, 0))).id();
+        let standing = app
+            .world_mut()
+            .spawn((
+                AvatarTile(TilePos::new(2, 2)),
+                AvatarMotion::idle(Vec3::ZERO),
+                Gesture::default(),
+                Facing::default(),
+                Seated::default(),
+            ))
+            .id();
+        app.update();
+        let world = app.world();
+        assert!(matches!(
+            world.get::<Seated>(on_chair).map(|s| s.0),
+            Some(Posture::Sit { hip: 3, .. })
+        ));
+        assert_eq!(
+            world.get::<Facing>(on_chair),
+            Some(&Facing(Direction::NorthEast))
+        );
+        assert_eq!(world.get::<Seated>(on_floor).map(|s| s.0), Some(FLOOR_SIT));
+        assert_eq!(
+            world.get::<Seated>(standing).map(|s| s.0),
+            Some(Posture::Stand)
+        );
     }
 }
