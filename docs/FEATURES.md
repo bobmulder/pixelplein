@@ -52,8 +52,8 @@ Maat van een idee: **S** is een middag, **M** is een mijlpaal van gewone grootte
 | ✅ | Plekinstellingen: naam, omschrijving, deur (open, op slot, wachtwoord), max. bezoekers, muur- en vloerkleur | M9 |
 | ✅ | Bouwrechten geven en afnemen | M9 |
 | ✅ | Plattegrond: Pleinplekken, populair, mijn plekken, zoeken | M9 |
-| ✅ | Plek weggooien (met een tweede klik): iedereen gaat naar Het Plein, spul gaat terug naar de rugzak van wie het neerzette | PR #PRNR |
-| ✅ | Aanbellen bij een deur op slot: wie binnen is en mag bouwen, doet open (één keer naar binnen) of niet; is er niemand, dan hoor je dat meteen | PR #PRNR |
+| ✅ | Plek weggooien (met een tweede klik): iedereen gaat naar Het Plein, spul gaat terug naar de rugzak van wie het neerzette | PR #22 |
+| ✅ | Aanbellen bij een deur op slot: wie binnen is en mag bouwen, doet open (één keer naar binnen) of niet; is er niemand, dan hoor je dat meteen | PR #22 |
 | ✅ | Interactief spul: lamp aan/uit, dobbelsteen (server kiest), teleportplaten die vanzelf koppelen, deurmat naar een andere plek | M13 |
 | ✅ | Spul en toestanden blijven bewaard na een herstart | M9, M13 |
 
@@ -62,8 +62,8 @@ Maat van een idee: **S** is een middag, **M** is een mijlpaal van gewone grootte
 | | Feature | Waar |
 |---|---|---|
 | ✅ | Accounts met naam en wachtwoord (argon2), sessie van 30 dagen, gasten blijven mogelijk | M8 |
-| ✅ | Wachtwoord wijzigen (het oude wordt nog eens gevraagd, andere apparaten worden uitgelogd) | PR #PRNR |
-| ✅ | Account verwijderen: plekken, spul, Knopen, Buren en berichten gaan mee; spul van anderen gaat terug naar hun rugzak. Meldingen blijven voor de beheerders | PR #PRNR |
+| ✅ | Wachtwoord wijzigen (het oude wordt nog eens gevraagd, andere apparaten worden uitgelogd) | PR #22 |
+| ✅ | Account verwijderen: plekken, spul, Knopen, Buren en berichten gaan mee; spul van anderen gaat terug naar hun rugzak. Meldingen blijven voor de beheerders | PR #22 |
 | ✅ | Knopen: 200 bij de start, 25 per dag dat je langskomt, auditregel per mutatie | M10 |
 | ✅ | De Markt met vier pagina's (`assets/data/markt.ron`), kopen is één keer per klik, saldo nooit onder nul | M10 |
 | ✅ | Rugzak: gekocht en opgepakt spul, plaatsen vanuit de rugzak | M10 |
@@ -197,7 +197,7 @@ Gegroepeerd per thema. Elk idee heeft een maat en de mijlpalen waar het op leunt
 Een volgorde die eerst de gaten dicht en daarna spelers langer laat blijven:
 
 1. **Beeldstijl afmaken** (PR #19 en de UI-panelen): loopt al.
-2. **Kleine gaten**: fluisteren in de client. (Plek verwijderen, wachtwoord wijzigen, account verwijderen en aanbellen zijn klaar, PR #PRNR.)
+2. **Kleine gaten**: fluisteren in de client. (Plek verwijderen, wachtwoord wijzigen, account verwijderen en aanbellen zijn klaar, PR #22.)
 3. **Visitekaartje, uitnodigen en meer gebaren**: maakt het samen zijn rijker zonder nieuwe systemen.
 4. **Dagopdrachten en een spulreeks**: een reden om terug te komen en iets om Knopen aan uit te geven.
 5. **Telefoon en tablet**: veel spelers in het genre spelen op een telefoon.
