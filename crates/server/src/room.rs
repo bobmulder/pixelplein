@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicU16, Ordering};
 use std::sync::{Arc, OnceLock, RwLock};
 use std::time::Duration;
 
-use pixelplein_protocol::kleurvlak::REWARD;
+use pixelplein_protocol::kleurvlak::{REWARD, REWARDS_PER_DAY};
 use pixelplein_protocol::{
     Appearance, AvatarId, AvatarState, AvatarStep, Catalogue, ChatMode, DICE_ROLLING, Direction,
     DoorMode, ErrorCode, GestureKind, Interaction, ItemId, ItemState, Markt, ModAction,
@@ -1360,8 +1360,19 @@ impl RoomActor {
             let Some(user) = self.members.get(&avatar).map(|m| m.user.id) else {
                 continue;
             };
-            match self.db.reward(user, REWARD, "kleurvlak").await {
-                Ok(knopen) => self.send_to(avatar, ServerMsg::Wallet { knopen, bonus: 0 }),
+            let day = crate::knopen::today();
+            match self
+                .db
+                .reward(user, REWARD, "kleurvlak", day, REWARDS_PER_DAY)
+                .await
+            {
+                Ok(Some(knopen)) => self.send_to(avatar, ServerMsg::Wallet { knopen, bonus: 0 }),
+                Ok(None) => self.send_to(
+                    avatar,
+                    ServerMsg::Notice {
+                        text: tekst!(KleurvlakGenoegVandaag, most = REWARDS_PER_DAY),
+                    },
+                ),
                 Err(err) => tracing::error!(%err, %user, "beloning mislukt"),
             }
         }
