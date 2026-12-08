@@ -3,8 +3,11 @@
 //! legs with shoes, all boxes with three tones and one ink outline. A port
 //! of `figure` in `design/stijl/ds_eng.py`.
 //!
-//! The figure faces the viewer's lower left. The other three directions
-//! are the back view and the two mirror images.
+//! The figure faces eight ways. Along the diagonals of the grid it is drawn
+//! as in the design board, facing the viewer's lower left, with the back
+//! view and the mirror images for the other three. Straight up, down, left
+//! and right on screen it is turned 45 degrees ([`View::Front`] and
+//! [`View::Side`]): one side faces the viewer and the boxes are flat.
 
 use bevy::color::{Color, Mix};
 use bevy::math::Vec2;
@@ -145,12 +148,30 @@ impl Outfit {
     }
 }
 
+/// From which side the figure is seen. Avatars walk in eight directions;
+/// the four diagonals of the grid use [`View::Diagonal`], the four
+/// straight screen directions (down, up, left, right) the flat views, in
+/// which the figure is turned 45 degrees so one side faces the viewer.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum View {
+    /// Facing the lower left; from behind the upper right.
+    #[default]
+    Diagonal,
+    /// Facing the viewer; from behind facing straight away.
+    Front,
+    /// In profile, facing left; mirrored facing right.
+    Side,
+}
+
 /// How the figure stands at one moment.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Frame {
-    /// Seen from behind: no face, the back of the hair.
+    /// Which side of the figure the viewer sees.
+    pub view: View,
+    /// Seen from behind: no face, the back of the hair. Not in profile.
     pub back: bool,
-    /// Mirrored: facing the lower right (or upper left from behind).
+    /// Mirrored: facing the lower right (or upper left from behind), or
+    /// facing right in profile.
     pub mirror: bool,
     /// Walking: -1 or 1 puts one leg forward and the other back.
     pub step: i8,
@@ -162,15 +183,156 @@ pub struct Frame {
     pub snack: Option<Snack>,
 }
 
+/// A box of the figure in its own pixels: `x` across, `y` forward (after
+/// turning round for the back view), `h` up.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Part {
+    x: (f32, f32),
+    y: (f32, f32),
+    h: (f32, f32),
+    color: Color,
+}
+
+/// One design pixel sideways in a flat view, in screen pixels.
+const FLAT: f32 = std::f32::consts::SQRT_2;
+
+/// A point of a flat view (`lat` across the screen, `dep` towards the
+/// viewer, both in figure pixels, `up` in screen pixels), `y` up.
+fn flat_point(lat: f32, dep: f32, up: f32) -> Vec2 {
+    Vec2::new((lat * FLAT).round(), (up - dep * FLAT / 2.0).round())
+}
+
+/// The same point in the design scripts' screen coordinates (`y` down),
+/// for the pixels of the face.
+fn flat_screen(lat: f32, dep: f32, up: f32) -> Vec2 {
+    let p = flat_point(lat, dep, up);
+    Vec2::new(p.x, -p.y)
+}
+
+/// A box in a flat view: `lat` across the screen, `dep` towards the
+/// viewer, `h` up, all in figure pixels.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Flat {
+    lat: (f32, f32),
+    dep: (f32, f32),
+    h: (f32, f32),
+    color: Color,
+}
+
+impl Flat {
+    fn of(part: &Part, view: View) -> Self {
+        let (lat, dep) = match view {
+            View::Side => ((-part.y.1, -part.y.0), part.x),
+            _ => (part.x, part.y),
+        };
+        Self {
+            lat,
+            dep,
+            h: part.h,
+            color: part.color,
+        }
+    }
+
+    /// Whether `self` (made as number `mine`) has to be drawn before
+    /// `other` (number `theirs`). As `flat_must` in `design/stijl/ds_eng.py`.
+    fn before(&self, other: &Self, mine: usize, theirs: usize) -> bool {
+        const E: f32 = 1e-3;
+        if self.h.1 <= other.h.0 + E {
+            return true;
+        }
+        if other.h.1 <= self.h.0 + E {
+            return false;
+        }
+        if self.dep.1 <= other.dep.0 + E {
+            return true;
+        }
+        if other.dep.1 <= self.dep.0 + E {
+            return false;
+        }
+        if self.lat.1 <= other.lat.0 + E || other.lat.1 <= self.lat.0 + E {
+            return false;
+        }
+        if (self.dep.1 - other.dep.1).abs() <= 0.5 {
+            return mine < theirs;
+        }
+        self.dep.1 < other.dep.1
+    }
+
+    /// The outline: the front and top together, one pixel bigger.
+    fn grown(&self) -> [Vec2; 4] {
+        let (a0, a1, d0, d1, h0, h1) = (
+            self.lat.0, self.lat.1, self.dep.0, self.dep.1, self.h.0, self.h.1,
+        );
+        [
+            flat_point(a0, d1, h0) + Vec2::new(-1.0, -1.0),
+            flat_point(a1, d1, h0) + Vec2::new(1.0, -1.0),
+            flat_point(a1, d0, h1) + Vec2::new(1.0, 1.0),
+            flat_point(a0, d0, h1) + Vec2::new(-1.0, 1.0),
+        ]
+    }
+
+    fn faces(&self, shape: &mut ShapeBuilder) {
+        let (a0, a1, d0, d1, h0, h1) = (
+            self.lat.0, self.lat.1, self.dep.0, self.dep.1, self.h.0, self.h.1,
+        );
+        let [top, front, _] = blok::tones(self.color);
+        if h1 > h0 {
+            shape.quad(
+                flat_point(a0, d1, h0),
+                flat_point(a1, d1, h0),
+                flat_point(a1, d1, h1),
+                flat_point(a0, d1, h1),
+                front,
+            );
+        }
+        shape.quad(
+            flat_point(a0, d0, h1),
+            flat_point(a1, d0, h1),
+            flat_point(a1, d1, h1),
+            flat_point(a0, d1, h1),
+            top,
+        );
+    }
+}
+
+/// The order to draw flat boxes in: as `flat_order` in the design script.
+fn flat_order(boxes: &[Flat]) -> Vec<Flat> {
+    let mut left: Vec<(usize, Flat)> = boxes.iter().copied().enumerate().collect();
+    let mut out = Vec::with_capacity(left.len());
+    while !left.is_empty() {
+        let next = (0..left.len())
+            .find(|&i| {
+                (0..left.len())
+                    .all(|j| j == i || !left[j].1.before(&left[i].1, left[j].0, left[i].0))
+            })
+            .unwrap_or(0);
+        out.push(left.remove(next).1);
+    }
+    out
+}
+
 /// The figure for `outfit` in `frame`, with its feet at the origin.
 pub fn figure_shape(outfit: &Outfit, frame: Frame) -> ShapeBuilder {
-    let mut boxes = Vec::new();
-    let back = frame.back;
+    let view = frame.view;
+    let flat = view != View::Diagonal;
+    let side = view == View::Side;
+    let back = frame.back && !side;
+    let front = view == View::Front && !back;
     let step = f32::from(frame.step);
+    let mut parts: Vec<Part> = Vec::new();
     // In the back view the front of the body (+y) is turned away.
     let mut cb = |x0: f32, x1: f32, ya: f32, yb: f32, h0: f32, h1: f32, c: Color| {
-        let (y0, y1) = if back { (-yb, -ya) } else { (ya, yb) };
-        boxes.push(blok((x0 * S, x1 * S), (y0 * S, y1 * S), (h0, h1), c));
+        let (y0, y1) = if back {
+            (-ya.max(yb), -ya.min(yb))
+        } else {
+            (ya.min(yb), ya.max(yb))
+        };
+        parts.push(Part {
+            x: (x0.min(x1), x0.max(x1)),
+            y: (y0, y1),
+            h: (h0.min(h1), h0.max(h1)),
+            color: c,
+        });
     };
     let (leg, tor, hd) = (LEG, TORSO, HEAD);
     let (tw, lw, aw, hw, hy) = (TORSO_HALF, LEG_WIDTH, ARM_WIDTH, HEAD_HALF_X, HEAD_HALF_Y);
@@ -223,17 +385,52 @@ pub fn figure_shape(outfit: &Outfit, frame: Frame) -> ShapeBuilder {
     if !back && outfit.pattern != Pattern::Dots {
         cb(-3.0, 3.0, 3.6, 4.4, leg + tor - 2.0, leg + tor, WHITE);
     }
+    let shoulder = leg + tor;
     for sx in [-1.0, 1.0] {
         let x0 = if sx < 0.0 { -tw - aw } else { tw };
         let raised = frame.arms_up || (frame.wave && sx > 0.0);
-        if raised {
+        if raised && side {
+            // In profile a raised arm reaches forward and up, in front of
+            // the face.
+            cb(x0, x0 + aw, 2.0, hy + 4.0, shoulder - 3.0, shoulder, tp);
+            cb(
+                x0,
+                x0 + aw,
+                hy + 1.0,
+                hy + 4.0,
+                shoulder,
+                shoulder + 7.0,
+                tp,
+            );
+            cb(
+                x0,
+                x0 + aw,
+                hy + 1.0,
+                hy + 4.0,
+                shoulder + 7.0,
+                shoulder + 10.0,
+                sk,
+            );
+        } else if raised && flat {
+            // From the front or back it goes out sideways and up, next to
+            // the head.
+            let (a, b) = (tw + 4.0, tw + aw + 4.0);
+            let (o0, o1, f0, f1) = if sx < 0.0 {
+                (-b, -tw, -b, -a)
+            } else {
+                (tw, b, a, b)
+            };
+            cb(o0, o1, -2.0, 2.0, shoulder - 3.0, shoulder, tp);
+            cb(f0, f1, -2.0, 2.0, shoulder, shoulder + 7.0, tp);
+            cb(f0, f1, -2.0, 2.0, shoulder + 7.0, shoulder + 10.0, sk);
+        } else if raised {
             cb(
                 x0,
                 x0 + aw,
                 -2.0,
                 2.0,
-                leg + tor - 1.0,
-                leg + tor + ARM - 1.0,
+                shoulder - 1.0,
+                shoulder + ARM - 1.0,
                 tp,
             );
             cb(
@@ -241,8 +438,8 @@ pub fn figure_shape(outfit: &Outfit, frame: Frame) -> ShapeBuilder {
                 x0 + aw,
                 -2.0,
                 2.0,
-                leg + tor + ARM - 1.0,
-                leg + tor + ARM + 2.0,
+                shoulder + ARM - 1.0,
+                shoulder + ARM + 2.0,
                 sk,
             );
         } else {
@@ -252,8 +449,8 @@ pub fn figure_shape(outfit: &Outfit, frame: Frame) -> ShapeBuilder {
                 x0 + aw,
                 -2.0 + dy,
                 2.0 + dy,
-                leg + tor - ARM,
-                leg + tor,
+                shoulder - ARM,
+                shoulder,
                 tp,
             );
             cb(
@@ -261,8 +458,8 @@ pub fn figure_shape(outfit: &Outfit, frame: Frame) -> ShapeBuilder {
                 x0 + aw,
                 -2.0 + dy,
                 2.0 + dy,
-                leg + tor - ARM - 3.0,
-                leg + tor - ARM,
+                shoulder - ARM - 3.0,
+                shoulder - ARM,
                 sk,
             );
         }
@@ -284,10 +481,13 @@ pub fn figure_shape(outfit: &Outfit, frame: Frame) -> ShapeBuilder {
     let hc = outfit.hair_colour;
     let top = h0 + hd;
     if back {
+        // The back of the head is all hair. In the flat views it reaches
+        // past the head, or the head would hide it.
+        let ya = if flat { -hy - 0.5 } else { -hy + 1.0 };
         cb(
             -hw - 0.5,
             hw + 0.5,
-            -hy + 1.0,
+            ya,
             hy + 0.5,
             h0 + hd * 0.3,
             top - 1.5,
@@ -316,6 +516,22 @@ pub fn figure_shape(outfit: &Outfit, frame: Frame) -> ShapeBuilder {
         );
     };
     cap(&mut cb);
+    if front {
+        // Seen from the front: hair down the sides of the face.
+        for a in [-hw - 0.5, hw - 1.5] {
+            cb(
+                a,
+                a + 2.0,
+                -hy - 0.5,
+                hy + 0.5,
+                h0 + hd * 0.5,
+                top - 1.5,
+                hc,
+            );
+        }
+    }
+    // In profile, hair at the near side stops behind the eye.
+    let behind_eye = hy - 4.0;
     match outfit.hair {
         Hair::Short => {}
         Hair::Fringe if !back => cb(
@@ -337,7 +553,8 @@ pub fn figure_shape(outfit: &Outfit, frame: Frame) -> ShapeBuilder {
                 top + 2.0,
                 hc,
             );
-            cb(hw - 3.0, hw + 0.5, -hy, hy + 0.6, h0 + hd * 0.45, top, hc);
+            let reach = if side { behind_eye } else { hy + 0.6 };
+            cb(hw - 3.0, hw + 0.5, -hy, reach, h0 + hd * 0.45, top, hc);
         }
         Hair::Long => {
             cb(
@@ -349,12 +566,13 @@ pub fn figure_shape(outfit: &Outfit, frame: Frame) -> ShapeBuilder {
                 top - 1.5,
                 hc,
             );
-            if back {
+            if back || flat {
+                let reach = if side { behind_eye } else { hy + 0.6 };
                 cb(
                     hw - 2.0,
                     hw + 1.0,
                     -hy - 0.5,
-                    hy + 0.6,
+                    reach,
                     h0 + hd * 0.05,
                     top - 1.5,
                     hc,
@@ -373,11 +591,12 @@ pub fn figure_shape(outfit: &Outfit, frame: Frame) -> ShapeBuilder {
             hc,
         ),
         Hair::Afro => {
+            let reach = if side { behind_eye } else { hy - 2.0 };
             cb(
                 -hw - 2.5,
                 hw + 2.5,
                 -hy - 2.5,
-                hy - 2.0,
+                reach,
                 h0 + hd * 0.3,
                 top + 6.0,
                 hc,
@@ -487,10 +706,36 @@ pub fn figure_shape(outfit: &Outfit, frame: Frame) -> ShapeBuilder {
             cb(-hw - 1.0, hw + 1.0, -1.0, 1.0, top + 2.0, top + 3.5, c);
         }
     }
+    if side {
+        // In profile the nose sticks out of the front of the head.
+        cb(-1.0, 1.0, hy, hy + 1.5, h0 + hd * 0.36, h0 + hd * 0.46, sk);
+    }
     let mut shape = ShapeBuilder::new();
-    draw_in_order(&mut shape, &boxes);
-    if !back {
-        face(&mut shape, outfit, h0);
+    if flat {
+        let boxes: Vec<Flat> = parts.iter().map(|p| Flat::of(p, view)).collect();
+        let ordered = flat_order(&boxes);
+        for b in &ordered {
+            shape.polygon(&b.grown(), INK);
+        }
+        for b in &ordered {
+            b.faces(&mut shape);
+        }
+    } else {
+        let boxes: Vec<Blok> = parts
+            .iter()
+            .map(|p| blok((p.x.0 * S, p.x.1 * S), (p.y.0 * S, p.y.1 * S), p.h, p.color))
+            .collect();
+        blok::draw_ordered(&mut shape, &boxes);
+    }
+    match view {
+        _ if back => {}
+        View::Diagonal => face(&mut shape, outfit, h0, |x, up| {
+            blok::screen(x * S, HEAD_HALF_Y * S, up)
+        }),
+        View::Front => face(&mut shape, outfit, h0, |x, up| {
+            flat_screen(x, HEAD_HALF_Y, up)
+        }),
+        View::Side => side_face(&mut shape, outfit, h0),
     }
     if frame.mirror {
         shape.mirror_x();
@@ -601,17 +846,11 @@ fn snack_boxes(
     }
 }
 
-/// Like [`blok::draw`], but in the order given: the figure is built up
-/// like the design script, later boxes over earlier ones.
-fn draw_in_order(shape: &mut ShapeBuilder, boxes: &[Blok]) {
-    blok::draw_ordered(shape, boxes);
-}
-
-/// Eyes, brows, nose, mouth and cheeks on the front of the head.
-fn face(shape: &mut ShapeBuilder, outfit: &Outfit, h0: f32) {
-    let fy = HEAD_HALF_Y * S;
+/// Eyes, brows, nose, mouth and cheeks on the front of the head; `at`
+/// gives the screen point (`y` down) of a spot `x` pixels across the
+/// front of the head and `up` pixels above the floor.
+fn face(shape: &mut ShapeBuilder, outfit: &Outfit, h0: f32, at: impl Fn(f32, f32) -> Vec2) {
     let sk = outfit.skin;
-    let at = |x: f32, up: f32| blok::screen(x * S, fy, up);
     let e1 = at(-EYE_SPREAD - 0.5, h0 + HEAD * 0.55);
     let e2 = at(EYE_SPREAD - 0.5, h0 + HEAD * 0.55);
     let mut px = |x: f32, y: f32, w: f32, h: f32, c: Color| pixels(shape, Vec2::new(x, y), w, h, c);
@@ -659,6 +898,50 @@ fn face(shape: &mut ShapeBuilder, outfit: &Outfit, h0: f32) {
             px(m.x + 2.0, m.y - 1.0, 1.0, 1.0, mc);
         }
     }
+}
+
+/// The face in profile, facing left: one eye just behind the front of the
+/// head, the mouth at the front edge and the cheek behind the eye. As
+/// `side_face` in `design/stijl/ds_eng.py`.
+fn side_face(shape: &mut ShapeBuilder, outfit: &Outfit, h0: f32) {
+    let sk = outfit.skin;
+    let (hx, hy) = (HEAD_HALF_X, HEAD_HALF_Y);
+    let e = flat_screen(-(hy - 2.0), hx, h0 + HEAD * 0.55);
+    let m = flat_screen(-(hy - 1.0), hx, h0 + HEAD * 0.24);
+    let mut px = |x: f32, y: f32, w: f32, h: f32, c: Color| pixels(shape, Vec2::new(x, y), w, h, c);
+    let brow = shade(outfit.hair_colour, 0.3);
+    let mc = shade(sk, 0.5);
+    match outfit.face {
+        Expression::Plain => {
+            px(e.x - 2.0, e.y - 3.0, 4.0, 4.0, WHITE);
+            px(e.x - 2.0, e.y - 2.0, 2.0, 3.0, INK);
+            px(e.x - 2.0, e.y - 2.0, 1.0, 1.0, WHITE);
+            px(e.x - 2.0, e.y - 5.0, 4.0, 1.0, brow);
+            px(m.x - 1.0, m.y, 2.0, 1.0, mc);
+            px(m.x + 1.0, m.y - 1.0, 1.0, 1.0, mc);
+        }
+        Expression::Happy => {
+            px(e.x - 1.0, e.y - 2.0, 2.0, 1.0, INK);
+            px(e.x - 2.0, e.y - 1.0, 1.0, 1.0, INK);
+            px(e.x + 1.0, e.y - 1.0, 1.0, 1.0, INK);
+            px(e.x - 2.0, e.y - 5.0, 4.0, 1.0, brow);
+            px(m.x - 1.0, m.y - 1.0, 3.0, 2.0, MOUTH);
+            px(m.x - 1.0, m.y - 1.0, 2.0, 1.0, WHITE);
+        }
+        Expression::Surprised => {
+            px(e.x - 2.0, e.y - 4.0, 4.0, 5.0, WHITE);
+            px(e.x - 2.0, e.y - 3.0, 2.0, 4.0, INK);
+            px(e.x - 2.0, e.y - 3.0, 1.0, 1.0, WHITE);
+            px(e.x - 2.0, e.y - 7.0, 4.0, 1.0, brow);
+            px(m.x - 1.0, m.y - 2.0, 2.0, 3.0, MOUTH);
+        }
+        Expression::Sleepy => {
+            px(e.x - 2.0, e.y - 1.0, 4.0, 1.0, INK);
+            px(e.x - 2.0, e.y - 5.0, 4.0, 1.0, brow);
+            px(m.x, m.y, 1.0, 1.0, mc);
+        }
+    }
+    px(e.x + 2.0, e.y + 2.0, 2.0, 1.0, sk.mix(&BLUSH, 0.45));
 }
 
 #[cfg(test)]
@@ -750,5 +1033,101 @@ mod tests {
             },
         );
         assert_eq!(walking.triangle_count(), front);
+    }
+
+    #[test]
+    fn every_view_draws_every_look_and_pose() {
+        let views = [View::Diagonal, View::Front, View::Side];
+        for hat in Hat::ALL {
+            for hair in Hair::ALL {
+                let mut outfit = Outfit::of(&Appearance {
+                    hat,
+                    ..Appearance::default()
+                });
+                outfit.hair = hair;
+                for view in views {
+                    for back in [false, true] {
+                        for (step, wave, arms_up) in [
+                            (0, false, false),
+                            (1, false, false),
+                            (0, true, false),
+                            (-1, false, true),
+                        ] {
+                            let frame = Frame {
+                                view,
+                                back,
+                                step,
+                                wave,
+                                arms_up,
+                                ..Frame::default()
+                            };
+                            let shape = figure_shape(&outfit, frame);
+                            assert!(shape.triangle_count() > 40, "{frame:?}");
+                            let (lo, hi) = shape.bounds().expect("drawn");
+                            // Feet at the origin, the figure about as wide
+                            // and tall in every view.
+                            assert!(lo.y >= -12.0 && hi.y <= 70.0, "{frame:?} {lo} {hi}");
+                            assert!(lo.x >= -32.0 && hi.x <= 32.0, "{frame:?} {lo} {hi}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn flat_views_draw_far_boxes_first() {
+        let c = WHITE;
+        let head = Flat {
+            lat: (-10.0, 10.0),
+            dep: (-9.5, 9.5),
+            h: (21.0, 40.0),
+            color: c,
+        };
+        // Hair set back into the head: behind it, though made after it.
+        let hair = Flat {
+            dep: (-10.0, 5.5),
+            h: (27.0, 38.5),
+            ..head
+        };
+        // A fringe over the forehead: in front, in the order made.
+        let fringe = Flat {
+            dep: (6.5, 10.1),
+            h: (35.0, 42.0),
+            ..head
+        };
+        let legs = Flat {
+            dep: (-3.0, 5.5),
+            h: (3.0, 9.0),
+            ..head
+        };
+        let order = flat_order(&[head, hair, fringe, legs]);
+        assert_eq!(order, vec![legs, hair, head, fringe]);
+    }
+
+    #[test]
+    fn a_profile_shows_one_eye_and_the_front_shows_two() {
+        let outfit = Outfit::of(&Appearance::default());
+        let count = |view| {
+            figure_shape(
+                &outfit,
+                Frame {
+                    view,
+                    ..Frame::default()
+                },
+            )
+            .triangle_count()
+        };
+        assert!(count(View::Side) < count(View::Front));
+        // Mirrored is the same figure.
+        let side = figure_shape(
+            &outfit,
+            Frame {
+                view: View::Side,
+                mirror: true,
+                ..Frame::default()
+            },
+        );
+        assert_eq!(side.triangle_count(), count(View::Side));
     }
 }

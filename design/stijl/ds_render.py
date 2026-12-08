@@ -39,8 +39,12 @@ sizes['kleding']=lineup(V,[look(skin=SKIN[i%6],hair=['kort','knot','zij','staart
 exprs=['gewoon','blij','verbaasd','knipoog','verdrietig','boos','slaperig']
 sizes['gezicht']=lineup(V,[look(expr=e,skin=SKIN[[1,0,3,2,4,1,5][i]],top=V['books'][i%5]) for i,e in enumerate(exprs)],'ds/gezicht.png',scale=4,step=46)
 base=CAST[1]
-dirs=[dict(base),dict(base),dict(base,back=True),dict(base,back=True),dict(base,step=1),dict(base,step=-1)]
-sizes['richting']=lineup(V,dirs,'ds/richting.png',mirror=(1,3),step=54)
+# acht kijkrichtingen, met de klok mee vanaf zuid (naar de kijker toe): Z, ZW, W, NW, N, NO, O, ZO
+dirs=[dict(base,view='voor'),dict(base),dict(base,view='zij'),dict(base,back=True),
+      dict(base,view='voor',back=True),dict(base,back=True),dict(base,view='zij'),dict(base)]
+sizes['richting']=lineup(V,dirs,'ds/richting.png',mirror=(3,6,7),step=54,scale=3)
+walk=[dict(base,step=1),dict(base,step=-1),dict(base,view='voor',step=1),dict(base,view='voor',step=-1),dict(base,view='zij',step=1),dict(base,view='zij',step=-1)]
+sizes['lopen']=lineup(V,walk,'ds/lopen.png',step=54)
 # --- spul
 cat=[('bank',sofa,2,1),('fauteuil',armchair,1,1),('stoel',chair,1,1),('eettafel',table,2,2),('salontafel',coffee_table,2,1),
      ('boekenkast',shelf,2,1),('dressoir',dresser,2,1),('tv-meubel',tv_stand,2,1),('bed',bed,1.5,2.5),('nachtkastje',nightstand,1,1),

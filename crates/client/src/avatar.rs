@@ -10,10 +10,10 @@ use std::collections::HashMap;
 use std::f32::consts::PI;
 
 use bevy::prelude::*;
-use pixelplein_protocol::{Appearance, GestureKind, Snack};
+use pixelplein_protocol::{Appearance, Direction, GestureKind, Snack};
 use pixelplein_world::TilePos;
 
-use crate::figuur::{self, Frame, Outfit};
+use crate::figuur::{self, Frame, Outfit, View};
 use crate::iso::{layer, tile_translation};
 use crate::palette;
 use crate::room::{
@@ -143,32 +143,61 @@ impl Pose {
     }
 }
 
-/// Which way the avatar looks, from its last step.
-#[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct Facing {
-    /// Walking away from the viewer.
-    pub back: bool,
-    /// Walking to the right (front) or the left (back).
-    pub mirror: bool,
+/// Which way the avatar looks: one of eight directions on screen, from
+/// its last step.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Facing(pub Direction);
+
+impl Default for Facing {
+    /// Facing the lower left, as the figure is drawn on the design board.
+    fn default() -> Self {
+        Self(Direction::SouthWest)
+    }
 }
 
 impl Facing {
-    /// The facing after a step on screen by `delta` (world units, `y` up),
-    /// keeping what a step straight along one screen axis does not say.
+    /// The facing after a step on screen by `delta` (world units, `y` up):
+    /// the nearest of the eight ways a step can go. A step along one grid
+    /// axis goes twice as far across as up or down.
     pub fn after(self, delta: Vec2) -> Self {
-        let back = if delta.y.abs() < 0.5 {
-            self.back
-        } else {
-            delta.y > 0.0
-        };
-        let mirror = if delta.x.abs() < 0.5 {
-            self.mirror
-        } else if back {
-            delta.x < 0.0
-        } else {
-            delta.x > 0.0
-        };
-        Self { back, mirror }
+        if delta.length_squared() < 0.25 {
+            return self;
+        }
+        let ways = [
+            (Direction::South, Vec2::new(0.0, -1.0)),
+            (Direction::SouthWest, Vec2::new(-2.0, -1.0)),
+            (Direction::West, Vec2::new(-1.0, 0.0)),
+            (Direction::NorthWest, Vec2::new(-2.0, 1.0)),
+            (Direction::North, Vec2::new(0.0, 1.0)),
+            (Direction::NorthEast, Vec2::new(2.0, 1.0)),
+            (Direction::East, Vec2::new(1.0, 0.0)),
+            (Direction::SouthEast, Vec2::new(2.0, -1.0)),
+        ];
+        let along = delta.normalize();
+        let best = ways
+            .iter()
+            .max_by(|a, b| {
+                along
+                    .dot(a.1.normalize())
+                    .total_cmp(&along.dot(b.1.normalize()))
+            })
+            .map_or(self.0, |w| w.0);
+        Self(best)
+    }
+
+    /// How the figure is drawn for this facing: the view, from behind,
+    /// mirrored.
+    pub fn drawn(self) -> (View, bool, bool) {
+        match self.0 {
+            Direction::SouthWest => (View::Diagonal, false, false),
+            Direction::SouthEast => (View::Diagonal, false, true),
+            Direction::NorthEast => (View::Diagonal, true, false),
+            Direction::NorthWest => (View::Diagonal, true, true),
+            Direction::South => (View::Front, false, false),
+            Direction::North => (View::Front, true, false),
+            Direction::West => (View::Side, false, false),
+            Direction::East => (View::Side, false, true),
+        }
     }
 }
 
@@ -287,7 +316,7 @@ fn spawn_avatars(
             },
             AvatarMotion::idle(at),
             Holding::default(),
-            Facing::default(),
+            Facing(avatar.dir),
             Transform::from_translation(at),
             Visibility::default(),
         ));
@@ -450,9 +479,11 @@ pub fn frame_for(
     } else {
         pose.step
     };
+    let (view, back, mirror) = facing.drawn();
     Frame {
-        back: facing.back,
-        mirror: facing.mirror,
+        view,
+        back,
+        mirror,
         step,
         wave: pose.wave,
         arms_up: pose.arms_up,
@@ -539,38 +570,64 @@ mod tests {
     #[test]
     fn figures_turn_to_where_they_walk() {
         let start = Facing::default();
-        // Down and to the left on screen: the front view as drawn.
+        // A step along one grid axis: the four diagonal views.
         assert_eq!(
-            start.after(Vec2::new(-32.0, -16.0)),
-            Facing {
-                back: false,
-                mirror: false
-            }
+            start.after(Vec2::new(-32.0, -16.0)).drawn(),
+            (View::Diagonal, false, false)
         );
         assert_eq!(
-            start.after(Vec2::new(32.0, -16.0)),
-            Facing {
-                back: false,
-                mirror: true
-            }
+            start.after(Vec2::new(32.0, -16.0)).drawn(),
+            (View::Diagonal, false, true)
         );
         assert_eq!(
-            start.after(Vec2::new(32.0, 16.0)),
-            Facing {
-                back: true,
-                mirror: false
-            }
+            start.after(Vec2::new(32.0, 16.0)).drawn(),
+            (View::Diagonal, true, false)
         );
         assert_eq!(
-            start.after(Vec2::new(-32.0, 16.0)),
-            Facing {
-                back: true,
-                mirror: true
-            }
+            start.after(Vec2::new(-32.0, 16.0)).drawn(),
+            (View::Diagonal, true, true)
         );
-        // A step straight up keeps looking the same way sideways.
-        let right = start.after(Vec2::new(32.0, -16.0));
-        assert!(right.after(Vec2::new(0.0, 32.0)).back);
+        // A diagonal step on the grid goes straight along the screen.
+        assert_eq!(start.after(Vec2::new(0.0, -32.0)), Facing(Direction::South));
+        assert_eq!(start.after(Vec2::new(0.0, 32.0)), Facing(Direction::North));
+        assert_eq!(start.after(Vec2::new(64.0, 0.0)), Facing(Direction::East));
+        assert_eq!(start.after(Vec2::new(-64.0, 0.0)), Facing(Direction::West));
+        assert_eq!(
+            Facing(Direction::South).drawn(),
+            (View::Front, false, false)
+        );
+        assert_eq!(Facing(Direction::North).drawn(), (View::Front, true, false));
+        assert_eq!(Facing(Direction::West).drawn(), (View::Side, false, false));
+        assert_eq!(Facing(Direction::East).drawn(), (View::Side, false, true));
+        // Going up a step on the stairs still reads as the same way.
+        assert_eq!(
+            start.after(Vec2::new(32.0, -8.0)),
+            Facing(Direction::SouthEast)
+        );
+        // Standing still keeps the facing.
+        assert_eq!(
+            Facing(Direction::East).after(Vec2::ZERO),
+            Facing(Direction::East)
+        );
+    }
+
+    #[test]
+    fn every_way_has_its_own_frame() {
+        let pose = Pose::STANDING;
+        let frames: std::collections::HashSet<_> = [
+            Direction::North,
+            Direction::NorthEast,
+            Direction::East,
+            Direction::SouthEast,
+            Direction::South,
+            Direction::SouthWest,
+            Direction::West,
+            Direction::NorthWest,
+        ]
+        .into_iter()
+        .map(|d| frame_for(Facing(d), false, 1.0, &pose, None))
+        .collect();
+        assert_eq!(frames.len(), 8);
     }
 
     #[test]
