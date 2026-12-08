@@ -801,6 +801,59 @@ pub fn arcade_screen(def: &ItemDef, rot: u8, frame: u8) -> ShapeBuilder {
 
 /// The mesh of an item of kind `def` showing `state`, turned to `rot`,
 /// around the centre of its first tile at the height it stands on.
+/// Whether a piece of an item turned to `rot`, `w` by `l` tiles, rises
+/// above a seat and lies within one tile, wholly on its near side
+/// (towards the viewer) along `x` or `y`: there it covers an avatar
+/// sitting on its front tile, such as a backrest turned towards the
+/// viewer. Legs and other low pieces stay behind the sitter's legs.
+fn near_side(p: &Piece, w: f32, l: f32, rot: u8) -> bool {
+    const EDGE: f32 = 0.01;
+    /// Higher than the seats, in pixels above the floor.
+    const ABOVE_SEAT: f32 = 20.0;
+    if p.h.1 <= ABOVE_SEAT {
+        return false;
+    }
+    let (ax, ay) = turn(p.x.0, p.y.0, w, l, rot);
+    let (bx, by) = turn(p.x.1, p.y.1, w, l, rot);
+    // Only on the item's front tile: an avatar on the same row beside it
+    // stands a whole tile away, and one on any other tile of the row
+    // behind is drawn under the item anyway.
+    let (fw, fl) = if rot % 4 == 2 { (l, w) } else { (w, l) };
+    let near = |a: f32, b: f32, front: f32| {
+        let (lo, hi) = (a.min(b), a.max(b));
+        let centre = (lo + 0.5).floor();
+        let within = centre == front - 1.0 && hi <= centre + 0.5 + EDGE;
+        (within, within && lo > centre + EDGE)
+    };
+    let (x_within, x_near) = near(ax, bx, fw);
+    let (y_within, y_near) = near(ay, by, fl);
+    x_within && y_within && (x_near || y_near)
+}
+
+/// The mesh of an item on the floor in two parts: what lies behind an
+/// avatar on its tiles, and what lies in front of it ([`near_side`]).
+pub fn item_shape_split(def: &ItemDef, rot: u8, state: u8) -> (ShapeBuilder, ShapeBuilder) {
+    let (w, l) = (f32::from(def.width), f32::from(def.length));
+    if def.wall || def.base() == "dobbelsteen" {
+        return (item_shape(def, rot, state), ShapeBuilder::new());
+    }
+    let groups = def_pieces(def, state);
+    if groups.is_empty() {
+        return (item_shape(def, rot, state), ShapeBuilder::new());
+    }
+    let (mut back, mut front): (Groups, Groups) = (Vec::new(), Vec::new());
+    for group in groups {
+        let (near, far): (Vec<Piece>, Vec<Piece>) =
+            group.into_iter().partition(|p| near_side(p, w, l, rot));
+        back.push(far);
+        front.push(near);
+    }
+    (
+        turned_shape(&back, w, l, rot),
+        turned_shape(&front, w, l, rot),
+    )
+}
+
 pub fn item_shape(def: &ItemDef, rot: u8, state: u8) -> ShapeBuilder {
     let (w, l) = (f32::from(def.width), f32::from(def.length));
     if def.wall {
@@ -1037,11 +1090,22 @@ pub fn spawn_item(
             ));
         }
     } else {
-        let mesh = meshes.add(item_shape(def, item.rot, state).build());
+        let (back, front) = item_shape_split(def, item.rot, state);
+        let at = item_translation(item) + lift;
+        if front.triangle_count() > 0 {
+            // Over an avatar on the item's front row, under the next row.
+            let over = Vec3::new(0.0, 0.0, layer::AVATAR + 0.1 - layer::ITEM);
+            commands.spawn((
+                Mesh2d(meshes.add(front.build())),
+                MeshMaterial2d(material.clone()),
+                Transform::from_translation(at + over),
+                extra.clone(),
+            ));
+        }
         commands.spawn((
-            Mesh2d(mesh),
+            Mesh2d(meshes.add(back.build())),
             MeshMaterial2d(material.clone()),
-            Transform::from_translation(item_translation(item) + lift),
+            Transform::from_translation(at),
             extra,
         ));
     }
@@ -1361,6 +1425,56 @@ mod tests {
         // Rotation 2 looks towards -x, so the back is at large x.
         let (x, _) = turn(0.5, 0.18, 1.0, 1.0, 2);
         assert!(x > 0.0);
+    }
+
+    /// The depths at which `def`, turned to `rot` on tile (3, 3), is drawn.
+    fn piece_depths(key: &str, rot: u8) -> Vec<f32> {
+        let def = catalogue().get(key).expect("in the catalogue");
+        let item = Item {
+            shape: def.shape(),
+            pos: TilePos::new(3, 3),
+            rot,
+            z: 0,
+        };
+        let mut world = World::new();
+        world.init_resource::<Assets<Mesh>>();
+        let mut meshes = world.remove_resource::<Assets<Mesh>>().expect("meshes");
+        let mut queue = bevy::ecs::world::CommandQueue::default();
+        let mut commands = Commands::new(&mut queue, &world);
+        spawn_item(
+            &mut commands,
+            &mut meshes,
+            &Handle::default(),
+            def,
+            &item,
+            0,
+            0.0,
+            SpulPiece,
+        );
+        queue.apply(&mut world);
+        let mut query = world.query_filtered::<&Transform, With<SpulPiece>>();
+        query.iter(&world).map(|t| t.translation.z).collect()
+    }
+
+    #[test]
+    fn a_backrest_on_the_near_side_covers_who_sits_there() {
+        let sitter = tile_translation(TilePos::new(3, 3), 0, layer::AVATAR).z;
+        // Back towards the viewer: the backrest is drawn over the sitter.
+        for rot in [2, 4] {
+            let depths = piece_depths("stoel", rot);
+            assert!(
+                depths.iter().any(|&z| z > sitter),
+                "rot {rot}: {depths:?} all under {sitter}"
+            );
+        }
+        // Low spul, such as a kruk, stays under the sitter all round.
+        for rot in [0, 2, 4, 6] {
+            let depths = piece_depths("kruk", rot);
+            assert!(depths.iter().all(|&z| z < sitter), "rot {rot}: {depths:?}");
+        }
+        // Still under an avatar on the next row.
+        let next = tile_translation(TilePos::new(4, 3), 0, layer::AVATAR).z;
+        assert!(piece_depths("stoel", 4).iter().all(|&z| z < next));
     }
 
     #[test]
