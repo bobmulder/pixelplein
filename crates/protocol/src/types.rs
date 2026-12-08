@@ -84,6 +84,8 @@ pub enum ErrorCode {
     RoomFull,
     /// The Plek's door is locked.
     RoomLocked,
+    /// The Plek is private and the player is not on its guest list.
+    RoomPrivate,
     /// The Plek's door needs a password, and none or a wrong one came.
     PasswordNeeded,
     /// The settings of a Plek break the rules.

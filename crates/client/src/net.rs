@@ -169,6 +169,7 @@ fn handle_incoming(
                 *details = PlekDetails {
                     info: room.clone(),
                     rights: Vec::new(),
+                    guests: Vec::new(),
                 };
                 let own = avatars.iter().find(|a| Some(a.user) == me);
                 current.own = own.map(|a| a.id.0);
@@ -257,6 +258,7 @@ fn handle_incoming(
                 details.info = room.clone();
             }
             ServerMsg::RoomRights { names } => details.rights.clone_from(names),
+            ServerMsg::RoomGuests { names } => details.guests.clone_from(names),
             ServerMsg::RoomUpdated { .. }
             | ServerMsg::RoomList { .. }
             | ServerMsg::RoomCreated { .. }

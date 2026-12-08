@@ -421,6 +421,8 @@ pub struct Access {
     pub owner: Option<UserId>,
     /// Players the owner lets build, with their names.
     pub rights: BTreeMap<UserId, String>,
+    /// Players who may always come in, with their names.
+    pub guests: BTreeMap<UserId, String>,
     pub door: DoorMode,
     /// Argon2 hash of the door's password.
     pub password_hash: Option<String>,
@@ -443,6 +445,8 @@ pub enum Entry {
     /// The password must match this hash; `None` if no password was ever
     /// set, so nobody gets in by guessing.
     Password(Option<String>),
+    /// Only those on the guest list; ringing does not help.
+    Private,
 }
 
 impl Access {
@@ -454,18 +458,23 @@ impl Access {
         self.everyone_builds || self.is_owner(user) || self.rights.contains_key(&user)
     }
 
-    /// The owner and those with rights always get in.
+    /// The owner, those with rights and the guests always get in.
     pub fn entry(&self, user: UserId) -> Entry {
         if self.banned.contains_key(&user) {
             return Entry::Banned;
         }
-        if self.is_owner(user) || self.rights.contains_key(&user) || self.admitted.contains(&user) {
+        if self.is_owner(user)
+            || self.rights.contains_key(&user)
+            || self.guests.contains_key(&user)
+            || self.admitted.contains(&user)
+        {
             return Entry::Free;
         }
         match self.door {
             DoorMode::Open => Entry::Free,
             DoorMode::Locked => Entry::Locked,
             DoorMode::Password => Entry::Password(self.password_hash.clone()),
+            DoorMode::Private => Entry::Private,
         }
     }
 }
@@ -615,6 +624,7 @@ pub fn stored_room(loaded: LoadedRoom) -> Option<RoomDef> {
     let LoadedRoom {
         room,
         rights,
+        guests,
         bans,
         items,
     } = loaded;
@@ -635,6 +645,7 @@ pub fn stored_room(loaded: LoadedRoom) -> Option<RoomDef> {
         access: Access {
             owner: Some(room.owner),
             rights,
+            guests,
             door: room.door,
             password_hash: room.password_hash,
             everyone_builds: false,
@@ -831,6 +842,7 @@ mod tests {
         let mut access = Access {
             owner: Some(owner),
             rights: BTreeMap::from([(helper, "Helper".to_owned())]),
+            guests: BTreeMap::new(),
             door: DoorMode::Locked,
             password_hash: Some("hash".to_owned()),
             everyone_builds: false,
@@ -860,5 +872,32 @@ mod tests {
         assert!(access.may_build(owner) && access.may_build(helper));
         assert!(!access.may_build(visitor));
         assert!(access.is_owner(owner) && !access.is_owner(helper));
+    }
+
+    #[test]
+    fn guests_always_get_in_and_a_private_door_keeps_the_rest_out() {
+        let owner = UserId(1);
+        let helper = UserId(2);
+        let guest = UserId(3);
+        let visitor = UserId(4);
+        let mut access = Access {
+            owner: Some(owner),
+            rights: BTreeMap::from([(helper, "Helper".to_owned())]),
+            guests: BTreeMap::from([(guest, "Gast".to_owned())]),
+            door: DoorMode::Private,
+            ..Access::default()
+        };
+        for user in [owner, helper, guest] {
+            assert_eq!(access.entry(user), Entry::Free);
+        }
+        assert_eq!(access.entry(visitor), Entry::Private);
+        assert!(!access.may_build(guest), "guests do not build");
+        for door in [DoorMode::Locked, DoorMode::Password] {
+            access.door = door;
+            assert_eq!(access.entry(guest), Entry::Free, "{door:?}");
+            assert_ne!(access.entry(visitor), Entry::Free, "{door:?}");
+        }
+        access.banned.insert(guest, "Gast".to_owned());
+        assert_eq!(access.entry(guest), Entry::Banned, "a ban wins");
     }
 }
