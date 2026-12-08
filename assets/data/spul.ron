@@ -112,4 +112,11 @@
     (key: "magnetron", name: "Magnetron", width: 1, length: 1, height: 3, interaction: Toggle),
     (key: "vaatwasser", name: "Vaatwasser", width: 1, length: 1, height: 3, interaction: Toggle),
     (key: "pedaalemmer", name: "Pedaalemmer", width: 1, length: 1, height: 2, interaction: Toggle, colours: 4),
+    // Ronde 3: losse stukken.
+    (key: "discobal", name: "Discobal", width: 1, length: 1, height: 5, interaction: Toggle),
+    (key: "fotohokje", name: "Fotohokje", width: 1, length: 1, height: 6, interaction: Toggle, colours: 4),
+    (key: "hangmat", name: "Hangmat", width: 2, length: 1, height: 2, sittable: true, colours: 4),
+    (key: "zitzak", name: "Zitzak", width: 1, length: 1, height: 1, sittable: true, colours: 4),
+    (key: "lavalamp", name: "Lavalamp", width: 1, length: 1, height: 3, interaction: Toggle, colours: 4),
+    (key: "staandeklok", name: "Staande klok", width: 1, length: 1, height: 6, interaction: Play(2)),
 ]

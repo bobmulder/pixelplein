@@ -67,6 +67,10 @@ CAT = [
     ('eettafel', ds_obj3.dining_table, 2, 1), ('kookeiland', ds_obj3.kitchen_island, 2, 1),
     ('broodrooster', ds_obj3.toaster, 1, 1), ('magnetron', ds_obj3.microwave, 1, 1),
     ('vaatwasser', ds_obj3.dishwasher, 1, 1), ('pedaalemmer', ds_obj3.pedal_bin, 1, 1),
+    # Ronde 3: losse stukken.
+    ('discobal', ds_obj3.disco_ball, 1, 1), ('fotohokje', ds_obj3.photo_booth, 1, 1),
+    ('hangmat', ds_obj3.hammock, 2, 1), ('zitzak', ds_obj3.beanbag, 1, 1),
+    ('lavalamp', ds_obj3.lava_lamp, 1, 1), ('staandeklok', ds_obj3.grandfather_clock, 1, 1),
 ]
 
 

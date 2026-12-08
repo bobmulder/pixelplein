@@ -43,9 +43,10 @@ Maat van een idee: **S** is een middag, **M** is een mijlpaal van gewone grootte
 | ✅ | Naamlabels boven avatars | M5 |
 | ✅ | Avatar aanpassen: huid, kleur, patroon, hoofddeksel, ogen; anderen zien het meteen | M6 |
 | ✅ | Gebaren: zwaaien, dansen, zitten | M6 |
+| ✅ | **Acties en gezichten**: knop **Acties** linksonder (naast **Uiterlijk**) met twaalf acties: zwaaien, dansen, zitten, springen, klappen, wijzen, lachen, knipogen, verbaasd, verdrietig, boos en slapen. Ook in de chat: `/zwaai`, `/dans`, `/zit`, `/spring`, `/klap`, `/wijs`, `/lach`, `/knipoog`, `/verbaasd`, `/huil`, `/boos`, `/slaap` (Engels mag ook, zoals `/wave`). De gezichten zijn de zeven uit de stijlgids; bij lachen, verbaasd, verdrietig, boos, dansen en slapen staat een tekentje naast het hoofd (HA, !, traan, rood teken, noot, zzz). Wie twee minuten niets doet, valt in slaap en wordt wakker van lopen, praten of een actie; slapen kan ook zittend. Zwaaien en dansen zijn nu ook schuin van voren en achteren te zien (de arm viel weg achter het grote hoofd) | PR #71 |
 | ✅ | Uiterlijk bewaard in het account (een nieuw account neemt het uiterlijk uit de editor mee) | M6, M8 |
 | ✅ | Beeldstijl "Grote koppen": pixelweergave, figuren, spul en muren uit blokken | PR #19 |
-| 🟡 | UI-kit in de stijl "Speelblok": alle vensters, knoppen, tabs, tegels, velden, badges, de saldo-pil, meldingen (toasts) rechtsonder, tooltips en twaalf pixeliconen komen uit één kit (`crates/client/src/uikit.rs`); elke knop is een blokje met drie tinten en een inktrand, elk venster heeft een gekleurde titelbalk (Markt oranje). Lettertypes Nunito (tekst) en Pixelify Sans (koppen), beide OFL. Knop **Rond/Hoekig** linksboven wisselt tussen ronde hoeken (optie E) en hoekige (optie B); de keuze wordt onthouden. Opties staan in de stijlgids op de pagina "UI-componenten" | PR #61 |
+| ✅ | UI-kit in de stijl "Speelblok": alle vensters, knoppen, tabs, tegels, velden, badges, de saldo-pil, meldingen (toasts) rechtsonder, tooltips en twaalf pixeliconen komen uit één kit (`crates/client/src/uikit.rs`); elke knop is een blokje met drie tinten en een inktrand, elk venster heeft een gekleurde titelbalk (Markt oranje). Lettertypes Nunito (tekst) en Pixelify Sans (koppen), beide OFL. Knop **Rond/Hoekig** linksboven wisselt tussen hoekig (optie B, standaard sinds Bobs keuze) en rond (optie E); de keuze wordt onthouden. Opties staan in de stijlgids op de pagina "UI-componenten" | PR #61, #62 |
 | ✅ | Avatar kijkt in acht richtingen: schuin over het raster zoals op het figuurbord, en recht naar voren, achteren, links en rechts met een vooraanzicht, achteraanzicht en zijaanzicht (ook bij lopen, zwaaien, dansen, met elk haar en hoofddeksel); wie binnenkomt kijkt de kant op die de server meegeeft | PR #53 |
 | ✅ | Zitten en liggen: op stoel, kruk, barkruk, bank, parkbank, fauteuil en wc zit het poppetje echt (heupen op de zitting, benen naar voren, voeten bungelen; kijkt de kant van het meubel op), op een bed ligt het op de rug met het hoofd op het kussen; zitten op de grond met gestrekte benen | PR #? |
 | ✅ | Visitekaartje: klik op een avatar (zonder dat je erheen loopt) en je ziet naam, eigen zin, sinds wanneer en aantal plekken, met **Vriend vragen**, **Chat**, **Fluister**, **Ruil** en **Meld**; eigenaars en beheerders ook **Demp**, **Stuur weg** en **Ban**. Op je eigen kaartje schrijf je je zin (hoogstens 60 tekens, door het woordfilter) | PR #39 |
@@ -78,6 +79,7 @@ Maat van een idee: **S** is een middag, **M** is een mijlpaal van gewone grootte
 | ✅ | **Reeks Winter**: sneeuwpop (dubbelklik: hij tilt zijn hoed), slee (zitten, vier kleuren), open haard (vuur aan en uit, knettert), cadeautjes (dubbelklik maakt het bovenste open), ski's (vier kleuren) en een iglo. Op de Markt onder **Winter** | PR #66 |
 | ✅ | **Reeks Speeltuin**: schommel (zitten, dubbelklik schommelt), glijbaan, wip (dubbelklik: de andere kant omlaag), zandbak en ballenbak (allebei om in te zitten; dubbelklik roert de ballen door) en een trampoline die veert. Op de Markt onder **Speeltuin** | PR #67 |
 | ✅ | **Reeks Keukenhoek**: eettafel en kookeiland (allebei om spul op te zetten, vier kleuren), broodrooster (dubbelklik: de boterhammen springen omhoog), magnetron (lampje achter het raam), vaatwasser (lampje en damp) en pedaalemmer (deksel open). Op de Markt onder **Keukenhoek** | PR #70 |
+| ✅ | **Reeks Gezellig**: discobal (dubbelklik: gekleurde lichtvlekken op de vloer), fotohokje (flits en een strookje foto's), hangmat en zitzak (allebei om in te zitten, vier kleuren), lavalamp (gloeit, de bellen drijven omhoog) en een staande klok waarvan de slinger heen en weer gaat. Op de Markt onder **Gezellig** | PR #72 |
 | ✅ | **Tekenen op het whiteboard**: dubbelklik op een whiteboard en er opent een tekenvel (42×24 pixels) met negen stiftkleuren, gum, fijn of dik. Iedereen in de plek tekent mee en ziet de streken meteen op het bord in de kamer; de tekening blijft bij het whiteboard, ook na een herstart en in de rugzak. Wie mag bouwen veegt het bord schoon (met een tweede klik), beheerders overal; iedereen kan een tekening **melden** tegen wie het laatst tekende, en na drie meldingen van verschillende spelers veegt de server het bord zelf schoon (in het moderatielogboek). Gedempt is ook niet tekenen; hoogstens 20 batches per 2 s | PR #59, `crates/client/src/whiteboard.rs` |
 | ✅ | Spul en toestanden blijven bewaard na een herstart | M9, M13 |
 
@@ -175,7 +177,7 @@ Gegroepeerd per thema. Elk idee heeft een maat en de mijlpalen waar het op leunt
 | ⬜ | **Uitnodigen** | Nodig een vriend uit naar je plek; die krijgt een melding met **Ga erheen**. | S | M11 |
 | ⬜ | **Verenigingen** | Groepen van spelers met een naam, een eigen kleur en een clubplek. Leden zien elkaar in een eigen lijst en hebben een groepschat. | L | M9, M11 |
 | ⬜ | **Prikbord op het Plein** | Spelers zetten er een activiteit op ("Kleurvlak om 20:00 in …"). Verloopt vanzelf. Gefilterd en te melden. | M | M15 |
-| ⬜ | **Meer gebaren en gezichten** | Springen, lachen, boos, verbaasd, slapen (zzz na een tijdje stilstaan). | S | M6 |
+| ✅ | **Meer gebaren en gezichten** | Gebouwd: zie *Acties en gezichten* bij Praten en avatars. | S | M6 |
 | ⬜ | **Huisdiertje** | Een klein procedureel figuurtje (bijvoorbeeld een bolletje met oren) dat achter je aan loopt en reageert op een paar woorden. Te koop op de Markt. | M | M7, M10 |
 
 ### 3.2 Plekken
@@ -193,7 +195,7 @@ Gegroepeerd per thema. Elk idee heeft een maat en de mijlpalen waar het op leunt
 
 | | Idee | Wat | Maat | Leunt op |
 |---|---|---|---|---|
-| 🟡 | **Meer spul in reeksen** | Nieuwe reeksen van 6–10 stuks met een eigen sfeer, eerst in de stijlgids (`ds_obj3.py`). Strand (PR #64), Winter (PR #66), Speeltuin (PR #67) en Keukenhoek (PR #70) zijn gebouwd; daarna losse stukken. | M per reeks | M7, M10 |
+| 🟡 | **Meer spul in reeksen** | Nieuwe reeksen van 6–10 stuks met een eigen sfeer, eerst in de stijlgids (`ds_obj3.py`). Strand (PR #64), Winter (PR #66), Speeltuin (PR #67), Keukenhoek (PR #70) en Gezellig (PR #72) zijn gebouwd. Volgende ideeën: een reeks Kamperen of Feest. | M per reeks | M7, M10 |
 | ✅ | **Muurspul** | Gebouwd (PR #47): schilderij, raam, wandplank, klok, lichtslinger (aan/uit) en prikbord hangen aan de achterste muren. | M | M7 |
 | ✅ | **Kleur kiezen bij kopen** | Gebouwd (PR #51): elf soorten spul in vier extra kleuren, kies het rondje in de Markt. | S | M10 |
 | ⬜ | **Schakelaars** | Eenvoudige logica die eigenaars zelf koppelen: een drukplaat of knop zet een lamp aan, opent een poortje of telt bezoekers. Maakt zelfgebouwde spelletjes en doolhoven mogelijk. Eigen namen en eigen ontwerp, geen kopie van bestaande systemen. | L | M13 |
@@ -246,9 +248,9 @@ Gegroepeerd per thema. Elk idee heeft een maat en de mijlpalen waar het op leunt
 
 Een volgorde die eerst de gaten dicht en daarna spelers langer laat blijven:
 
-1. **Beeldstijl afmaken**: Grote koppen staat (PR #19), alle meubels staan in het spel en de UI-panelen gebruiken de UI-kit. Nog te doen: kiezen tussen rond en hoekig, titelbalken met icoon voor de overige vensters (nu alleen de Markt), en de tekstballonnen in dezelfde stijl.
+1. **Beeldstijl afmaken**: Grote koppen staat (PR #19), alle meubels staan in het spel en de UI-panelen gebruiken de UI-kit. Hoekig is de standaard, rond blijft als keuze. Nog te doen: titelbalken met icoon voor de overige vensters (nu alleen de Markt), en de tekstballonnen in dezelfde stijl.
 2. **Kleine gaten**: klaar. Fluisteren in de client (PR #21); plek verwijderen, wachtwoord wijzigen, account verwijderen en aanbellen (PR #22).
-3. **Uitnodigen en meer gebaren**: maakt het samen zijn rijker zonder nieuwe systemen. Het visitekaartje staat (PR #39).
+3. **Uitnodigen**: maakt het samen zijn rijker zonder nieuwe systemen. Het visitekaartje (PR #39) en de acties staan.
 4. **Dagopdrachten en een spulreeks**: een reden om terug te komen en iets om Knopen aan uit te geven.
 5. ~~**Telefoon en tablet**~~: klaar (PR #35). Getest in een nagebootste telefoon (Chromium), nog niet op een echt toestel.
 6. **Schakelaars**: spelers bouwen zelf spellen; de grootste stap, en wat het spel lang leuk houdt. Eigen plattegrond tekenen staat al (PR #37).

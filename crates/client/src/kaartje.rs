@@ -862,6 +862,7 @@ mod tests {
             z: 0,
             dir: pixelplein_protocol::Direction::default(),
             gesture: None,
+            asleep: false,
             appearance: pixelplein_protocol::Appearance::default(),
         }
     }

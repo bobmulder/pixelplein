@@ -4,7 +4,10 @@
 //! [`TICK_SECONDS`] on [`AvatarStepped`], turn to where they walk and
 //! put one leg in front of the other on the way. Gestures change the
 //! frame: a raised arm to wave, both arms up and a hop to dance, lower to
-//! sit. Figures move in whole pixels, so the pixel grid stays still.
+//! sit, a jump, clapping hands, a pointing arm, and a face for a moment
+//! (laughing, a wink, surprised, sad, angry). A sleeper shuts its eyes and
+//! z's rise next to its head. Figures move in whole pixels, so the pixel
+//! grid stays still.
 
 use std::collections::HashMap;
 use std::f32::consts::PI;
@@ -13,7 +16,7 @@ use bevy::prelude::*;
 use pixelplein_protocol::{Appearance, Direction, GestureKind, Snack};
 use pixelplein_world::{Height, TilePos};
 
-use crate::figuur::{self, Frame, Outfit, Posture, View};
+use crate::figuur::{self, Emote, Expression, Frame, Outfit, Posture, View};
 use crate::iso::{layer, tile_translation};
 use crate::palette;
 use crate::room::{
@@ -29,6 +32,9 @@ pub const HEAD_TOP: f32 = figuur::HAIR_TOP + 8.0;
 pub const LABEL_HEIGHT: f32 = HEAD_TOP + 5.0;
 /// How long a wave lasts, in seconds.
 pub const WAVE_SECONDS: f32 = 2.0;
+/// Where a sign next to the head starts: right of the head, at the
+/// height of the eyes.
+const EMOTE_AT: Vec2 = Vec2::new(17.0, figuur::HAIR_TOP - 6.0);
 
 /// An avatar on screen, for the avatar with this id in the room.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
@@ -44,12 +50,80 @@ pub struct AvatarName(pub String);
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Look(pub Appearance);
 
-/// The gesture the avatar is making, and for how long.
+/// The gestures the avatar is making, and for how long.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Default)]
 pub struct Gesture {
+    /// A lasting gesture: dancing or sitting.
     pub kind: Option<GestureKind>,
     /// Seconds since it started.
     pub time: f32,
+    /// A brief gesture on top of it (waving, a face), until it is over.
+    pub brief: Option<GestureKind>,
+    /// Seconds since the brief gesture started.
+    pub brief_time: f32,
+    /// Asleep.
+    pub asleep: bool,
+}
+
+/// How long a brief gesture lasts, in seconds.
+pub fn brief_seconds(kind: GestureKind) -> f32 {
+    match kind {
+        GestureKind::Wave => WAVE_SECONDS,
+        GestureKind::Jump => 1.2,
+        GestureKind::Wink => 1.5,
+        GestureKind::Clap | GestureKind::Point | GestureKind::Surprised => 2.0,
+        GestureKind::Laugh | GestureKind::Angry => 2.5,
+        GestureKind::Sad => 3.0,
+        GestureKind::Dance | GestureKind::Sit | GestureKind::Sleep => 0.0,
+    }
+}
+
+impl Gesture {
+    /// Lasting `kind` from the start, asleep or not.
+    pub fn starting(kind: Option<GestureKind>, asleep: bool) -> Self {
+        Self {
+            kind,
+            asleep,
+            ..Self::default()
+        }
+    }
+
+    /// Takes in a gesture the server sent: `None` ends dancing or sitting,
+    /// `Sleep` falls asleep (and stops dancing), anything else wakes up.
+    pub fn apply(&mut self, kind: Option<GestureKind>) {
+        match kind {
+            Some(GestureKind::Sleep) => {
+                self.asleep = true;
+                self.brief = None;
+                if self.kind == Some(GestureKind::Dance) {
+                    self.kind = None;
+                }
+            }
+            Some(k) if k.is_brief() => {
+                self.asleep = false;
+                self.brief = Some(k);
+                self.brief_time = 0.0;
+            }
+            lasting => {
+                self.asleep = false;
+                if self.kind != lasting {
+                    self.kind = lasting;
+                    self.time = 0.0;
+                }
+            }
+        }
+    }
+
+    /// Lets `dt` seconds pass; a brief gesture ends when its time is up.
+    pub fn advance(&mut self, dt: f32) {
+        self.time += dt;
+        self.brief_time += dt;
+        if let Some(brief) = self.brief
+            && self.brief_time >= brief_seconds(brief)
+        {
+            self.brief = None;
+        }
+    }
 }
 
 /// What the avatar holds, taken from a fridge.
@@ -106,6 +180,14 @@ pub struct Pose {
     pub arms_up: bool,
     /// Dancing steps from one foot to the other: -1, 0 or 1.
     pub step: i8,
+    /// The right arm pointing forward.
+    pub point: bool,
+    /// Clapping: `Some(true)` with the hands together.
+    pub clap: Option<bool>,
+    /// A face instead of the one of the look.
+    pub face: Option<Expression>,
+    /// A sign next to the head, and how far it floats up.
+    pub emote: Option<(Emote, f32)>,
 }
 
 impl Pose {
@@ -114,28 +196,108 @@ impl Pose {
         wave: false,
         arms_up: false,
         step: 0,
+        point: false,
+        clap: None,
+        face: None,
+        emote: None,
     };
 
-    /// The pose for `kind` after `time` seconds.
+    /// The pose for a lasting gesture `kind` after `time` seconds.
     pub fn of(kind: Option<GestureKind>, time: f32) -> Self {
         match kind {
-            None => Self::STANDING,
-            Some(GestureKind::Wave) => Self {
-                wave: true,
-                ..Self::STANDING
-            },
             Some(GestureKind::Dance) => {
                 let beat = (time * 7.0).sin();
                 Self {
                     lift: (beat.abs() * 3.0).round(),
-                    wave: false,
                     arms_up: (time * 3.5).sin() > 0.0,
                     step: if beat > 0.0 { 1 } else { -1 },
+                    emote: Some((Emote::Note, ((time * 3.5).sin() * 2.0).round())),
+                    ..Self::STANDING
                 }
             }
             // Where and how it sits is the seat's business: see
             // [`seat_posture`].
             Some(GestureKind::Sit) => Self::STANDING,
+            Some(brief) => Self::STANDING.with_brief(brief, time),
+            None => Self::STANDING,
+        }
+    }
+
+    /// The pose for everything `gesture` holds at this moment.
+    pub fn of_gesture(gesture: &Gesture) -> Self {
+        let mut pose = Self::of(gesture.kind, gesture.time);
+        if gesture.asleep {
+            let rise = (gesture.time * 0.8) % 3.0;
+            pose.arms_up = false;
+            pose.face = Some(Expression::Sleepy);
+            pose.emote = Some((Emote::Zzz(rise as u8), 0.0));
+        }
+        if let Some(brief) = gesture.brief {
+            pose = pose.with_brief(brief, gesture.brief_time);
+        }
+        pose
+    }
+
+    /// This pose with brief gesture `kind`, `time` seconds into it, on top.
+    pub fn with_brief(self, kind: GestureKind, time: f32) -> Self {
+        // Arms and face come from the brief gesture; dancing feet go on.
+        let base = Self {
+            wave: false,
+            arms_up: false,
+            emote: None,
+            ..self
+        };
+        // A gentle hop for the faces, quick at the start.
+        let start_hop = if time < 0.25 { 2.0 } else { 0.0 };
+        match kind {
+            GestureKind::Wave => Self { wave: true, ..base },
+            GestureKind::Jump => {
+                // Two hops; arms up while in the air.
+                let hop = (time / 0.6 * std::f32::consts::PI).sin().abs();
+                Self {
+                    lift: base.lift + (hop * 12.0).round(),
+                    arms_up: hop > 0.4,
+                    face: Some(Expression::Happy),
+                    ..base
+                }
+            }
+            GestureKind::Clap => Self {
+                clap: Some((time * 9.0).sin() > 0.0),
+                face: Some(Expression::Happy),
+                ..base
+            },
+            GestureKind::Point => Self {
+                point: true,
+                ..base
+            },
+            GestureKind::Laugh => Self {
+                lift: base.lift + ((time * 16.0).sin().abs() * 2.0).round(),
+                face: Some(Expression::Happy),
+                emote: Some((Emote::Haha, (time * 4.0).round().min(6.0))),
+                ..base
+            },
+            GestureKind::Wink => Self {
+                face: Some(Expression::Wink),
+                ..base
+            },
+            GestureKind::Surprised => Self {
+                lift: base.lift + start_hop,
+                face: Some(Expression::Surprised),
+                emote: Some((Emote::Bang, start_hop)),
+                ..base
+            },
+            GestureKind::Sad => Self {
+                face: Some(Expression::Sad),
+                emote: Some((Emote::Drop, -(time * 3.0).round().min(6.0))),
+                ..base
+            },
+            GestureKind::Angry => Self {
+                step: if (time * 8.0).sin() > 0.0 { 1 } else { -1 },
+                face: Some(Expression::Angry),
+                emote: Some((Emote::Anger, ((time * 12.0).sin() * 1.0).round())),
+                ..base
+            },
+            GestureKind::Dance | GestureKind::Sit | GestureKind::Sleep => self,
         }
     }
 }
@@ -226,6 +388,8 @@ pub fn seat_posture(key: &str, height: Height, rot: u8, offset: (i8, i8)) -> (Po
         "barkruk" => (30, 0),
         "wc" => (18, 2),
         "parkbank" => (16, 2),
+        "zitzak" => (13, 3),
+        "hangmat" => (17, 0),
         _ => (16, 0),
     };
     let base = i32::from(height) * HALF_STEP;
@@ -255,6 +419,10 @@ const HALF_STEP: i32 = pixelplein_world::HALF_STEP_PIXELS as i32;
 #[derive(Component)]
 pub struct Figure;
 
+/// The sign next to an avatar's head, hidden when there is none.
+#[derive(Component, Debug, Default)]
+pub struct EmoteView(Option<Emote>);
+
 /// The name label above an avatar.
 #[derive(Component)]
 pub struct NameLabel;
@@ -266,6 +434,8 @@ struct AvatarAssets {
     white: Handle<ColorMaterial>,
     /// Every figure drawn so far, by look and frame.
     figures: HashMap<(Appearance, Frame), Handle<Mesh>>,
+    /// Every sign drawn so far.
+    emotes: HashMap<Emote, Handle<Mesh>>,
     shadow: Handle<ColorMaterial>,
     shadow_mesh: Handle<Mesh>,
 }
@@ -317,6 +487,7 @@ fn load_assets(
     commands.insert_resource(AvatarAssets {
         white: materials.add(ColorMaterial::from(Color::WHITE)),
         figures: HashMap::new(),
+        emotes: HashMap::new(),
         shadow: materials.add(ColorMaterial {
             color: palette::SHADOW,
             alpha_mode: bevy::sprite_render::AlphaMode2d::Blend,
@@ -360,10 +531,7 @@ fn spawn_avatars(
             AvatarView { id: avatar.id },
             AvatarName(avatar.name.clone()),
             Look(avatar.appearance),
-            Gesture {
-                kind: avatar.gesture,
-                time: 0.0,
-            },
+            Gesture::starting(avatar.gesture, avatar.asleep),
             AvatarMotion::idle(at),
             Holding::default(),
             Facing(avatar.dir),
@@ -390,6 +558,11 @@ fn spawn_avatars(
                 FigureFrame(None),
                 Transform::from_xyz(0.0, 0.0, 0.03),
                 Visibility::default(),
+            ));
+            root.spawn((
+                EmoteView::default(),
+                Transform::from_xyz(EMOTE_AT.x, EMOTE_AT.y, 0.05),
+                Visibility::Hidden,
             ));
             if let Some(assets) = &assets {
                 root.spawn((
@@ -446,10 +619,7 @@ fn gestures(
     for change in gestured.read() {
         for (view, mut gesture) in &mut avatars {
             if view.id == change.id {
-                *gesture = Gesture {
-                    kind: change.kind,
-                    time: 0.0,
-                };
+                gesture.apply(change.kind);
             }
         }
     }
@@ -559,6 +729,17 @@ type Figures<'w, 's> = Query<
     ),
     (With<Figure>, Without<AvatarMotion>),
 >;
+type Emotes<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static mut Transform,
+        &'static mut EmoteView,
+        &'static mut Visibility,
+    ),
+    (Without<Figure>, Without<AvatarMotion>),
+>;
 
 /// The frame of a figure facing `facing`, `progress` into a step, posed
 /// as `pose`.
@@ -594,6 +775,9 @@ pub fn frame_held(
         step,
         wave: pose.wave,
         arms_up: pose.arms_up,
+        point: pose.point,
+        clap: pose.clap,
+        face: pose.face,
         snack,
         posture,
     }
@@ -606,6 +790,7 @@ fn animate(
     mut meshes: Option<ResMut<Assets<Mesh>>>,
     mut avatars: Avatars,
     mut figures: Figures,
+    mut emotes: Emotes,
 ) {
     let dt = time.delta_secs();
     let advance = dt / TICK_SECONDS;
@@ -616,15 +801,12 @@ fn animate(
         if motion.progress < 1.0 {
             motion.progress = (motion.progress + advance).min(1.0);
         }
-        gesture.time += dt;
-        if gesture.kind == Some(GestureKind::Wave) && gesture.time >= WAVE_SECONDS {
-            gesture.kind = None;
-        }
+        gesture.advance(dt);
         // Whole pixels only, so the pixel grid does not shimmer while
         // walking.
         let at = motion.translation();
         transform.translation = Vec3::new(at.x.round(), at.y.round(), at.z);
-        let pose = Pose::of(gesture.kind, gesture.time);
+        let pose = Pose::of_gesture(&gesture);
         let walking = motion.progress < 1.0 && motion.from != motion.to;
         let frame = frame_held(
             *facing,
@@ -635,6 +817,30 @@ fn animate(
             seated.0,
         );
         for &child in children {
+            if let Ok((entity, mut at, mut shown, mut visible)) = emotes.get_mut(child) {
+                let emote = pose.emote.map(|(e, _)| e);
+                let rise = pose.emote.map_or(0.0, |(_, r)| r);
+                at.translation.y = (EMOTE_AT.y + motion.bob() + pose.lift + rise).round();
+                visible.set_if_neq(if emote.is_some() {
+                    Visibility::Inherited
+                } else {
+                    Visibility::Hidden
+                });
+                if let (Some(emote), true) = (emote, shown.0 != emote)
+                    && let (Some(assets), Some(meshes)) = (assets.as_mut(), meshes.as_mut())
+                {
+                    let handle = assets
+                        .emotes
+                        .entry(emote)
+                        .or_insert_with(|| meshes.add(figuur::emote_shape(emote).build()))
+                        .clone();
+                    commands
+                        .entity(entity)
+                        .insert((Mesh2d(handle), MeshMaterial2d(assets.white.clone())));
+                    shown.0 = Some(emote);
+                }
+                continue;
+            }
             let Ok((entity, mut figure, mut shown, mesh)) = figures.get_mut(child) else {
                 continue;
             };
@@ -772,6 +978,54 @@ mod tests {
     }
 
     #[test]
+    fn brief_gestures_go_over_lasting_ones() {
+        let mut g = Gesture::starting(Some(GestureKind::Sit), false);
+        g.apply(Some(GestureKind::Laugh));
+        assert_eq!(g.kind, Some(GestureKind::Sit), "still sitting");
+        let pose = Pose::of_gesture(&g);
+        assert_eq!(pose.face, Some(Expression::Happy));
+        g.advance(brief_seconds(GestureKind::Laugh) + 0.1);
+        assert_eq!(g.brief, None);
+        assert_eq!(Pose::of_gesture(&g).face, None);
+        assert_eq!(g.kind, Some(GestureKind::Sit));
+
+        // Falling asleep keeps sitting but stops dancing; anything wakes.
+        g.apply(Some(GestureKind::Sleep));
+        assert!(g.asleep && g.kind == Some(GestureKind::Sit));
+        let pose = Pose::of_gesture(&g);
+        assert_eq!(pose.face, Some(Expression::Sleepy));
+        assert!(matches!(pose.emote, Some((Emote::Zzz(_), _))));
+        g.apply(Some(GestureKind::Sit));
+        assert!(!g.asleep);
+        g.apply(Some(GestureKind::Dance));
+        g.apply(Some(GestureKind::Sleep));
+        assert_eq!(g.kind, None);
+        g.apply(None);
+        assert!(!g.asleep);
+    }
+
+    #[test]
+    fn every_brief_gesture_shows_something() {
+        for kind in GestureKind::ALL.into_iter().filter(|k| k.is_brief()) {
+            assert!(brief_seconds(kind) > 0.5, "{kind:?}");
+            let poses: Vec<Pose> = (0..10)
+                .map(|i| Pose::STANDING.with_brief(kind, i as f32 * 0.1))
+                .collect();
+            assert!(
+                poses.iter().any(|p| *p != Pose::STANDING),
+                "{kind:?} looks like standing"
+            );
+        }
+        let jump: Vec<f32> = (0..12)
+            .map(|i| Pose::of(Some(GestureKind::Jump), i as f32 * 0.1).lift)
+            .collect();
+        assert!(jump.iter().any(|&l| l >= 10.0), "{jump:?}");
+        assert!(
+            (0..20).any(|i| Pose::of(Some(GestureKind::Clap), i as f32 * 0.05).clap == Some(true))
+        );
+    }
+
+    #[test]
     fn poses_for_gestures() {
         assert_eq!(Pose::of(None, 3.0), Pose::STANDING);
         assert!(Pose::of(Some(GestureKind::Wave), 0.3).wave);
@@ -842,10 +1096,7 @@ mod tests {
             (
                 AvatarTile(tile),
                 AvatarMotion::idle(Vec3::ZERO),
-                Gesture {
-                    kind: Some(GestureKind::Sit),
-                    time: 0.0,
-                },
+                Gesture::starting(Some(GestureKind::Sit), false),
                 Facing::default(),
                 Seated::default(),
             )
@@ -857,10 +1108,7 @@ mod tests {
             .spawn((
                 AvatarTile(TilePos::new(2, 2)),
                 AvatarMotion::idle(Vec3::ZERO),
-                Gesture {
-                    kind: None,
-                    time: 0.0,
-                },
+                Gesture::default(),
                 Facing::default(),
                 Seated::default(),
             ))

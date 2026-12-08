@@ -384,3 +384,91 @@ def pedal_bin(cv, o, x, y, V):
     cube(D, o, x+0.26, x+0.74, y+0.26, y+0.74, 24, 27, light(c, 0.15), V)
     cube(D, o, x+0.44, x+0.56, y+0.44, y+0.56, 27, 28.5, V['metal'], V)
     finish(cv, D, V)
+
+
+# ---- losse stukken
+STRIP = hx('#FFFDF6')
+
+
+def disco_ball(cv, o, x, y, V):
+    """Discobal aan een standaard; aan glimmen de spiegeltjes in kleur."""
+    L = _L(cv); m = V['metal']; k = hx('#2E2A3A')
+    cube(L, o, x+0.2, x+0.5, y+0.2, y+0.5, 0, 3, k, V)
+    cube(L, o, x+0.32, x+0.38, y+0.32, y+0.38, 3, 80, k, V)
+    cube(L, o, x+0.32, x+0.62, y+0.47, y+0.53, 78, 80, k, V)
+    cube(L, o, x+0.58, x+0.6, y+0.49, y+0.51, 68, 78, m, V)
+    finish(cv, L, V); B = _L(cv)
+    cube(B, o, x+0.44, x+0.76, y+0.34, y+0.66, 50, 68, hx('#D8DCE4'), V)
+    for (a, b, h, c) in ((0.44, 0.66, 62, '#FF6A8A'), (0.56, 0.66, 56, '#8ADCF0'), (0.68, 0.66, 60, '#FFD84A'),
+                         (0.76, 0.4, 54, '#FF6A8A'), (0.76, 0.52, 62, '#8ADCF0'), (0.48, 0.66, 52, '#FFD84A')):
+        cube(B, o, x+a, x+a+0.06 if b > 0.6 else x+a+0.01, y+b, y+b+(0.01 if b > 0.6 else 0.06), h, h+3, hx(c), V)
+    finish(cv, B, V)
+
+
+def photo_booth(cv, o, x, y, V):
+    """Fotohokje met een gordijn; aan flitst het en komt er een strookje uit."""
+    L = _L(cv); c = V['roze']; f = V['geel']
+    cube(L, o, x+0.08, x+0.92, y+0.08, y+0.9, 0, 84, CER, V)
+    cube(L, o, x+0.08, x+0.92, y+0.9, y+0.92, 74, 84, c, V)
+    cube(L, o, x+0.18, x+0.82, y+0.9, y+0.92, 8, 70, c, V)
+    for a in (0.3, 0.46, 0.62):
+        cube(L, o, x+a, x+a+0.04, y+0.92, y+0.93, 8, 70, shade(c, 0.12), V)
+    cube(L, o, x+0.92, x+0.94, y+0.3, y+0.7, 36, 40, hx('#2E2A3A'), V)
+    cube(L, o, x+0.2, x+0.8, y+0.3, y+0.7, 84, 92, f, V)
+    cube(L, o, x+0.44, x+0.56, y+0.7, y+0.72, 86, 90, hx('#FFF4D0'), V)
+    finish(cv, L, V); S = _L(cv)
+    cube(S, o, x+0.94, x+0.95, y+0.44, y+0.56, 22, 38, STRIP, V)
+    for h in (25, 30, 35):
+        cube(S, o, x+0.95, x+0.955, y+0.46, y+0.54, h, h+3, V['hemel'], V)
+    finish(cv, S, V)
+
+
+def hammock(cv, o, x, y, V):
+    """Hangmat, 2 bij 1, tussen twee palen; in het midden zak je erin."""
+    L = _L(cv); w = V['wood']; c = V['groen']
+    for a in (0.04, 1.86):
+        cube(L, o, x+a, x+a+0.1, y+0.44, y+0.56, 0, 40, w, V)
+    for (a0, a1, h) in ((0.14, 0.3, 30), (0.3, 0.5, 23), (0.5, 0.75, 17), (0.75, 1.25, 14),
+                        (1.25, 1.5, 17), (1.5, 1.7, 23), (1.7, 1.86, 30)):
+        cube(L, o, x+a0, x+a1, y+0.32, y+0.68, h, h+3, c, V)
+        cube(L, o, x+a0, x+a1, y+0.48, y+0.52, h+3, h+3.5, WHITE, V)
+    finish(cv, L, V)
+
+
+def beanbag(cv, o, x, y, V):
+    """Zitzak: een zachte hoop met een rug achterin."""
+    L = _L(cv); c = V['violet']
+    cube(L, o, x+0.14, x+0.86, y+0.14, y+0.86, 0, 8, c, V)
+    cube(L, o, x+0.18, x+0.82, y+0.2, y+0.82, 8, 13, light(c, 0.05), V)
+    cube(L, o, x+0.18, x+0.82, y+0.16, y+0.42, 13, 24, c, V)
+    cube(L, o, x+0.24, x+0.76, y+0.18, y+0.38, 24, 27, light(c, 0.08), V)
+    finish(cv, L, V)
+
+
+def lava_lamp(cv, o, x, y, V):
+    """Lavalamp; aan gloeit het glas en drijven de bellen omhoog."""
+    L = _L(cv); m = V['metal']
+    cube(L, o, x+0.34, x+0.66, y+0.34, y+0.66, 0, 8, m, V)
+    cube(L, o, x+0.38, x+0.62, y+0.38, y+0.62, 8, 36, hx('#B89AF0'), V)
+    cube(L, o, x+0.4, x+0.6, y+0.4, y+0.6, 36, 42, m, V)
+    finish(cv, L, V); I = _L(cv)
+    cube(I, o, x+0.42, x+0.54, y+0.62, y+0.63, 11, 16, hx('#FF8A3D'), V)
+    cube(I, o, x+0.48, x+0.58, y+0.62, y+0.63, 20.5, 24, hx('#FF8A3D'), V)
+    finish(cv, I, V)
+
+
+def grandfather_clock(cv, o, x, y, V):
+    """Staande klok met een slinger achter het glas."""
+    L = _L(cv); w = V['wood']; d = shade(w, 0.15)
+    cube(L, o, x+0.2, x+0.8, y+0.24, y+0.76, 0, 6, d, V)
+    cube(L, o, x+0.26, x+0.74, y+0.28, y+0.72, 6, 62, w, V)
+    cube(L, o, x+0.2, x+0.8, y+0.22, y+0.78, 62, 88, w, V)
+    cube(L, o, x+0.18, x+0.82, y+0.2, y+0.8, 88, 92, d, V)
+    cube(L, o, x+0.3, x+0.7, y+0.72, y+0.73, 12, 56, hx('#3A3550'), V)
+    cube(L, o, x+0.28, x+0.72, y+0.78, y+0.79, 66, 84, CER, V)
+    cube(L, o, x+0.49, x+0.51, y+0.79, y+0.8, 74, 82, INK, V)
+    cube(L, o, x+0.5, x+0.62, y+0.79, y+0.8, 74, 76, INK, V)
+    finish(cv, L, V); P_ = _L(cv)
+    cube(P_, o, x+0.485, x+0.515, y+0.73, y+0.74, 26, 54, hx('#D8B048'), V)
+    cube(P_, o, x+0.44, x+0.56, y+0.73, y+0.745, 18, 26, hx('#D8B048'), V)
+    finish(cv, P_, V)

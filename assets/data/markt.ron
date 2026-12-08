@@ -128,4 +128,12 @@
         (def: "vaatwasser", price: 20),
         (def: "pedaalemmer", price: 8),
     ]),
+    (name: "Gezellig", offers: [
+        (def: "discobal", price: 30),
+        (def: "fotohokje", price: 35),
+        (def: "hangmat", price: 22),
+        (def: "zitzak", price: 14),
+        (def: "lavalamp", price: 12),
+        (def: "staandeklok", price: 26),
+    ]),
 ]

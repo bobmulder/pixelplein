@@ -354,6 +354,7 @@ fn appeared_from(avatar: &pixelplein_protocol::AvatarState) -> AvatarAppeared {
         z: avatar.z,
         appearance: avatar.appearance,
         gesture: avatar.gesture,
+        asleep: avatar.asleep,
         dir: avatar.dir,
     }
 }
