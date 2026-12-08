@@ -238,16 +238,17 @@ async fn invalid_or_rapid_appearances_are_refused() -> TestResult {
 async fn heights_and_directions_arrive_with_the_steps() -> TestResult {
     let (url, _) = start_server(fast()).await;
     let (mut a, ida) = joined(&url, "Klimmer").await?;
-    // The terrace (row 1) is at floor level 2, i.e. 4 half steps.
+    // The terrace (row 1) is at floor level 2, i.e. 4 half steps. (1, 1)
+    // has a café table on it; (2, 1) is free.
     a.send(&ClientMsg::WalkTo {
-        pos: TilePos::new(1, 1),
+        pos: TilePos::new(2, 1),
     })
     .await?;
     let step = a
         .expect(DEFAULT_TIMEOUT, |m| match m {
             ServerMsg::AvatarMoves { moves } => moves
                 .iter()
-                .find(|s| s.id == ida && s.pos == TilePos::new(1, 1))
+                .find(|s| s.id == ida && s.pos == TilePos::new(2, 1))
                 .copied(),
             _ => None,
         })
@@ -740,4 +741,97 @@ async fn bots_walk_around_spul_and_sit_on_chairs() -> TestResult {
     })
     .await?;
     Ok(())
+}
+
+#[tokio::test]
+async fn gestures_and_plek_hopping_are_limited() -> TestResult {
+    let (url, _) = start_server(fast()).await;
+    let (mut bot, _) = joined(&url, "Zwaaier").await?;
+    for _ in 0..6 {
+        bot.send(&ClientMsg::Gesture {
+            kind: GestureKind::Wave,
+        })
+        .await?;
+    }
+    bot.expect_error(ErrorCode::RateLimited).await?;
+
+    // One join happened already, to the Plein.
+    for i in 0..10 {
+        let room_id = if i % 2 == 0 { PROEFPLEK_ID } else { PLEIN_ID };
+        bot.send(&ClientMsg::JoinRoom {
+            room_id,
+            password: None,
+        })
+        .await?;
+    }
+    bot.expect_error(ErrorCode::RateLimited).await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_flooding_connection_is_closed() -> TestResult {
+    let (url, _) = start_server(fast()).await;
+    let mut bot = Bot::login(&url, "Vloed").await?;
+    for nonce in 0..200 {
+        bot.send(&ClientMsg::Ping { nonce }).await?;
+    }
+    bot.expect_error(ErrorCode::RateLimited).await?;
+    // After the error the server closes the connection.
+    let closed = loop {
+        match bot.recv_timeout(DEFAULT_TIMEOUT).await {
+            Ok(Some(ServerMsg::Pong { .. })) => {}
+            Ok(Some(other)) => panic!("unexpected {other:?}"),
+            Ok(None) => break false,
+            Err(_) => break true,
+        }
+    };
+    assert!(closed, "the connection stayed open");
+    Ok(())
+}
+
+/// Opens a game connection as if Caddy passed it on from `visitor`.
+async fn connect_from(url: &str, visitor: &str) -> bool {
+    use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+    let mut request = url.into_client_request().expect("request");
+    request
+        .headers_mut()
+        .insert("x-forwarded-for", visitor.parse().expect("header"));
+    match tokio_tungstenite::connect_async(request).await {
+        Ok((socket, _)) => {
+            // Keep it open until the test ends.
+            std::mem::forget(socket);
+            true
+        }
+        Err(_) => false,
+    }
+}
+
+#[tokio::test]
+async fn one_address_gets_a_few_connections() {
+    let state = AppState::in_memory(ServerConfig {
+        timing: fast(),
+        connections_per_ip: 3,
+        ..ServerConfig::default()
+    })
+    .await
+    .expect("database");
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let addr: SocketAddr = listener.local_addr().expect("local addr");
+    tokio::spawn(pixelplein_server::serve_router(
+        listener,
+        app_with_state(state),
+    ));
+    let url = format!("ws://{addr}/ws");
+    for _ in 0..3 {
+        assert!(connect_from(&url, "203.0.113.5").await);
+    }
+    assert!(
+        !connect_from(&url, "203.0.113.5").await,
+        "one connection too many"
+    );
+    assert!(connect_from(&url, "198.51.100.5").await, "someone else");
+    // On the machine itself (a local loadtest) there is no limit.
+    for _ in 0..5 {
+        Bot::connect(&url).await.expect("local connection");
+    }
 }
