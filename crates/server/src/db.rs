@@ -12,7 +12,9 @@ use argon2::Argon2;
 use argon2::password_hash::phc::PasswordHash;
 use argon2::password_hash::{PasswordHasher, PasswordVerifier};
 use pixelplein_protocol::auth::{AuthErrorCode, valid_name, valid_password};
-use pixelplein_protocol::{Appearance, UserId, UserInfo};
+use pixelplein_protocol::{Appearance, ItemId, RoomId, RugzakItem, UserId, UserInfo};
+
+use crate::store::room_id;
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions};
 use sqlx::{Error as SqlError, SqlitePool};
 
@@ -66,6 +68,21 @@ pub struct NewSession {
     pub token: String,
     pub expires_at: i64,
     pub account: Account,
+}
+
+/// What went with a deleted account, so the running Plekken and the
+/// players online can follow.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeletedAccount {
+    pub id: UserId,
+    /// Its Plekken, which are gone.
+    pub rooms: Vec<RoomId>,
+    /// Its spul that stood in Plekken of others, which is gone too.
+    pub elsewhere: Vec<(RoomId, u64)>,
+    /// Spul of others from its Plekken, back in their rugzak.
+    pub returned: Vec<(UserId, RugzakItem)>,
+    /// Its Buren.
+    pub buren: Vec<UserId>,
 }
 
 /// Why an account operation failed.
@@ -263,6 +280,137 @@ impl Db {
         Ok(())
     }
 
+    /// The id and password hash behind a valid, unexpired token.
+    async fn token_owner(&self, token: &str) -> Result<(i64, String), DbError> {
+        let row: Option<(i64, String)> = sqlx::query_as(
+            "SELECT users.id, users.password_hash \
+             FROM sessions JOIN users ON users.id = sessions.user_id \
+             WHERE sessions.token = ? AND sessions.expires_at > ?",
+        )
+        .bind(token)
+        .bind(unix_now())
+        .fetch_optional(&self.pool)
+        .await?;
+        row.ok_or(DbError::Refused(AuthErrorCode::NotLoggedIn))
+    }
+
+    /// Gives the account of `token` a new password, after checking the old
+    /// one. Every other session of the account ends; `token` stays valid.
+    pub async fn change_password(
+        &self,
+        token: &str,
+        old_password: &str,
+        new_password: &str,
+    ) -> Result<UserId, DbError> {
+        let (id, hash) = self.token_owner(token).await?;
+        if !verify_password(old_password.to_owned(), hash).await? {
+            return Err(DbError::Refused(AuthErrorCode::WrongPassword));
+        }
+        if !valid_password(new_password) {
+            return Err(DbError::Refused(AuthErrorCode::BadPassword));
+        }
+        let hash = hash_password(new_password.to_owned()).await?;
+        let mut tx = self.write().await?;
+        sqlx::query("UPDATE users SET password_hash = ? WHERE id = ?")
+            .bind(&hash)
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("DELETE FROM sessions WHERE user_id = ? AND token != ?")
+            .bind(id)
+            .bind(token)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(user_id(id))
+    }
+
+    /// Deletes the account of `token` for good, after checking its
+    /// password: its Plekken, all its spul (in its rugzak and in other
+    /// Plekken), its sessions, Buren, requests, messages and Knopen. Spul
+    /// of others in its Plekken goes back into their rugzak. Reports by or
+    /// about the player stay for the beheerders, with the name as it was.
+    pub async fn delete_account(
+        &self,
+        token: &str,
+        password: &str,
+    ) -> Result<DeletedAccount, DbError> {
+        let (id, hash) = self.token_owner(token).await?;
+        if !verify_password(password.to_owned(), hash).await? {
+            return Err(DbError::Refused(AuthErrorCode::WrongPassword));
+        }
+        let user = user_id(id);
+        let buren = self
+            .buren(user)
+            .await?
+            .into_iter()
+            .map(|(b, _)| b)
+            .collect();
+        let mut tx = self.write().await?;
+        let rooms: Vec<(i64,)> = sqlx::query_as("SELECT id FROM rooms WHERE owner_id = ?")
+            .bind(id)
+            .fetch_all(&mut *tx)
+            .await?;
+        // Our spul standing in Plekken of others.
+        let elsewhere: Vec<(i64, i64)> = sqlx::query_as(
+            "SELECT items.room_id, items.id FROM items JOIN rooms ON rooms.id = items.room_id \
+             WHERE items.owner_id = ? AND rooms.owner_id != ? ORDER BY items.id",
+        )
+        .bind(id)
+        .bind(id)
+        .fetch_all(&mut *tx)
+        .await?;
+        // Spul of others standing in our Plekken.
+        let returned: Vec<(i64, String, i64)> = sqlx::query_as(
+            "SELECT items.id, items.def_key, items.owner_id FROM items \
+             JOIN rooms ON rooms.id = items.room_id \
+             WHERE rooms.owner_id = ? AND items.owner_id IS NOT NULL AND items.owner_id != ? \
+             ORDER BY items.id",
+        )
+        .bind(id)
+        .bind(id)
+        .fetch_all(&mut *tx)
+        .await?;
+        for (item, _, _) in &returned {
+            sqlx::query("UPDATE items SET room_id = NULL WHERE id = ?")
+                .bind(item)
+                .execute(&mut *tx)
+                .await?;
+        }
+        sqlx::query("DELETE FROM items WHERE owner_id = ?")
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        // The rest follows through the foreign keys: Plekken with what is
+        // left in them, rights, bans, sessions, Buren, messages, Knopen.
+        sqlx::query("DELETE FROM users WHERE id = ?")
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(DeletedAccount {
+            id: user,
+            rooms: rooms.into_iter().map(|(r,)| room_id(r)).collect(),
+            elsewhere: elsewhere
+                .into_iter()
+                .map(|(room, item)| (room_id(room), u64::try_from(item).unwrap_or(0)))
+                .collect(),
+            returned: returned
+                .into_iter()
+                .map(|(item, def, owner)| {
+                    (
+                        user_id(owner),
+                        RugzakItem {
+                            id: ItemId(u64::try_from(item).unwrap_or(0)),
+                            def,
+                        },
+                    )
+                })
+                .collect(),
+            buren,
+        })
+    }
+
     /// Removes expired sessions; returns how many.
     pub async fn forget_expired(&self) -> Result<u64, DbError> {
         let done = sqlx::query("DELETE FROM sessions WHERE expires_at <= ?")
@@ -452,6 +600,128 @@ mod tests {
             .expect("saved");
         let found = db.account_for_token(&session.token).await.expect("query");
         assert_eq!(found.and_then(|a| a.appearance), Some(look));
+    }
+
+    #[tokio::test]
+    async fn a_new_password_ends_the_other_sessions() {
+        let db = db().await;
+        let first = db
+            .register("Tegelfan", "geheimpje")
+            .await
+            .expect("registered");
+        let second = db.login("Tegelfan", "geheimpje").await.expect("logged in");
+        let refusal = |r: Result<UserId, DbError>| match r {
+            Err(DbError::Refused(code)) => code,
+            other => panic!("expected a refusal, got {other:?}"),
+        };
+        assert_eq!(
+            refusal(
+                db.change_password(&first.token, "fout-fout", "nieuwwachtwoord")
+                    .await
+            ),
+            AuthErrorCode::WrongPassword
+        );
+        assert_eq!(
+            refusal(db.change_password(&first.token, "geheimpje", "kort").await),
+            AuthErrorCode::BadPassword
+        );
+        assert_eq!(
+            refusal(
+                db.change_password("onzin", "geheimpje", "nieuwwachtwoord")
+                    .await
+            ),
+            AuthErrorCode::NotLoggedIn
+        );
+        let id = db
+            .change_password(&first.token, "geheimpje", "nieuwwachtwoord")
+            .await
+            .expect("changed");
+        assert_eq!(id, first.account.id);
+        assert!(
+            db.account_for_token(&first.token)
+                .await
+                .expect("query")
+                .is_some()
+        );
+        assert_eq!(
+            db.account_for_token(&second.token).await.expect("query"),
+            None
+        );
+        assert_eq!(
+            refused(db.login("Tegelfan", "geheimpje").await),
+            AuthErrorCode::WrongPassword
+        );
+        assert!(db.login("Tegelfan", "nieuwwachtwoord").await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn a_deleted_account_takes_its_things_along() {
+        use pixelplein_protocol::TilePos;
+
+        let db = db().await;
+        let me = db.register("Vertrekker", "geheimpje").await.expect("me");
+        let friend = db.register("Blijver", "geheimpje").await.expect("friend");
+        let (me_id, friend_id) = (me.account.id, friend.account.id);
+        let mine = db
+            .create_room(me_id, "Weg", "kamertje", 25)
+            .await
+            .expect("room");
+        let theirs = db
+            .create_room(friend_id, "Blijft", "kamertje", 25)
+            .await
+            .expect("room");
+        let in_mine = db
+            .insert_item(mine.id, Some(friend_id), "plant", TilePos::new(2, 2), 0, 0)
+            .await
+            .expect("item");
+        let in_theirs = db
+            .insert_item(theirs.id, Some(me_id), "tafel", TilePos::new(2, 2), 0, 0)
+            .await
+            .expect("item");
+        db.insert_item(mine.id, Some(me_id), "lamp", TilePos::new(1, 1), 0, 0)
+            .await
+            .expect("item");
+        db.give_rights(theirs.id, me_id).await.expect("rights");
+        db.ask_buur(me_id, friend_id).await.expect("ask");
+        db.ask_buur(friend_id, me_id).await.expect("answer");
+
+        match db.delete_account(&me.token, "verkeerd!").await {
+            Err(DbError::Refused(AuthErrorCode::WrongPassword)) => {}
+            other => panic!("expected a refusal, got {other:?}"),
+        }
+        let gone = db
+            .delete_account(&me.token, "geheimpje")
+            .await
+            .expect("deleted");
+        assert_eq!(gone.id, me_id);
+        assert_eq!(gone.rooms, [mine.id]);
+        assert_eq!(gone.elsewhere, [(theirs.id, in_theirs)]);
+        assert_eq!(gone.returned.len(), 1);
+        assert_eq!(gone.returned[0].0, friend_id);
+        assert_eq!(gone.returned[0].1.id.0, in_mine);
+        assert_eq!(gone.buren, [friend_id]);
+
+        assert_eq!(db.account_for_token(&me.token).await.expect("query"), None);
+        assert!(!db.name_taken("Vertrekker").await.expect("query"));
+        assert!(db.room(mine.id).await.expect("room").is_none());
+        let rugzak: Vec<u64> = db
+            .rugzak(friend_id)
+            .await
+            .expect("rugzak")
+            .iter()
+            .map(|i| i.id.0)
+            .collect();
+        assert_eq!(rugzak, [in_mine]);
+        let left = db.load_room(theirs.id).await.expect("load").expect("room");
+        assert!(left.items.is_empty() && left.rights.is_empty());
+        assert!(db.buren(friend_id).await.expect("buren").is_empty());
+        let (count,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM items")
+            .fetch_one(&db.pool)
+            .await
+            .expect("count");
+        assert_eq!(count, 1, "only the plant of the friend is left");
+        // The name is free again.
+        assert!(db.register("Vertrekker", "geheimpje").await.is_ok());
     }
 
     #[tokio::test]

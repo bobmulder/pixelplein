@@ -186,6 +186,25 @@ fn client_samples() -> Vec<(&'static str, ClientMsg)> {
             },
         ),
         (
+            "delete_room",
+            ClientMsg::DeleteRoom {
+                room_id: RoomId(101),
+            },
+        ),
+        (
+            "ring_bell",
+            ClientMsg::RingBell {
+                room_id: RoomId(101),
+            },
+        ),
+        (
+            "answer_bell",
+            ClientMsg::AnswerBell {
+                user: UserId(7),
+                open: true,
+            },
+        ),
+        (
             "set_appearance",
             ClientMsg::SetAppearance {
                 appearance: Appearance {
@@ -556,6 +575,28 @@ fn server_samples() -> Vec<(&'static str, ServerMsg)> {
             },
         ),
         (
+            "room_deleted",
+            ServerMsg::RoomDeleted {
+                room_id: RoomId(101),
+                name: "Kelderbar".into(),
+            },
+        ),
+        (
+            "doorbell",
+            ServerMsg::Doorbell {
+                user: UserId(7),
+                name: "Mira".into(),
+            },
+        ),
+        ("doorbell_done", ServerMsg::DoorbellDone { user: UserId(7) }),
+        (
+            "bell_answer",
+            ServerMsg::BellAnswer {
+                room_id: RoomId(101),
+                open: false,
+            },
+        ),
+        (
             "buren",
             ServerMsg::Buren {
                 buren: vec![
@@ -763,6 +804,9 @@ fn client_kind(msg: &ClientMsg) -> &'static str {
         ClientMsg::UpdateRoom { .. } => "update_room",
         ClientMsg::GiveRights { .. } => "give_rights",
         ClientMsg::TakeRights { .. } => "take_rights",
+        ClientMsg::DeleteRoom { .. } => "delete_room",
+        ClientMsg::RingBell { .. } => "ring_bell",
+        ClientMsg::AnswerBell { .. } => "answer_bell",
         ClientMsg::AskBuur { .. } => "ask_buur",
         ClientMsg::AnswerBuur { .. } => "answer_buur",
         ClientMsg::RemoveBuur { .. } => "remove_buur",
@@ -805,6 +849,9 @@ const CLIENT_KINDS: &[&str] = &[
     "update_room",
     "give_rights",
     "take_rights",
+    "delete_room",
+    "ring_bell",
+    "answer_bell",
     "ask_buur",
     "answer_buur",
     "remove_buur",
@@ -847,6 +894,10 @@ fn server_kind(msg: &ServerMsg) -> &'static str {
         ServerMsg::RoomCreated { .. } => "room_created",
         ServerMsg::RoomUpdated { .. } => "room_updated",
         ServerMsg::RoomRights { .. } => "room_rights",
+        ServerMsg::RoomDeleted { .. } => "room_deleted",
+        ServerMsg::Doorbell { .. } => "doorbell",
+        ServerMsg::DoorbellDone { .. } => "doorbell_done",
+        ServerMsg::BellAnswer { .. } => "bell_answer",
         ServerMsg::Buren { .. } => "buren",
         ServerMsg::BuurChanged { .. } => "buur_changed",
         ServerMsg::BuurRemoved { .. } => "buur_removed",
@@ -887,6 +938,10 @@ const SERVER_KINDS: &[&str] = &[
     "room_created",
     "room_updated",
     "room_rights",
+    "room_deleted",
+    "doorbell",
+    "doorbell_done",
+    "bell_answer",
     "buren",
     "buur_changed",
     "buur_removed",

@@ -8,6 +8,12 @@
 //! | `POST /api/register` | [`Credentials`] | [`LoggedIn`] or [`AuthError`] |
 //! | `POST /api/login` | [`Credentials`] | [`LoggedIn`] or [`AuthError`] |
 //! | `POST /api/logout` | [`Logout`] | empty |
+//! | `POST /api/password` | [`ChangePassword`] | empty, or [`AuthError`] |
+//! | `POST /api/account/delete` | [`DeleteAccount`] | empty, or [`AuthError`] |
+//!
+//! Changing the password ends every other session of the account. Deleting
+//! an account removes it with its Plekken, its spul, its Buren and its
+//! messages; spul of others in its Plekken goes back to their rugzak.
 
 use serde::{Deserialize, Serialize};
 
@@ -16,6 +22,8 @@ use crate::types::UserInfo;
 pub const REGISTER_PATH: &str = "/api/register";
 pub const LOGIN_PATH: &str = "/api/login";
 pub const LOGOUT_PATH: &str = "/api/logout";
+pub const PASSWORD_PATH: &str = "/api/password";
+pub const DELETE_ACCOUNT_PATH: &str = "/api/account/delete";
 
 /// Shortest password, in characters.
 pub const MIN_PASSWORD_CHARS: usize = 8;
@@ -65,6 +73,22 @@ pub struct Logout {
     pub token: String,
 }
 
+/// A new password for the account of `token`. The old one is asked again,
+/// so a forgotten open tab cannot be used to take over an account.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChangePassword {
+    pub token: String,
+    pub old_password: String,
+    pub new_password: String,
+}
+
+/// Deletes the account of `token` for good, after checking its password.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeleteAccount {
+    pub token: String,
+    pub password: String,
+}
+
 /// Why registering or logging in failed. `message` is shown to the player.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AuthError {
@@ -87,6 +111,8 @@ pub enum AuthErrorCode {
     RateLimited,
     /// A beheerder banned this account.
     Banned,
+    /// The session token is unknown or has expired.
+    NotLoggedIn,
     /// Something went wrong on the server.
     Internal,
 }
@@ -104,6 +130,7 @@ impl AuthError {
             AuthErrorCode::WrongPassword => "Naam of wachtwoord klopt niet.".to_owned(),
             AuthErrorCode::RateLimited => "Te veel pogingen. Wacht even.".to_owned(),
             AuthErrorCode::Banned => "Dit account is verbannen door een beheerder.".to_owned(),
+            AuthErrorCode::NotLoggedIn => "Je bent niet meer ingelogd. Log opnieuw in.".to_owned(),
             AuthErrorCode::Internal => "Er ging iets mis op de server.".to_owned(),
         };
         Self { code, message }
@@ -135,6 +162,7 @@ mod tests {
             AuthErrorCode::WrongPassword,
             AuthErrorCode::RateLimited,
             AuthErrorCode::Banned,
+            AuthErrorCode::NotLoggedIn,
             AuthErrorCode::Internal,
         ] {
             let err = AuthError::new(code);

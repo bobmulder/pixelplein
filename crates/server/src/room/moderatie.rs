@@ -57,7 +57,7 @@ impl RoomActor {
     }
 
     /// Takes a visitor out of the Plek and sends them to Het Plein.
-    fn kick(&mut self, target: AvatarId, why: String) {
+    pub(super) fn kick(&mut self, target: AvatarId, why: String) {
         let Some(out) = self.members.get(&target).map(|m| m.out.clone()) else {
             return;
         };

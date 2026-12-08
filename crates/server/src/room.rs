@@ -5,6 +5,7 @@
 //! tick (500 ms) it moves walking avatars and sends all steps in one
 //! [`ServerMsg::AvatarMoves`].
 
+mod deur;
 mod moderatie;
 
 use std::collections::{BTreeMap, VecDeque};
@@ -203,6 +204,32 @@ pub enum RoomCmd {
         user: UserId,
         reply: oneshot::Sender<Option<(String, bool)>>,
     },
+    /// The Plek was thrown away: send everyone to Het Plein with `why`
+    /// and stop.
+    Close {
+        why: String,
+    },
+    /// Spul that is gone from the database (its owner left Pixelplein).
+    RemoveItems {
+        ids: Vec<u64>,
+    },
+    /// `user`, outside, rings the bell. Answers with the Plek's name, or
+    /// why nobody hears it; the answer to the bell goes to `answer`.
+    Ring {
+        user: UserInfo,
+        answer: mpsc::Sender<ServerMsg>,
+        reply: oneshot::Sender<Result<String, ErrorCode>>,
+    },
+    /// A member opens the door for `user`, or not.
+    AnswerBell {
+        avatar: AvatarId,
+        user: UserId,
+        open: bool,
+    },
+    /// `user` no longer waits at the door.
+    StopRinging {
+        user: UserId,
+    },
 }
 
 /// The Plek actor stopped; look it up in the registry again.
@@ -219,12 +246,18 @@ struct Shared {
 /// A cheap, cloneable way to reach a running Plek actor.
 #[derive(Debug, Clone)]
 pub struct RoomHandle {
+    id: RoomId,
     generation: u64,
     tx: mpsc::Sender<RoomCmd>,
     shared: Arc<Shared>,
 }
 
 impl RoomHandle {
+    /// Which Plek this is.
+    pub fn id(&self) -> RoomId {
+        self.id
+    }
+
     /// Visitors right now.
     pub fn users(&self) -> u16 {
         self.shared.users.load(Ordering::Relaxed)
@@ -308,6 +341,8 @@ pub fn spawn(
         game: def.game.then(Kleurvlak::default),
         muted: BTreeMap::new(),
         chat_log: VecDeque::new(),
+        bells: BTreeMap::new(),
+        closing: false,
     };
     for item in def.spul {
         let id = item.id.unwrap_or_else(|| actor.local_id());
@@ -321,8 +356,10 @@ pub fn spawn(
             placed.link = item.link;
         }
     }
+    let id = actor.info.id;
     tokio::spawn(actor.run(rx, timing, generation, registry));
     RoomHandle {
+        id,
         generation,
         tx,
         shared,
@@ -374,6 +411,10 @@ struct RoomActor {
     muted: BTreeMap<UserId, Instant>,
     /// The last lines of chat, for reports.
     chat_log: VecDeque<String>,
+    /// Who rang the bell and waits at the door.
+    bells: BTreeMap<UserId, deur::Bell>,
+    /// The Plek was thrown away; the actor stops.
+    closing: bool,
 }
 
 impl RoomActor {
@@ -393,7 +434,12 @@ impl RoomActor {
         loop {
             tokio::select! {
                 cmd = rx.recv() => match cmd {
-                    Some(cmd) => self.handle(cmd).await,
+                    Some(cmd) => {
+                        self.handle(cmd).await;
+                        if self.closing {
+                            break;
+                        }
+                    }
                     None => break,
                 },
                 now = ticker.tick() => {
@@ -492,6 +538,17 @@ impl RoomActor {
             RoomCmd::SendAway { user, reply } => {
                 let _ = reply.send(self.send_away(user));
             }
+            RoomCmd::Close { why } => self.close(&why),
+            RoomCmd::RemoveItems { ids } => self.remove_items(&ids),
+            RoomCmd::Ring {
+                user,
+                answer,
+                reply,
+            } => {
+                let _ = reply.send(self.ring(user, answer));
+            }
+            RoomCmd::AnswerBell { avatar, user, open } => self.answer_bell(avatar, user, open),
+            RoomCmd::StopRinging { user } => self.stop_ringing(user),
         }
     }
 
@@ -871,6 +928,7 @@ impl RoomActor {
         if let Some(avatar) = self.avatar_state(id) {
             self.broadcast_except(id, &ServerMsg::AvatarJoined { avatar });
         }
+        self.bells_on_join(id, user_id);
         self.count_users();
         tracing::debug!(room_id = %self.info.id, avatar = %id, "binnengekomen");
         Ok(id)
@@ -883,6 +941,7 @@ impl RoomActor {
         self.room.remove_avatar(id);
         self.count_users();
         self.broadcast(&ServerMsg::AvatarLeft { id });
+        self.check_bells();
         tracing::debug!(room_id = %self.info.id, avatar = %id, "vertrokken");
     }
 
