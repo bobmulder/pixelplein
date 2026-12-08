@@ -17,6 +17,7 @@ use crate::plekken::Plekken;
 use crate::room::{self, MyRugzak, StatusLine};
 use crate::spul::catalogue;
 use crate::ui_hit::{ButtonClicked, ClickButton, PointerOnUi, Solid, UiHitPlugin};
+use pixelplein_tekst::{Tekst, tekst};
 
 /// Kinds of spul from the rugzak shown at once.
 pub const MAX_KINDS: usize = 8;
@@ -47,7 +48,7 @@ impl RuilUi {
             ServerMsg::RuilAsked { user, name } => {
                 self.asked_by = Some((*user, name.clone()));
                 self.message.clear();
-                return Some(format!("{name} wil met je ruilen."));
+                return Some(tekst!(WilRuilen, name));
             }
             ServerMsg::RuilState { ruil } => {
                 self.asked_by = None;
@@ -67,9 +68,9 @@ impl RuilUi {
                     rugzak.add(item);
                 }
                 return Some(if got.is_empty() {
-                    "Geruild!".to_owned()
+                    Tekst::Geruild.tekst().to_owned()
                 } else {
-                    format!("Geruild! Je kreeg {}.", names(got))
+                    tekst!(GeruildKreeg, items = names(got))
                 });
             }
             ServerMsg::Error {
@@ -142,17 +143,13 @@ impl RuilUi {
         };
         let name = &view.name;
         match (view.both_agree(), view.i_confirm, view.they_confirm) {
-            (true, false, false) => {
-                "Jullie zijn allebei akkoord. Klik op Bevestig om echt te ruilen.".to_owned()
-            }
-            (true, true, _) => format!("Jij hebt bevestigd. Wachten op {name}."),
-            (true, false, true) => format!("{name} heeft bevestigd. Klik op Bevestig."),
+            (true, false, false) => Tekst::JullieZijnAllebeiAkkoord.tekst().to_owned(),
+            (true, true, _) => tekst!(JijHebtBevestigdWachten, name),
+            (true, false, true) => tekst!(HeeftBevestigdKlikBevestig, name),
             (false, ..) => match (view.i_agree, view.they_agree) {
-                (true, _) => format!("Jij bent akkoord. Wachten op {name}."),
-                (false, true) => format!("{name} is akkoord. Klik op Akkoord als het goed is."),
-                (false, false) => {
-                    "Kies spul uit je rugzak en klik op Akkoord als de ruil goed is.".to_owned()
-                }
+                (true, _) => tekst!(JijBentAkkoordWachten, name),
+                (false, true) => tekst!(AkkoordKlikAkkoordGoed, name),
+                (false, false) => Tekst::KiesSpulRugzakKlik.tekst().to_owned(),
             },
         }
     }
@@ -181,7 +178,7 @@ fn kinds(items: Vec<&RugzakItem>) -> Vec<(String, usize)> {
 pub fn names(items: &[RugzakItem]) -> String {
     let kinds = kinds(items.iter().collect());
     if kinds.is_empty() {
-        return "niets".to_owned();
+        return Tekst::NietsKlein.tekst().to_owned();
     }
     kinds
         .iter()
@@ -336,8 +333,13 @@ fn spawn_panel(mut commands: Commands) {
                     panel
                         .spawn((Part::Invite, wrap_row(8.0)))
                         .with_children(|invite| {
-                            invite.spawn(button(RuilButton::Yes, None, "Ja, ruilen", 110.0));
-                            invite.spawn(button(RuilButton::No, None, "Nee", 74.0));
+                            invite.spawn(button(
+                                RuilButton::Yes,
+                                None,
+                                Tekst::JaRuilen.tekst(),
+                                110.0,
+                            ));
+                            invite.spawn(button(RuilButton::No, None, Tekst::Nee.tekst(), 74.0));
                         });
                     panel
                         .spawn((
@@ -394,10 +396,15 @@ fn spawn_panel(mut commands: Commands) {
                                 row.spawn(button(
                                     RuilButton::Agree,
                                     Some(Label::Agree),
-                                    "Akkoord",
+                                    Tekst::Akkoord.tekst(),
                                     110.0,
                                 ));
-                                row.spawn(button(RuilButton::Stop, None, "Stop", 74.0));
+                                row.spawn(button(
+                                    RuilButton::Stop,
+                                    None,
+                                    Tekst::Stop.tekst(),
+                                    74.0,
+                                ));
                             });
                         });
                     panel.spawn((
@@ -524,18 +531,18 @@ fn show_panel(
     let content = |label: Label| -> String {
         match label {
             Label::Title => match (&ui.asked_by, view) {
-                (_, Some(view)) => format!("Ruilen met {}", view.name),
-                (Some((_, name)), None) => format!("{name} wil met je ruilen."),
+                (_, Some(view)) => tekst!(RuilenMet, name = view.name),
+                (Some((_, name)), None) => tekst!(WilRuilen, name),
                 (None, None) => String::new(),
             },
             Label::Theirs => view.map_or_else(String::new, |v| {
-                format!("{} geeft: {}", v.name, names(&v.theirs))
+                tekst!(Geeft, name = v.name, items = names(&v.theirs))
             }),
             Label::GivenHint => {
                 if given.is_empty() {
-                    "Jij geeft: niets. Klik op spul uit je rugzak.".to_owned()
+                    Tekst::JijGeeftNietsKlik.tekst().to_owned()
                 } else {
-                    "Jij geeft (klik om terug te nemen):".to_owned()
+                    Tekst::JijGeeftKlikTerug.tekst().to_owned()
                 }
             }
             Label::Given(i) => given.get(i).map_or_else(String::new, |(def, n)| {
@@ -547,9 +554,9 @@ fn show_panel(
             }),
             Label::RugzakHint => {
                 if kinds.is_empty() {
-                    "Je rugzak is leeg.".to_owned()
+                    Tekst::RugzakLeeg.tekst().to_owned()
                 } else {
-                    "Uit je rugzak:".to_owned()
+                    Tekst::UitJeRugzak.tekst().to_owned()
                 }
             }
             Label::Kind(i) => kinds
@@ -558,9 +565,9 @@ fn show_panel(
             Label::Progress => ui.progress(),
             Label::Agree => {
                 if view.is_some_and(RuilView::both_agree) {
-                    "Bevestig".to_owned()
+                    Tekst::Bevestig.tekst().to_owned()
                 } else {
-                    "Akkoord".to_owned()
+                    Tekst::Akkoord.tekst().to_owned()
                 }
             }
             Label::Message => ui.message.clone(),

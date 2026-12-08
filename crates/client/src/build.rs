@@ -23,6 +23,7 @@ use crate::room::{
 };
 use crate::spul::{catalogue, spawn_item};
 use crate::ui_hit::{ButtonClicked, ClickButton, PointerOnUi, Solid, UiHitPlugin};
+use pixelplein_tekst::{Tekst, tekst};
 
 /// What the player is doing with the spul.
 #[derive(Resource, Default, Debug, Clone, PartialEq, Eq)]
@@ -123,19 +124,16 @@ struct PanelTitle;
 #[derive(Component)]
 struct TryHint;
 
-const TRY_HINT: &str = "Hier is alles gratis om te proberen, en het verdwijnt weer. \
-Eigen spul voor je eigen plek koop je met Knopen in de Markt.";
-
 /// The title of the building panel.
 pub fn panel_title(from_rugzak: bool) -> &'static str {
     if from_rugzak {
-        "Rugzak"
+        Tekst::Rugzak.tekst()
     } else {
-        "Proberen (gratis)"
+        Tekst::ProberenGratis.tekst()
     }
 }
 
-const EMPTY_RUGZAK: &str = "Je rugzak is leeg. Koop spul in de Markt (knop Markt bovenaan).";
+const EMPTY_RUGZAK: Tekst = Tekst::RugzakLeegKoopSpul;
 
 /// Whether spul here comes from the player's own rugzak (a player's plek)
 /// rather than from the full catalogue (Pixelplein's own Plekken).
@@ -279,7 +277,10 @@ fn spawn_panel(mut commands: Commands) {
                     BackgroundColor(palette::PANEL),
                 ))
                 .with_children(|panel| {
-                    panel.spawn((PanelTitle, label("Rugzak", 15.0, palette::PANEL_TEXT)));
+                    panel.spawn((
+                        PanelTitle,
+                        label(Tekst::Rugzak.tekst(), 15.0, palette::PANEL_TEXT),
+                    ));
                     panel
                         .spawn(Node {
                             flex_wrap: FlexWrap::Wrap,
@@ -294,7 +295,11 @@ fn spawn_panel(mut commands: Commands) {
                         });
                     panel.spawn((
                         TryHint,
-                        label(TRY_HINT, 12.0, palette::PANEL_HINT),
+                        label(
+                            Tekst::ProberenGratisUitleg.tekst(),
+                            12.0,
+                            palette::PANEL_HINT,
+                        ),
                         Node {
                             display: Display::None,
                             max_width: Val::Px(260.0),
@@ -303,7 +308,7 @@ fn spawn_panel(mut commands: Commands) {
                     ));
                     panel.spawn((
                         EmptyHint,
-                        label(EMPTY_RUGZAK, 13.0, palette::PANEL_HINT),
+                        label(EMPTY_RUGZAK.tekst(), 13.0, palette::PANEL_HINT),
                         Node {
                             display: Display::None,
                             max_width: Val::Px(260.0),
@@ -327,9 +332,21 @@ fn spawn_panel(mut commands: Commands) {
                                 ..default()
                             })
                             .with_children(|buttons| {
-                                buttons.spawn(button("Draai", BuildButton::Rotate, 74.0));
-                                buttons.spawn(button("Verplaats", BuildButton::Move, 84.0));
-                                buttons.spawn(button("Pak op", BuildButton::Pickup, 74.0));
+                                buttons.spawn(button(
+                                    Tekst::Draai.tekst(),
+                                    BuildButton::Rotate,
+                                    74.0,
+                                ));
+                                buttons.spawn(button(
+                                    Tekst::Verplaats.tekst(),
+                                    BuildButton::Move,
+                                    84.0,
+                                ));
+                                buttons.spawn(button(
+                                    Tekst::PakOp.tekst(),
+                                    BuildButton::Pickup,
+                                    74.0,
+                                ));
                             });
                             row.spawn((
                                 DestinationRow,
@@ -340,7 +357,7 @@ fn spawn_panel(mut commands: Commands) {
                             ))
                             .with_children(|buttons| {
                                 buttons.spawn(button(
-                                    "Kies bestemming",
+                                    Tekst::KiesBestemming.tekst(),
                                     BuildButton::Destination,
                                     244.0,
                                 ));
@@ -358,7 +375,10 @@ fn spawn_panel(mut commands: Commands) {
             column
                 .spawn(button("", BuildButton::Toggle, 104.0))
                 .with_children(|b| {
-                    b.spawn((ToggleLabel, label("Bouwen", 14.0, palette::PANEL_TEXT)));
+                    b.spawn((
+                        ToggleLabel,
+                        label(Tekst::Bouwen.tekst(), 14.0, palette::PANEL_TEXT),
+                    ));
                 });
         });
 }
@@ -524,9 +544,9 @@ fn item_name(spul: &RoomSpul, id: u64) -> String {
         .defs
         .get(&id)
         .and_then(|key| catalogue().get(key))
-        .map_or_else(|| "Spul".to_owned(), |def| def.name.clone());
+        .map_or_else(|| Tekst::Spul.tekst().to_owned(), |def| def.name.clone());
     match spul.targets.get(&id) {
-        Some(room) => format!("{name}, gaat naar plek {room}"),
+        Some(room) => tekst!(GaatPlek, name, room),
         None => name,
     }
 }
@@ -542,16 +562,15 @@ fn is_doormat(spul: &RoomSpul, id: u64) -> bool {
 /// The hint under the rugzak.
 pub fn hint(tool: &Tool, spul: &RoomSpul) -> String {
     match tool {
-        Tool::None => "Kies iets uit je rugzak, of klik op spul in de plek.".to_owned(),
+        Tool::None => Tekst::KiesIetsRugzakKlik.tekst().to_owned(),
         Tool::Place { def, .. } => {
-            let name = catalogue().get(def).map_or("het", |d| d.name.as_str());
-            format!("Klik op de vloer om {name} neer te zetten. Rechts klikken draait, Esc stopt.")
+            let name = catalogue()
+                .get(def)
+                .map_or(Tekst::Het.tekst(), |d| d.name.as_str());
+            tekst!(KlikVloerNeerZetten, name)
         }
-        Tool::Move { id, .. } => format!(
-            "Klik waar {} heen moet. Rechts klikken draait, Esc stopt.",
-            item_name(spul, *id)
-        ),
-        Tool::Selected(_) => "Rechts klikken draait ook.".to_owned(),
+        Tool::Move { id, .. } => tekst!(KlikWaarHeenMoet, name = item_name(spul, *id)),
+        Tool::Selected(_) => Tekst::RechtsKlikkenDraaitOok.tekst().to_owned(),
     }
 }
 
@@ -653,7 +672,12 @@ fn show_panel(
         text.0 = hint(&building.tool, &spul);
     }
     for mut text in &mut texts.p2() {
-        text.0 = if building.open { "Klaar" } else { "Bouwen" }.to_owned();
+        text.0 = if building.open {
+            Tekst::Klaar.tekst()
+        } else {
+            Tekst::Bouwen.tekst()
+        }
+        .to_owned();
     }
 }
 
@@ -771,7 +795,7 @@ mod tests {
     fn the_free_proefplek_spul_does_not_look_like_a_rugzak() {
         assert_eq!(panel_title(true), "Rugzak");
         assert_eq!(panel_title(false), "Proberen (gratis)");
-        assert!(TRY_HINT.contains("Markt"));
+        assert!(Tekst::ProberenGratisUitleg.tekst().contains("Markt"));
     }
 
     fn spul_with_table() -> RoomSpul {

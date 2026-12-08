@@ -9,6 +9,7 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+pixelplein-tekst.workspace = true
 pixelplein-world = { workspace = true, features = ["serde"] }
 ron.workspace = true
 serde.workspace = true

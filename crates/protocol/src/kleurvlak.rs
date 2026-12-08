@@ -6,9 +6,10 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{AvatarId, TilePos};
+use pixelplein_tekst::Tekst;
 
 /// The names of the teams, in order.
-pub const TEAM_NAMES: [&str; 4] = ["Oranje", "Blauw", "Groen", "Paars"];
+pub const TEAM_NAMES: [Tekst; 4] = [Tekst::Oranje, Tekst::Blauw, Tekst::Groen, Tekst::Paars];
 
 /// Knopen for every winner with an account.
 pub const REWARD: u32 = 15;
@@ -86,7 +87,9 @@ pub struct ColouredTile {
 
 /// The name of team `team`.
 pub fn team_name(team: u8) -> &'static str {
-    TEAM_NAMES.get(usize::from(team)).copied().unwrap_or("?")
+    TEAM_NAMES
+        .get(usize::from(team))
+        .map_or("?", |name| name.tekst())
 }
 
 #[cfg(test)]

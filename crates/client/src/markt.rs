@@ -17,6 +17,7 @@ use crate::palette;
 use crate::room::{self, MyKnopen, MyRugzak};
 use crate::spul::catalogue;
 use crate::ui_hit::{ButtonClicked, ClickButton, PointerOnUi, Solid, UiHitPlugin};
+use pixelplein_tekst::{Tekst, tekst};
 
 /// The built-in Markt, read once.
 pub fn markt() -> &'static Markt {
@@ -66,7 +67,7 @@ impl MarktUi {
         self.next_key = self.next_key.wrapping_add(1);
         self.pending = Some(key);
         let name = catalogue().get(def).map_or(def, |d| d.name.as_str());
-        self.message = format!("{name} kopen...");
+        self.message = tekst!(Kopen, name);
         Some(ClientMsg::Buy {
             def: def.to_owned(),
             key,
@@ -170,7 +171,7 @@ fn spawn_panel(mut commands: Commands) {
             ..default()
         })
         .with_children(|corner| {
-            corner.spawn(button("Markt", MarktButton::Toggle, 76.0));
+            corner.spawn(button(Tekst::Markt.tekst(), MarktButton::Toggle, 76.0));
         });
 
     commands
@@ -199,7 +200,7 @@ fn spawn_panel(mut commands: Commands) {
                     BackgroundColor(palette::PANEL),
                 ))
                 .with_children(|panel| {
-                    panel.spawn(text("Markt", 16.0, palette::PANEL_TEXT));
+                    panel.spawn(text(Tekst::Markt.tekst(), 16.0, palette::PANEL_TEXT));
                     panel.spawn((Balance, text("", 14.0, palette::PANEL_TEXT)));
                     panel.spawn((
                         EarnHint,
@@ -250,7 +251,7 @@ fn spawn_panel(mut commands: Commands) {
                             ..default()
                         },
                     ));
-                    panel.spawn(button("Sluit", MarktButton::Close, 74.0));
+                    panel.spawn(button(Tekst::Sluit.tekst(), MarktButton::Close, 74.0));
                 });
         });
 }
@@ -264,21 +265,19 @@ pub fn shortfall(price: u32, knopen: Option<u32>) -> Option<u32> {
 /// How to earn Knopen, under the balance in the Markt.
 pub fn earn_hint() -> String {
     let minutes = PAY_INTERVAL_SECS / 60;
-    format!(
-        "Meer Knopen: {DAY_BONUS} per dag dat je langskomt, {PAY} per {minutes} minuten in \
-         een plek (tot {} per dag) en {} als je team Kleurvlak wint.",
-        PAY * PAYS_PER_DAY,
-        pixelplein_protocol::kleurvlak::REWARD,
-    )
+    let day = DAY_BONUS;
+    let most = PAY * PAYS_PER_DAY;
+    let win = pixelplein_protocol::kleurvlak::REWARD;
+    tekst!(MeerKnopenVerdienen, day, pay = PAY, minutes, most, win)
 }
 
 /// The label of an offer: its name, its price and how many the player has.
 pub fn offer_text(def: &str, price: u32, owned: usize) -> String {
     let name = catalogue().get(def).map_or(def, |d| d.name.as_str());
     if owned > 0 {
-        format!("{name} | {price} Knopen | {owned} in je rugzak")
+        tekst!(KnopenRugzak, name, price, owned)
     } else {
-        format!("{name} | {price} Knopen")
+        tekst!(PrijsKnopen, name, price)
     }
 }
 
@@ -297,10 +296,8 @@ fn receive(mut incoming: MessageReader<Incoming>, mut ui: ResMut<MarktUi>) {
                     .get(&item.def)
                     .map_or(item.def.as_str(), |d| d.name.as_str());
                 ui.message = match markt().price(&item.def) {
-                    Some(price) => {
-                        format!("{name} gekocht voor {price} Knopen! Het zit in je rugzak.")
-                    }
-                    None => format!("{name} gekocht! Het zit in je rugzak."),
+                    Some(price) => tekst!(GekochtVoorZitRugzak, name, price),
+                    None => tekst!(GekochtZitRugzak, name),
                 };
             }
             ServerMsg::Error { code, message }
@@ -357,14 +354,11 @@ fn press_buttons(
                     continue;
                 };
                 if !is_member(session.as_deref()) {
-                    ui.message = "Log in (knop Inloggen) om met Knopen te kopen.".to_owned();
+                    ui.message = Tekst::LogKnopInloggenKnopen.tekst().to_owned();
                     continue;
                 }
                 if let Some(missing) = shortfall(offer.price, knopen.0) {
-                    ui.message = format!(
-                        "Daarvoor heb je nog {missing} Knopen te weinig. Kom morgen terug of \
-                         blijf wat langer: dan verdien je er meer."
-                    );
+                    ui.message = tekst!(NogKnopenTeWeinig, missing);
                     continue;
                 }
                 if let Some(msg) = ui.buy(&offer.def) {
@@ -429,7 +423,7 @@ fn show_panel(
             // Too dear: dimmed, with what is missing.
             let missing = shortfall(offer.price, knopen.0.filter(|_| member));
             text.0 = match missing {
-                Some(n) => format!("{label} | nog {n} nodig"),
+                Some(n) => tekst!(AanbodNogNodig, label, n),
                 None => label,
             };
             colour.0 = if missing.is_some() {
@@ -440,8 +434,8 @@ fn show_panel(
         }
     }
     let balance = match knopen.0 {
-        Some(k) if is_member(session.as_deref()) => format!("Je hebt {k} Knopen."),
-        _ => "Met een account krijg je Knopen om spul te kopen.".to_owned(),
+        Some(k) if is_member(session.as_deref()) => tekst!(HebtKnopen, k),
+        _ => Tekst::AccountKrijgKnopenSpul.tekst().to_owned(),
     };
     for mut text in &mut texts.p1() {
         text.0.clone_from(&balance);

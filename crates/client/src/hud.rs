@@ -8,6 +8,7 @@ use bevy::prelude::*;
 use crate::avatar::AvatarView;
 use crate::palette;
 use crate::room::{self, CurrentRoom, MyKnopen, StatusLine};
+use pixelplein_tekst::{Tekst, tekst};
 
 /// Shows [`StatusLine`] with the plek's name and the number of avatars.
 pub struct HudPlugin;
@@ -44,11 +45,15 @@ struct KnopenChange {
 
 /// The text of the Knopen pill: the balance, and a recent change if any.
 pub fn knopen_text(knopen: u32, delta: i64) -> String {
-    let unit = if knopen == 1 { "Knoop" } else { "Knopen" };
+    let balance = if knopen == 1 {
+        Tekst::EenKnoop.tekst().to_owned()
+    } else {
+        tekst!(SaldoKnopen, knopen)
+    };
     match delta {
-        0 => format!("{knopen} {unit}"),
-        d if d > 0 => format!("{knopen} {unit}  +{d}"),
-        d => format!("{knopen} {unit}  {d}"),
+        0 => balance,
+        d if d > 0 => format!("{balance}  +{d}"),
+        d => format!("{balance}  {d}"),
     }
 }
 
@@ -61,8 +66,8 @@ pub fn status_text(status: &str, room: &str, present: usize) -> String {
     if !room.is_empty() {
         parts.push(room.to_owned());
         parts.push(match present {
-            1 => "1 aanwezig".to_owned(),
-            n => format!("{n} aanwezig"),
+            1 => Tekst::EenAanwezig.tekst().to_owned(),
+            n => tekst!(Aanwezig, n),
         });
     }
     parts.join("  |  ")
