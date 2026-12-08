@@ -98,10 +98,7 @@ impl Session {
             return needs_account();
         };
         if with == me {
-            return Reply::error(
-                ErrorCode::BadTarget,
-                Tekst::JezelfMelden.tekst().to_owned(),
-            );
+            return Reply::error(ErrorCode::BadTarget, Tekst::JezelfMelden.tekst().to_owned());
         }
         if !self.report_limit.allow(Instant::now()) {
             return Reply::error(

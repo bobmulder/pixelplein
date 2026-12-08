@@ -6,7 +6,8 @@ use std::sync::Arc;
 
 use dashmap::DashMap;
 use pixelplein_protocol::buren::{
-    CHAT_PAGE, MAX_BUREN, MAX_BUUR_REQUESTS, MAX_CHATS_LISTED, MAX_KEPT_PER_CHAT, MAX_WAITING_PRIVATE,
+    CHAT_PAGE, MAX_BUREN, MAX_BUUR_REQUESTS, MAX_CHATS_LISTED, MAX_KEPT_PER_CHAT,
+    MAX_WAITING_PRIVATE,
 };
 use pixelplein_protocol::{
     Buur, BuurPlace, BuurRequest, ChatSummary, PrivateMessage, ServerMsg, UserId,
@@ -282,18 +283,20 @@ impl Db {
         .await?;
         Ok(rows
             .into_iter()
-            .map(|(with, name, id, from, to, text, sent_at, unread)| ChatSummary {
-                with: user_id(with),
-                name,
-                last: PrivateMessage {
-                    from: user_id(from),
-                    to: user_id(to),
-                    text,
-                    sent_at,
-                    id: u64::try_from(id).unwrap_or(0),
+            .map(
+                |(with, name, id, from, to, text, sent_at, unread)| ChatSummary {
+                    with: user_id(with),
+                    name,
+                    last: PrivateMessage {
+                        from: user_id(from),
+                        to: user_id(to),
+                        text,
+                        sent_at,
+                        id: u64::try_from(id).unwrap_or(0),
+                    },
+                    unread: u32::try_from(unread).unwrap_or(u32::MAX),
                 },
-                unread: u32::try_from(unread).unwrap_or(u32::MAX),
-            })
+            )
             .collect())
     }
 
@@ -579,7 +582,12 @@ mod tests {
                 sent_at: i,
                 id: 0,
             };
-            assert!(db.store_private(&msg, delivered).await.expect("db").is_some());
+            assert!(
+                db.store_private(&msg, delivered)
+                    .await
+                    .expect("db")
+                    .is_some()
+            );
         }
         let waiting = db.take_waiting(noor).await.expect("db");
         let texts: Vec<&str> = waiting.iter().map(|m| m.text.as_str()).collect();
@@ -616,23 +624,42 @@ mod tests {
         let (db, mira, noor, sem) = two().await;
         let mut ids = Vec::new();
         for i in 0..(CHAT_PAGE + 5) {
-            let (from, to) = if i % 2 == 0 { (mira, noor) } else { (noor, mira) };
-            let id = db.store_private(&msg(from, to, &format!("m{i}")), true).await.expect("db");
+            let (from, to) = if i % 2 == 0 {
+                (mira, noor)
+            } else {
+                (noor, mira)
+            };
+            let id = db
+                .store_private(&msg(from, to, &format!("m{i}")), true)
+                .await
+                .expect("db");
             ids.push(id.expect("kept"));
         }
-        db.store_private(&msg(sem, mira, "hoi Mira"), false).await.expect("db");
+        db.store_private(&msg(sem, mira, "hoi Mira"), false)
+            .await
+            .expect("db");
 
         let (page, more) = db.chat_history(mira, noor, None).await.expect("db");
         assert_eq!(page.len(), CHAT_PAGE);
         assert!(more);
-        assert_eq!(page.last().map(|m| m.text.as_str()), Some(format!("m{}", CHAT_PAGE + 4).as_str()));
+        assert_eq!(
+            page.last().map(|m| m.text.as_str()),
+            Some(format!("m{}", CHAT_PAGE + 4).as_str())
+        );
         assert!(page.windows(2).all(|w| w[0].id < w[1].id), "oldest first");
-        let (older, more) = db.chat_history(noor, mira, Some(page[0].id)).await.expect("db");
+        let (older, more) = db
+            .chat_history(noor, mira, Some(page[0].id))
+            .await
+            .expect("db");
         assert_eq!(older.len(), 5);
         assert!(!more);
         assert_eq!(older[0].text, "m0");
         // Sem's message is not part of it.
-        assert!(page.iter().chain(&older).all(|m| m.from != sem && m.to != sem));
+        assert!(
+            page.iter()
+                .chain(&older)
+                .all(|m| m.from != sem && m.to != sem)
+        );
 
         // Mira's conversations: Sem last, so first; Noor's odd messages unread.
         let chats = db.chats(mira).await.expect("db");
@@ -640,20 +667,30 @@ mod tests {
         assert_eq!(chats[0].name, "Sem");
         assert_eq!(chats[0].unread, 1);
         assert_eq!(chats[1].name, "Noor");
-        assert_eq!(chats[1].unread, u32::try_from((CHAT_PAGE + 5) / 2).expect("small"));
-        db.mark_read(mira, noor, ids[ids.len() - 2]).await.expect("db");
+        assert_eq!(
+            chats[1].unread,
+            u32::try_from((CHAT_PAGE + 5) / 2).expect("small")
+        );
+        db.mark_read(mira, noor, ids[ids.len() - 2])
+            .await
+            .expect("db");
         db.mark_read(mira, noor, ids[0]).await.expect("db"); // never goes back
         let chats = db.chats(mira).await.expect("db");
         assert_eq!(chats[1].unread, 0);
         // Noor wrote nothing unread to herself.
-        assert_eq!(db.chats(noor).await.expect("db")[0].unread, u32::try_from((CHAT_PAGE + 5).div_ceil(2)).expect("small"));
+        assert_eq!(
+            db.chats(noor).await.expect("db")[0].unread,
+            u32::try_from((CHAT_PAGE + 5).div_ceil(2)).expect("small")
+        );
     }
 
     #[tokio::test]
     async fn only_the_newest_messages_are_kept() {
         let (db, mira, noor, _) = two().await;
         for i in 0..(MAX_KEPT_PER_CHAT + 3) {
-            db.store_private(&msg(mira, noor, &format!("m{i}")), true).await.expect("db");
+            db.store_private(&msg(mira, noor, &format!("m{i}")), true)
+                .await
+                .expect("db");
         }
         let mut all = Vec::new();
         let mut before = None;

@@ -499,7 +499,12 @@ impl BurenUi {
     /// The question for older messages with `user`.
     pub fn older(&self, user: u64) -> Option<ClientMsg> {
         let chat = self.chats.get(&user).filter(|c| c.more)?;
-        let before = chat.messages.iter().map(|m| m.id).filter(|id| *id > 0).min();
+        let before = chat
+            .messages
+            .iter()
+            .map(|m| m.id)
+            .filter(|id| *id > 0)
+            .min();
         Some(ClientMsg::ChatHistory {
             with: UserId(user),
             before,
@@ -511,8 +516,12 @@ impl BurenUi {
 pub fn place_text(buur: &Buur) -> String {
     match (&buur.place, buur.online) {
         (Some(place), _) => place.name.clone(),
-        (None, true) => tekst!(RijOnline, name = "").trim_start_matches(" | ").to_owned(),
-        (None, false) => tekst!(RijOffline, name = "").trim_start_matches(" | ").to_owned(),
+        (None, true) => tekst!(RijOnline, name = "")
+            .trim_start_matches(" | ")
+            .to_owned(),
+        (None, false) => tekst!(RijOffline, name = "")
+            .trim_start_matches(" | ")
+            .to_owned(),
     }
 }
 
@@ -626,7 +635,6 @@ enum Part {
     Strip(usize),
     Menu(usize),
     Bubble(usize, usize),
-    Unread(usize),
     Tiles,
     Tile(usize),
     TileUnread(usize),
@@ -673,7 +681,6 @@ enum Label {
 const CREAM: Color = Color::srgb(0.984, 0.953, 0.894);
 const FACE: Color = Color::srgb(0.965, 0.949, 0.918);
 const FACE_HOVER: Color = Color::srgb(1.0, 0.86, 0.70);
-const FACE_SHADE: Color = Color::srgb(0.702, 0.655, 0.639);
 const WHITE: Color = Color::srgb(1.0, 1.0, 1.0);
 const HINT: Color = Color::srgb(0.353, 0.329, 0.439);
 const PINK: Color = Color::srgb(1.0, 0.416, 0.541);
@@ -728,7 +735,8 @@ fn text(label: &str, size: f32, color: Color) -> impl Bundle {
     )
 }
 
-/// A block button: ink rim, a light top edge and a shaded bottom edge.
+/// A block button: ink rim, thicker at the bottom, like a block you can
+/// press.
 fn face(action: BurenButton, width: Val, height: f32, colour: Color) -> impl Bundle {
     (
         ClickButton,
@@ -736,26 +744,15 @@ fn face(action: BurenButton, width: Val, height: f32, colour: Color) -> impl Bun
         Node {
             width,
             height: Val::Px(height),
-            padding: UiRect::new(Val::Px(8.0), Val::Px(8.0), Val::Px(1.0), Val::Px(4.0)),
+            padding: UiRect::horizontal(Val::Px(8.0)),
             justify_content: JustifyContent::Center,
             align_items: AlignItems::Center,
-            border: UiRect::all(Val::Px(2.0)),
+            border: UiRect::new(Val::Px(2.0), Val::Px(2.0), Val::Px(2.0), Val::Px(4.0)),
             flex_shrink: 0.0,
             ..default()
         },
         BorderColor::all(palette::INK),
         BackgroundColor(colour),
-        children![(
-            Node {
-                position_type: PositionType::Absolute,
-                left: Val::Px(0.0),
-                right: Val::Px(0.0),
-                bottom: Val::Px(0.0),
-                height: Val::Px(4.0),
-                ..default()
-            },
-            BackgroundColor(FACE_SHADE.with_alpha(0.7)),
-        )],
     )
 }
 
@@ -843,13 +840,20 @@ fn row() -> Node {
 }
 
 /// A window: ink rim, a coloured strip with the title and buttons.
-fn window_node(part: Part, width: f32) -> impl Bundle {
+fn window_node(part: Part, width: f32, top: Option<f32>) -> impl Bundle {
     (
         part,
         Solid,
         Node {
             display: Display::None,
             position_type: PositionType::Absolute,
+            top: top.map_or(Val::Auto, Val::Px),
+            bottom: if top.is_some() {
+                Val::Auto
+            } else {
+                Val::Px(12.0)
+            },
+            right: Val::Px(12.0),
             width: Val::Px(width),
             max_width: Val::Percent(100.0),
             flex_direction: FlexDirection::Column,
@@ -858,7 +862,13 @@ fn window_node(part: Part, width: f32) -> impl Bundle {
         },
         BorderColor::all(palette::INK),
         BackgroundColor(CREAM),
-        BoxShadow::new(SHADOW, Val::Px(0.0), Val::Px(5.0), Val::Px(0.0), Val::Px(0.0)),
+        BoxShadow::new(
+            SHADOW,
+            Val::Px(0.0),
+            Val::Px(5.0),
+            Val::Px(0.0),
+            Val::Px(0.0),
+        ),
     )
 }
 
@@ -940,7 +950,10 @@ fn spawn_panels(mut commands: Commands) {
         .with_children(|tiles| {
             for t in 0..MAX_TILES {
                 tiles
-                    .spawn((Part::Tile(t), labelled(BurenButton::Tile(t), Label::Tile(t), Val::Px(130.0), 38.0)))
+                    .spawn((
+                        Part::Tile(t),
+                        labelled(BurenButton::Tile(t), Label::Tile(t), Val::Px(130.0), 38.0),
+                    ))
                     .with_children(|tile| {
                         tile.spawn(badge(Part::TileUnread(t), Label::TileUnread(t)));
                     });
@@ -967,7 +980,13 @@ fn spawn_lade(commands: &mut Commands) {
             },
             BorderColor::all(palette::INK),
             BackgroundColor(PINK_BODY),
-            BoxShadow::new(SHADOW, Val::Px(-6.0), Val::Px(0.0), Val::Px(0.0), Val::Px(0.0)),
+            BoxShadow::new(
+                SHADOW,
+                Val::Px(-6.0),
+                Val::Px(0.0),
+                Val::Px(0.0),
+                Val::Px(0.0),
+            ),
         ))
         .with_children(|lade| {
             lade.spawn(strip(PINK)).with_children(|s| {
@@ -1009,7 +1028,11 @@ fn spawn_lade(commands: &mut Commands) {
                 .with_children(|tab| {
                     tab.spawn(row()).with_children(|r| {
                         r.spawn(field(BurenButton::FocusName, Label::Name));
-                        r.spawn(button(Tekst::Vraag.tekst(), BurenButton::Ask, Val::Px(64.0)));
+                        r.spawn(button(
+                            Tekst::Vraag.tekst(),
+                            BurenButton::Ask,
+                            Val::Px(64.0),
+                        ));
                     });
                     tab.spawn((
                         Label::Empty,
@@ -1073,7 +1096,11 @@ fn spawn_lade(commands: &mut Commands) {
                                     TextLayout::no_wrap(),
                                 ));
                             });
-                            r.spawn(button(Tekst::GaNaar.tekst(), BurenButton::Follow(i), Val::Auto));
+                            r.spawn(button(
+                                Tekst::GaNaar.tekst(),
+                                BurenButton::Follow(i),
+                                Val::Auto,
+                            ));
                             r.spawn(button(Tekst::Ruil.tekst(), BurenButton::Ruil(i), Val::Auto));
                             r.spawn((
                                 face(BurenButton::Talk(i), Val::Auto, 30.0, CYAN),
@@ -1128,7 +1155,11 @@ fn spawn_lade(commands: &mut Commands) {
                                 face(BurenButton::Accept(i), Val::Auto, 30.0, GREEN),
                                 children![text(Tekst::Ja.tekst(), 13.0, palette::INK)],
                             ));
-                            r.spawn(button(Tekst::Nee.tekst(), BurenButton::Decline(i), Val::Auto));
+                            r.spawn(button(
+                                Tekst::Nee.tekst(),
+                                BurenButton::Decline(i),
+                                Val::Auto,
+                            ));
                         });
                     }
                 });
@@ -1146,20 +1177,7 @@ fn spawn_lade(commands: &mut Commands) {
 
 fn spawn_inbox(commands: &mut Commands) {
     commands
-        .spawn((
-            window_node(Part::Inbox, 290.0),
-            Node {
-                display: Display::None,
-                position_type: PositionType::Absolute,
-                top: Val::Px(84.0),
-                right: Val::Px(12.0),
-                width: Val::Px(290.0),
-                max_width: Val::Percent(100.0),
-                flex_direction: FlexDirection::Column,
-                border: UiRect::all(Val::Px(2.0)),
-                ..default()
-            },
-        ))
+        .spawn(window_node(Part::Inbox, 290.0, Some(84.0)))
         .with_children(|inbox| {
             inbox.spawn(strip(CYAN)).with_children(|s| {
                 s.spawn(text(Tekst::Chats.tekst(), 18.0, palette::INK));
@@ -1259,20 +1277,7 @@ fn spawn_inbox(commands: &mut Commands) {
 
 fn spawn_window(commands: &mut Commands, slot: usize) {
     commands
-        .spawn((
-            window_node(Part::Window(slot), CHAT_WIDTH),
-            Node {
-                display: Display::None,
-                position_type: PositionType::Absolute,
-                bottom: Val::Px(12.0),
-                right: Val::Px(12.0),
-                width: Val::Px(CHAT_WIDTH),
-                max_width: Val::Percent(100.0),
-                flex_direction: FlexDirection::Column,
-                border: UiRect::all(Val::Px(2.0)),
-                ..default()
-            },
-        ))
+        .spawn(window_node(Part::Window(slot), CHAT_WIDTH, None))
         .with_children(|win| {
             win.spawn((Part::Strip(slot), strip(CYAN)))
                 .with_children(|s| {
@@ -1317,7 +1322,11 @@ fn spawn_window(commands: &mut Commands, slot: usize) {
             .with_children(|menu| {
                 menu.spawn(text(Tekst::MeldGesprek.tekst(), 13.0, palette::INK));
                 for (k, reason) in ReportReason::ALL.iter().enumerate() {
-                    menu.spawn(button(reason.label(), BurenButton::Report(slot, k), Val::Auto));
+                    menu.spawn(button(
+                        reason.label(),
+                        BurenButton::Report(slot, k),
+                        Val::Auto,
+                    ));
                 }
                 menu.spawn((
                     face(BurenButton::Remove(slot), Val::Auto, 30.0, RED),
@@ -1337,20 +1346,20 @@ fn spawn_window(commands: &mut Commands, slot: usize) {
             ))
             .with_children(|lines| {
                 lines.spawn((
-                    button(
-                        Tekst::OudereBerichten.tekst(),
-                        BurenButton::Older(slot),
-                        Val::Auto,
-                    ),
+                    ClickButton,
+                    BurenButton::Older(slot),
                     Node {
                         align_self: AlignSelf::Center,
                         height: Val::Px(26.0),
-                        padding: UiRect::new(Val::Px(8.0), Val::Px(8.0), Val::Px(1.0), Val::Px(4.0)),
+                        padding: UiRect::horizontal(Val::Px(8.0)),
                         justify_content: JustifyContent::Center,
                         align_items: AlignItems::Center,
-                        border: UiRect::all(Val::Px(2.0)),
+                        border: UiRect::new(Val::Px(2.0), Val::Px(2.0), Val::Px(2.0), Val::Px(4.0)),
                         ..default()
                     },
+                    BorderColor::all(palette::INK),
+                    BackgroundColor(FACE),
+                    children![text(Tekst::OudereBerichten.tekst(), 12.0, palette::INK)],
                 ));
                 for i in 0..SHOWN_LINES {
                     lines
@@ -1423,7 +1432,11 @@ fn fit_windows(windows: Query<&Window, With<PrimaryWindow>>, mut ui: ResMut<Bure
     let Ok(window) = windows.single() else {
         return;
     };
-    let n = if window.width() < NARROW { 1 } else { MAX_WINDOWS };
+    let n = if window.width() < NARROW {
+        1
+    } else {
+        MAX_WINDOWS
+    };
     if ui.room_for != n {
         ui.fit(n);
     }
@@ -1795,10 +1808,7 @@ fn show_panels(
             Label::Badge => (ui.waiting().to_string(), palette::INK),
             Label::InboxBadge => (ui.unread().to_string(), palette::INK),
             Label::TabVrienden => (tekst!(VriendenAantal, n = ui.list.len()), palette::INK),
-            Label::TabVerzoeken => (
-                tekst!(VerzoekenAantal, n = ui.requests.len()),
-                palette::INK,
-            ),
+            Label::TabVerzoeken => (tekst!(VerzoekenAantal, n = ui.requests.len()), palette::INK),
             Label::Empty => {
                 let hint = if !member {
                     Tekst::AccountVriendenHebbenKlik.tekst()
@@ -1814,10 +1824,7 @@ fn show_panels(
                 palette::INK,
             ),
             Label::RowPlace(i) => match ui.list.get(i) {
-                Some(b) => (
-                    place_text(b),
-                    if b.online { ONLINE_TEXT } else { HINT },
-                ),
+                Some(b) => (place_text(b), if b.online { ONLINE_TEXT } else { HINT }),
                 None => (String::new(), HINT),
             },
             Label::RowInitial(i) => (
@@ -1976,9 +1983,7 @@ fn colour_buttons(
             BurenButton::FocusName | BurenButton::FocusLine(_) | BurenButton::Inbox(_) => WHITE,
             BurenButton::Talk(_) => CYAN,
             BurenButton::Accept(_) | BurenButton::Send(_) => GREEN,
-            BurenButton::Close
-            | BurenButton::CloseWindow(_)
-            | BurenButton::Remove(_) => RED,
+            BurenButton::Close | BurenButton::CloseWindow(_) | BurenButton::Remove(_) => RED,
             _ => FACE,
         };
         let active = match action {
@@ -2106,8 +2111,18 @@ mod tests {
         assert_eq!(ui.unread(), 2);
         assert_eq!(ui.inbox_order(), [3, 2]);
         // The messages that waited come again after the summary: not new.
-        assert_eq!(ui.receive(&ServerMsg::PrivateMsg { msg: msg(11, 3, 1, "hoi") }), None);
-        assert_eq!(ui.receive(&ServerMsg::PrivateMsg { msg: msg(12, 3, 1, "zullen we ruilen?") }), None);
+        assert_eq!(
+            ui.receive(&ServerMsg::PrivateMsg {
+                msg: msg(11, 3, 1, "hoi")
+            }),
+            None
+        );
+        assert_eq!(
+            ui.receive(&ServerMsg::PrivateMsg {
+                msg: msg(12, 3, 1, "zullen we ruilen?")
+            }),
+            None
+        );
         assert_eq!(ui.unread(), 2);
 
         // Opening asks the server for the conversation and marks it read.
@@ -2128,10 +2143,18 @@ mod tests {
         );
         ui.receive(&ServerMsg::ChatHistory {
             with: UserId(3),
-            messages: vec![msg(10, 1, 3, "hoi Sem"), msg(11, 3, 1, "hoi"), msg(12, 3, 1, "zullen we ruilen?")],
+            messages: vec![
+                msg(10, 1, 3, "hoi Sem"),
+                msg(11, 3, 1, "hoi"),
+                msg(12, 3, 1, "zullen we ruilen?"),
+            ],
             more: true,
         });
-        let texts: Vec<&str> = ui.chats[&3].messages.iter().map(|m| m.text.as_str()).collect();
+        let texts: Vec<&str> = ui.chats[&3]
+            .messages
+            .iter()
+            .map(|m| m.text.as_str())
+            .collect();
         assert_eq!(texts, ["hoi Sem", "hoi", "zullen we ruilen?"]);
         assert_eq!(
             ui.older(3),
@@ -2141,7 +2164,12 @@ mod tests {
             })
         );
         // A new message in the open window is read at once.
-        assert_eq!(ui.receive(&ServerMsg::PrivateMsg { msg: msg(13, 3, 1, "ja?") }), None);
+        assert_eq!(
+            ui.receive(&ServerMsg::PrivateMsg {
+                msg: msg(13, 3, 1, "ja?")
+            }),
+            None
+        );
         assert_eq!(ui.unread(), 0);
         assert_eq!(
             ui.outbox,
@@ -2152,7 +2180,10 @@ mod tests {
         );
         // One from Noor, whose window is closed, is not.
         assert_eq!(
-            ui.receive(&ServerMsg::PrivateMsg { msg: msg(14, 2, 1, "kom je?") }).as_deref(),
+            ui.receive(&ServerMsg::PrivateMsg {
+                msg: msg(14, 2, 1, "kom je?")
+            })
+            .as_deref(),
             Some("Nieuw bericht van Noor.")
         );
         assert_eq!(ui.unread(), 1);
@@ -2163,7 +2194,11 @@ mod tests {
     fn windows_and_tiles() {
         let mut ui = member();
         ui.receive(&ServerMsg::Buren {
-            buren: vec![buur(2, "Noor", true), buur(3, "Sem", true), buur(4, "Jay", true)],
+            buren: vec![
+                buur(2, "Noor", true),
+                buur(3, "Sem", true),
+                buur(4, "Jay", true),
+            ],
             requests: Vec::new(),
         });
         ui.fit(2);

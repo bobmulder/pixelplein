@@ -231,9 +231,6 @@ fn client_samples() -> Vec<(&'static str, ClientMsg)> {
         ("follow_buur", ClientMsg::FollowBuur { user: UserId(7) }),
         (
             "send_private",
-    "chat_history",
-    "chat_read",
-    "report_chat",
             ClientMsg::SendPrivate {
                 to: UserId(7),
                 text: "Kom je naar mijn plek?".into(),
@@ -937,6 +934,9 @@ const CLIENT_KINDS: &[&str] = &[
     "remove_buur",
     "follow_buur",
     "send_private",
+    "chat_history",
+    "chat_read",
+    "report_chat",
     "ruil_ask",
     "ruil_answer",
     "ruil_offer",

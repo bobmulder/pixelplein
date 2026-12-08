@@ -264,8 +264,10 @@ fn handle_incoming(
             | ServerMsg::Doorbell { .. }
             | ServerMsg::DoorbellDone { .. }
             | ServerMsg::BellAnswer { .. }
-            // The Buren panel handles these.
+            // The Vrienden lade and the chat windows handle these.
             | ServerMsg::Buren { .. }
+            | ServerMsg::Chats { .. }
+            | ServerMsg::ChatHistory { .. }
             | ServerMsg::BuurChanged { .. }
             | ServerMsg::BuurRemoved { .. }
             | ServerMsg::BuurRequested { .. }
