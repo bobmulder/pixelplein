@@ -16,7 +16,7 @@ use pixelplein_protocol::{Catalogue, DICE_ROLLING, Interaction, ItemDef};
 use pixelplein_world::{HALF_STEP_PIXELS, Item, TILE_HEIGHT, TILE_WIDTH, TilePos, footprint};
 
 use crate::blok::{self, Blok, blok};
-use crate::iso::{layer, tile_depth, tile_translation};
+use crate::iso::{WALL_DEPTH, layer, tile_depth, tile_translation};
 use crate::palette;
 use crate::room::{self, CurrentRoom, RoomSpul};
 use crate::shape::ShapeBuilder;
@@ -366,6 +366,127 @@ fn pieces(key: &str, state: u8) -> Groups {
             b((0.2, 0.75), (0.53, 0.54), (58.0, 61.0), FABRIC),
             b((0.2, 0.5), (0.53, 0.54), (51.0, 54.0), LEAF),
         ]],
+        // Wall items, in wall space: `u` along the wall, `v` out of it,
+        // `h` up from the floor (see `wall_item_shape`).
+        "schilderij" => {
+            let frame = Color::srgb(0.353, 0.243, 0.169);
+            vec![vec![
+                b((0.15, 1.85), (0.0, 0.05), (42.0, 78.0), frame),
+                b(
+                    (0.22, 1.78),
+                    (0.05, 0.06),
+                    (46.0, 74.0),
+                    Color::srgb(0.557, 0.816, 0.961),
+                ),
+                b((0.22, 1.1), (0.05, 0.07), (46.0, 55.0), LEAF),
+                b(
+                    (0.9, 1.78),
+                    (0.05, 0.065),
+                    (46.0, 52.0),
+                    blok::shade(LEAF, 0.15),
+                ),
+                b(
+                    (1.35, 1.52),
+                    (0.05, 0.07),
+                    (63.0, 69.0),
+                    Color::srgb(1.0, 0.847, 0.290),
+                ),
+            ]]
+        }
+        "raam" => {
+            let frame = WHITE;
+            let sky = Color::srgb(0.486, 0.769, 0.941);
+            vec![vec![
+                b((0.15, 1.85), (0.0, 0.14), (33.0, 36.0), frame),
+                b((0.2, 1.8), (0.0, 0.05), (36.0, 82.0), frame),
+                b((0.27, 1.73), (0.05, 0.055), (40.0, 58.0), sky),
+                b(
+                    (0.27, 1.73),
+                    (0.05, 0.055),
+                    (60.0, 78.0),
+                    blok::light(sky, 0.3),
+                ),
+                b((0.97, 1.03), (0.05, 0.06), (40.0, 78.0), frame),
+                b((0.27, 1.73), (0.05, 0.06), (58.0, 60.0), frame),
+            ]]
+        }
+        "plank" => {
+            let books = [
+                ROSE,
+                Color::srgb(0.541, 0.863, 0.941),
+                Color::srgb(1.0, 0.847, 0.290),
+                Color::srgb(0.541, 0.416, 0.941),
+                LEAF,
+            ];
+            let mut p = vec![
+                b((0.25, 0.31), (0.0, 0.2), (42.0, 50.0), METAL),
+                b((1.69, 1.75), (0.0, 0.2), (42.0, 50.0), METAL),
+                b((0.1, 1.9), (0.0, 0.26), (50.0, 53.0), w),
+            ];
+            for (i, colour) in books.into_iter().enumerate() {
+                let u = 0.2 + i as f32 * 0.13;
+                let top = 53.0 + [12.0, 10.0, 13.0, 9.0, 11.0][i];
+                p.push(b((u, u + 0.11), (0.04, 0.22), (53.0, top), colour));
+            }
+            p.push(b((1.4, 1.7), (0.04, 0.22), (53.0, 60.0), POT));
+            p.push(b((1.45, 1.65), (0.08, 0.18), (60.0, 68.0), LEAF));
+            vec![p]
+        }
+        "klok" => vec![vec![
+            b((0.22, 0.78), (0.0, 0.06), (54.0, 80.0), w),
+            b((0.28, 0.72), (0.06, 0.07), (58.0, 76.0), WHITE),
+            // Ten past ten.
+            b((0.49, 0.52), (0.07, 0.075), (67.0, 74.0), blok::INK),
+            b((0.5, 0.64), (0.07, 0.075), (66.5, 68.0), blok::INK),
+            b((0.47, 0.55), (0.0, 0.04), (80.0, 83.0), GOLD),
+        ]],
+        "lichtslinger" => {
+            let colours = [
+                ROSE,
+                Color::srgb(1.0, 0.847, 0.290),
+                Color::srgb(0.541, 0.863, 0.941),
+                LEAF,
+            ];
+            let mut p = vec![b((0.05, 1.95), (0.0, 0.03), (85.0, 86.0), METAL)];
+            for i in 0..7 {
+                let u = 0.12 + i as f32 * 0.26;
+                let sag = [0.0, 2.0, 3.0, 3.5, 3.0, 2.0, 0.0][i];
+                let lit = if state == 0 {
+                    SHADE_OFF
+                } else {
+                    colours[i % colours.len()]
+                };
+                p.push(b(
+                    (u, u + 0.08),
+                    (0.02, 0.09),
+                    (79.0 - sag, 84.0 - sag),
+                    lit,
+                ));
+            }
+            vec![p]
+        }
+        "prikbord" => {
+            let cork = Color::srgb(0.784, 0.627, 0.376);
+            vec![vec![
+                b(
+                    (0.15, 1.85),
+                    (0.0, 0.05),
+                    (38.0, 70.0),
+                    blok::shade(cork, 0.25),
+                ),
+                b((0.2, 1.8), (0.05, 0.055), (41.0, 67.0), cork),
+                b((0.3, 0.7), (0.055, 0.06), (52.0, 63.0), WHITE),
+                b(
+                    (0.85, 1.15),
+                    (0.055, 0.06),
+                    (45.0, 56.0),
+                    Color::srgb(1.0, 0.847, 0.290),
+                ),
+                b((1.3, 1.7), (0.055, 0.06), (54.0, 64.0), ROSE),
+                b((0.45, 0.53), (0.06, 0.07), (61.0, 63.0), TERRA),
+                b((1.46, 1.54), (0.06, 0.07), (62.0, 64.0), FABRIC),
+            ]]
+        }
         // The rest of the design system, generated from its scripts.
         // Anything new in the catalogue without a drawing: no pieces, and
         // `item_shape` draws a plain box.
@@ -406,6 +527,9 @@ fn turn(u: f32, v: f32, w: f32, l: f32, rot: u8) -> (f32, f32) {
 /// around the centre of its first tile at the height it stands on.
 pub fn item_shape(def: &ItemDef, rot: u8, state: u8) -> ShapeBuilder {
     let (w, l) = (f32::from(def.width), f32::from(def.length));
+    if def.wall {
+        return wall_item_shape(def, rot, state);
+    }
     let mut groups = pieces(&def.key, state);
     if groups.is_empty() {
         let top = f32::from(def.height.max(1)) * STEP;
@@ -437,6 +561,25 @@ pub fn item_shape(def: &ItemDef, rot: u8, state: u8) -> ShapeBuilder {
                 PIP,
             );
         }
+    }
+    shape
+}
+
+/// The mesh of a wall item: its pieces are drawn in wall space, `x` along
+/// the wall from its first tile, `y` out of the wall, and hung on the wall
+/// that rotation `rot` says (see [`Item::on_x_wall`]).
+fn wall_item_shape(def: &ItemDef, rot: u8, state: u8) -> ShapeBuilder {
+    let on_x_wall = rot.is_multiple_of(4);
+    let mut shape = ShapeBuilder::new();
+    for group in &pieces(&def.key, state) {
+        let hung: Vec<Blok> = group
+            .iter()
+            .map(|p| {
+                let ((x0, x1), (y0, y1)) = if on_x_wall { (p.x, p.y) } else { (p.y, p.x) };
+                blok((x0 - 0.5, x1 - 0.5), (y0 - 0.5, y1 - 0.5), p.h, p.color)
+            })
+            .collect();
+        blok::draw(&mut shape, &hung);
     }
     shape
 }
@@ -527,6 +670,12 @@ pub struct SpulPiece;
 /// Where to draw an item: its first tile at its height, at the depth of
 /// its front tile, a little higher the higher it is stacked.
 pub fn item_translation(item: &Item) -> Vec3 {
+    if item.shape.wall {
+        // On the wall: in front of it, behind everything on the floor.
+        let mut at = tile_translation(item.pos, item.z, 0.0);
+        at.z = WALL_DEPTH + 1.0;
+        return at;
+    }
     let (w, l) = item.shape.size(item.rot);
     let front = TilePos::new(item.pos.x + w - 1, item.pos.y + l - 1);
     let mut at = tile_translation(item.pos, item.z, 0.0);
