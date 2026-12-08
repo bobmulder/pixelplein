@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::ids::{AvatarId, ItemId, RoomId, UserId};
+use crate::rooms::DoorMode;
 
 /// A floor tile in a Plek's grid: the same type as in `pixelplein-world`,
 /// on the wire `{"x":..,"y":..}`.
@@ -80,8 +81,16 @@ pub enum ErrorCode {
     RoomNotFound,
     /// The Plek has reached its maximum number of visitors.
     RoomFull,
-    /// The Plek's door is locked, or the password is wrong.
+    /// The Plek's door is locked.
     RoomLocked,
+    /// The Plek's door needs a password, and none or a wrong one came.
+    PasswordNeeded,
+    /// The settings of a Plek break the rules.
+    BadSettings,
+    /// The player owns as many Plekken as allowed.
+    TooManyRooms,
+    /// No account with that name.
+    UnknownPlayer,
     /// The target tile cannot be walked to.
     BadTile,
     /// The chat message is empty or too long.
@@ -110,7 +119,7 @@ pub struct UserInfo {
 }
 
 /// What a client needs to know about a Plek it enters.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RoomInfo {
     pub id: RoomId,
     pub name: String,
@@ -120,6 +129,23 @@ pub struct RoomInfo {
     /// Whether this player may place, move and pick up spul here.
     #[serde(default, skip_serializing_if = "is_false")]
     pub may_build: bool,
+    /// The owner's name; none for Pixelplein's own Plekken.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner: Option<String>,
+    /// Whether this player owns the Plek and may change its settings.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub is_owner: bool,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub door: DoorMode,
+    /// Wall and floor colour, each below [`ROOM_COLOURS`](crate::ROOM_COLOURS).
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub wall: u8,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub floor: u8,
+}
+
+fn is_default<T: Default + PartialEq>(value: &T) -> bool {
+    *value == T::default()
 }
 
 fn is_false(b: &bool) -> bool {

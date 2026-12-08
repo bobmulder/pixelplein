@@ -21,8 +21,8 @@ use pixelplein_world::RoomLayout;
 use crate::input::TileClicked;
 use crate::room::{
     self, AvatarAppeared, AvatarGestured, AvatarGone, AvatarRestyled, AvatarStepped, BuildRequest,
-    ChatSaid, ChatTyped, CurrentRoom, GestureChosen, LookChosen, MyLook, RoomChosen, RoomSpul,
-    StatusLine,
+    ChatSaid, ChatTyped, CurrentRoom, GestureChosen, LookChosen, MyLook, PlekDetails, RoomChosen,
+    RoomSpul, StatusLine,
 };
 
 /// Names tried after the first one was refused, before giving up.
@@ -121,6 +121,7 @@ fn handle_incoming(
     mut said: MessageWriter<ChatSaid>,
     mut changed: (MessageWriter<AvatarRestyled>, MessageWriter<AvatarGestured>),
     mut spul: ResMut<RoomSpul>,
+    mut details: ResMut<PlekDetails>,
 ) {
     for Incoming(msg) in incoming.read() {
         match msg {
@@ -156,6 +157,10 @@ fn handle_incoming(
                 *current = CurrentRoom::new(room.name.clone(), layout);
                 current.id = room.id.0;
                 current.may_build = room.may_build;
+                *details = PlekDetails {
+                    info: room.clone(),
+                    rights: Vec::new(),
+                };
                 let own = avatars.iter().find(|a| Some(a.user) == me);
                 current.own = own.map(|a| a.id.0);
                 // An account comes with its saved look: show it in the editor.
@@ -165,6 +170,10 @@ fn handle_incoming(
                     my_look.set_if_neq(MyLook(own.appearance));
                 }
                 session.room = Some(room.id);
+                // Inside: an old refusal no longer matters.
+                if let Some(user) = &session.user {
+                    status.0 = format!("Je bent binnen als {}", user.name);
+                }
                 *spul = RoomSpul::from_items(items);
                 appeared.write_batch(avatars.iter().map(appeared_from));
             }
@@ -208,6 +217,17 @@ fn handle_incoming(
                 spul.remove(id.0);
             }
             ServerMsg::Pong { .. } => {}
+            ServerMsg::RoomUpdated { room } if room.id.0 == current.id => {
+                // The same plek with new settings: keep the avatars.
+                let plain = current.bypass_change_detection();
+                plain.name.clone_from(&room.name);
+                plain.may_build = room.may_build;
+                details.info = room.clone();
+            }
+            ServerMsg::RoomRights { names } => details.rights.clone_from(names),
+            ServerMsg::RoomUpdated { .. }
+            | ServerMsg::RoomList { .. }
+            | ServerMsg::RoomCreated { .. } => {}
             ServerMsg::Error { code, message } => {
                 if *code == ErrorCode::BadToken
                     && session.user.is_none()

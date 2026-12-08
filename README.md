@@ -28,7 +28,9 @@ cargo run -p pixelplein-server # serveert dist/ en het spel op http://127.0.0.1:
 
 Open daarna <http://127.0.0.1:8080> in twee tabbladen (of twee browsers) en je ziet elkaar op Het Plein. Klik op een tegel om te lopen, typ en druk op Enter om te praten (begin met `!` om te roepen), sleep om te schuiven en scroll om te zoomen. Met de knop **Uiterlijk** linksonder kies je huid, kleur, patroon, hoofddeksel en ogen, en kun je zwaaien, dansen en zitten; de anderen zien het meteen, en de browser onthoudt je uiterlijk voor de volgende keer.
 
-Met de knop **Naar de Proefplek** rechtsboven ga je naar een kleinere plek waar iedereen spul mag neerzetten. Klik daar op **Bouwen** rechtsonder: kies iets uit je rugzak en klik op de vloer om het neer te zetten (rechts klikken draait het, Esc stopt; rood betekent dat het daar niet past). Klik tijdens het bouwen op spul om het te draaien, te verplaatsen of op te pakken. Loop je naar een stoel, bank of bed, dan ga je zitten. Het spul blijft staan zolang er iemand in de Proefplek is; een minuut nadat de laatste vertrekt begint ze weer zoals nieuw. Spul opslaan komt met M9 (eigen plekken).
+Met **Plattegrond** rechtsboven ga je naar een andere plek: de plekken van het Plein, de drukste plekken van spelers, je eigen plekken, of zoek op naam. In de **Proefplek** mag iedereen spul neerzetten. Klik daar op **Bouwen** rechtsonder: kies iets uit je rugzak en klik op de vloer om het neer te zetten (rechts klikken draait het, Esc stopt; rood betekent dat het daar niet past). Klik tijdens het bouwen op spul om het te draaien, te verplaatsen of op te pakken. Loop je naar een stoel, bank of bed, dan ga je zitten. De Proefplek begint een minuut nadat de laatste vertrekt weer zoals nieuw.
+
+Met een account maak je onder **Plattegrond → Mijn plekken → Nieuwe plek** je eigen plek, uit zes plattegronden (hoogstens tien plekken per account). Spul in je eigen plek blijft staan, ook als de server opnieuw start. In je eigen plek staat de knop **Plek aanpassen**: naam, omschrijving, de deur (open, op slot of met wachtwoord), hoeveel bezoekers erin passen, de kleur van muur en vloer, en wie er mag bouwen (typ de naam van een speler met een account en klik op **Geef rechten**).
 
 Met **Inloggen** rechtsboven maak je een account (naam en wachtwoord) of log je in. Een account houdt je naam en je uiterlijk vast, ook als de server opnieuw start; de browser onthoudt dat je ingelogd bent (30 dagen). Zonder account speel je gewoon als gast. De server bewaart alles in `pixelplein.db` (een SQLite-bestand in de map waar hij draait; een ander bestand kies je met `PIXELPLEIN_DB=sqlite:///pad/naar/bestand.db`).
 
@@ -71,7 +73,7 @@ De loadtest eindigt met `geen fouten` als alles goed ging. GitHub Actions draait
 
 ## Status
 
-De MVP staat (M0 t/m M5): de server met het Plein, lopen en chat, en een browserclient waarin spelers elkaar zien lopen en praten. M6 (avatar aanpassen en gebaren), M7 (spul plaatsen, in de Proefplek) en M8 (accounts en opslag) staan ook. Daarna volgen M9 t/m M16 uit het ontwerpdocument.
+De MVP staat (M0 t/m M5): de server met het Plein, lopen en chat, en een browserclient waarin spelers elkaar zien lopen en praten. M6 (avatar aanpassen en gebaren), M7 (spul plaatsen), M8 (accounts en opslag) en M9 (eigen plekken en de Plattegrond) staan ook. Daarna volgen M10 t/m M16 uit het ontwerpdocument.
 
 ## Licentie
 

@@ -12,7 +12,7 @@ use std::time::Duration;
 use futures_util::{SinkExt, StreamExt};
 use pixelplein_protocol::{
     AvatarId, AvatarState, ClientMsg, DecodeError, ErrorCode, ItemState, PROTOCOL_VERSION, RoomId,
-    ServerMsg, UserInfo, decode, encode,
+    RoomInfo, ServerMsg, UserInfo, decode, encode,
 };
 use pixelplein_world::{LayoutError, RoomLayout};
 use tokio::net::TcpStream;
@@ -82,6 +82,8 @@ pub struct JoinedRoom {
     pub items: Vec<ItemState>,
     /// Whether the bot may place spul here.
     pub may_build: bool,
+    /// The Plek as the bot sees it.
+    pub info: RoomInfo,
 }
 
 /// One player on one WebSocket connection.
@@ -154,9 +156,18 @@ impl Bot {
 
     /// Enters a Plek and waits for its snapshot.
     pub async fn join(&mut self, room_id: RoomId) -> Result<JoinedRoom, BotError> {
+        self.join_with(room_id, None).await
+    }
+
+    /// Enters a Plek with a password for its door.
+    pub async fn join_with(
+        &mut self,
+        room_id: RoomId,
+        password: Option<&str>,
+    ) -> Result<JoinedRoom, BotError> {
         self.send(&ClientMsg::JoinRoom {
             room_id,
-            password: None,
+            password: password.map(str::to_owned),
         })
         .await?;
         let (room, layout, avatars, items) = self
@@ -179,6 +190,7 @@ impl Bot {
             avatars,
             items,
             may_build: room.may_build,
+            info: room,
         })
     }
 

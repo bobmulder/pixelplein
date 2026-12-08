@@ -7,7 +7,7 @@
 use bevy::prelude::*;
 use std::collections::BTreeMap;
 
-use pixelplein_protocol::{Appearance, GestureKind, ItemState};
+use pixelplein_protocol::{Appearance, GestureKind, ItemState, RoomInfo};
 use pixelplein_world::{Furniture, Height, Item, RoomLayout, TilePos};
 
 /// Seconds between two room ticks, the same in the offline room and on the
@@ -39,6 +39,16 @@ impl CurrentRoom {
             may_build: false,
         }
     }
+}
+
+/// Everything else the server says about the current plek: its settings
+/// and, for its owner, who may build. Kept apart from [`CurrentRoom`], so a
+/// change of settings does not clear the plek.
+#[derive(Resource, Default, Debug, Clone, PartialEq, Eq)]
+pub struct PlekDetails {
+    pub info: RoomInfo,
+    /// Players with building rights; only sent to the owner.
+    pub rights: Vec<String>,
 }
 
 /// The spul in the current plek. Kept apart from [`CurrentRoom`], so a
@@ -99,9 +109,21 @@ pub enum BuildRequest {
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RoomChosen(pub u64);
 
-/// A form has the keyboard, so typing does not go to the chat bar.
+/// A form has the keyboard, so typing does not go to the chat bar. Each
+/// form keeps its own flag.
 #[derive(Resource, Default, Debug, Clone, Copy, PartialEq, Eq)]
-pub struct KeyboardTaken(pub bool);
+pub struct KeyboardTaken {
+    /// The login form.
+    pub account: bool,
+    /// The Plattegrond or the plek settings.
+    pub plekken: bool,
+}
+
+impl KeyboardTaken {
+    pub fn any(&self) -> bool {
+        self.account || self.plekken
+    }
+}
 
 /// One line about the connection, shown at the top of the screen.
 #[derive(Resource, Default, Debug, Clone, PartialEq, Eq)]
@@ -194,6 +216,7 @@ pub fn register(app: &mut App) {
         .init_resource::<KeyboardTaken>()
         .init_resource::<MyLook>()
         .init_resource::<RoomSpul>()
+        .init_resource::<PlekDetails>()
         .add_message::<BuildRequest>()
         .add_message::<RoomChosen>()
         .add_message::<AvatarRestyled>()

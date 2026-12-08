@@ -8,7 +8,7 @@ use pixelplein_world::{HALF_STEP_PIXELS, Height, RoomLayout, TILE_HEIGHT, TILE_W
 use crate::input::HoveredTile;
 use crate::iso::{WALL_DEPTH, layer, tile_translation};
 use crate::palette;
-use crate::room::{self, CurrentRoom};
+use crate::room::{self, CurrentRoom, PlekDetails};
 use crate::shape::ShapeBuilder;
 
 const HALF_W: f32 = (TILE_WIDTH / 2) as f32;
@@ -39,32 +39,26 @@ fn diamond(scale: f32) -> [Vec2; 4] {
 
 /// A floor tile at height `z`: a top face with a thin grid line around it
 /// and the two front sides of its slab, reaching down to height 0.
-pub fn floor_tile_mesh(z: Height) -> ShapeBuilder {
+pub fn floor_tile_mesh(z: Height, colours: &palette::FloorColours) -> ShapeBuilder {
     let mut shape = ShapeBuilder::new();
     let [top, right, bottom, left] = diamond(1.0);
     let down = Vec2::new(0.0, -(SLAB + f32::from(z.max(0)) * STEP));
-    shape.quad(
-        left,
-        bottom,
-        bottom + down,
-        left + down,
-        palette::FLOOR_SIDE_LEFT,
-    );
+    shape.quad(left, bottom, bottom + down, left + down, colours.side_left);
     shape.quad(
         bottom,
         right,
         right + down,
         bottom + down,
-        palette::FLOOR_SIDE_RIGHT,
+        colours.side_right,
     );
 
     let outer = [top, right, bottom, left];
     let inner = diamond(GRID_INSET);
     for i in 0..4 {
         let j = (i + 1) % 4;
-        shape.quad(outer[i], outer[j], inner[j], inner[i], palette::FLOOR_GRID);
+        shape.quad(outer[i], outer[j], inner[j], inner[i], colours.grid);
     }
-    shape.polygon(&inner, palette::FLOOR);
+    shape.polygon(&inner, colours.top);
     shape
 }
 
@@ -92,7 +86,12 @@ pub fn walls_for(layout: &RoomLayout, pos: TilePos) -> Walls {
 
 /// The walls of a tile at height `z`, as tall as needed for their tops to
 /// line up at [`WALL_HEIGHT`] above `max_z`.
-pub fn wall_mesh(walls: Walls, z: Height, max_z: Height) -> ShapeBuilder {
+pub fn wall_mesh(
+    walls: Walls,
+    z: Height,
+    max_z: Height,
+    colours: &palette::WallColours,
+) -> ShapeBuilder {
     let mut shape = ShapeBuilder::new();
     let [top, right, _, left] = diamond(1.0);
     let height = WALL_HEIGHT + f32::from(max_z - z) * STEP;
@@ -100,13 +99,13 @@ pub fn wall_mesh(walls: Walls, z: Height, max_z: Height) -> ShapeBuilder {
     let full = Vec2::new(0.0, height);
     let mut panel = |a: Vec2, b: Vec2, color: Color| {
         shape.quad(a, b, b + body, a + body, color);
-        shape.quad(a + body, b + body, b + full, a + full, palette::WALL_TOP);
+        shape.quad(a + body, b + body, b + full, a + full, colours.top);
     };
     if walls.left {
-        panel(left, top, palette::WALL_LEFT);
+        panel(left, top, colours.left);
     }
     if walls.right {
-        panel(top, right, palette::WALL_RIGHT);
+        panel(top, right, colours.right);
     }
     shape
 }
@@ -164,13 +163,19 @@ impl Plugin for IsoRenderPlugin {
 fn rebuild_room(
     mut commands: Commands,
     current: Res<CurrentRoom>,
+    details: Res<PlekDetails>,
+    mut drawn: Local<Option<(u8, u8)>>,
     pieces: Query<Entity, With<RoomPiece>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<ColorMaterial>>,
 ) {
-    if !current.is_changed() {
+    let colours = (details.info.wall, details.info.floor);
+    if !current.is_changed() && *drawn == Some(colours) {
         return;
     }
+    *drawn = Some(colours);
+    let floor_colours = palette::floor_colours(colours.1);
+    let wall_colours = palette::wall_colours(colours.0);
     for piece in &pieces {
         commands.entity(piece).despawn();
     }
@@ -182,7 +187,7 @@ fn rebuild_room(
     let max_z = layout.tiles().map(|(_, z)| z).max().unwrap_or(0);
 
     for (pos, z) in layout.tiles() {
-        let mesh = meshes.add(floor_tile_mesh(z).build());
+        let mesh = meshes.add(floor_tile_mesh(z, &floor_colours).build());
         commands.spawn((
             RoomPiece,
             Mesh2d(mesh),
@@ -196,7 +201,7 @@ fn rebuild_room(
             at.z = WALL_DEPTH;
             commands.spawn((
                 RoomPiece,
-                Mesh2d(meshes.add(wall_mesh(walls, z, max_z).build())),
+                Mesh2d(meshes.add(wall_mesh(walls, z, max_z, &wall_colours).build())),
                 MeshMaterial2d(white.clone()),
                 Transform::from_translation(at),
             ));
@@ -291,13 +296,22 @@ mod tests {
     #[test]
     fn meshes_have_the_expected_faces() {
         // Two sides, four grid strips and the top: 7 quads.
-        assert_eq!(floor_tile_mesh(0).triangle_count(), 14);
+        assert_eq!(
+            floor_tile_mesh(0, &palette::floor_colours(0)).triangle_count(),
+            14
+        );
         let both = Walls {
             left: true,
             right: true,
         };
-        assert_eq!(wall_mesh(both, 0, 2).triangle_count(), 8);
-        assert_eq!(wall_mesh(Walls::default(), 0, 0).triangle_count(), 0);
+        assert_eq!(
+            wall_mesh(both, 0, 2, &palette::wall_colours(3)).triangle_count(),
+            8
+        );
+        assert_eq!(
+            wall_mesh(Walls::default(), 0, 0, &palette::wall_colours(0)).triangle_count(),
+            0
+        );
         assert_eq!(door_mesh(both).triangle_count(), 2);
         assert_eq!(marker_mesh().triangle_count(), 8);
     }

@@ -28,12 +28,14 @@ mod catalogue;
 mod codec;
 mod ids;
 mod messages;
+pub mod rooms;
 mod types;
 
 pub use catalogue::{Catalogue, ItemDef, SPUL_RON, place_error_text};
 pub use codec::{DecodeError, MAX_FRAME_BYTES, decode, encode};
 pub use ids::{AvatarId, ItemId, RoomId, UserId};
 pub use messages::{ClientMsg, ServerMsg};
+pub use rooms::{DoorMode, LAYOUTS, LayoutDef, ROOM_COLOURS, RoomSettings, RoomSummary, RoomTab};
 pub use types::{
     Appearance, AvatarState, AvatarStep, BODY_COLOURS, ChatMode, Direction, ErrorCode, Eyes,
     GestureKind, Hat, ItemState, Pattern, RoomInfo, SKIN_TONES, TilePos, UserInfo,
@@ -41,7 +43,7 @@ pub use types::{
 
 /// Version of the wire protocol. The server refuses clients that speak
 /// another version.
-pub const PROTOCOL_VERSION: u32 = 3;
+pub const PROTOCOL_VERSION: u32 = 4;
 
 /// Longest chat message, counted in characters (Unicode scalar values).
 /// Shared so the client can stop typing at the same limit the server

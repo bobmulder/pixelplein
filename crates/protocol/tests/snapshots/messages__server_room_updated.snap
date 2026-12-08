@@ -1,0 +1,5 @@
+---
+source: crates/protocol/tests/messages.rs
+expression: encode(&msg)
+---
+{"t":"room_updated","room":{"id":101,"name":"Zolderkamer","max_users":25,"may_build":true,"owner":"Bob","is_owner":true,"door":"password","wall":2,"floor":4}}

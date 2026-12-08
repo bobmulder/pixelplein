@@ -6,14 +6,20 @@ use std::time::Instant;
 
 use axum::extract::ws::{Message, WebSocket};
 use dashmap::mapref::entry::Entry;
+use pixelplein_protocol::rooms::{
+    DEFAULT_ROOM_USERS, MAX_LISTED_ROOMS, MAX_OWN_ROOMS, MAX_SEARCH_CHARS, layout,
+    settings_problem, valid_room_name,
+};
 use pixelplein_protocol::{
-    Appearance, AvatarId, ChatMode, ClientMsg, ErrorCode, GestureKind, PROTOCOL_VERSION, RoomId,
-    ServerMsg, TilePos, UserId, UserInfo, check_version, decode, encode,
+    Appearance, AvatarId, ChatMode, ClientMsg, DoorMode, ErrorCode, GestureKind, PROTOCOL_VERSION,
+    RoomId, RoomSettings, RoomSummary, RoomTab, ServerMsg, TilePos, UserId, UserInfo,
+    check_version, decode, encode,
 };
 use tokio::sync::mpsc;
 
 use crate::AppState;
 use crate::limits::{RateLimit, clean_chat, valid_guest_name};
+use crate::plein::{BUILTIN_ROOMS, Entry as Door, builtin_room};
 use crate::room::{OUTBOX_CAPACITY, RoomCmd, RoomGone, RoomHandle};
 
 /// Times a session tries to enter a Plek whose actor is just stopping.
@@ -121,6 +127,8 @@ struct Session {
     walk_limit: RateLimit,
     look_limit: RateLimit,
     build_limit: RateLimit,
+    list_limit: RateLimit,
+    slow_limit: RateLimit,
 }
 
 struct LoggedIn {
@@ -145,6 +153,8 @@ impl Session {
             walk_limit: RateLimit::walk(),
             look_limit: RateLimit::appearance(),
             build_limit: RateLimit::build(),
+            list_limit: RateLimit::list(),
+            slow_limit: RateLimit::slow(),
         }
     }
 
@@ -160,7 +170,7 @@ impl Session {
                 ErrorCode::NotLoggedIn,
                 "Stuur eerst een hello-bericht.".to_owned(),
             ),
-            ClientMsg::JoinRoom { room_id, .. } => self.join_room(room_id).await,
+            ClientMsg::JoinRoom { room_id, password } => self.join_room(room_id, password).await,
             ClientMsg::LeaveRoom => {
                 self.leave_room().await;
                 Reply::none()
@@ -195,6 +205,11 @@ impl Session {
                 self.build(|avatar| RoomCmd::PickupItem { avatar, id })
                     .await
             }
+            ClientMsg::ListRooms { tab } => self.list_rooms(tab).await,
+            ClientMsg::CreateRoom { name, layout } => self.create_room(name, &layout).await,
+            ClientMsg::UpdateRoom { settings } => self.update_room(settings).await,
+            ClientMsg::GiveRights { name } => self.set_rights(&name, true).await,
+            ClientMsg::TakeRights { name } => self.set_rights(&name, false).await,
         }
     }
 
@@ -309,14 +324,61 @@ impl Session {
         })
     }
 
-    async fn join_room(&mut self, room_id: RoomId) -> Reply {
+    async fn join_room(&mut self, room_id: RoomId, password: Option<String>) -> Reply {
         let Some((user, appearance)) = self.user.as_ref().map(|u| (u.info.clone(), u.appearance))
         else {
             return Reply::none();
         };
+        // The door first: a refused player stays where they are.
+        let handle = match self
+            .state
+            .registry
+            .get_or_start(room_id, &self.state.db)
+            .await
+        {
+            Ok(handle) => handle,
+            Err(code) => return Reply::error(code, room_error_text(code)),
+        };
+        match handle.entry(user.id) {
+            Door::Free => {}
+            Door::Locked => {
+                return Reply::error(
+                    ErrorCode::RoomLocked,
+                    room_error_text(ErrorCode::RoomLocked),
+                );
+            }
+            Door::Password(hash) => {
+                let Some(given) = password else {
+                    return Reply::error(
+                        ErrorCode::PasswordNeeded,
+                        "Deze plek heeft een wachtwoord.".to_owned(),
+                    );
+                };
+                if !self.slow_limit.allow(Instant::now()) {
+                    return too_fast();
+                }
+                let right = match hash {
+                    Some(hash) => crate::db::verify_password(given, hash)
+                        .await
+                        .unwrap_or(false),
+                    None => false,
+                };
+                if !right {
+                    return Reply::error(
+                        ErrorCode::PasswordNeeded,
+                        "Dat wachtwoord klopt niet.".to_owned(),
+                    );
+                }
+            }
+        }
         self.leave_room().await;
         for _ in 0..JOIN_ATTEMPTS {
-            let handle = match self.state.registry.get_or_start(room_id) {
+            let handle = match self
+                .state
+                .registry
+                .get_or_start(room_id, &self.state.db)
+                .await
+            {
                 Ok(handle) => handle,
                 Err(code) => return Reply::error(code, room_error_text(code)),
             };
@@ -335,6 +397,189 @@ impl Session {
             }
         }
         Reply::error(ErrorCode::Internal, room_error_text(ErrorCode::Internal))
+    }
+
+    async fn list_rooms(&mut self, tab: RoomTab) -> Reply {
+        if !self.list_limit.allow(Instant::now()) {
+            return too_fast();
+        }
+        let registry = &self.state.registry;
+        let db = &self.state.db;
+        let stored = match &tab {
+            RoomTab::Plein => {
+                let rooms = BUILTIN_ROOMS
+                    .iter()
+                    .filter_map(|&id| builtin_room(id))
+                    .map(|def| RoomSummary {
+                        id: def.info.id,
+                        users: registry.users(def.info.id),
+                        name: def.info.name,
+                        owner: None,
+                        max_users: def.info.max_users,
+                        door: DoorMode::Open,
+                    })
+                    .collect();
+                return Reply::send(ServerMsg::RoomList { tab, rooms });
+            }
+            RoomTab::Popular => {
+                let busy: Vec<RoomId> = registry
+                    .busiest()
+                    .into_iter()
+                    .map(|(id, _)| id)
+                    .filter(|id| !BUILTIN_ROOMS.contains(id))
+                    .take(MAX_LISTED_ROOMS)
+                    .collect();
+                db.rooms_by_ids(&busy).await
+            }
+            RoomTab::Mine => match self.user.as_ref() {
+                Some(user) if !user.info.guest => db.rooms_of(user.info.id, MAX_LISTED_ROOMS).await,
+                _ => Ok(Vec::new()),
+            },
+            RoomTab::Search { query } => {
+                let query: String = query.trim().chars().take(MAX_SEARCH_CHARS).collect();
+                db.search_rooms(&query, MAX_LISTED_ROOMS).await
+            }
+        };
+        let stored = match stored {
+            Ok(rooms) => rooms,
+            Err(err) => {
+                tracing::error!(%err, "plekken opzoeken mislukt");
+                return internal();
+            }
+        };
+        let mut rooms: Vec<RoomSummary> = stored
+            .iter()
+            .map(|room| room.summary(registry.users(room.id)))
+            .collect();
+        if tab == RoomTab::Popular {
+            rooms.sort_by(|a, b| b.users.cmp(&a.users).then(a.id.cmp(&b.id)));
+        }
+        Reply::send(ServerMsg::RoomList { tab, rooms })
+    }
+
+    async fn create_room(&mut self, name: String, layout_key: &str) -> Reply {
+        let Some(owner) = self
+            .user
+            .as_ref()
+            .filter(|u| !u.info.guest)
+            .map(|u| u.info.id)
+        else {
+            return Reply::error(
+                ErrorCode::NotLoggedIn,
+                "Maak eerst een account om een eigen plek te hebben.".to_owned(),
+            );
+        };
+        let name = name.trim().to_owned();
+        if !valid_room_name(&name) {
+            return Reply::error(
+                ErrorCode::BadSettings,
+                "Een plek heet 3 tot 30 tekens.".to_owned(),
+            );
+        }
+        if layout(layout_key).is_none() {
+            return Reply::error(
+                ErrorCode::BadSettings,
+                "Die plattegrond bestaat niet.".to_owned(),
+            );
+        }
+        if !self.slow_limit.allow(Instant::now()) {
+            return too_fast();
+        }
+        let db = &self.state.db;
+        match db.count_rooms(owner).await {
+            Ok(count) if count >= MAX_OWN_ROOMS => {
+                return Reply::error(
+                    ErrorCode::TooManyRooms,
+                    format!("Je hebt al {MAX_OWN_ROOMS} plekken. Meer kan niet."),
+                );
+            }
+            Ok(_) => {}
+            Err(err) => {
+                tracing::error!(%err, "plekken tellen mislukt");
+                return internal();
+            }
+        }
+        match db
+            .create_room(owner, &name, layout_key, DEFAULT_ROOM_USERS)
+            .await
+        {
+            Ok(room) => {
+                tracing::info!(room_id = %room.id, owner = %owner, "plek gemaakt");
+                Reply::send(ServerMsg::RoomCreated {
+                    room: room.summary(0),
+                })
+            }
+            Err(err) => {
+                tracing::error!(%err, "plek maken mislukt");
+                internal()
+            }
+        }
+    }
+
+    async fn update_room(&mut self, mut settings: RoomSettings) -> Reply {
+        if self.room.is_none() {
+            return not_in_room();
+        }
+        settings.name = settings.name.trim().to_owned();
+        if let Some(problem) = settings_problem(&settings) {
+            return Reply::error(ErrorCode::BadSettings, problem.to_owned());
+        }
+        if !self.list_limit.allow(Instant::now()) {
+            return too_fast();
+        }
+        let password_hash = match settings.password.take() {
+            Some(password) => {
+                if !self.slow_limit.allow(Instant::now()) {
+                    return too_fast();
+                }
+                match crate::db::hash_password(password).await {
+                    Ok(hash) => Some(hash),
+                    Err(err) => {
+                        tracing::error!(%err, "wachtwoord hashen mislukt");
+                        return internal();
+                    }
+                }
+            }
+            None => None,
+        };
+        self.send_to_room(|avatar| RoomCmd::UpdateSettings {
+            avatar,
+            settings,
+            password_hash,
+        })
+        .await
+    }
+
+    async fn set_rights(&mut self, name: &str, give: bool) -> Reply {
+        if self.room.is_none() {
+            return not_in_room();
+        }
+        if !self.list_limit.allow(Instant::now()) {
+            return too_fast();
+        }
+        let (user, name) = match self.state.db.user_by_name(name.trim()).await {
+            Ok(Some(found)) => found,
+            Ok(None) => {
+                return Reply::error(
+                    ErrorCode::UnknownPlayer,
+                    format!(
+                        "Er is geen speler met een account die {} heet.",
+                        name.trim()
+                    ),
+                );
+            }
+            Err(err) => {
+                tracing::error!(%err, "speler opzoeken mislukt");
+                return internal();
+            }
+        };
+        self.send_to_room(|avatar| RoomCmd::SetRights {
+            avatar,
+            user,
+            name,
+            give,
+        })
+        .await
     }
 
     async fn leave_room(&mut self) {
@@ -447,6 +692,7 @@ fn room_error_text(code: ErrorCode) -> String {
         ErrorCode::RoomNotFound => "Die plek bestaat niet.",
         ErrorCode::RoomFull => "Deze plek is vol.",
         ErrorCode::RoomLocked => "Deze plek is op slot.",
+        ErrorCode::PasswordNeeded => "Deze plek heeft een wachtwoord.",
         _ => "Er ging iets mis op de server.",
     }
     .to_owned()

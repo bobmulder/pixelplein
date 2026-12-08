@@ -123,6 +123,7 @@ fn enter_room(app: &mut App) {
                 description: String::new(),
                 max_users: 10,
                 may_build: false,
+                ..RoomInfo::default()
             },
             layout: LAYOUT.to_owned(),
             avatars: vec![
@@ -512,6 +513,7 @@ fn spul_arrives_moves_and_goes_and_building_becomes_messages() {
                 description: String::new(),
                 max_users: 10,
                 may_build: true,
+                ..RoomInfo::default()
             },
             layout: LAYOUT.to_owned(),
             avatars: vec![avatar(1, 10, "Mira", TilePos::new(0, 2), 0)],
@@ -646,4 +648,157 @@ fn registering_in_the_form_reconnects_as_the_account() {
             .message
             .contains("klopt niet")
     });
+}
+
+fn click<B: Component + PartialEq>(app: &mut App, button: B) {
+    use pixelplein_client::ui_hit::ButtonClicked;
+    let entity = app
+        .world_mut()
+        .query::<(Entity, &B)>()
+        .iter(app.world())
+        .find(|(_, b)| **b == button)
+        .map(|(e, _)| e)
+        .expect("button");
+    app.world_mut().write_message(ButtonClicked(entity));
+    app.update();
+}
+
+#[test]
+fn the_plattegrond_and_the_plek_settings_become_messages() {
+    use pixelplein_client::plekken::{PlekButton, Plekken, PlekkenPlugin, Tab};
+    use pixelplein_client::room::PlekDetails;
+    use pixelplein_protocol::{DoorMode, ErrorCode, RoomId, RoomSummary, RoomTab};
+
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(
+            TICK_SECONDS / 4.0,
+        )))
+        .add_plugins((NetLogicPlugin, AvatarPlugin, ChatPlugin, PlekkenPlugin));
+    app.update();
+    enter_room(&mut app);
+    app.update();
+    app.update();
+
+    // The map asks for the Plekken of the Plein.
+    click(&mut app, PlekButton::ToggleMap);
+    assert!(app.world().resource::<Plekken>().map_open);
+    assert!(sent(&mut app).contains(&ClientMsg::ListRooms {
+        tab: RoomTab::Plein
+    }));
+    let kelder = RoomSummary {
+        id: RoomId(100),
+        name: "Kelderbar".to_owned(),
+        owner: Some("Mira".to_owned()),
+        users: 0,
+        max_users: 25,
+        door: DoorMode::Password,
+    };
+    click(&mut app, PlekButton::Tab(Tab::Search));
+    receive(
+        &mut app,
+        ServerMsg::RoomList {
+            tab: RoomTab::Search {
+                query: String::new(),
+            },
+            rooms: vec![kelder.clone()],
+        },
+    );
+    app.update();
+    assert_eq!(app.world().resource::<Plekken>().rooms, vec![kelder]);
+
+    // A door with a password asks for it.
+    click(&mut app, PlekButton::Row(0));
+    assert!(sent(&mut app).contains(&ClientMsg::JoinRoom {
+        room_id: RoomId(100),
+        password: None
+    }));
+    receive(
+        &mut app,
+        ServerMsg::Error {
+            code: ErrorCode::PasswordNeeded,
+            message: "Deze plek heeft een wachtwoord.".to_owned(),
+        },
+    );
+    app.update();
+    assert!(app.world().resource::<Plekken>().asks_password);
+    app.world_mut().resource_mut::<Plekken>().door_password = "sesam".to_owned();
+    click(&mut app, PlekButton::EnterWithPassword);
+    assert!(sent(&mut app).contains(&ClientMsg::JoinRoom {
+        room_id: RoomId(100),
+        password: Some("sesam".to_owned())
+    }));
+
+    // Inside our own plek the settings open.
+    let mine = RoomInfo {
+        id: RoomId(100),
+        name: "Kelderbar".to_owned(),
+        max_users: 25,
+        may_build: true,
+        owner: Some("Mira".to_owned()),
+        is_owner: true,
+        door: DoorMode::Password,
+        ..RoomInfo::default()
+    };
+    receive(
+        &mut app,
+        ServerMsg::RoomSnapshot {
+            room: mine.clone(),
+            layout: LAYOUT.to_owned(),
+            avatars: vec![
+                avatar(1, 10, "Mira", TilePos::new(0, 2), 0),
+                avatar(2, 11, "Noor", TilePos::new(2, 2), 0),
+            ],
+            items: Vec::new(),
+        },
+    );
+    app.update();
+    assert!(!app.world().resource::<Plekken>().map_open);
+    click(&mut app, PlekButton::ToggleSettings);
+    assert!(app.world().resource::<Plekken>().settings_open);
+    click(&mut app, PlekButton::Wall);
+    click(&mut app, PlekButton::MoreUsers);
+    click(&mut app, PlekButton::Save);
+    let saved = sent(&mut app).into_iter().find_map(|m| match m {
+        ClientMsg::UpdateRoom { settings } => Some(settings),
+        _ => None,
+    });
+    let saved = saved.expect("settings sent");
+    assert_eq!(
+        (saved.wall, saved.max_users, saved.door),
+        (1, 26, DoorMode::Password)
+    );
+    assert_eq!(saved.password, None);
+
+    // The new settings arrive; the avatars stay.
+    receive(
+        &mut app,
+        ServerMsg::RoomUpdated {
+            room: RoomInfo {
+                wall: 1,
+                max_users: 26,
+                ..mine
+            },
+        },
+    );
+    receive(
+        &mut app,
+        ServerMsg::RoomRights {
+            names: vec!["Noor".to_owned()],
+        },
+    );
+    app.update();
+    app.update();
+    let details = app.world().resource::<PlekDetails>().clone();
+    assert_eq!(details.info.wall, 1);
+    assert_eq!(details.rights, ["Noor"]);
+    assert_eq!(avatar_ids(&mut app), vec![1, 2]);
+    assert_eq!(
+        app.world().resource::<Plekken>().settings_message,
+        "Bewaard."
+    );
+    click(&mut app, PlekButton::TakeRights(0));
+    assert!(sent(&mut app).contains(&ClientMsg::TakeRights {
+        name: "Noor".to_owned()
+    }));
 }

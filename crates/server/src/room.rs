@@ -6,17 +6,21 @@
 //! [`ServerMsg::AvatarMoves`].
 
 use std::collections::BTreeMap;
-use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU16, Ordering};
+use std::sync::{Arc, OnceLock, RwLock};
 use std::time::Duration;
 
 use pixelplein_protocol::{
-    Appearance, AvatarId, AvatarState, AvatarStep, Catalogue, ChatMode, Direction, ErrorCode,
-    GestureKind, ItemId, ItemState, RoomInfo, ServerMsg, TilePos, UserInfo,
+    Appearance, AvatarId, AvatarState, AvatarStep, Catalogue, ChatMode, Direction, DoorMode,
+    ErrorCode, GestureKind, ItemId, ItemState, RoomInfo, RoomSettings, ServerMsg, TilePos, UserId,
+    UserInfo,
 };
 use pixelplein_world::{PlaceError, Room, RoomLayout, Step};
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::{Instant, MissedTickBehavior};
 
+use crate::db::Db;
+use crate::plein::{Access, Entry, RoomDef};
 use crate::registry::RoomRegistry;
 
 /// Messages one member's outbox can hold. A client that falls this far
@@ -110,20 +114,55 @@ pub enum RoomCmd {
         avatar: AvatarId,
         id: ItemId,
     },
+    /// New settings from the owner, checked by the session already.
+    /// `password_hash` is the hash of a new password, if one came.
+    UpdateSettings {
+        avatar: AvatarId,
+        settings: RoomSettings,
+        password_hash: Option<String>,
+    },
+    /// The owner gives (`give`) or takes building rights.
+    SetRights {
+        avatar: AvatarId,
+        user: UserId,
+        name: String,
+        give: bool,
+    },
 }
 
 /// The Plek actor stopped; look it up in the registry again.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RoomGone;
 
+/// What sessions may read of a Plek without asking its actor.
+#[derive(Debug, Default)]
+struct Shared {
+    users: AtomicU16,
+    access: RwLock<Access>,
+}
+
 /// A cheap, cloneable way to reach a running Plek actor.
 #[derive(Debug, Clone)]
 pub struct RoomHandle {
     generation: u64,
     tx: mpsc::Sender<RoomCmd>,
+    shared: Arc<Shared>,
 }
 
 impl RoomHandle {
+    /// Visitors right now.
+    pub fn users(&self) -> u16 {
+        self.shared.users.load(Ordering::Relaxed)
+    }
+
+    /// What it takes for `user` to get through the door.
+    pub fn entry(&self, user: UserId) -> Entry {
+        self.shared
+            .access
+            .read()
+            .map_or(Entry::Locked, |access| access.entry(user))
+    }
+
     /// Unique per started actor, so a stopping actor only removes itself
     /// from the registry and never its successor.
     pub fn generation(&self) -> u64 {
@@ -158,33 +197,48 @@ impl RoomHandle {
     }
 }
 
-/// Starts the actor for a Plek and returns its handle.
+/// Item ids for spul that is not (yet) in the database: far above the ids
+/// the database hands out.
+const LOCAL_ITEM_IDS: u64 = 1 << 62;
+
+/// Starts the actor for a Plek and returns its handle. A stored Plek keeps
+/// its spul in `db`.
 pub fn spawn(
-    info: RoomInfo,
-    layout_text: &str,
+    def: RoomDef,
     layout: RoomLayout,
-    spul: &[(&str, TilePos, u8)],
+    db: Db,
     timing: RoomTiming,
     generation: u64,
     registry: RoomRegistry,
 ) -> RoomHandle {
     let (tx, rx) = mpsc::channel(INBOX_CAPACITY);
+    let shared = Arc::new(Shared {
+        users: AtomicU16::new(0),
+        access: RwLock::new(def.access),
+    });
     let mut actor = RoomActor {
-        info,
-        layout_text: layout_text.to_owned(),
+        info: def.info,
+        layout_text: def.layout,
         room: Room::new(layout),
         members: BTreeMap::new(),
         next_avatar: 1,
         items: BTreeMap::new(),
-        next_item: 1,
+        next_item: LOCAL_ITEM_IDS,
+        shared: shared.clone(),
+        store: def.stored.then_some(db),
     };
-    for &(def, pos, rot) in spul {
-        if let Err(err) = actor.put_item(def, pos, rot) {
-            tracing::error!(room_id = %actor.info.id, def, ?pos, %err, "beginspul past niet");
+    for item in def.spul {
+        let id = item.id.unwrap_or_else(|| actor.local_id());
+        if let Err(err) = actor.put_item(id, &item.def, item.pos, item.rot) {
+            tracing::error!(room_id = %actor.info.id, def = item.def, pos = ?item.pos, %err, "beginspul past niet");
         }
     }
     tokio::spawn(actor.run(rx, timing, generation, registry));
-    RoomHandle { generation, tx }
+    RoomHandle {
+        generation,
+        tx,
+        shared,
+    }
 }
 
 struct Member {
@@ -206,6 +260,9 @@ struct RoomActor {
     /// Catalogue key of every placed item, by item id.
     items: BTreeMap<u64, String>,
     next_item: u64,
+    shared: Arc<Shared>,
+    /// Where the spul of a player's Plek is kept.
+    store: Option<Db>,
 }
 
 impl RoomActor {
@@ -225,7 +282,7 @@ impl RoomActor {
         loop {
             tokio::select! {
                 cmd = rx.recv() => match cmd {
-                    Some(cmd) => self.handle(cmd),
+                    Some(cmd) => self.handle(cmd).await,
                     None => break,
                 },
                 now = ticker.tick() => {
@@ -251,7 +308,7 @@ impl RoomActor {
         tracing::info!(%room_id, "plek gestopt");
     }
 
-    fn handle(&mut self, cmd: RoomCmd) {
+    async fn handle(&mut self, cmd: RoomCmd) {
         match cmd {
             RoomCmd::Join {
                 user,
@@ -276,26 +333,71 @@ impl RoomActor {
                 def,
                 pos,
                 rot,
-            } => self.place_item(avatar, &def, pos, rot),
+            } => self.place_item(avatar, &def, pos, rot).await,
             RoomCmd::MoveItem {
                 avatar,
                 id,
                 pos,
                 rot,
-            } => self.move_item(avatar, id, Some((pos, rot))),
-            RoomCmd::RotateItem { avatar, id } => self.move_item(avatar, id, None),
-            RoomCmd::PickupItem { avatar, id } => self.pickup_item(avatar, id),
+            } => self.move_item(avatar, id, Some((pos, rot))).await,
+            RoomCmd::RotateItem { avatar, id } => self.move_item(avatar, id, None).await,
+            RoomCmd::PickupItem { avatar, id } => self.pickup_item(avatar, id).await,
+            RoomCmd::UpdateSettings {
+                avatar,
+                settings,
+                password_hash,
+            } => self.update_settings(avatar, settings, password_hash).await,
+            RoomCmd::SetRights {
+                avatar,
+                user,
+                name,
+                give,
+            } => self.set_rights(avatar, user, name, give).await,
         }
     }
 
-    /// Puts a new item down; returns its id.
-    fn put_item(&mut self, def: &str, pos: TilePos, rot: u8) -> Result<u64, PlaceError> {
-        let def = catalogue().get(def).ok_or(PlaceError::Unknown)?;
+    fn local_id(&mut self) -> u64 {
         let id = self.next_item;
-        self.room.place_item(id, def.shape(), pos, rot)?;
         self.next_item += 1;
+        id
+    }
+
+    fn access(&self) -> Access {
+        self.shared
+            .access
+            .read()
+            .map(|a| a.clone())
+            .unwrap_or_default()
+    }
+
+    fn change_access(&self, change: impl FnOnce(&mut Access)) {
+        if let Ok(mut access) = self.shared.access.write() {
+            change(&mut access);
+        }
+    }
+
+    /// The Plek as `user` sees it.
+    fn info_for(&self, user: UserId) -> RoomInfo {
+        let access = self.access();
+        RoomInfo {
+            may_build: access.may_build(user),
+            is_owner: access.is_owner(user),
+            ..self.info.clone()
+        }
+    }
+
+    fn owner_of(&self, avatar: AvatarId) -> bool {
+        self.members
+            .get(&avatar)
+            .is_some_and(|m| self.access().is_owner(m.user.id))
+    }
+
+    /// Puts a new item `id` down.
+    fn put_item(&mut self, id: u64, def: &str, pos: TilePos, rot: u8) -> Result<(), PlaceError> {
+        let def = catalogue().get(def).ok_or(PlaceError::Unknown)?;
+        self.room.place_item(id, def.shape(), pos, rot)?;
         self.items.insert(id, def.key.clone());
-        Ok(id)
+        Ok(())
     }
 
     fn item_state(&self, id: u64) -> Option<ItemState> {
@@ -311,10 +413,10 @@ impl RoomActor {
 
     /// Whether `avatar` may change the spul here; tells them if not.
     fn may_build(&mut self, avatar: AvatarId) -> bool {
-        if !self.members.contains_key(&avatar) {
+        let Some(member) = self.members.get(&avatar) else {
             return false;
-        }
-        if !self.info.may_build {
+        };
+        if !self.access().may_build(member.user.id) {
             self.send_error(
                 avatar,
                 ErrorCode::NoRights,
@@ -325,7 +427,7 @@ impl RoomActor {
         true
     }
 
-    fn place_item(&mut self, avatar: AvatarId, def: &str, pos: TilePos, rot: u8) {
+    async fn place_item(&mut self, avatar: AvatarId, def: &str, pos: TilePos, rot: u8) {
         if !self.may_build(avatar) {
             return;
         }
@@ -337,18 +439,50 @@ impl RoomActor {
             );
             return;
         }
-        match self.put_item(def, pos, rot) {
-            Ok(id) => {
-                if let Some(item) = self.item_state(id) {
-                    self.broadcast(&ServerMsg::ItemPlaced { item });
+        let id = self.local_id();
+        if let Err(err) = self.put_item(id, def, pos, rot) {
+            self.placement_error(avatar, err);
+            return;
+        }
+        let Some(mut item) = self.item_state(id) else {
+            return;
+        };
+        if let Some(db) = &self.store {
+            // Kept in the database first, under the id it hands out.
+            let owner = self
+                .members
+                .get(&avatar)
+                .filter(|m| !m.user.guest)
+                .map(|m| m.user.id);
+            let saved = db
+                .insert_item(self.info.id, owner, &item.def, item.pos, item.z, item.rot)
+                .await;
+            match saved {
+                Ok(stored) if self.room.rename_item(id, stored) => {
+                    self.items.remove(&id);
+                    self.items.insert(stored, item.def.clone());
+                    item.id = ItemId(stored);
+                }
+                outcome => {
+                    if let Err(err) = outcome {
+                        tracing::error!(room_id = %self.info.id, %err, "spul opslaan mislukt");
+                    }
+                    let _ = self.room.remove_item(id);
+                    self.items.remove(&id);
+                    self.send_error(
+                        avatar,
+                        ErrorCode::Internal,
+                        "Het spul kon niet bewaard worden. Probeer het opnieuw.".to_owned(),
+                    );
+                    return;
                 }
             }
-            Err(err) => self.placement_error(avatar, err),
         }
+        self.broadcast(&ServerMsg::ItemPlaced { item });
     }
 
     /// Moves an item, or turns it a quarter in place when `to` is `None`.
-    fn move_item(&mut self, avatar: AvatarId, id: ItemId, to: Option<(TilePos, u8)>) {
+    async fn move_item(&mut self, avatar: AvatarId, id: ItemId, to: Option<(TilePos, u8)>) {
         if !self.may_build(avatar) {
             return;
         }
@@ -360,6 +494,11 @@ impl RoomActor {
         match self.room.move_item(id.0, pos, rot) {
             Ok(_) => {
                 if let Some(item) = self.item_state(id.0) {
+                    if let Some(db) = &self.store
+                        && let Err(err) = db.move_item(id.0, item.pos, item.z, item.rot).await
+                    {
+                        tracing::error!(room_id = %self.info.id, %err, "spul opslaan mislukt");
+                    }
                     self.broadcast(&ServerMsg::ItemMoved { item });
                 }
                 self.update_seated();
@@ -368,13 +507,18 @@ impl RoomActor {
         }
     }
 
-    fn pickup_item(&mut self, avatar: AvatarId, id: ItemId) {
+    async fn pickup_item(&mut self, avatar: AvatarId, id: ItemId) {
         if !self.may_build(avatar) {
             return;
         }
         match self.room.remove_item(id.0) {
             Ok(_) => {
                 self.items.remove(&id.0);
+                if let Some(db) = &self.store
+                    && let Err(err) = db.delete_item(id.0).await
+                {
+                    tracing::error!(room_id = %self.info.id, %err, "spul opslaan mislukt");
+                }
                 self.broadcast(&ServerMsg::ItemRemoved { id });
                 self.update_seated();
             }
@@ -453,8 +597,9 @@ impl RoomActor {
             .keys()
             .filter_map(|&a| self.avatar_state(a))
             .collect();
+        let user_id = self.members.get(&id).map(|m| m.user.id).unwrap_or_default();
         let snapshot = ServerMsg::RoomSnapshot {
-            room: self.info.clone(),
+            room: self.info_for(user_id),
             layout: self.layout_text.clone(),
             avatars,
             items: self
@@ -464,9 +609,14 @@ impl RoomActor {
                 .collect(),
         };
         self.send_to(id, snapshot);
+        if self.access().is_owner(user_id) {
+            let names = self.rights_names();
+            self.send_to(id, ServerMsg::RoomRights { names });
+        }
         if let Some(avatar) = self.avatar_state(id) {
             self.broadcast_except(id, &ServerMsg::AvatarJoined { avatar });
         }
+        self.count_users();
         tracing::debug!(room_id = %self.info.id, avatar = %id, "binnengekomen");
         Ok(id)
     }
@@ -476,6 +626,7 @@ impl RoomActor {
             return;
         }
         self.room.remove_avatar(id);
+        self.count_users();
         self.broadcast(&ServerMsg::AvatarLeft { id });
         tracing::debug!(room_id = %self.info.id, avatar = %id, "vertrokken");
     }
@@ -500,6 +651,127 @@ impl RoomActor {
         if ended {
             self.broadcast(&ServerMsg::AvatarGesture { id, kind: None });
         }
+    }
+
+    fn count_users(&self) {
+        let users = u16::try_from(self.members.len()).unwrap_or(u16::MAX);
+        self.shared.users.store(users, Ordering::Relaxed);
+    }
+
+    fn rights_names(&self) -> Vec<String> {
+        self.access().rights.into_values().collect()
+    }
+
+    /// Tells every member how the Plek looks to them now.
+    fn send_room_updates(&mut self, only: Option<UserId>) {
+        let updates: Vec<(AvatarId, RoomInfo)> = self
+            .members
+            .iter()
+            .filter(|(_, m)| only.is_none_or(|u| m.user.id == u))
+            .map(|(&id, m)| (id, self.info_for(m.user.id)))
+            .collect();
+        for (id, room) in updates {
+            self.send_to(id, ServerMsg::RoomUpdated { room });
+        }
+    }
+
+    async fn update_settings(
+        &mut self,
+        avatar: AvatarId,
+        settings: RoomSettings,
+        password_hash: Option<String>,
+    ) {
+        if !self.owner_of(avatar) {
+            self.send_error(
+                avatar,
+                ErrorCode::NoRights,
+                "Alleen de eigenaar kan deze plek aanpassen.".to_owned(),
+            );
+            return;
+        }
+        let has_password = password_hash.is_some() || self.access().password_hash.is_some();
+        if settings.door == DoorMode::Password && !has_password {
+            self.send_error(
+                avatar,
+                ErrorCode::BadSettings,
+                "Kies een wachtwoord voor de deur.".to_owned(),
+            );
+            return;
+        }
+        let Some(db) = self.store.clone() else {
+            return;
+        };
+        if let Err(err) = db
+            .save_room_settings(self.info.id, &settings, password_hash.as_deref())
+            .await
+        {
+            tracing::error!(room_id = %self.info.id, %err, "instellingen opslaan mislukt");
+            self.send_error(
+                avatar,
+                ErrorCode::Internal,
+                "De instellingen konden niet bewaard worden.".to_owned(),
+            );
+            return;
+        }
+        self.info.name = settings.name;
+        self.info.description = settings.description;
+        self.info.door = settings.door;
+        self.info.max_users = settings.max_users;
+        self.info.wall = settings.wall;
+        self.info.floor = settings.floor;
+        self.change_access(|access| {
+            access.door = settings.door;
+            if let Some(hash) = password_hash {
+                access.password_hash = Some(hash);
+            }
+        });
+        self.send_room_updates(None);
+    }
+
+    async fn set_rights(&mut self, avatar: AvatarId, user: UserId, name: String, give: bool) {
+        if !self.owner_of(avatar) {
+            self.send_error(
+                avatar,
+                ErrorCode::NoRights,
+                "Alleen de eigenaar geeft rechten in deze plek.".to_owned(),
+            );
+            return;
+        }
+        if self.access().is_owner(user) {
+            self.send_error(
+                avatar,
+                ErrorCode::BadSettings,
+                "Je hebt zelf al alle rechten.".to_owned(),
+            );
+            return;
+        }
+        let Some(db) = self.store.clone() else {
+            return;
+        };
+        let saved = if give {
+            db.give_rights(self.info.id, user).await
+        } else {
+            db.take_rights(self.info.id, user).await
+        };
+        if let Err(err) = saved {
+            tracing::error!(room_id = %self.info.id, %err, "rechten opslaan mislukt");
+            self.send_error(
+                avatar,
+                ErrorCode::Internal,
+                "De rechten konden niet bewaard worden.".to_owned(),
+            );
+            return;
+        }
+        self.change_access(|access| {
+            if give {
+                access.rights.insert(user, name);
+            } else {
+                access.rights.remove(&user);
+            }
+        });
+        let names = self.rights_names();
+        self.send_to(avatar, ServerMsg::RoomRights { names });
+        self.send_room_updates(Some(user));
     }
 
     fn chat(&mut self, from: AvatarId, text: String, mode: ChatMode) {

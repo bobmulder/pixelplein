@@ -1,0 +1,528 @@
+//! Integration tests for players' own Plekken (M9): making them, the
+//! Plattegrond, building rights, the door, a full Plek, and spul that is
+//! still there after a restart.
+
+use std::net::SocketAddr;
+use std::time::Duration;
+
+use pixelplein_bot::{Bot, BotError, post_json};
+use pixelplein_protocol::auth::{Credentials, LoggedIn, REGISTER_PATH};
+use pixelplein_protocol::rooms::{DEFAULT_ROOM_USERS, MAX_OWN_ROOMS};
+use pixelplein_protocol::{
+    ClientMsg, DoorMode, ErrorCode, ItemId, ItemState, RoomId, RoomInfo, RoomSettings, RoomSummary,
+    RoomTab, ServerMsg, TilePos,
+};
+use pixelplein_server::plein::{PLEIN_ID, PROEFPLEK_ID};
+use pixelplein_server::{AppState, Db, RoomTiming, ServerConfig, app_with_state};
+use tokio::net::TcpListener;
+
+type TestResult = Result<(), BotError>;
+
+const WAIT: Duration = Duration::from_secs(5);
+
+fn config() -> ServerConfig {
+    ServerConfig {
+        timing: RoomTiming {
+            tick: Duration::from_millis(50),
+            idle_timeout: Duration::from_millis(300),
+        },
+    }
+}
+
+async fn start(db: Db) -> String {
+    let state = AppState::new(config(), db);
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let addr: SocketAddr = listener.local_addr().expect("local addr");
+    tokio::spawn(axum::serve(listener, app_with_state(state)).into_future());
+    addr.to_string()
+}
+
+async fn server() -> String {
+    start(Db::memory().await.expect("database")).await
+}
+
+/// Registers an account and connects a bot with its token.
+async fn player(addr: &str, name: &str) -> Result<Bot, BotError> {
+    let creds = Credentials {
+        name: name.to_owned(),
+        password: "geheimpje".to_owned(),
+    };
+    let (status, body) = post_json(addr, REGISTER_PATH, &creds).await?;
+    assert_eq!(status, 200, "{body}");
+    let session: LoggedIn = serde_json::from_str(&body).expect("logged in");
+    Bot::login_token(&format!("ws://{addr}/ws"), &session.token).await
+}
+
+async fn create(bot: &mut Bot, name: &str, layout: &str) -> Result<RoomSummary, BotError> {
+    bot.send(&ClientMsg::CreateRoom {
+        name: name.to_owned(),
+        layout: layout.to_owned(),
+    })
+    .await?;
+    bot.expect(WAIT, |msg| match msg {
+        ServerMsg::RoomCreated { room } => Some(room.clone()),
+        _ => None,
+    })
+    .await
+}
+
+async fn list(bot: &mut Bot, tab: RoomTab) -> Result<Vec<RoomSummary>, BotError> {
+    bot.send(&ClientMsg::ListRooms { tab: tab.clone() }).await?;
+    bot.expect(WAIT, |msg| match msg {
+        ServerMsg::RoomList { tab: t, rooms } if *t == tab => Some(rooms.clone()),
+        _ => None,
+    })
+    .await
+}
+
+async fn updated(bot: &mut Bot) -> Result<RoomInfo, BotError> {
+    bot.expect(WAIT, |msg| match msg {
+        ServerMsg::RoomUpdated { room } => Some(room.clone()),
+        _ => None,
+    })
+    .await
+}
+
+async fn rights(bot: &mut Bot) -> Result<Vec<String>, BotError> {
+    bot.expect(WAIT, |msg| match msg {
+        ServerMsg::RoomRights { names } => Some(names.clone()),
+        _ => None,
+    })
+    .await
+}
+
+async fn place(bot: &mut Bot, def: &str, pos: TilePos) -> Result<ItemState, BotError> {
+    bot.send(&ClientMsg::PlaceItem {
+        def: def.to_owned(),
+        pos,
+        rot: 0,
+    })
+    .await?;
+    bot.expect(WAIT, |msg| match msg {
+        ServerMsg::ItemPlaced { item } if item.pos == pos => Some(item.clone()),
+        _ => None,
+    })
+    .await
+}
+
+fn settings(name: &str) -> RoomSettings {
+    RoomSettings {
+        name: name.to_owned(),
+        description: String::new(),
+        door: DoorMode::Open,
+        password: None,
+        max_users: DEFAULT_ROOM_USERS,
+        wall: 0,
+        floor: 0,
+    }
+}
+
+async fn save(bot: &mut Bot, settings: RoomSettings) -> Result<RoomInfo, BotError> {
+    bot.send(&ClientMsg::UpdateRoom { settings }).await?;
+    updated(bot).await
+}
+
+#[tokio::test]
+async fn guests_cannot_make_a_plek_and_bad_requests_are_refused() -> TestResult {
+    let addr = server().await;
+    let mut guest = Bot::login(&format!("ws://{addr}/ws"), "Gastje").await?;
+    guest
+        .send(&ClientMsg::CreateRoom {
+            name: "Mijn plek".into(),
+            layout: "kamertje".into(),
+        })
+        .await?;
+    guest.expect_error(ErrorCode::NotLoggedIn).await?;
+    assert!(list(&mut guest, RoomTab::Mine).await?.is_empty());
+
+    let mut owner = player(&addr, "Bouwer").await?;
+    for (name, layout) in [("ab", "kamertje"), ("Prima naam", "kasteel")] {
+        owner
+            .send(&ClientMsg::CreateRoom {
+                name: name.into(),
+                layout: layout.into(),
+            })
+            .await?;
+        owner.expect_error(ErrorCode::BadSettings).await?;
+    }
+    // A Plek that does not exist cannot be entered.
+    owner
+        .send(&ClientMsg::JoinRoom {
+            room_id: RoomId(4242),
+            password: None,
+        })
+        .await?;
+    owner.expect_error(ErrorCode::RoomNotFound).await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_account_owns_at_most_ten_plekken() -> TestResult {
+    let addr = server().await;
+    let mut owner = player(&addr, "Verzamelaar").await?;
+    for i in 0..MAX_OWN_ROOMS {
+        if i > 0 && i % 5 == 0 {
+            // New Plekken are rate limited: 5 per 30 seconds. Use a fresh
+            // connection rather than waiting.
+            owner.close().await;
+            owner = reconnect(&addr, "Verzamelaar").await?;
+        }
+        create(&mut owner, &format!("Plek nummer {i}"), "kamertje").await?;
+    }
+    owner.close().await;
+    let mut owner = reconnect(&addr, "Verzamelaar").await?;
+    owner
+        .send(&ClientMsg::CreateRoom {
+            name: "Eentje te veel".into(),
+            layout: "gang".into(),
+        })
+        .await?;
+    owner.expect_error(ErrorCode::TooManyRooms).await?;
+    assert_eq!(list(&mut owner, RoomTab::Mine).await?.len(), MAX_OWN_ROOMS);
+    Ok(())
+}
+
+/// Logs an existing account in again.
+async fn reconnect(addr: &str, name: &str) -> Result<Bot, BotError> {
+    let creds = Credentials {
+        name: name.to_owned(),
+        password: "geheimpje".to_owned(),
+    };
+    let (status, body) = post_json(addr, pixelplein_protocol::auth::LOGIN_PATH, &creds).await?;
+    assert_eq!(status, 200, "{body}");
+    let session: LoggedIn = serde_json::from_str(&body).expect("logged in");
+    Bot::login_token(&format!("ws://{addr}/ws"), &session.token).await
+}
+
+#[tokio::test]
+async fn the_plattegrond_lists_plekken() -> TestResult {
+    let addr = server().await;
+    let mut owner = player(&addr, "Eigenaar").await?;
+    let mut visitor = player(&addr, "Bezoeker").await?;
+
+    let plein = list(&mut visitor, RoomTab::Plein).await?;
+    let ids: Vec<RoomId> = plein.iter().map(|r| r.id).collect();
+    assert_eq!(ids, [PLEIN_ID, PROEFPLEK_ID]);
+    assert!(plein.iter().all(|r| r.owner.is_none()));
+
+    let kelder = create(&mut owner, "Kelderbar", "woonkamer").await?;
+    let zolder = create(&mut owner, "Zolderkamer", "zolder").await?;
+    assert!(kelder.id.0 >= 100);
+    assert_eq!(kelder.owner.as_deref(), Some("Eigenaar"));
+    assert_eq!((kelder.users, kelder.max_users), (0, DEFAULT_ROOM_USERS));
+
+    let mine = list(&mut owner, RoomTab::Mine).await?;
+    assert_eq!(
+        mine.iter().map(|r| r.id).collect::<Vec<_>>(),
+        [zolder.id, kelder.id]
+    );
+    assert!(list(&mut visitor, RoomTab::Mine).await?.is_empty());
+
+    let found = list(
+        &mut visitor,
+        RoomTab::Search {
+            query: "KELDER".into(),
+        },
+    )
+    .await?;
+    assert_eq!(found.iter().map(|r| r.id).collect::<Vec<_>>(), [kelder.id]);
+
+    // Popular: by visitors right now.
+    assert!(list(&mut visitor, RoomTab::Popular).await?.is_empty());
+    owner.join(zolder.id).await?;
+    visitor.join(kelder.id).await?;
+    let mut third = player(&addr, "Derde").await?;
+    third.join(kelder.id).await?;
+    let popular = list(&mut owner, RoomTab::Popular).await?;
+    let counts: Vec<(RoomId, u16)> = popular.iter().map(|r| (r.id, r.users)).collect();
+    assert_eq!(counts, [(kelder.id, 2), (zolder.id, 1)]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn only_owner_and_helpers_may_build() -> TestResult {
+    let addr = server().await;
+    let mut owner = player(&addr, "Eigenaar").await?;
+    let mut visitor = player(&addr, "Bezoeker").await?;
+    let room = create(&mut owner, "Werkplaats", "woonkamer").await?;
+
+    let joined = owner.join(room.id).await?;
+    assert!(joined.may_build);
+    assert!(joined.info.is_owner);
+    assert_eq!(joined.info.owner.as_deref(), Some("Eigenaar"));
+    assert!(rights(&mut owner).await?.is_empty());
+    place(&mut owner, "tafel", TilePos::new(3, 3)).await?;
+
+    let joined = visitor.join(room.id).await?;
+    assert!(!joined.may_build);
+    assert!(!joined.info.is_owner);
+    assert_eq!(joined.items.len(), 1);
+    visitor
+        .send(&ClientMsg::PlaceItem {
+            def: "stoel".into(),
+            pos: TilePos::new(5, 5),
+            rot: 0,
+        })
+        .await?;
+    visitor.expect_error(ErrorCode::NoRights).await?;
+    let table = joined.items[0].id;
+    visitor.send(&ClientMsg::PickupItem { id: table }).await?;
+    visitor.expect_error(ErrorCode::NoRights).await?;
+    // Visitors cannot change the Plek or hand out rights either.
+    visitor
+        .send(&ClientMsg::UpdateRoom {
+            settings: settings("Overgenomen"),
+        })
+        .await?;
+    visitor.expect_error(ErrorCode::NoRights).await?;
+    visitor
+        .send(&ClientMsg::GiveRights {
+            name: "Bezoeker".into(),
+        })
+        .await?;
+    visitor.expect_error(ErrorCode::NoRights).await?;
+
+    // Rights only go to accounts that exist.
+    owner
+        .send(&ClientMsg::GiveRights {
+            name: "Niemand".into(),
+        })
+        .await?;
+    owner.expect_error(ErrorCode::UnknownPlayer).await?;
+    owner
+        .send(&ClientMsg::GiveRights {
+            name: "bezoeker".into(),
+        })
+        .await?;
+    assert_eq!(rights(&mut owner).await?, ["Bezoeker"]);
+    assert!(updated(&mut visitor).await?.may_build);
+    let chair = place(&mut visitor, "stoel", TilePos::new(5, 5)).await?;
+    // The owner sees it too.
+    owner
+        .expect(WAIT, |msg| match msg {
+            ServerMsg::ItemPlaced { item } if item.id == chair.id => Some(()),
+            _ => None,
+        })
+        .await?;
+
+    owner
+        .send(&ClientMsg::TakeRights {
+            name: "Bezoeker".into(),
+        })
+        .await?;
+    assert!(rights(&mut owner).await?.is_empty());
+    assert!(!updated(&mut visitor).await?.may_build);
+    visitor
+        .send(&ClientMsg::RotateItem { id: chair.id })
+        .await?;
+    visitor.expect_error(ErrorCode::NoRights).await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn the_door_can_be_locked_or_need_a_password() -> TestResult {
+    let addr = server().await;
+    let mut owner = player(&addr, "Eigenaar").await?;
+    let mut helper = player(&addr, "Helper").await?;
+    let mut visitor = player(&addr, "Bezoeker").await?;
+    let room = create(&mut owner, "Geheime kamer", "kamertje").await?;
+    owner.join(room.id).await?;
+    owner
+        .send(&ClientMsg::GiveRights {
+            name: "Helper".into(),
+        })
+        .await?;
+    rights(&mut owner).await?;
+
+    // A password door needs a password.
+    let mut door = settings("Geheime kamer");
+    door.door = DoorMode::Password;
+    owner
+        .send(&ClientMsg::UpdateRoom {
+            settings: door.clone(),
+        })
+        .await?;
+    owner.expect_error(ErrorCode::BadSettings).await?;
+    door.password = Some("sesam".into());
+    let info = save(&mut owner, door.clone()).await?;
+    assert_eq!(info.door, DoorMode::Password);
+    assert!(info.is_owner);
+
+    visitor.join(PLEIN_ID).await?;
+    let err = visitor.join(room.id).await;
+    assert!(
+        matches!(
+            &err,
+            Err(BotError::Server {
+                code: ErrorCode::PasswordNeeded,
+                ..
+            })
+        ),
+        "{err:?}"
+    );
+    let err = visitor.join_with(room.id, Some("verkeerd")).await;
+    assert!(
+        matches!(&err, Err(BotError::Server { code: ErrorCode::PasswordNeeded, message })
+            if message.contains("klopt niet")),
+        "{err:?}"
+    );
+    // Refused at the door, the visitor is still on the Plein.
+    visitor
+        .send(&ClientMsg::Chat {
+            text: "nog hier".into(),
+            mode: pixelplein_protocol::ChatMode::Say,
+        })
+        .await?;
+    visitor
+        .expect(WAIT, |msg| match msg {
+            ServerMsg::ChatMessage { text, .. } if text == "nog hier" => Some(()),
+            _ => None,
+        })
+        .await?;
+    let joined = visitor.join_with(room.id, Some("sesam")).await?;
+    assert_eq!(joined.info.door, DoorMode::Password);
+    visitor.send(&ClientMsg::LeaveRoom).await?;
+
+    // Locked: only the owner and helpers get in.
+    door.door = DoorMode::Locked;
+    door.password = None;
+    save(&mut owner, door.clone()).await?;
+    let err = visitor.join_with(room.id, Some("sesam")).await;
+    assert!(
+        matches!(
+            &err,
+            Err(BotError::Server {
+                code: ErrorCode::RoomLocked,
+                ..
+            })
+        ),
+        "{err:?}"
+    );
+    let joined = helper.join(room.id).await?;
+    assert!(joined.may_build);
+
+    // The password stays when the door opens and closes again.
+    door.door = DoorMode::Password;
+    save(&mut owner, door).await?;
+    visitor.join_with(room.id, Some("sesam")).await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_full_plek_refuses_visitors() -> TestResult {
+    let addr = server().await;
+    let mut owner = player(&addr, "Eigenaar").await?;
+    let mut first = player(&addr, "Eerste").await?;
+    let mut second = player(&addr, "Tweede").await?;
+    let room = create(&mut owner, "Klein hokje", "kamertje").await?;
+    owner.join(room.id).await?;
+    let mut small = settings("Klein hokje");
+    small.max_users = 2;
+    small.wall = 4;
+    small.floor = 2;
+    let info = save(&mut owner, small).await?;
+    assert_eq!((info.max_users, info.wall, info.floor), (2, 4, 2));
+
+    first.join(room.id).await?;
+    let err = second.join(room.id).await;
+    assert!(
+        matches!(
+            &err,
+            Err(BotError::Server {
+                code: ErrorCode::RoomFull,
+                ..
+            })
+        ),
+        "{err:?}"
+    );
+    first.send(&ClientMsg::LeaveRoom).await?;
+    // Leaving is handled by the Plek's actor; try until there is room.
+    let mut joined = None;
+    for _ in 0..20 {
+        match second.join(room.id).await {
+            Ok(room) => {
+                joined = Some(room);
+                break;
+            }
+            Err(BotError::Server {
+                code: ErrorCode::RoomFull,
+                ..
+            }) => tokio::time::sleep(Duration::from_millis(50)).await,
+            Err(err) => return Err(err),
+        }
+    }
+    assert!(joined.is_some(), "second visitor never got in");
+    Ok(())
+}
+
+#[tokio::test]
+async fn plekken_and_their_spul_survive_a_restart() -> TestResult {
+    let path = std::env::temp_dir().join(format!("pixelplein-plekken-{}.db", std::process::id()));
+    for suffix in ["", "-wal", "-shm"] {
+        let _ = std::fs::remove_file(format!("{}{suffix}", path.display()));
+    }
+    let url = format!("sqlite://{}", path.display());
+
+    let db = Db::open(&url).await.expect("open");
+    let addr = start(db.clone()).await;
+    let mut owner = player(&addr, "Blijver").await?;
+    let room = create(&mut owner, "Blijfplek", "binnenplaats").await?;
+    owner.join(room.id).await?;
+    let table = place(&mut owner, "tafel", TilePos::new(2, 2)).await?;
+    let plant = place(&mut owner, "plant", TilePos::new(2, 2)).await?;
+    assert!(plant.z > 0, "the plant stands on the table");
+    let gone = place(&mut owner, "kruk", TilePos::new(8, 6)).await?;
+    let chair = place(&mut owner, "stoel", TilePos::new(9, 1)).await?;
+    owner
+        .send(&ClientMsg::MoveItem {
+            id: chair.id,
+            pos: TilePos::new(9, 6),
+            rot: 4,
+        })
+        .await?;
+    owner
+        .expect(WAIT, |msg| match msg {
+            ServerMsg::ItemMoved { item } if item.id == chair.id => Some(()),
+            _ => None,
+        })
+        .await?;
+    owner.send(&ClientMsg::PickupItem { id: gone.id }).await?;
+    owner
+        .expect(WAIT, |msg| match msg {
+            ServerMsg::ItemRemoved { id } if *id == gone.id => Some(()),
+            _ => None,
+        })
+        .await?;
+    let mut kept = settings("Blijvende plek");
+    kept.description = "Komt na een herstart terug".into();
+    kept.wall = 3;
+    save(&mut owner, kept).await?;
+    owner.close().await;
+    db.close().await;
+
+    // A new server on the same file.
+    let addr = start(Db::open(&url).await.expect("open again")).await;
+    let mut owner = reconnect(&addr, "Blijver").await?;
+    let joined = owner.join(room.id).await?;
+    assert_eq!(joined.info.name, "Blijvende plek");
+    assert_eq!(joined.info.description, "Komt na een herstart terug");
+    assert_eq!(joined.info.wall, 3);
+    assert!(joined.info.is_owner);
+    let mut items: Vec<(ItemId, String, TilePos, i16, u8)> = joined
+        .items
+        .iter()
+        .map(|i| (i.id, i.def.clone(), i.pos, i.z, i.rot))
+        .collect();
+    items.sort();
+    let mut expected = vec![
+        (table.id, "tafel".to_owned(), table.pos, table.z, 0),
+        (plant.id, "plant".to_owned(), plant.pos, plant.z, 0),
+        (chair.id, "stoel".to_owned(), TilePos::new(9, 6), 0, 4),
+    ];
+    expected.sort();
+    assert_eq!(items, expected);
+    for suffix in ["", "-wal", "-shm"] {
+        let _ = std::fs::remove_file(format!("{}{suffix}", path.display()));
+    }
+    Ok(())
+}

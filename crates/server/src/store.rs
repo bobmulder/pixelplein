@@ -1,0 +1,457 @@
+//! Players' own Plekken in the database (milestone M9): the Plekken
+//! themselves, who may build in them, and the spul standing in them.
+
+use std::collections::BTreeMap;
+
+use pixelplein_protocol::{DoorMode, RoomId, RoomSettings, RoomSummary, TilePos, UserId};
+use sqlx::Row;
+
+use crate::db::{Db, DbError, unix_now, user_db_id, user_id};
+
+/// A Plek as stored.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoredRoom {
+    pub id: RoomId,
+    pub owner: UserId,
+    pub owner_name: String,
+    pub name: String,
+    pub description: String,
+    pub layout: String,
+    pub door: DoorMode,
+    pub password_hash: Option<String>,
+    pub max_users: u16,
+    pub wall: u8,
+    pub floor: u8,
+}
+
+impl StoredRoom {
+    /// The line for the Plattegrond, with `users` visitors.
+    pub fn summary(&self, users: u16) -> RoomSummary {
+        RoomSummary {
+            id: self.id,
+            name: self.name.clone(),
+            owner: Some(self.owner_name.clone()),
+            users,
+            max_users: self.max_users,
+            door: self.door,
+        }
+    }
+}
+
+/// Spul standing in a Plek.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoredItem {
+    pub id: u64,
+    pub def: String,
+    pub pos: TilePos,
+    pub z: i16,
+    pub rot: u8,
+}
+
+/// Everything needed to start a stored Plek.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LoadedRoom {
+    pub room: StoredRoom,
+    /// Who may build, with their names.
+    pub rights: BTreeMap<UserId, String>,
+    /// Lowest first, so stacked spul goes back on top of what it stood on.
+    pub items: Vec<StoredItem>,
+}
+
+/// A query for whole Plekken, with `$rest` after the join.
+macro_rules! select_rooms {
+    ($rest:literal) => {
+        concat!(
+            "SELECT rooms.id, rooms.owner_id, users.name, rooms.name, rooms.description, \
+             rooms.layout_key, rooms.door_mode, rooms.password_hash, rooms.max_users, \
+             rooms.wall_color, rooms.floor_color \
+             FROM rooms JOIN users ON users.id = rooms.owner_id ",
+            $rest
+        )
+    };
+}
+
+fn room_from_row(row: &sqlx::sqlite::SqliteRow) -> Result<StoredRoom, DbError> {
+    let door: String = row.try_get(6)?;
+    let max_users: i64 = row.try_get(8)?;
+    let wall: i64 = row.try_get(9)?;
+    let floor: i64 = row.try_get(10)?;
+    Ok(StoredRoom {
+        id: room_id(row.try_get(0)?),
+        owner: user_id(row.try_get(1)?),
+        owner_name: row.try_get(2)?,
+        name: row.try_get(3)?,
+        description: row.try_get(4)?,
+        layout: row.try_get(5)?,
+        door: DoorMode::from_key(&door).unwrap_or(DoorMode::Locked),
+        password_hash: row.try_get(7)?,
+        max_users: u16::try_from(max_users).unwrap_or(1),
+        wall: u8::try_from(wall).unwrap_or(0),
+        floor: u8::try_from(floor).unwrap_or(0),
+    })
+}
+
+fn room_id(id: i64) -> RoomId {
+    RoomId(u64::try_from(id).unwrap_or(0))
+}
+
+fn room_db_id(id: RoomId) -> i64 {
+    i64::try_from(id.0).unwrap_or(-1)
+}
+
+impl Db {
+    /// Makes a new Plek for `owner`.
+    pub async fn create_room(
+        &self,
+        owner: UserId,
+        name: &str,
+        layout: &str,
+        max_users: u16,
+    ) -> Result<StoredRoom, DbError> {
+        let row = sqlx::query(
+            "INSERT INTO rooms (owner_id, name, layout_key, max_users, created_at) \
+             VALUES (?, ?, ?, ?, ?) RETURNING id",
+        )
+        .bind(user_db_id(owner))
+        .bind(name)
+        .bind(layout)
+        .bind(i64::from(max_users))
+        .bind(unix_now())
+        .fetch_one(&self.pool)
+        .await?;
+        let id = room_id(row.try_get(0)?);
+        self.room(id)
+            .await?
+            .ok_or_else(|| DbError::Internal("nieuwe plek niet gevonden".to_owned()))
+    }
+
+    /// One stored Plek.
+    pub async fn room(&self, id: RoomId) -> Result<Option<StoredRoom>, DbError> {
+        let row = sqlx::query(select_rooms!("WHERE rooms.id = ?"))
+            .bind(room_db_id(id))
+            .fetch_optional(&self.pool)
+            .await?;
+        row.as_ref().map(room_from_row).transpose()
+    }
+
+    /// A stored Plek with its rights and spul, ready to start.
+    pub async fn load_room(&self, id: RoomId) -> Result<Option<LoadedRoom>, DbError> {
+        let Some(room) = self.room(id).await? else {
+            return Ok(None);
+        };
+        let rights = sqlx::query(
+            "SELECT users.id, users.name FROM room_rights \
+             JOIN users ON users.id = room_rights.user_id WHERE room_rights.room_id = ?",
+        )
+        .bind(room_db_id(id))
+        .fetch_all(&self.pool)
+        .await?
+        .iter()
+        .map(|row| Ok((user_id(row.try_get(0)?), row.try_get(1)?)))
+        .collect::<Result<_, DbError>>()?;
+        let items = sqlx::query(
+            "SELECT id, def_key, x, y, z, rot FROM items WHERE room_id = ? ORDER BY z, id",
+        )
+        .bind(room_db_id(id))
+        .fetch_all(&self.pool)
+        .await?
+        .iter()
+        .map(|row| {
+            let id: i64 = row.try_get(0)?;
+            let x: i64 = row.try_get(2)?;
+            let y: i64 = row.try_get(3)?;
+            let z: i64 = row.try_get(4)?;
+            let rot: i64 = row.try_get(5)?;
+            Ok(StoredItem {
+                id: u64::try_from(id).unwrap_or(0),
+                def: row.try_get(1)?,
+                pos: TilePos::new(i16::try_from(x).unwrap_or(0), i16::try_from(y).unwrap_or(0)),
+                z: i16::try_from(z).unwrap_or(0),
+                rot: u8::try_from(rot).unwrap_or(0),
+            })
+        })
+        .collect::<Result<_, DbError>>()?;
+        Ok(Some(LoadedRoom {
+            room,
+            rights,
+            items,
+        }))
+    }
+
+    /// How many Plekken `owner` has.
+    pub async fn count_rooms(&self, owner: UserId) -> Result<usize, DbError> {
+        let (count,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM rooms WHERE owner_id = ?")
+            .bind(user_db_id(owner))
+            .fetch_one(&self.pool)
+            .await?;
+        Ok(usize::try_from(count).unwrap_or(usize::MAX))
+    }
+
+    /// The Plekken of `owner`, newest first.
+    pub async fn rooms_of(&self, owner: UserId, limit: usize) -> Result<Vec<StoredRoom>, DbError> {
+        let rows = sqlx::query(select_rooms!(
+            "WHERE rooms.owner_id = ? ORDER BY rooms.id DESC LIMIT ?"
+        ))
+        .bind(user_db_id(owner))
+        .bind(i64::try_from(limit).unwrap_or(i64::MAX))
+        .fetch_all(&self.pool)
+        .await?;
+        rows.iter().map(room_from_row).collect()
+    }
+
+    /// Plekken whose name contains `query`, ignoring case.
+    pub async fn search_rooms(
+        &self,
+        query: &str,
+        limit: usize,
+    ) -> Result<Vec<StoredRoom>, DbError> {
+        let escaped: String = query
+            .chars()
+            .flat_map(|c| match c {
+                '%' | '_' | '\\' => vec!['\\', c],
+                c => vec![c],
+            })
+            .collect();
+        let rows = sqlx::query(select_rooms!(
+            "WHERE rooms.name LIKE ? ESCAPE '\\' ORDER BY rooms.id DESC LIMIT ?"
+        ))
+        .bind(format!("%{escaped}%"))
+        .bind(i64::try_from(limit).unwrap_or(i64::MAX))
+        .fetch_all(&self.pool)
+        .await?;
+        rows.iter().map(room_from_row).collect()
+    }
+
+    /// The stored Plekken among `ids`, in any order.
+    pub async fn rooms_by_ids(&self, ids: &[RoomId]) -> Result<Vec<StoredRoom>, DbError> {
+        let mut rooms = Vec::with_capacity(ids.len());
+        for &id in ids {
+            if let Some(room) = self.room(id).await? {
+                rooms.push(room);
+            }
+        }
+        Ok(rooms)
+    }
+
+    /// Saves new settings. `password_hash` replaces the stored hash when
+    /// given; the password in `settings` itself is ignored.
+    pub async fn save_room_settings(
+        &self,
+        id: RoomId,
+        settings: &RoomSettings,
+        password_hash: Option<&str>,
+    ) -> Result<(), DbError> {
+        sqlx::query(
+            "UPDATE rooms SET name = ?, description = ?, door_mode = ?, max_users = ?, \
+             wall_color = ?, floor_color = ?, password_hash = COALESCE(?, password_hash) \
+             WHERE id = ?",
+        )
+        .bind(&settings.name)
+        .bind(&settings.description)
+        .bind(settings.door.key())
+        .bind(i64::from(settings.max_users))
+        .bind(i64::from(settings.wall))
+        .bind(i64::from(settings.floor))
+        .bind(password_hash)
+        .bind(room_db_id(id))
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// The account with this name (ignoring case), with its exact name.
+    pub async fn user_by_name(&self, name: &str) -> Result<Option<(UserId, String)>, DbError> {
+        let row: Option<(i64, String)> =
+            sqlx::query_as("SELECT id, name FROM users WHERE name = ?")
+                .bind(name)
+                .fetch_optional(&self.pool)
+                .await?;
+        Ok(row.map(|(id, name)| (user_id(id), name)))
+    }
+
+    /// Lets `user` build in a Plek.
+    pub async fn give_rights(&self, room: RoomId, user: UserId) -> Result<(), DbError> {
+        sqlx::query("INSERT OR IGNORE INTO room_rights (room_id, user_id) VALUES (?, ?)")
+            .bind(room_db_id(room))
+            .bind(user_db_id(user))
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    /// Takes building rights away.
+    pub async fn take_rights(&self, room: RoomId, user: UserId) -> Result<(), DbError> {
+        sqlx::query("DELETE FROM room_rights WHERE room_id = ? AND user_id = ?")
+            .bind(room_db_id(room))
+            .bind(user_db_id(user))
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    /// Stores new spul standing in a Plek; returns its id.
+    pub async fn insert_item(
+        &self,
+        room: RoomId,
+        owner: Option<UserId>,
+        def: &str,
+        pos: TilePos,
+        z: i16,
+        rot: u8,
+    ) -> Result<u64, DbError> {
+        let row = sqlx::query(
+            "INSERT INTO items (def_key, owner_id, room_id, x, y, z, rot) \
+             VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id",
+        )
+        .bind(def)
+        .bind(owner.map(user_db_id))
+        .bind(room_db_id(room))
+        .bind(pos.x)
+        .bind(pos.y)
+        .bind(z)
+        .bind(rot)
+        .fetch_one(&self.pool)
+        .await?;
+        let id: i64 = row.try_get(0)?;
+        Ok(u64::try_from(id).unwrap_or(0))
+    }
+
+    /// Stores where spul stands now.
+    pub async fn move_item(&self, id: u64, pos: TilePos, z: i16, rot: u8) -> Result<(), DbError> {
+        sqlx::query("UPDATE items SET x = ?, y = ?, z = ?, rot = ? WHERE id = ?")
+            .bind(pos.x)
+            .bind(pos.y)
+            .bind(z)
+            .bind(rot)
+            .bind(i64::try_from(id).unwrap_or(-1))
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    /// Forgets spul that was picked up. (From M10 it goes to the rugzak.)
+    pub async fn delete_item(&self, id: u64) -> Result<(), DbError> {
+        sqlx::query("DELETE FROM items WHERE id = ?")
+            .bind(i64::try_from(id).unwrap_or(-1))
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    async fn db_with_owner() -> (Db, UserId) {
+        let db = Db::memory().await.expect("database");
+        let session = db.register("Eigenaar", "geheimpje").await.expect("account");
+        (db, session.account.id)
+    }
+
+    #[tokio::test]
+    async fn new_rooms_get_ids_from_100_and_are_listed() {
+        let (db, owner) = db_with_owner().await;
+        let a = db
+            .create_room(owner, "Kelder", "kamertje", 25)
+            .await
+            .expect("room");
+        let b = db
+            .create_room(owner, "Zolder", "zolder", 10)
+            .await
+            .expect("room");
+        assert_eq!(a.id, RoomId(100));
+        assert_eq!(b.id, RoomId(101));
+        assert_eq!(a.owner_name, "Eigenaar");
+        assert_eq!(a.door, DoorMode::Open);
+        assert_eq!(db.count_rooms(owner).await.expect("count"), 2);
+        let mine = db.rooms_of(owner, 10).await.expect("mine");
+        assert_eq!(mine.iter().map(|r| r.id).collect::<Vec<_>>(), [b.id, a.id]);
+        let found = db.search_rooms("ELD", 10).await.expect("search");
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].name, "Kelder");
+        assert!(db.search_rooms("%", 10).await.expect("search").is_empty());
+    }
+
+    #[tokio::test]
+    async fn settings_rights_and_items_are_kept() {
+        let (db, owner) = db_with_owner().await;
+        let friend = db.register("Vriendje", "geheimpje").await.expect("account");
+        let room = db
+            .create_room(owner, "Kelder", "kamertje", 25)
+            .await
+            .expect("room");
+        let settings = RoomSettings {
+            name: "Kelderbar".into(),
+            description: "Open tot laat".into(),
+            door: DoorMode::Password,
+            password: None,
+            max_users: 8,
+            wall: 2,
+            floor: 5,
+        };
+        db.save_room_settings(room.id, &settings, Some("hash"))
+            .await
+            .expect("save");
+        db.give_rights(room.id, friend.account.id)
+            .await
+            .expect("rights");
+        let low = db
+            .insert_item(room.id, Some(owner), "tafel", TilePos::new(2, 2), 0, 0)
+            .await
+            .expect("item");
+        let high = db
+            .insert_item(room.id, Some(owner), "plant", TilePos::new(2, 2), 2, 0)
+            .await
+            .expect("item");
+        let gone = db
+            .insert_item(room.id, None, "kruk", TilePos::new(1, 1), 0, 0)
+            .await
+            .expect("item");
+        db.move_item(low, TilePos::new(3, 2), 0, 2)
+            .await
+            .expect("move");
+        db.delete_item(gone).await.expect("delete");
+
+        let loaded = db.load_room(room.id).await.expect("load").expect("exists");
+        assert_eq!(loaded.room.name, "Kelderbar");
+        assert_eq!(loaded.room.door, DoorMode::Password);
+        assert_eq!(loaded.room.password_hash.as_deref(), Some("hash"));
+        assert_eq!(
+            (loaded.room.max_users, loaded.room.wall, loaded.room.floor),
+            (8, 2, 5)
+        );
+        assert_eq!(
+            loaded.rights.get(&friend.account.id).map(String::as_str),
+            Some("Vriendje")
+        );
+        let ids: Vec<u64> = loaded.items.iter().map(|i| i.id).collect();
+        assert_eq!(ids, [low, high]);
+        assert_eq!(loaded.items[0].pos, TilePos::new(3, 2));
+        assert_eq!(loaded.items[0].rot, 2);
+
+        // Saving without a new password keeps the old one.
+        db.save_room_settings(room.id, &settings, None)
+            .await
+            .expect("save");
+        let again = db.room(room.id).await.expect("room").expect("exists");
+        assert_eq!(again.password_hash.as_deref(), Some("hash"));
+
+        db.take_rights(room.id, friend.account.id)
+            .await
+            .expect("rights");
+        let loaded = db.load_room(room.id).await.expect("load").expect("exists");
+        assert!(loaded.rights.is_empty());
+        assert!(db.load_room(RoomId(5000)).await.expect("load").is_none());
+    }
+
+    #[tokio::test]
+    async fn names_are_found_without_regard_to_case() {
+        let (db, owner) = db_with_owner().await;
+        assert_eq!(
+            db.user_by_name("eigenaar").await.expect("lookup"),
+            Some((owner, "Eigenaar".to_owned()))
+        );
+        assert_eq!(db.user_by_name("Niemand").await.expect("lookup"), None);
+    }
+}

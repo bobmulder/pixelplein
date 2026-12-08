@@ -1,0 +1,1232 @@
+//! Plekken (design M9): the Plattegrond to go somewhere else, and for an
+//! owner the settings of their plek.
+//!
+//! - "Plattegrond" at the top right opens a list in four tabs: the Plekken
+//!   of the Plein, the most visited players' Plekken, your own, and a
+//!   search. A click on a line goes there; a door with a password asks for
+//!   it first. Under "Mijn plekken" you make a new plek from one of six
+//!   floor plans.
+//! - "Plek aanpassen" shows up in your own plek: name, description, the
+//!   door (open, on slot, with a password), how many visitors fit, the
+//!   colours of wall and floor, and who else may build.
+//!
+//! Online only: the server keeps the Plekken (see `pixelplein_protocol::rooms`).
+
+use bevy::input::ButtonState;
+use bevy::input::keyboard::{Key, KeyboardInput};
+use bevy::prelude::*;
+use pixelplein_protocol::rooms::{
+    DEFAULT_ROOM_USERS, MAX_DESCRIPTION_CHARS, MAX_ROOM_NAME_CHARS, MAX_ROOM_PASSWORD_CHARS,
+    MAX_ROOM_USERS, MAX_SEARCH_CHARS, settings_problem,
+};
+use pixelplein_protocol::{
+    ClientMsg, DoorMode, ErrorCode, LAYOUTS, ROOM_COLOURS, RoomId, RoomInfo, RoomSettings,
+    RoomSummary, RoomTab, ServerMsg,
+};
+
+use crate::net::{Incoming, Outgoing, Session};
+use crate::palette;
+use crate::room::{self, CurrentRoom, KeyboardTaken, PlekDetails};
+use crate::ui_hit::{ButtonClicked, ClickButton, PointerOnUi, Solid, UiHitPlugin};
+
+/// Lines in the Plattegrond list.
+pub const LIST_ROWS: usize = 7;
+
+/// Names with rights shown in the settings.
+pub const RIGHTS_ROWS: usize = 5;
+
+/// The tabs of the Plattegrond.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum Tab {
+    #[default]
+    Plein,
+    Popular,
+    Mine,
+    Search,
+}
+
+impl Tab {
+    pub const ALL: [Tab; 4] = [Tab::Plein, Tab::Popular, Tab::Mine, Tab::Search];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Tab::Plein => "Het Plein",
+            Tab::Popular => "Populair",
+            Tab::Mine => "Mijn plekken",
+            Tab::Search => "Zoeken",
+        }
+    }
+
+    /// What to ask the server for; `query` for the search tab.
+    pub fn request(self, query: &str) -> RoomTab {
+        match self {
+            Tab::Plein => RoomTab::Plein,
+            Tab::Popular => RoomTab::Popular,
+            Tab::Mine => RoomTab::Mine,
+            Tab::Search => RoomTab::Search {
+                query: query.trim().to_owned(),
+            },
+        }
+    }
+
+    fn of(tab: &RoomTab) -> Self {
+        match tab {
+            RoomTab::Plein => Tab::Plein,
+            RoomTab::Popular => Tab::Popular,
+            RoomTab::Mine => Tab::Mine,
+            RoomTab::Search { .. } => Tab::Search,
+        }
+    }
+}
+
+/// The text fields of both panels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Field {
+    Search,
+    NewName,
+    DoorPassword,
+    Name,
+    Description,
+    NewPassword,
+    RightsName,
+}
+
+impl Field {
+    fn max_chars(self) -> usize {
+        match self {
+            Field::Search => MAX_SEARCH_CHARS,
+            Field::NewName | Field::Name => MAX_ROOM_NAME_CHARS,
+            Field::DoorPassword | Field::NewPassword => MAX_ROOM_PASSWORD_CHARS,
+            Field::Description => MAX_DESCRIPTION_CHARS,
+            Field::RightsName => pixelplein_protocol::auth::MAX_NAME_CHARS,
+        }
+    }
+
+    fn secret(self) -> bool {
+        matches!(self, Field::DoorPassword | Field::NewPassword)
+    }
+
+    fn in_settings(self) -> bool {
+        matches!(
+            self,
+            Field::Name | Field::Description | Field::NewPassword | Field::RightsName
+        )
+    }
+}
+
+/// The settings as the owner is editing them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Draft {
+    pub name: String,
+    pub description: String,
+    pub door: DoorMode,
+    /// A new password for the door; empty keeps the old one.
+    pub password: String,
+    pub max_users: u16,
+    pub wall: u8,
+    pub floor: u8,
+}
+
+impl Default for Draft {
+    fn default() -> Self {
+        Self {
+            name: String::new(),
+            description: String::new(),
+            door: DoorMode::Open,
+            password: String::new(),
+            max_users: DEFAULT_ROOM_USERS,
+            wall: 0,
+            floor: 0,
+        }
+    }
+}
+
+impl Draft {
+    /// The settings of a plek, to start editing.
+    pub fn of(info: &RoomInfo) -> Self {
+        Self {
+            name: info.name.clone(),
+            description: info.description.clone(),
+            door: info.door,
+            password: String::new(),
+            max_users: info.max_users,
+            wall: info.wall,
+            floor: info.floor,
+        }
+    }
+
+    /// The settings to send, or why they cannot be saved.
+    pub fn settings(&self) -> Result<RoomSettings, String> {
+        let settings = RoomSettings {
+            name: self.name.trim().to_owned(),
+            description: self.description.trim().to_owned(),
+            door: self.door,
+            password: (!self.password.is_empty()).then(|| self.password.clone()),
+            max_users: self.max_users,
+            wall: self.wall,
+            floor: self.floor,
+        };
+        match settings_problem(&settings) {
+            Some(problem) => Err(problem.to_owned()),
+            None => Ok(settings),
+        }
+    }
+}
+
+/// The next door mode, for the button that cycles through them.
+pub fn next_door(door: DoorMode) -> DoorMode {
+    match door {
+        DoorMode::Open => DoorMode::Locked,
+        DoorMode::Locked => DoorMode::Password,
+        DoorMode::Password => DoorMode::Open,
+    }
+}
+
+pub fn door_text(door: DoorMode) -> &'static str {
+    match door {
+        DoorMode::Open => "open",
+        DoorMode::Locked => "op slot",
+        DoorMode::Password => "met wachtwoord",
+    }
+}
+
+/// One line of the Plattegrond.
+pub fn row_text(room: &RoomSummary) -> String {
+    let mut parts = vec![room.name.clone()];
+    if let Some(owner) = &room.owner {
+        parts.push(format!("van {owner}"));
+    }
+    parts.push(format!("{}/{}", room.users, room.max_users));
+    if room.door != DoorMode::Open {
+        parts.push(
+            match room.door {
+                DoorMode::Locked => "op slot",
+                _ => "wachtwoord",
+            }
+            .to_owned(),
+        );
+    }
+    parts.join(" | ")
+}
+
+/// Both panels and everything typed in them.
+#[derive(Resource, Debug, Clone, Default, PartialEq, Eq)]
+pub struct Plekken {
+    pub map_open: bool,
+    pub tab: Tab,
+    pub rooms: Vec<RoomSummary>,
+    pub search: String,
+    /// The form for a new plek is open (on the tab "Mijn plekken").
+    pub creating: bool,
+    pub new_name: String,
+    /// Index in [`LAYOUTS`].
+    pub new_layout: usize,
+    /// The plek we asked to enter, waiting for the server.
+    pub joining: Option<(RoomId, String)>,
+    /// Its door wants a password.
+    pub asks_password: bool,
+    pub door_password: String,
+    pub map_message: String,
+
+    pub settings_open: bool,
+    pub draft: Draft,
+    pub rights_name: String,
+    pub settings_message: String,
+
+    pub focus: Option<Field>,
+}
+
+/// What a key press in a field asks for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FieldKey {
+    Submit,
+    Close,
+    Typed,
+}
+
+impl Plekken {
+    fn field_mut(&mut self, field: Field) -> &mut String {
+        match field {
+            Field::Search => &mut self.search,
+            Field::NewName => &mut self.new_name,
+            Field::DoorPassword => &mut self.door_password,
+            Field::Name => &mut self.draft.name,
+            Field::Description => &mut self.draft.description,
+            Field::NewPassword => &mut self.draft.password,
+            Field::RightsName => &mut self.rights_name,
+        }
+    }
+
+    pub fn field(&self, field: Field) -> &str {
+        match field {
+            Field::Search => &self.search,
+            Field::NewName => &self.new_name,
+            Field::DoorPassword => &self.door_password,
+            Field::Name => &self.draft.name,
+            Field::Description => &self.draft.description,
+            Field::NewPassword => &self.draft.password,
+            Field::RightsName => &self.rights_name,
+        }
+    }
+
+    /// Applies one key press to the focused field.
+    pub fn key(&mut self, key: &Key, text: Option<&str>) -> FieldKey {
+        let Some(field) = self.focus else {
+            return FieldKey::Typed;
+        };
+        match key {
+            Key::Enter => return FieldKey::Submit,
+            Key::Escape => return FieldKey::Close,
+            Key::Backspace => {
+                self.field_mut(field).pop();
+            }
+            _ => {
+                let typed = match (text, key) {
+                    (Some(text), _) => text,
+                    (None, Key::Character(c)) => c.as_str(),
+                    (None, Key::Space) => " ",
+                    (None, _) => "",
+                };
+                let max = field.max_chars();
+                let value = self.field_mut(field);
+                for c in typed.chars() {
+                    if !c.is_control() && value.chars().count() < max {
+                        value.push(c);
+                    }
+                }
+            }
+        }
+        FieldKey::Typed
+    }
+
+    /// Whether a field of an open panel has the keyboard.
+    pub fn typing(&self) -> bool {
+        match self.focus {
+            Some(field) if field.in_settings() => self.settings_open,
+            Some(_) => self.map_open,
+            None => false,
+        }
+    }
+
+    fn show_message(&mut self, message: &str) {
+        if self.settings_open {
+            self.settings_message = message.to_owned();
+        } else {
+            self.map_open = true;
+            self.map_message = message.to_owned();
+        }
+    }
+}
+
+/// What a button of the panels does.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlekButton {
+    ToggleMap,
+    ToggleSettings,
+    CloseMap,
+    CloseSettings,
+    Tab(Tab),
+    Search,
+    /// Go to the plek on this line of the list.
+    Row(usize),
+    NewPlek,
+    Layout(usize),
+    Create,
+    EnterWithPassword,
+    Focus(Field),
+    Door,
+    FewerUsers,
+    MoreUsers,
+    Wall,
+    Floor,
+    Save,
+    GiveRights,
+    /// Take the rights of the name on this line.
+    TakeRights(usize),
+}
+
+/// Parts of the panels that come and go.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+enum Part {
+    Map,
+    Settings,
+    SettingsButton,
+    SearchRow,
+    PasswordRow,
+    Create,
+    CreateForm,
+    NewPassword,
+}
+
+#[derive(Component)]
+struct PasswordLabel;
+
+#[derive(Component)]
+struct UsersCount;
+
+#[derive(Component)]
+struct ButtonText(PlekButton);
+
+#[derive(Component)]
+struct FieldText(Field);
+
+#[derive(Component)]
+struct MapMessage;
+
+#[derive(Component)]
+struct SettingsMessage;
+
+#[derive(Component)]
+struct RightsRow(usize);
+
+#[derive(Component)]
+struct RightsText(usize);
+
+/// The Plattegrond and the plek settings. Online only.
+pub struct PlekkenPlugin;
+
+impl Plugin for PlekkenPlugin {
+    fn build(&self, app: &mut App) {
+        room::register(app);
+        if !app.is_plugin_added::<UiHitPlugin>() {
+            app.add_plugins(UiHitPlugin);
+        }
+        app.add_message::<Incoming>()
+            .add_message::<Outgoing>()
+            .init_resource::<Plekken>()
+            .add_systems(Startup, spawn_panels)
+            .add_systems(
+                Update,
+                (receive, press_buttons, type_keys)
+                    .chain()
+                    .in_set(room::RoomSystems::Sources),
+            )
+            .add_systems(
+                Update,
+                (show_panels, show_texts, colour_buttons).in_set(room::RoomSystems::Views),
+            );
+    }
+}
+
+const BUTTON: Color = Color::srgb(0.27, 0.33, 0.45);
+const BUTTON_HOVER: Color = Color::srgb(0.36, 0.43, 0.57);
+const BUTTON_ACTIVE: Color = Color::srgb(0.96, 0.55, 0.22);
+const FIELD: Color = Color::srgb(0.20, 0.25, 0.35);
+const ROW: Color = Color::srgb(0.22, 0.27, 0.37);
+
+fn text(label: &str, size: f32, color: Color) -> impl Bundle {
+    (
+        Text::new(label),
+        TextFont::from_font_size(size),
+        TextColor(color),
+    )
+}
+
+/// A button whose label can change (see [`ButtonText`]).
+fn button(parent: &mut ChildSpawnerCommands, label: &str, action: PlekButton, width: f32) {
+    parent
+        .spawn((
+            ClickButton,
+            action,
+            Node {
+                width: Val::Px(width),
+                height: Val::Px(28.0),
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                border_radius: BorderRadius::all(Val::Px(8.0)),
+                ..default()
+            },
+            BackgroundColor(BUTTON),
+        ))
+        .with_children(|b| {
+            b.spawn((ButtonText(action), text(label, 13.0, palette::PANEL_TEXT)));
+        });
+}
+
+fn field(parent: &mut ChildSpawnerCommands, which: Field, width: f32) {
+    parent
+        .spawn((
+            ClickButton,
+            PlekButton::Focus(which),
+            Node {
+                width: Val::Px(width),
+                height: Val::Px(28.0),
+                padding: UiRect::horizontal(Val::Px(8.0)),
+                align_items: AlignItems::Center,
+                overflow: Overflow::clip(),
+                border_radius: BorderRadius::all(Val::Px(8.0)),
+                ..default()
+            },
+            BackgroundColor(FIELD),
+        ))
+        .with_children(|f| {
+            f.spawn((FieldText(which), text("", 14.0, palette::PANEL_TEXT)));
+        });
+}
+
+fn row(gap: f32) -> Node {
+    Node {
+        column_gap: Val::Px(gap),
+        align_items: AlignItems::Center,
+        ..default()
+    }
+}
+
+fn column(gap: f32) -> Node {
+    Node {
+        flex_direction: FlexDirection::Column,
+        row_gap: Val::Px(gap),
+        ..default()
+    }
+}
+
+fn panel_node(width: f32) -> Node {
+    Node {
+        display: Display::None,
+        flex_direction: FlexDirection::Column,
+        row_gap: Val::Px(8.0),
+        padding: UiRect::all(Val::Px(14.0)),
+        width: Val::Px(width),
+        border_radius: BorderRadius::all(Val::Px(14.0)),
+        ..default()
+    }
+}
+
+fn spawn_panels(mut commands: Commands) {
+    // Two buttons in the top right corner.
+    commands
+        .spawn(Node {
+            position_type: PositionType::Absolute,
+            top: Val::Px(12.0),
+            right: Val::Px(12.0),
+            flex_direction: FlexDirection::Column,
+            row_gap: Val::Px(6.0),
+            ..default()
+        })
+        .with_children(|corner| {
+            button(corner, "Plattegrond", PlekButton::ToggleMap, 150.0);
+            corner
+                .spawn((
+                    Part::SettingsButton,
+                    Node {
+                        display: Display::None,
+                        ..default()
+                    },
+                ))
+                .with_children(|b| {
+                    button(b, "Plek aanpassen", PlekButton::ToggleSettings, 150.0);
+                });
+        });
+
+    commands
+        .spawn(Node {
+            position_type: PositionType::Absolute,
+            left: Val::Px(0.0),
+            right: Val::Px(0.0),
+            top: Val::Px(56.0),
+            justify_content: JustifyContent::Center,
+            ..default()
+        })
+        .with_children(|centre| {
+            centre
+                .spawn((
+                    Part::Map,
+                    Solid,
+                    panel_node(440.0),
+                    BackgroundColor(palette::PANEL),
+                ))
+                .with_children(spawn_map);
+            centre
+                .spawn((
+                    Part::Settings,
+                    Solid,
+                    panel_node(380.0),
+                    BackgroundColor(palette::PANEL),
+                ))
+                .with_children(spawn_settings);
+        });
+}
+
+fn spawn_map(panel: &mut ChildSpawnerCommands) {
+    panel.spawn(text("Plattegrond", 16.0, palette::PANEL_TEXT));
+    panel.spawn(row(6.0)).with_children(|tabs| {
+        for tab in Tab::ALL {
+            button(tabs, tab.label(), PlekButton::Tab(tab), 98.0);
+        }
+    });
+    panel
+        .spawn((Part::SearchRow, row(6.0)))
+        .with_children(|search| {
+            field(search, Field::Search, 330.0);
+            button(search, "Zoek", PlekButton::Search, 74.0);
+        });
+    panel.spawn(column(4.0)).with_children(|list| {
+        for i in 0..LIST_ROWS {
+            list.spawn((
+                ClickButton,
+                PlekButton::Row(i),
+                Node {
+                    width: Val::Px(412.0),
+                    height: Val::Px(28.0),
+                    padding: UiRect::horizontal(Val::Px(10.0)),
+                    align_items: AlignItems::Center,
+                    overflow: Overflow::clip(),
+                    border_radius: BorderRadius::all(Val::Px(8.0)),
+                    ..default()
+                },
+                BackgroundColor(ROW),
+            ))
+            .with_children(|b| {
+                b.spawn((
+                    ButtonText(PlekButton::Row(i)),
+                    text("", 13.0, palette::PANEL_TEXT),
+                    TextLayout::no_wrap(),
+                ));
+            });
+        }
+    });
+    panel
+        .spawn((Part::PasswordRow, column(6.0)))
+        .with_children(|part| {
+            part.spawn((PasswordLabel, text("", 13.0, palette::PANEL_HINT)));
+            part.spawn(row(6.0)).with_children(|r| {
+                field(r, Field::DoorPassword, 284.0);
+                button(r, "Naar binnen", PlekButton::EnterWithPassword, 120.0);
+            });
+        });
+    panel
+        .spawn((Part::Create, column(6.0)))
+        .with_children(|part| {
+            button(part, "Nieuwe plek", PlekButton::NewPlek, 130.0);
+            part.spawn((Part::CreateForm, column(6.0)))
+                .with_children(|form| {
+                    form.spawn(text("Naam van je plek", 13.0, palette::PANEL_HINT));
+                    field(form, Field::NewName, 412.0);
+                    form.spawn(text("Plattegrond", 13.0, palette::PANEL_HINT));
+                    form.spawn(Node {
+                        flex_wrap: FlexWrap::Wrap,
+                        column_gap: Val::Px(6.0),
+                        row_gap: Val::Px(6.0),
+                        width: Val::Px(412.0),
+                        ..default()
+                    })
+                    .with_children(|grid| {
+                        for (i, layout) in LAYOUTS.iter().enumerate() {
+                            button(grid, layout.name, PlekButton::Layout(i), 133.0);
+                        }
+                    });
+                    button(form, "Maak plek", PlekButton::Create, 130.0);
+                });
+        });
+    panel.spawn((
+        MapMessage,
+        text("", 13.0, palette::PANEL_HINT),
+        Node {
+            max_width: Val::Px(412.0),
+            ..default()
+        },
+    ));
+    button(panel, "Sluit", PlekButton::CloseMap, 74.0);
+}
+
+fn spawn_settings(panel: &mut ChildSpawnerCommands) {
+    panel.spawn(text("Plek aanpassen", 16.0, palette::PANEL_TEXT));
+    for (label, which) in [("Naam", Field::Name), ("Omschrijving", Field::Description)] {
+        panel.spawn(text(label, 13.0, palette::PANEL_HINT));
+        field(panel, which, 352.0);
+    }
+    panel.spawn(row(6.0)).with_children(|r| {
+        button(r, "", PlekButton::Door, 200.0);
+    });
+    panel
+        .spawn((Part::NewPassword, column(6.0)))
+        .with_children(|part| {
+            part.spawn(text(
+                "Nieuw wachtwoord (leeg laten houdt het oude)",
+                13.0,
+                palette::PANEL_HINT,
+            ));
+            field(part, Field::NewPassword, 352.0);
+        });
+    panel.spawn(row(6.0)).with_children(|r| {
+        r.spawn(text("Bezoekers", 13.0, palette::PANEL_HINT));
+        button(r, "-", PlekButton::FewerUsers, 30.0);
+        r.spawn((
+            UsersCount,
+            text("", 14.0, palette::PANEL_TEXT),
+            Node {
+                width: Val::Px(28.0),
+                justify_content: JustifyContent::Center,
+                ..default()
+            },
+        ));
+        button(r, "+", PlekButton::MoreUsers, 30.0);
+    });
+    panel.spawn(row(6.0)).with_children(|r| {
+        button(r, "", PlekButton::Wall, 170.0);
+        button(r, "", PlekButton::Floor, 170.0);
+    });
+    panel.spawn(text("Wie mag er bouwen?", 13.0, palette::PANEL_HINT));
+    panel.spawn(row(6.0)).with_children(|r| {
+        field(r, Field::RightsName, 230.0);
+        button(r, "Geef rechten", PlekButton::GiveRights, 116.0);
+    });
+    for i in 0..RIGHTS_ROWS {
+        panel.spawn((RightsRow(i), row(8.0))).with_children(|r| {
+            r.spawn((
+                RightsText(i),
+                text("", 14.0, palette::PANEL_TEXT),
+                Node {
+                    width: Val::Px(230.0),
+                    ..default()
+                },
+            ));
+            button(r, "Weg", PlekButton::TakeRights(i), 60.0);
+        });
+    }
+    panel.spawn((
+        SettingsMessage,
+        text("", 13.0, palette::PANEL_HINT),
+        Node {
+            max_width: Val::Px(352.0),
+            ..default()
+        },
+    ));
+    panel.spawn(row(8.0)).with_children(|r| {
+        button(r, "Bewaar", PlekButton::Save, 90.0);
+        button(r, "Sluit", PlekButton::CloseSettings, 74.0);
+    });
+}
+
+fn is_member(session: Option<&Session>) -> bool {
+    session
+        .and_then(|s| s.user.as_ref())
+        .is_some_and(|u| !u.guest)
+}
+
+/// Asks the server for the list of the current tab.
+fn ask_list(plekken: &mut Plekken, outgoing: &mut MessageWriter<Outgoing>) {
+    plekken.rooms.clear();
+    plekken.map_message = "Even kijken...".to_owned();
+    outgoing.write(Outgoing(ClientMsg::ListRooms {
+        tab: plekken.tab.request(&plekken.search),
+    }));
+}
+
+fn go_to(
+    plekken: &mut Plekken,
+    room: &RoomSummary,
+    current: &CurrentRoom,
+    outgoing: &mut MessageWriter<Outgoing>,
+) {
+    if room.id.0 == current.id {
+        plekken.map_open = false;
+        return;
+    }
+    plekken.joining = Some((room.id, room.name.clone()));
+    plekken.asks_password = false;
+    plekken.door_password.clear();
+    plekken.map_message = format!("Op weg naar {}...", room.name);
+    outgoing.write(Outgoing(ClientMsg::JoinRoom {
+        room_id: room.id,
+        password: None,
+    }));
+}
+
+fn save(plekken: &mut Plekken, outgoing: &mut MessageWriter<Outgoing>) {
+    match plekken.draft.settings() {
+        Ok(settings) => {
+            plekken.settings_message = "Bewaren...".to_owned();
+            plekken.draft.password.clear();
+            outgoing.write(Outgoing(ClientMsg::UpdateRoom { settings }));
+        }
+        Err(problem) => plekken.settings_message = problem,
+    }
+}
+
+fn give_rights(plekken: &mut Plekken, outgoing: &mut MessageWriter<Outgoing>) {
+    let name = plekken.rights_name.trim().to_owned();
+    if name.is_empty() {
+        plekken.settings_message = "Typ eerst de naam van een speler.".to_owned();
+        return;
+    }
+    plekken.rights_name.clear();
+    outgoing.write(Outgoing(ClientMsg::GiveRights { name }));
+}
+
+fn create(plekken: &mut Plekken, outgoing: &mut MessageWriter<Outgoing>) {
+    let name = plekken.new_name.trim().to_owned();
+    if !pixelplein_protocol::rooms::valid_room_name(&name) {
+        plekken.map_message = "Een plek heet 3 tot 30 tekens.".to_owned();
+        return;
+    }
+    let Some(layout) = LAYOUTS.get(plekken.new_layout) else {
+        return;
+    };
+    plekken.map_message = "Je plek wordt gemaakt...".to_owned();
+    outgoing.write(Outgoing(ClientMsg::CreateRoom {
+        name,
+        layout: layout.key.to_owned(),
+    }));
+}
+
+fn enter_with_password(plekken: &mut Plekken, outgoing: &mut MessageWriter<Outgoing>) {
+    let Some((id, _)) = plekken.joining.clone() else {
+        return;
+    };
+    if plekken.door_password.is_empty() {
+        plekken.map_message = "Typ eerst het wachtwoord.".to_owned();
+        return;
+    }
+    outgoing.write(Outgoing(ClientMsg::JoinRoom {
+        room_id: id,
+        password: Some(std::mem::take(&mut plekken.door_password)),
+    }));
+}
+
+/// Answers from the server that concern the panels.
+fn receive(
+    mut incoming: MessageReader<Incoming>,
+    mut plekken: ResMut<Plekken>,
+    details: Res<PlekDetails>,
+    mut outgoing: MessageWriter<Outgoing>,
+) {
+    for Incoming(msg) in incoming.read() {
+        match msg {
+            ServerMsg::RoomList { tab, rooms } if Tab::of(tab) == plekken.tab => {
+                plekken.rooms.clone_from(rooms);
+                plekken.map_message = if !rooms.is_empty() {
+                    String::new()
+                } else {
+                    match plekken.tab {
+                        Tab::Popular => "Er is nu niemand in de plekken van spelers.",
+                        Tab::Mine => "Je hebt nog geen eigen plek.",
+                        Tab::Search => "Geen plekken gevonden.",
+                        Tab::Plein => "",
+                    }
+                    .to_owned()
+                };
+            }
+            ServerMsg::RoomCreated { room } => {
+                plekken.creating = false;
+                plekken.new_name.clear();
+                go_to(&mut plekken, room, &CurrentRoom::default(), &mut outgoing);
+            }
+            ServerMsg::RoomSnapshot { room, .. } => {
+                // Arrived: the map has done its job.
+                plekken.map_open = false;
+                plekken.settings_open = false;
+                plekken.joining = None;
+                plekken.asks_password = false;
+                plekken.focus = None;
+                plekken.map_message.clear();
+                plekken.draft = Draft::of(room);
+            }
+            ServerMsg::RoomUpdated { room } => {
+                if plekken.settings_open && room.id == details.info.id && room.is_owner {
+                    plekken.settings_message = "Bewaard.".to_owned();
+                    plekken.draft = Draft::of(room);
+                }
+            }
+            ServerMsg::Error { code, message } => match code {
+                ErrorCode::PasswordNeeded if plekken.joining.is_some() => {
+                    plekken.map_open = true;
+                    plekken.asks_password = true;
+                    plekken.focus = Some(Field::DoorPassword);
+                    plekken.map_message.clone_from(message);
+                }
+                ErrorCode::RoomLocked | ErrorCode::RoomFull | ErrorCode::RoomNotFound => {
+                    plekken.joining = None;
+                    plekken.asks_password = false;
+                    plekken.map_open = true;
+                    plekken.map_message.clone_from(message);
+                }
+                ErrorCode::BadSettings
+                | ErrorCode::TooManyRooms
+                | ErrorCode::UnknownPlayer
+                | ErrorCode::NotLoggedIn
+                | ErrorCode::RateLimited
+                    if plekken.map_open || plekken.settings_open =>
+                {
+                    plekken.show_message(message);
+                }
+                ErrorCode::NoRights if plekken.settings_open => plekken.show_message(message),
+                _ => {}
+            },
+            _ => {}
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn press_buttons(
+    mut clicked: MessageReader<ButtonClicked>,
+    buttons: Query<&PlekButton>,
+    mut plekken: ResMut<Plekken>,
+    details: Res<PlekDetails>,
+    current: Res<CurrentRoom>,
+    session: Option<Res<Session>>,
+    mut outgoing: MessageWriter<Outgoing>,
+) {
+    for ButtonClicked(entity) in clicked.read() {
+        let Ok(action) = buttons.get(*entity) else {
+            continue;
+        };
+        let p = &mut *plekken;
+        match *action {
+            PlekButton::ToggleMap => {
+                p.map_open = !p.map_open;
+                p.settings_open = false;
+                p.focus = None;
+                if p.map_open {
+                    p.asks_password = false;
+                    ask_list(p, &mut outgoing);
+                }
+            }
+            PlekButton::ToggleSettings => {
+                p.settings_open = !p.settings_open && details.info.is_owner;
+                p.map_open = false;
+                p.focus = None;
+                p.settings_message.clear();
+                if p.settings_open {
+                    p.draft = Draft::of(&details.info);
+                }
+            }
+            PlekButton::CloseMap => {
+                p.map_open = false;
+                p.focus = None;
+            }
+            PlekButton::CloseSettings => {
+                p.settings_open = false;
+                p.focus = None;
+            }
+            PlekButton::Tab(tab) => {
+                p.tab = tab;
+                p.creating = false;
+                p.asks_password = false;
+                p.focus = (tab == Tab::Search).then_some(Field::Search);
+                if tab == Tab::Mine && !is_member(session.as_deref()) {
+                    p.rooms.clear();
+                    p.map_message = "Log in (knop Inloggen) om eigen plekken te maken.".to_owned();
+                } else {
+                    ask_list(p, &mut outgoing);
+                }
+            }
+            PlekButton::Search => ask_list(p, &mut outgoing),
+            PlekButton::Row(i) => {
+                if let Some(room) = p.rooms.get(i).cloned() {
+                    go_to(p, &room, &current, &mut outgoing);
+                }
+            }
+            PlekButton::NewPlek => {
+                p.creating = !p.creating;
+                p.focus = p.creating.then_some(Field::NewName);
+            }
+            PlekButton::Layout(i) => p.new_layout = i.min(LAYOUTS.len() - 1),
+            PlekButton::Create => create(p, &mut outgoing),
+            PlekButton::EnterWithPassword => enter_with_password(p, &mut outgoing),
+            PlekButton::Focus(field) => p.focus = Some(field),
+            PlekButton::Door => p.draft.door = next_door(p.draft.door),
+            PlekButton::FewerUsers => {
+                p.draft.max_users = p.draft.max_users.saturating_sub(1).max(1)
+            }
+            PlekButton::MoreUsers => {
+                p.draft.max_users = (p.draft.max_users + 1).min(MAX_ROOM_USERS)
+            }
+            PlekButton::Wall => p.draft.wall = (p.draft.wall + 1) % ROOM_COLOURS,
+            PlekButton::Floor => p.draft.floor = (p.draft.floor + 1) % ROOM_COLOURS,
+            PlekButton::Save => save(p, &mut outgoing),
+            PlekButton::GiveRights => give_rights(p, &mut outgoing),
+            PlekButton::TakeRights(i) => {
+                if let Some(name) = details.rights.get(i) {
+                    outgoing.write(Outgoing(ClientMsg::TakeRights { name: name.clone() }));
+                }
+            }
+        }
+    }
+}
+
+fn type_keys(
+    mut keys: MessageReader<KeyboardInput>,
+    mut plekken: ResMut<Plekken>,
+    mut taken: ResMut<KeyboardTaken>,
+    mut outgoing: MessageWriter<Outgoing>,
+) {
+    let typing = plekken.typing();
+    if taken.plekken != typing {
+        taken.plekken = typing;
+    }
+    if !typing {
+        return;
+    }
+    for key in keys.read() {
+        if key.state != ButtonState::Pressed {
+            continue;
+        }
+        let Some(field) = plekken.focus else {
+            continue;
+        };
+        match plekken.key(&key.logical_key, key.text.as_deref()) {
+            FieldKey::Submit => match field {
+                Field::Search => ask_list(&mut plekken, &mut outgoing),
+                Field::NewName => create(&mut plekken, &mut outgoing),
+                Field::DoorPassword => enter_with_password(&mut plekken, &mut outgoing),
+                Field::RightsName => give_rights(&mut plekken, &mut outgoing),
+                Field::Name | Field::Description | Field::NewPassword => {
+                    save(&mut plekken, &mut outgoing);
+                }
+            },
+            FieldKey::Close => {
+                plekken.focus = None;
+                if field.in_settings() {
+                    plekken.settings_open = false;
+                } else {
+                    plekken.map_open = false;
+                }
+            }
+            FieldKey::Typed => {}
+        }
+    }
+}
+
+/// Everything that [`show_panels`] shows or hides.
+type Toggled<'a> = (
+    &'a mut Node,
+    AnyOf<(&'a Part, &'a PlekButton, &'a RightsRow)>,
+);
+
+fn show_panels(plekken: Res<Plekken>, details: Res<PlekDetails>, mut nodes: Query<Toggled>) {
+    if !plekken.is_changed() && !details.is_changed() {
+        return;
+    }
+    for (mut node, (part, action, rights_row)) in &mut nodes {
+        let on = match (part, action, rights_row) {
+            (Some(part), _, _) => match part {
+                Part::Map => plekken.map_open,
+                Part::Settings => plekken.settings_open,
+                Part::SettingsButton => details.info.is_owner,
+                Part::SearchRow => plekken.tab == Tab::Search,
+                Part::PasswordRow => plekken.asks_password,
+                Part::Create => plekken.tab == Tab::Mine,
+                Part::CreateForm => plekken.creating,
+                Part::NewPassword => plekken.draft.door == DoorMode::Password,
+            },
+            (None, Some(PlekButton::Row(i)), _) => *i < plekken.rooms.len(),
+            (None, _, Some(line)) => line.0 < details.rights.len(),
+            _ => continue,
+        };
+        let display = if on { Display::Flex } else { Display::None };
+        if node.display != display {
+            node.display = display;
+        }
+    }
+}
+
+#[allow(clippy::type_complexity)]
+fn show_texts(
+    plekken: Res<Plekken>,
+    details: Res<PlekDetails>,
+    mut texts: ParamSet<(
+        Query<(&mut Text, &ButtonText)>,
+        Query<(&mut Text, &FieldText)>,
+        Query<&mut Text, With<MapMessage>>,
+        Query<&mut Text, With<SettingsMessage>>,
+        Query<(&mut Text, &RightsText)>,
+        Query<&mut Text, With<PasswordLabel>>,
+        Query<&mut Text, With<UsersCount>>,
+    )>,
+) {
+    if !plekken.is_changed() && !details.is_changed() {
+        return;
+    }
+    let draft = &plekken.draft;
+    for (mut text, label) in &mut texts.p0() {
+        let new = match label.0 {
+            PlekButton::Row(i) => plekken.rooms.get(i).map(row_text),
+            PlekButton::Door => Some(format!("Deur: {}", door_text(draft.door))),
+            PlekButton::Wall => Some(format!(
+                "Muur: {}",
+                palette::WALL_NAMES[usize::from(draft.wall) % palette::WALL_NAMES.len()]
+            )),
+            PlekButton::Floor => Some(format!(
+                "Vloer: {}",
+                palette::FLOOR_NAMES[usize::from(draft.floor) % palette::FLOOR_NAMES.len()]
+            )),
+            _ => None,
+        };
+        if let Some(new) = new
+            && text.0 != new
+        {
+            text.0 = new;
+        }
+    }
+    for (mut text, which) in &mut texts.p1() {
+        let value = plekken.field(which.0);
+        let shown = if which.0.secret() {
+            "*".repeat(value.chars().count())
+        } else {
+            value.to_owned()
+        };
+        let cursor = if plekken.focus == Some(which.0) {
+            "|"
+        } else {
+            ""
+        };
+        text.0 = format!("{shown}{cursor}");
+    }
+    for mut text in &mut texts.p2() {
+        text.0.clone_from(&plekken.map_message);
+    }
+    for mut text in &mut texts.p3() {
+        text.0.clone_from(&plekken.settings_message);
+    }
+    for (mut text, line) in &mut texts.p4() {
+        text.0 = details.rights.get(line.0).cloned().unwrap_or_default();
+    }
+    for mut text in &mut texts.p6() {
+        text.0 = draft.max_users.to_string();
+    }
+    for mut text in &mut texts.p5() {
+        text.0 = match &plekken.joining {
+            Some((_, name)) => format!("Wachtwoord voor {name}"),
+            None => String::new(),
+        };
+    }
+}
+
+fn colour_buttons(
+    pointer: Res<PointerOnUi>,
+    plekken: Res<Plekken>,
+    mut buttons: Query<(Entity, &PlekButton, &mut BackgroundColor)>,
+) {
+    for (entity, action, mut background) in &mut buttons {
+        let (normal, active) = match action {
+            PlekButton::Focus(field) => (FIELD, plekken.focus == Some(*field)),
+            PlekButton::Row(_) => (ROW, false),
+            PlekButton::Tab(tab) => (BUTTON, plekken.tab == *tab),
+            PlekButton::Layout(i) => (BUTTON, plekken.new_layout == *i),
+            PlekButton::ToggleMap => (BUTTON, plekken.map_open),
+            PlekButton::ToggleSettings => (BUTTON, plekken.settings_open),
+            PlekButton::NewPlek => (BUTTON, plekken.creating),
+            _ => (BUTTON, false),
+        };
+        let colour = if matches!(action, PlekButton::Focus(_)) && active {
+            palette::darker(FIELD, 0.3)
+        } else if active || pointer.pressed == Some(entity) {
+            BUTTON_ACTIVE
+        } else if pointer.button == Some(entity) {
+            if matches!(action, PlekButton::Row(_)) {
+                BUTTON_HOVER
+            } else {
+                palette::lighter(normal, 0.12)
+            }
+        } else {
+            normal
+        };
+        if background.0 != colour {
+            background.0 = colour;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn summary(door: DoorMode, owner: Option<&str>) -> RoomSummary {
+        RoomSummary {
+            id: RoomId(100),
+            name: "Kelderbar".to_owned(),
+            owner: owner.map(str::to_owned),
+            users: 3,
+            max_users: 25,
+            door,
+        }
+    }
+
+    #[test]
+    fn rows_say_whose_it_is_how_full_and_the_door() {
+        assert_eq!(
+            row_text(&summary(DoorMode::Open, Some("Bob"))),
+            "Kelderbar | van Bob | 3/25"
+        );
+        assert_eq!(
+            row_text(&summary(DoorMode::Password, None)),
+            "Kelderbar | 3/25 | wachtwoord"
+        );
+    }
+
+    #[test]
+    fn the_door_button_cycles() {
+        let mut door = DoorMode::Open;
+        let mut seen = Vec::new();
+        for _ in 0..3 {
+            door = next_door(door);
+            seen.push(door);
+        }
+        assert_eq!(seen, [DoorMode::Locked, DoorMode::Password, DoorMode::Open]);
+    }
+
+    #[test]
+    fn tabs_ask_for_their_list() {
+        assert_eq!(Tab::Plein.request("x"), RoomTab::Plein);
+        assert_eq!(
+            Tab::Search.request("  kelder "),
+            RoomTab::Search {
+                query: "kelder".to_owned()
+            }
+        );
+        for tab in Tab::ALL {
+            assert_eq!(Tab::of(&tab.request("")), tab);
+        }
+    }
+
+    #[test]
+    fn a_draft_becomes_settings_or_says_what_is_wrong() {
+        let info = RoomInfo {
+            id: RoomId(100),
+            name: "Kelderbar".to_owned(),
+            max_users: 10,
+            door: DoorMode::Locked,
+            wall: 2,
+            ..RoomInfo::default()
+        };
+        let mut draft = Draft::of(&info);
+        let settings = draft.settings().expect("valid");
+        assert_eq!(settings.password, None);
+        assert_eq!(
+            (settings.door, settings.max_users, settings.wall),
+            (DoorMode::Locked, 10, 2)
+        );
+        draft.password = "sesam".to_owned();
+        assert_eq!(
+            draft.settings().expect("valid").password.as_deref(),
+            Some("sesam")
+        );
+        draft.name = "x".to_owned();
+        assert!(draft.settings().is_err());
+    }
+
+    #[test]
+    fn typing_goes_to_the_focused_field_and_stops_at_its_limit() {
+        let mut plekken = Plekken {
+            map_open: true,
+            focus: Some(Field::NewName),
+            ..Plekken::default()
+        };
+        assert!(plekken.typing());
+        for _ in 0..40 {
+            plekken.key(&Key::Character("a".into()), Some("a"));
+        }
+        assert_eq!(plekken.new_name.chars().count(), MAX_ROOM_NAME_CHARS);
+        plekken.key(&Key::Backspace, None);
+        assert_eq!(plekken.new_name.chars().count(), MAX_ROOM_NAME_CHARS - 1);
+        assert_eq!(plekken.key(&Key::Enter, None), FieldKey::Submit);
+        assert_eq!(plekken.key(&Key::Escape, None), FieldKey::Close);
+        // A settings field only types while the settings are open.
+        plekken.focus = Some(Field::Name);
+        assert!(!plekken.typing());
+        plekken.settings_open = true;
+        assert!(plekken.typing());
+    }
+}

@@ -1,0 +1,5 @@
+---
+source: crates/protocol/tests/messages.rs
+expression: encode(&msg)
+---
+{"t":"room_list","tab":{"k":"mine"},"rooms":[{"id":100,"name":"Bobs hok","owner":"Bob","users":3,"max_users":12,"door":"locked"},{"id":1,"name":"Het Plein","users":40,"max_users":100}]}

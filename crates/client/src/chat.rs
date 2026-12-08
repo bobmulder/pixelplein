@@ -128,7 +128,7 @@ fn type_chat(
     mut input: ResMut<ChatInput>,
     mut typed: MessageWriter<ChatTyped>,
 ) {
-    if taken.0 {
+    if taken.any() {
         keys.clear();
         return;
     }
