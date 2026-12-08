@@ -903,8 +903,7 @@ fn animate(
     assets: Option<ResMut<AvatarAssets>>,
     mut meshes: Option<ResMut<Assets<Mesh>>>,
     mut avatars: Avatars,
-    mut figures: Figures,
-    mut emotes: Emotes,
+    (mut figures, mut emotes): (Figures, Emotes),
     (mut shadows, current): (Query<&mut Visibility, With<Shadow>>, Res<CurrentRoom>),
 ) {
     let dt = time.delta_secs();
