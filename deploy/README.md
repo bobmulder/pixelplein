@@ -38,6 +38,13 @@ Droplet hoeft niet te compileren.
 - Terug naar een vorige versie: `ln -sfn /opt/pixelplein/releases/<sha> /opt/pixelplein/current && systemctl restart pixelplein`
   (de laatste drie versies blijven bewaard).
 - Database: `/var/lib/pixelplein/pixelplein.db` (blijft staan bij uitrollen).
+- Beheercommando's draaien als gebruiker `pixelplein` met dezelfde database:
+
+  ```bash
+  alias pp='sudo -u pixelplein env PIXELPLEIN_DB=sqlite:///var/lib/pixelplein/pixelplein.db /opt/pixelplein/current/pixelplein-server'
+  pp beheerder NAAM          # beheerder maken (NAAM weg: weer speler)
+  pp knopen NAAM 10000       # Knopen geven, met een regel 'beheer' in transactions
+  ```
 
 ## Een nieuwe server inrichten
 
