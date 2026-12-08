@@ -1118,10 +1118,12 @@ impl Session {
             .state
             .presence
             .send(to, ServerMsg::PrivateMsg { msg: msg.clone() });
-        if online && !delivered && msg.id != 0 {
-            if let Err(err) = self.state.db.undeliver(msg.id).await {
-                tracing::error!(%err, "bericht terugzetten mislukt");
-            }
+        if online
+            && !delivered
+            && msg.id != 0
+            && let Err(err) = self.state.db.undeliver(msg.id).await
+        {
+            tracing::error!(%err, "bericht terugzetten mislukt");
         }
         Reply::send(ServerMsg::PrivateMsg { msg })
     }

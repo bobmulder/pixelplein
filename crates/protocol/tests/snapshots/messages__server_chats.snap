@@ -1,0 +1,5 @@
+---
+source: crates/protocol/tests/messages.rs
+expression: encode(&msg)
+---
+{"t":"chats","chats":[{"with":9,"name":"Sem","last":{"from":9,"to":7,"text":"zullen we ruilen?","sent_at":1796000000,"id":121},"unread":2}]}

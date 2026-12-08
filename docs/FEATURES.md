@@ -31,7 +31,7 @@ Maat van een idee: **S** is een middag, **M** is een mijlpaal van gewone grootte
 | ✅ | Browserclient (Bevy naar WebAssembly) en native client, offline-modus zonder server | M4, M5 |
 | ✅ | Camera slepen en zoomen, avatars bewegen vloeiend tussen tegels | M4, M5 |
 | ✅ | Verbindingsstatus en zelf opnieuw verbinden (1, 2, 4 … tot 10 s) | M5 |
-| ✅ | Bediening op telefoon en tablet: tikken om te lopen en op knoppen, slepen om te schuiven, knijpen om te zoomen; het toetsenbord van de telefoon opent met een tik op de chatbalk, of in een open formulier (inloggen, Plattegrond, Buren) met een tik in dat formulier. Op een smal scherm staan de status en de chatbalk onderin, past de plek op het scherm en passen de panelen; de chatbalk wijkt voor **Uiterlijk** en de rugzak | PR #35, `crates/client/src/touch.rs`, `toetsenbord.rs`, `mobiel.rs` |
+| ✅ | Bediening op telefoon en tablet: tikken om te lopen en op knoppen, slepen om te schuiven, knijpen om te zoomen; het toetsenbord van de telefoon opent met een tik op de chatbalk, of in een open formulier (inloggen, Plattegrond, Vrienden, chat) met een tik in dat formulier. Op een smal scherm staan de status en de chatbalk onderin, past de plek op het scherm en passen de panelen; de chatbalk wijkt voor **Uiterlijk** en de rugzak | PR #35, `crates/client/src/touch.rs`, `toetsenbord.rs`, `mobiel.rs` |
 | ✅ | Geluid: veertien korte synthgeluiden die in de code worden gemaakt (chat, roepen, fluisteren, deur, bel, bericht, kopen, spul neerzetten en oppakken, lamp, dobbelsteen, Kleurvlak, fout); knop **Geluid aan/uit** linksboven, de keuze wordt onthouden | PR #28, `crates/client/src/geluid.rs` |
 
 ### Praten en avatars
@@ -45,7 +45,7 @@ Maat van een idee: **S** is een middag, **M** is een mijlpaal van gewone grootte
 | ✅ | Gebaren: zwaaien, dansen, zitten | M6 |
 | ✅ | Uiterlijk bewaard in het account (een nieuw account neemt het uiterlijk uit de editor mee) | M6, M8 |
 | ✅ | Beeldstijl "Grote koppen": pixelweergave, figuren, spul en muren uit blokken | PR #19 |
-| ✅ | Visitekaartje: klik op een avatar (zonder dat je erheen loopt) en je ziet naam, eigen zin, sinds wanneer en aantal plekken, met **Buur vragen**, **Bericht**, **Fluister**, **Ruil** en **Meld**; eigenaars en beheerders ook **Demp**, **Stuur weg** en **Ban**. Op je eigen kaartje schrijf je je zin (hoogstens 60 tekens, door het woordfilter) | PR #39 |
+| ✅ | Visitekaartje: klik op een avatar (zonder dat je erheen loopt) en je ziet naam, eigen zin, sinds wanneer en aantal plekken, met **Vriend vragen**, **Chat**, **Fluister**, **Ruil** en **Meld**; eigenaars en beheerders ook **Demp**, **Stuur weg** en **Ban**. Op je eigen kaartje schrijf je je zin (hoogstens 60 tekens, door het woordfilter) | PR #39 |
 
 ### Spul en plekken
 
@@ -78,7 +78,7 @@ Maat van een idee: **S** is een middag, **M** is een mijlpaal van gewone grootte
 | ✅ | Leeftijdsbevestiging bij registreren: vinkje "Ik ben 16 jaar of ouder" (verplicht, moment wordt bewaard) | PR #32 |
 | ✅ | E-mailadres wijzigen in **Account** (met wachtwoord); oude accounts zonder e-mailadres krijgen na het inloggen de vraag het in te vullen | PR #32 |
 | ✅ | Wachtwoord wijzigen (het oude wordt nog eens gevraagd, andere apparaten worden uitgelogd) | PR #22 |
-| ✅ | Account verwijderen: plekken, spul, Knopen, Buren en berichten gaan mee; spul van anderen gaat terug naar hun rugzak. Meldingen blijven voor de beheerders | PR #22 |
+| ✅ | Account verwijderen: plekken, spul, Knopen, vrienden en chats gaan mee; spul van anderen gaat terug naar hun rugzak. Meldingen blijven voor de beheerders | PR #22 |
 | ✅ | Knopen: 200 bij de start, 25 per dag dat je langskomt, auditregel per mutatie | M10 |
 | ✅ | De Markt met vier pagina's (`assets/data/markt.ron`), kopen is één keer per klik, saldo nooit onder nul | M10 |
 | ✅ | Geld dat voelt: saldo altijd in beeld naast de statusregel (met "+5" of "-10" na een wijziging), te dure aanbiedingen gedimd met wat er nog ontbreekt, de Markt zegt hoe je Knopen verdient | PR #36 |
@@ -86,9 +86,9 @@ Maat van een idee: **S** is een middag, **M** is een mijlpaal van gewone grootte
 | ✅ | Bouwpaneel in de Proefplek heet **Proberen (gratis)** en zegt dat het spul weer verdwijnt; alleen in je eigen plek is het je **Rugzak** | PR #36 |
 | ✅ | Rugzak: gekocht en opgepakt spul, plaatsen vanuit de rugzak | M10 |
 | ✅ | Plaatjes van het spul zelf in de Markt (kaartjes met naam, prijs en hoeveel je er al hebt), de rugzak (scrollt als hij vol is) en het ruilpaneel (wat jij en de ander geven). Getekend met dezelfde code als in de plek | PR #33 |
-| ✅ | Buren: verzoek, ja/nee, online-status en plek, volgen | M11 |
-| ✅ | Privéberichten, ook aan Buren die offline zijn; teller op de knop | M11 |
-| ✅ | Ruilen met iedereen met een account in dezelfde plek (vanaf het visitekaartje of de Burenlijst): akkoord en bevestigen door beiden, alles of niets | M12, PR #39 |
+| ✅ | Vrienden (was Buren): lade rechts met online vrienden en hun plek, **Ga naar**, **Ruil** en **Chat**; tabblad **Verzoeken** met ja/nee | M11, PR #VR |
+| ✅ | Chatvenster: elk gesprek een eigen venster rechtsonder in de kleur van de vriend, klein te maken tot een tegeltje; knop **Chats** met alle gesprekken en ongelezen tellers. De server bewaart gesprekken (500 berichten per vriend), ook aan wie offline is; **Oudere berichten** laadt verder terug; gelezen blijft gelezen; gesprek **melden** stuurt de laatste berichten mee naar de beheerders | M11, PR #VR |
+| ✅ | Ruilen met iedereen met een account in dezelfde plek (vanaf het visitekaartje of de vriendenlade): akkoord en bevestigen door beiden, alles of niets | M12, PR #39 |
 | ✅ | Minispel Kleurvlak: 2–4 teams, 90 s, scorebord, 15 Knopen voor het winnende team | M14 |
 
 ### Moderatie en beheer
@@ -158,7 +158,7 @@ Gegroepeerd per thema. Elk idee heeft een maat en de mijlpalen waar het op leunt
 
 | | Idee | Wat | Maat | Leunt op |
 |---|---|---|---|---|
-| ⬜ | **Uitnodigen** | Nodig een Buur uit naar je plek; die krijgt een melding met **Ga erheen**. | S | M11 |
+| ⬜ | **Uitnodigen** | Nodig een vriend uit naar je plek; die krijgt een melding met **Ga erheen**. | S | M11 |
 | ⬜ | **Verenigingen** | Groepen van spelers met een naam, een eigen kleur en een clubplek. Leden zien elkaar in een eigen lijst en hebben een groepschat. | L | M9, M11 |
 | ⬜ | **Prikbord op het Plein** | Spelers zetten er een activiteit op ("Kleurvlak om 20:00 in …"). Verloopt vanzelf. Gefilterd en te melden. | M | M15 |
 | ⬜ | **Meer gebaren en gezichten** | Springen, lachen, boos, verbaasd, slapen (zzz na een tijdje stilstaan). | S | M6 |
@@ -191,10 +191,10 @@ Gegroepeerd per thema. Elk idee heeft een maat en de mijlpalen waar het op leunt
 | | Idee | Wat | Maat | Leunt op |
 |---|---|---|---|---|
 | ⬜ | **Dagopdrachten** | Drie kleine opdrachten per dag (bezoek een plek van een ander, zwaai naar iemand, speel een potje Kleurvlak) die Knopen geven. | M | M10, M14 |
-| ⬜ | **Knopen geven** | Een Buur Knopen geven, met een maximum per dag tegen misbruik. | S | M10, M11 |
+| ⬜ | **Knopen geven** | Een vriend Knopen geven, met een maximum per dag tegen misbruik. | S | M10, M11 |
 | ⬜ | **Terugverkopen** | Spul terug aan de Markt verkopen voor de helft. | S | M10 |
 | ⬜ | **Markt zoeken en voorbeeld** | Zoekveld en een draaiend voorbeeld van het spul voor je koopt. | S | M10 |
-| ⬜ | **Cadeau** | Spul kopen voor een Buur; het komt in diens rugzak met een kaartje. | S | M10, M11 |
+| ⬜ | **Cadeau** | Spul kopen voor een vriend; het komt in diens rugzak met een kaartje. | S | M10, M11 |
 
 ### 3.5 Spellen
 
@@ -205,7 +205,7 @@ Gegroepeerd per thema. Elk idee heeft een maat en de mijlpalen waar het op leunt
 | ⬜ | **Stoelendans** | Muziek (of aftelling) stopt, iedereen zoekt een stoel, wie er geen heeft, valt af. Gebruikt zitten en lopen die er al zijn. | M | M7, M14 |
 | ⬜ | **Quiz** | De eigenaar of de server stelt vragen; spelers lopen naar het vak met het goede antwoord. | M | M14 |
 | ⬜ | **Doolhofrace** | Wie het eerst bij de uitgang is. Kan later ook met Schakelaars door spelers zelf gebouwd worden. | M | M14 |
-| ⬜ | **Stempelkaart** | Stempels voor dingen die je gedaan hebt (eerste plek, tien Buren, Kleurvlak gewonnen), te zien op je visitekaartje. Eigen naam en eigen vormgeving. | M | M8 |
+| ⬜ | **Stempelkaart** | Stempels voor dingen die je gedaan hebt (eerste plek, tien vrienden, Kleurvlak gewonnen), te zien op je visitekaartje. Eigen naam en eigen vormgeving. | M | M8 |
 
 ### 3.6 Veiligheid en beheer
 
