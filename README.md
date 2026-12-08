@@ -47,6 +47,8 @@ Met de knop **Mensen** (onder de Markt) zie je wie er in de plek is, en met **Fl
 
 Een **beheerder** kan dat in elke plek, en heeft onder **Mensen** ook de knop **Overal**: die bant een account zeven dagen uit heel Pixelplein. Onder **Meldingen** leest een beheerder de open meldingen, met **Afgehandeld** en **Ban overal**. Een account maak je beheerder met `cargo run -p pixelplein-server -- beheerder NAAM` (met `weg` erachter is het weer een gewone speler; in Docker: `docker compose exec pixelplein /app/pixelplein-server beheerder NAAM`). De speler moet daarna opnieuw inloggen.
 
+De server modereert ook zelf: wie drie keer een gefilterd woord gebruikt, blijft spammen of door drie spelers wordt gemeld, wordt automatisch gedempt (5 minuten, en langer als het die dag vaker gebeurt). De beheerders krijgen er een melding van, en alles komt in het moderatielogboek: `cargo run -p pixelplein-server -- logboek` toont de laatste 50 regels (of `logboek 200`).
+
 Op Pixelplein speel je alleen met een account; gasten zijn er niet. Wie niet is ingelogd, ziet het inlogscherm: log in met je naam of e-mailadres en wachtwoord, of maak een nieuw account met een naam, e-mailadres en wachtwoord (en een vinkje dat je 16 jaar of ouder bent). Een account houdt je naam en je uiterlijk vast, ook als de server opnieuw start; de browser onthoudt dat je ingelogd bent (30 dagen). Onder **Account** rechtsboven wijzig je je e-mailadres of wachtwoord. Een account van voor de e-mailadressen krijgt na het inloggen de vraag er een in te vullen. Mail verstuurt Pixelplein (nog) niet. De server bewaart alles in `pixelplein.db` (een SQLite-bestand in de map waar hij draait; een ander bestand kies je met `PIXELPLEIN_DB=sqlite:///pad/naar/bestand.db`).
 
 Met opties in het adres:
@@ -76,6 +78,7 @@ Instellen gaat met omgevingsvariabelen: `PIXELPLEIN_ADDR` (standaard `0.0.0.0:80
 |---|---|
 | Server op een ander adres | `PIXELPLEIN_ADDR=0.0.0.0:9000 cargo run -p pixelplein-server` |
 | Account beheerder maken (of `… NAAM weg`) | `cargo run -p pixelplein-server -- beheerder NAAM` |
+| Moderatielogboek lezen (laatste 50 regels) | `cargo run -p pixelplein-server -- logboek` |
 | Browserclient uit een andere map | `PIXELPLEIN_WEB_DIR=pad/naar/dist cargo run -p pixelplein-server` |
 | Client native (venster), online | `cargo run -p pixelplein-client` (optie `--server ws://…/ws`) |
 | Client native, offline | `cargo run -p pixelplein-client -- --offline` |

@@ -23,6 +23,7 @@ use pixelplein_world::{PlaceError, Room, RoomLayout, Step};
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::{Instant, MissedTickBehavior};
 
+use crate::automod::{Automod, Mute};
 use crate::db::Db;
 use crate::kleurvlak::Kleurvlak;
 use crate::plein::{Access, Entry, RoomDef};
@@ -111,6 +112,11 @@ pub enum RoomCmd {
         avatar: AvatarId,
         text: String,
         mode: ChatMode,
+    },
+    /// The server muted the player of `avatar` by itself.
+    AutoMuted {
+        avatar: AvatarId,
+        mute: Mute,
     },
     Gesture {
         avatar: AvatarId,
@@ -354,6 +360,7 @@ pub fn spawn(
         chat_log: VecDeque::new(),
         bells: BTreeMap::new(),
         closing: false,
+        automod: registry.automod().clone(),
     };
     for item in def.spul {
         let id = item.id.unwrap_or_else(|| actor.local_id());
@@ -426,6 +433,8 @@ struct RoomActor {
     bells: BTreeMap<UserId, deur::Bell>,
     /// The Plek was thrown away; the actor stops.
     closing: bool,
+    /// Automatic mutes, which hold in every Plek.
+    automod: Automod,
 }
 
 impl RoomActor {
@@ -493,6 +502,7 @@ impl RoomActor {
             RoomCmd::Leave { avatar } => self.leave(avatar),
             RoomCmd::WalkTo { avatar, pos } => self.walk_to(avatar, pos),
             RoomCmd::Chat { avatar, text, mode } => self.chat(avatar, text, mode),
+            RoomCmd::AutoMuted { avatar, mute } => self.auto_muted(avatar, mute).await,
             RoomCmd::Gesture { avatar, kind } => self.gesture(avatar, kind),
             RoomCmd::SetAppearance { avatar, appearance } => {
                 self.set_appearance(avatar, appearance);
