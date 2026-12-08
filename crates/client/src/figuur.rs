@@ -11,7 +11,7 @@
 
 use bevy::color::{Color, Mix};
 use bevy::math::Vec2;
-use pixelplein_protocol::{Appearance, Eyes, Hat, Pattern};
+use pixelplein_protocol::{Appearance, Eyes, Hat, Pattern, Snack};
 
 use crate::blok::{self, Blok, INK, blok, pixels, shade};
 use crate::palette;
@@ -179,6 +179,8 @@ pub struct Frame {
     pub wave: bool,
     /// Both arms up, dancing.
     pub arms_up: bool,
+    /// What the right hand holds, from a fridge.
+    pub snack: Option<Snack>,
 }
 
 /// A box of the figure in its own pixels: `x` across, `y` forward (after
@@ -462,6 +464,18 @@ pub fn figure_shape(outfit: &Outfit, frame: Frame) -> ShapeBuilder {
             );
         }
     }
+    if let Some(snack) = frame.snack {
+        // In the right hand, a little in front of it.
+        let raised = frame.arms_up || frame.wave;
+        let hand = if raised {
+            leg + tor + ARM - 1.0
+        } else {
+            leg + tor - ARM - 3.0
+        };
+        let dy = if raised { 0.0 } else { -step * 2.0 };
+        let x0 = tw - 0.5;
+        snack_boxes(&mut cb, snack, x0, x0 + aw + 1.0, 2.0 + dy, hand);
+    }
     let h0 = leg + tor;
     cb(-hw, hw, -hy, hy, h0, h0 + hd, sk);
     let hc = outfit.hair_colour;
@@ -729,6 +743,109 @@ pub fn figure_shape(outfit: &Outfit, frame: Frame) -> ShapeBuilder {
     shape
 }
 
+/// The boxes of `snack` held in a hand from `x0` to `x1`, in front of `y`,
+/// with the bottom of the hand at height `hand`.
+fn snack_boxes(
+    cb: &mut dyn FnMut(f32, f32, f32, f32, f32, f32, Color),
+    snack: Snack,
+    x0: f32,
+    x1: f32,
+    y: f32,
+    hand: f32,
+) {
+    let c = |rgb: u32| Color::srgb_u8((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8);
+    let (mid, y1) = ((x0 + x1) / 2.0, y + 3.0);
+    match snack {
+        Snack::Cola => {
+            cb(x0, x1, y, y1, hand - 1.0, hand + 6.0, c(0xD83A3A));
+            cb(x0, x1, y, y1 + 0.1, hand + 2.0, hand + 3.0, WHITE);
+            cb(x0, x1, y, y1, hand + 6.0, hand + 6.5, c(0xC8C0B0));
+        }
+        Snack::Appelsap => {
+            cb(x0, x1, y, y1, hand - 1.0, hand + 7.0, c(0xFFD84A));
+            cb(x0, x1, y, y1 + 0.1, hand + 1.0, hand + 4.0, c(0x4AC07A));
+            cb(
+                mid - 0.5,
+                mid + 0.5,
+                y + 1.0,
+                y + 2.0,
+                hand + 7.0,
+                hand + 9.0,
+                WHITE,
+            );
+        }
+        Snack::Ijsje => {
+            cb(
+                mid - 1.0,
+                mid + 1.0,
+                y + 0.5,
+                y1 - 0.5,
+                hand - 2.0,
+                hand + 3.0,
+                c(0xD8A060),
+            );
+            cb(
+                x0 - 0.5,
+                x1 + 0.5,
+                y - 0.5,
+                y1 + 0.5,
+                hand + 3.0,
+                hand + 7.0,
+                c(0xFF8AA8),
+            );
+        }
+        Snack::Kaas => {
+            cb(
+                x0 - 1.0,
+                x1 + 1.0,
+                y,
+                y1,
+                hand + 1.0,
+                hand + 4.0,
+                c(0xFFD84A),
+            );
+            cb(
+                x0,
+                x0 + 1.0,
+                y,
+                y1 + 0.1,
+                hand + 2.0,
+                hand + 3.0,
+                c(0xE0B030),
+            );
+        }
+        Snack::Appel => {
+            cb(
+                x0 - 0.5,
+                x1 + 0.5,
+                y - 0.5,
+                y1 + 0.5,
+                hand,
+                hand + 5.0,
+                c(0xE04848),
+            );
+            cb(
+                mid - 0.5,
+                mid + 0.5,
+                y + 1.0,
+                y + 2.0,
+                hand + 5.0,
+                hand + 7.0,
+                c(0x6B4430),
+            );
+            cb(
+                mid + 0.5,
+                mid + 2.0,
+                y + 1.0,
+                y + 2.0,
+                hand + 6.0,
+                hand + 7.0,
+                c(0x4AC07A),
+            );
+        }
+    }
+}
+
 /// Eyes, brows, nose, mouth and cheeks on the front of the head; `at`
 /// gives the screen point (`y` down) of a spot `x` pixels across the
 /// front of the head and `up` pixels above the floor.
@@ -870,6 +987,29 @@ mod tests {
             .map(|seed| format!("{:?}", Outfit::of(&Appearance::from_seed(seed)).hair))
             .collect();
         assert!(styles.len() >= 6, "{styles:?}");
+    }
+
+    #[test]
+    fn a_hand_can_hold_every_snack() {
+        let outfit = Outfit::of(&Appearance::default());
+        let empty = figure_shape(&outfit, Frame::default()).triangle_count();
+        let mut seen = Vec::new();
+        for snack in Snack::ALL {
+            for wave in [false, true] {
+                let frame = Frame {
+                    snack: Some(snack),
+                    wave,
+                    ..Frame::default()
+                };
+                let shape = figure_shape(&outfit, frame);
+                assert!(shape.triangle_count() > empty, "{snack:?} shows");
+                if !wave {
+                    seen.push(format!("{shape:?}"));
+                }
+            }
+        }
+        seen.dedup();
+        assert_eq!(seen.len(), Snack::ALL.len(), "every snack looks its own");
     }
 
     #[test]

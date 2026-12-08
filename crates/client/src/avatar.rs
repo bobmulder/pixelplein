@@ -10,15 +10,15 @@ use std::collections::HashMap;
 use std::f32::consts::PI;
 
 use bevy::prelude::*;
-use pixelplein_protocol::{Appearance, Direction, GestureKind};
+use pixelplein_protocol::{Appearance, Direction, GestureKind, Snack};
 use pixelplein_world::TilePos;
 
 use crate::figuur::{self, Frame, Outfit, View};
 use crate::iso::{layer, tile_translation};
 use crate::palette;
 use crate::room::{
-    self, AvatarAppeared, AvatarGestured, AvatarGone, AvatarRestyled, AvatarStepped, CurrentRoom,
-    TICK_SECONDS,
+    self, AvatarAppeared, AvatarGestured, AvatarGone, AvatarHeld, AvatarRestyled, AvatarStepped,
+    CurrentRoom, TICK_SECONDS,
 };
 
 /// How high the avatar bobs during a step, in pixels.
@@ -53,6 +53,10 @@ pub struct Gesture {
     /// Seconds since it started.
     pub time: f32,
 }
+
+/// What the avatar holds, taken from a fridge.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Holding(pub Option<Snack>);
 
 /// The step the avatar is drawing: from one translation to the next.
 #[derive(Component, Debug, Clone, Copy, PartialEq)]
@@ -231,6 +235,7 @@ impl Plugin for AvatarPlugin {
                 remove_avatars,
                 restyle,
                 gestures,
+                holdings,
                 start_steps,
                 draw_figures,
                 animate,
@@ -310,6 +315,7 @@ fn spawn_avatars(
                 time: 0.0,
             },
             AvatarMotion::idle(at),
+            Holding::default(),
             Facing(avatar.dir),
             Transform::from_translation(at),
             Visibility::default(),
@@ -366,6 +372,16 @@ fn restyle(
         for (view, mut look) in &mut avatars {
             if view.id == change.id {
                 look.set_if_neq(Look(change.appearance));
+            }
+        }
+    }
+}
+
+fn holdings(mut held: MessageReader<AvatarHeld>, mut avatars: Query<(&AvatarView, &mut Holding)>) {
+    for change in held.read() {
+        for (view, mut holding) in &mut avatars {
+            if view.id == change.id {
+                holding.set_if_neq(Holding(change.snack));
             }
         }
     }
@@ -432,6 +448,7 @@ type Avatars<'w, 's> = Query<
         &'static mut Transform,
         &'static Facing,
         &'static Look,
+        &'static Holding,
         &'static Children,
     ),
     Without<Figure>,
@@ -450,7 +467,13 @@ type Figures<'w, 's> = Query<
 
 /// The frame of a figure facing `facing`, `progress` into a step, posed
 /// as `pose`.
-pub fn frame_for(facing: Facing, walking: bool, progress: f32, pose: &Pose) -> Frame {
+pub fn frame_for(
+    facing: Facing,
+    walking: bool,
+    progress: f32,
+    pose: &Pose,
+    snack: Option<Snack>,
+) -> Frame {
     let step = if walking {
         if progress < 0.5 { 1 } else { -1 }
     } else {
@@ -464,6 +487,7 @@ pub fn frame_for(facing: Facing, walking: bool, progress: f32, pose: &Pose) -> F
         step,
         wave: pose.wave,
         arms_up: pose.arms_up,
+        snack,
     }
 }
 
@@ -478,7 +502,7 @@ fn animate(
     let dt = time.delta_secs();
     let advance = dt / TICK_SECONDS;
     let mut assets = assets;
-    for (mut motion, mut gesture, mut transform, facing, look, children) in &mut avatars {
+    for (mut motion, mut gesture, mut transform, facing, look, holding, children) in &mut avatars {
         if motion.progress < 1.0 {
             motion.progress = (motion.progress + advance).min(1.0);
         }
@@ -492,7 +516,7 @@ fn animate(
         transform.translation = Vec3::new(at.x.round(), at.y.round(), at.z);
         let pose = Pose::of(gesture.kind, gesture.time);
         let walking = motion.progress < 1.0 && motion.from != motion.to;
-        let frame = frame_for(*facing, walking, motion.progress, &pose);
+        let frame = frame_for(*facing, walking, motion.progress, &pose, holding.0);
         for &child in children {
             let Ok((entity, mut figure, mut shown, mesh)) = figures.get_mut(child) else {
                 continue;
@@ -601,7 +625,7 @@ mod tests {
             Direction::NorthWest,
         ]
         .into_iter()
-        .map(|d| frame_for(Facing(d), false, 1.0, &pose))
+        .map(|d| frame_for(Facing(d), false, 1.0, &pose, None))
         .collect();
         assert_eq!(frames.len(), 8);
     }
@@ -609,10 +633,13 @@ mod tests {
     #[test]
     fn walking_alternates_the_legs() {
         let pose = Pose::STANDING;
-        let a = frame_for(Facing::default(), true, 0.2, &pose);
-        let b = frame_for(Facing::default(), true, 0.7, &pose);
+        let a = frame_for(Facing::default(), true, 0.2, &pose, None);
+        let b = frame_for(Facing::default(), true, 0.7, &pose, None);
         assert_ne!(a.step, b.step);
-        assert_eq!(frame_for(Facing::default(), false, 1.0, &pose).step, 0);
+        assert_eq!(
+            frame_for(Facing::default(), false, 1.0, &pose, None).step,
+            0
+        );
     }
 
     #[test]

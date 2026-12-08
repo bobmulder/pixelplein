@@ -17,7 +17,8 @@ use pixelplein_protocol::kleurvlak::{REWARD, REWARDS_PER_DAY};
 use pixelplein_protocol::{
     Appearance, AvatarId, AvatarState, AvatarStep, Catalogue, ChatMode, DICE_ROLLING, Direction,
     DoorMode, ErrorCode, GestureKind, Interaction, ItemId, ItemState, Markt, ModAction,
-    ReportReason, RoomId, RoomInfo, RoomSettings, RugzakItem, ServerMsg, TilePos, UserId, UserInfo,
+    ReportReason, RoomId, RoomInfo, RoomSettings, RugzakItem, ServerMsg, Snack, TilePos, UserId,
+    UserInfo,
 };
 use pixelplein_world::{PlaceError, Room, RoomLayout, Step};
 use tokio::sync::{mpsc, oneshot};
@@ -68,6 +69,10 @@ pub type Outbox = mpsc::Sender<RoomEvent>;
 
 /// Ticks a dice rolls before it shows its number.
 const DICE_TICKS: u8 = 2;
+/// Ticks a fridge door stays open.
+const DOOR_TICKS: u8 = 3;
+/// How long an avatar holds what it took from a fridge.
+pub const HOLD_TIME: Duration = Duration::from_secs(60);
 
 /// Timing of Plek actors.
 #[derive(Debug, Clone, Copy)]
@@ -354,6 +359,7 @@ pub fn spawn(
         shared: shared.clone(),
         store: def.stored.then(|| db.clone()),
         rolling: BTreeMap::new(),
+        open_doors: BTreeMap::new(),
         db,
         game: def.game.then(Kleurvlak::default),
         muted: BTreeMap::new(),
@@ -393,6 +399,8 @@ struct Member {
     on_seat: bool,
     /// A teleport plate it walks to, to use on arrival.
     pending_use: Option<u64>,
+    /// What it took from a fridge, and until when it holds it.
+    holding: Option<(Snack, Instant)>,
     out: Outbox,
 }
 
@@ -422,6 +430,8 @@ struct RoomActor {
     /// Dice that are rolling, with the ticks they still roll and the
     /// number they showed before.
     rolling: BTreeMap<u64, (u8, u8)>,
+    /// Fridges with the door open, with the ticks until it shuts.
+    open_doors: BTreeMap<u64, u8>,
     /// For Knopen won in a game.
     db: Db,
     /// The game of the Kleurvlak plek.
@@ -953,6 +963,7 @@ impl RoomActor {
                 gesture: None,
                 on_seat: false,
                 pending_use: None,
+                holding: None,
                 out,
             },
         );
@@ -997,6 +1008,20 @@ impl RoomActor {
                 .collect(),
         };
         self.send_to(id, snapshot);
+        let holders: Vec<(AvatarId, Snack)> = self
+            .members
+            .iter()
+            .filter_map(|(&a, m)| Some((a, m.holding?.0)))
+            .collect();
+        for (avatar, snack) in holders {
+            self.send_to(
+                id,
+                ServerMsg::AvatarHolds {
+                    id: avatar,
+                    snack: Some(snack),
+                },
+            );
+        }
         if self.access().is_owner(user_id) {
             let names = self.rights_names();
             self.send_to(id, ServerMsg::RoomRights { names });
@@ -1295,6 +1320,8 @@ impl RoomActor {
 
     async fn tick(&mut self) {
         self.roll_dice().await;
+        self.shut_doors().await;
+        self.finish_snacks();
         self.walk().await;
         self.play().await;
     }
@@ -1394,6 +1421,38 @@ impl RoomActor {
                 self.broadcast(&ServerMsg::Kleurvlak { game });
             }
             Err(why) => self.send_error(avatar, ErrorCode::CannotUse, why.to_owned()),
+        }
+    }
+
+    /// Shuts fridges that were open long enough.
+    async fn shut_doors(&mut self) {
+        let mut done = Vec::new();
+        for (&id, ticks) in &mut self.open_doors {
+            *ticks = ticks.saturating_sub(1);
+            if *ticks == 0 {
+                done.push(id);
+            }
+        }
+        for id in done {
+            self.open_doors.remove(&id);
+            if self.items.contains_key(&id) {
+                self.set_state(id, 0).await;
+            }
+        }
+    }
+
+    /// Snacks held long enough are eaten up.
+    fn finish_snacks(&mut self) {
+        let now = Instant::now();
+        let mut done = Vec::new();
+        for (&id, member) in &mut self.members {
+            if member.holding.is_some_and(|(_, until)| until <= now) {
+                member.holding = None;
+                done.push(id);
+            }
+        }
+        for id in done {
+            self.broadcast(&ServerMsg::AvatarHolds { id, snack: None });
         }
     }
 
@@ -1545,6 +1604,23 @@ impl RoomActor {
                 let state = placed.interaction.next_state(placed.state);
                 self.set_state(id, state).await;
             }
+            Interaction::Fridge => {
+                let before = self
+                    .members
+                    .get(&avatar)
+                    .and_then(|m| m.holding.map(|(s, _)| s));
+                let snack = pick_snack(before);
+                if let Some(member) = self.members.get_mut(&avatar) {
+                    member.holding = Some((snack, Instant::now() + HOLD_TIME));
+                }
+                self.broadcast(&ServerMsg::AvatarHolds {
+                    id: avatar,
+                    snack: Some(snack),
+                });
+                if self.open_doors.insert(id, DOOR_TICKS).is_none() {
+                    self.set_state(id, 1).await;
+                }
+            }
             Interaction::Dice => {
                 if self.rolling.contains_key(&id) {
                     return;
@@ -1685,6 +1761,23 @@ impl RoomActor {
 }
 
 /// A number from 1 to 6.
+/// Something from the fridge, never what the avatar held already.
+fn pick_snack(before: Option<Snack>) -> Snack {
+    let mut byte = [0u8; 1];
+    for _ in 0..16 {
+        if getrandom::fill(&mut byte).is_err() {
+            break;
+        }
+        let snack = Snack::ALL[usize::from(byte[0]) % Snack::ALL.len()];
+        if Some(snack) != before {
+            return snack;
+        }
+    }
+    // The next one along, without randomness.
+    let i = before.and_then(|b| Snack::ALL.iter().position(|&s| s == b));
+    Snack::ALL[i.map_or(0, |i| (i + 1) % Snack::ALL.len())]
+}
+
 /// A number from 1 to 6, never `before`: every throw shows another number.
 fn roll_die_except(before: u8) -> u8 {
     loop {
