@@ -1114,7 +1114,7 @@ impl RoomActor {
             let here: Vec<AvatarId> = self
                 .members
                 .iter()
-                .filter(|(_, m)| m.user.id == owner && !m.user.guest)
+                .filter(|(_, m)| m.user.id == owner)
                 .map(|(&a, _)| a)
                 .collect();
             for id in here {
