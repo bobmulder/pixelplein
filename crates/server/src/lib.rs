@@ -165,17 +165,75 @@ pub fn db_url() -> String {
     std::env::var(db::DB_ENV).unwrap_or_else(|_| db::DEFAULT_DB.to_owned())
 }
 
-/// Serves `router` on `listener` until ctrl-c is pressed. For tests that
-/// build their own router.
+/// Serves `router` on `listener` until ctrl-c is pressed or the process is
+/// asked to stop (SIGTERM, as `docker stop` does). For tests that build
+/// their own router.
 pub async fn serve_router(listener: TcpListener, router: Router) -> std::io::Result<()> {
     axum::serve(listener, router)
-        .with_graceful_shutdown(async {
-            // If the signal handler cannot be installed, run until killed.
-            if tokio::signal::ctrl_c().await.is_err() {
-                std::future::pending::<()>().await;
-            }
-        })
+        .with_graceful_shutdown(stop_signal())
         .await
+}
+
+/// Waits for ctrl-c or SIGTERM. If a signal handler cannot be installed,
+/// that signal is simply not waited for.
+async fn stop_signal() {
+    let ctrl_c = async {
+        if tokio::signal::ctrl_c().await.is_err() {
+            std::future::pending::<()>().await;
+        }
+    };
+    #[cfg(unix)]
+    let term = async {
+        use tokio::signal::unix::{SignalKind, signal};
+        match signal(SignalKind::terminate()) {
+            Ok(mut term) => {
+                term.recv().await;
+            }
+            Err(_) => std::future::pending::<()>().await,
+        }
+    };
+    #[cfg(not(unix))]
+    let term = std::future::pending::<()>();
+    tokio::select! {
+        () = ctrl_c => {}
+        () = term => {}
+    }
+}
+
+/// Asks a running server at `addr` whether it is healthy (`GET /health`),
+/// for the container's health check. A server that listens on all
+/// interfaces (`0.0.0.0`) is asked on the loopback address.
+pub async fn check_health(addr: SocketAddr) -> Result<(), String> {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let mut addr = addr;
+    if addr.ip().is_unspecified() {
+        addr.set_ip(match addr {
+            SocketAddr::V4(_) => std::net::Ipv4Addr::LOCALHOST.into(),
+            SocketAddr::V6(_) => std::net::Ipv6Addr::LOCALHOST.into(),
+        });
+    }
+    let ask = async {
+        let mut stream = tokio::net::TcpStream::connect(addr).await?;
+        stream
+            .write_all(b"GET /health HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+            .await?;
+        let mut answer = String::new();
+        stream.read_to_string(&mut answer).await?;
+        Ok::<_, std::io::Error>(answer)
+    };
+    let answer = tokio::time::timeout(std::time::Duration::from_secs(3), ask)
+        .await
+        .map_err(|_| format!("{addr} antwoordt niet"))?
+        .map_err(|err| format!("{addr}: {err}"))?;
+    if answer.starts_with("HTTP/1.1 200") && answer.trim_end().ends_with("ok") {
+        Ok(())
+    } else {
+        Err(format!(
+            "{addr} is niet gezond: {}",
+            answer.lines().next().unwrap_or("")
+        ))
+    }
 }
 
 #[cfg(test)]
@@ -188,6 +246,21 @@ mod tests {
                 .await
                 .expect("database"),
         )
+    }
+
+    #[tokio::test]
+    async fn the_health_check_asks_the_server() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let port = listener.local_addr().expect("local addr").port();
+        tokio::spawn(axum::serve(listener, router().await).into_future());
+        // Listening on every interface: the check asks on loopback.
+        let all: SocketAddr = format!("0.0.0.0:{port}").parse().expect("addr");
+        assert_eq!(check_health(all).await, Ok(()));
+
+        let closed = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let gone = closed.local_addr().expect("local addr");
+        drop(closed);
+        assert!(check_health(gone).await.is_err());
     }
 
     #[tokio::test]

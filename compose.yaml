@@ -1,0 +1,16 @@
+# Pixelplein starten: `docker compose up --build`, dan http://localhost:8080.
+# De database blijft bewaard in het volume `pixelplein-data`.
+services:
+  pixelplein:
+    build: .
+    image: pixelplein:latest
+    ports:
+      - "8080:8080"
+    volumes:
+      - pixelplein-data:/data
+    environment:
+      RUST_LOG: info
+    restart: unless-stopped
+
+volumes:
+  pixelplein-data:

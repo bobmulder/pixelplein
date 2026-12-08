@@ -1,0 +1,7 @@
+target/
+dist/
+.git/
+docs/schermafbeeldingen/
+*.db
+*.db-shm
+*.db-wal

@@ -3,6 +3,22 @@ use tracing_subscriber::EnvFilter;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // `pixelplein-server health` asks a running server whether it is
+    // healthy, for the container's health check.
+    if std::env::args().nth(1).as_deref() == Some("health") {
+        let addr = pixelplein_server::listen_addr()?;
+        return match pixelplein_server::check_health(addr).await {
+            Ok(()) => {
+                println!("ok");
+                Ok(())
+            }
+            Err(err) => {
+                eprintln!("{err}");
+                std::process::exit(1);
+            }
+        };
+    }
+
     tracing_subscriber::fmt()
         .with_env_filter(
             EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")),
