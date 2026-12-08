@@ -388,6 +388,9 @@ pub fn seat_posture(key: &str, height: Height, rot: u8, offset: (i8, i8)) -> (Po
         "barkruk" => (30, 0),
         "wc" => (18, 2),
         "parkbank" => (16, 2),
+        "zitzak" => (13, 3),
+        "hangmat" => (17, 0),
+        "klapstoel" => (16, 3),
         _ => (16, 0),
     };
     let base = i32::from(height) * HALF_STEP;

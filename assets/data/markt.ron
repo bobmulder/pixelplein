@@ -128,4 +128,28 @@
         (def: "vaatwasser", price: 20),
         (def: "pedaalemmer", price: 8),
     ]),
+    (name: "Gezellig", offers: [
+        (def: "discobal", price: 30),
+        (def: "fotohokje", price: 35),
+        (def: "hangmat", price: 22),
+        (def: "zitzak", price: 14),
+        (def: "lavalamp", price: 12),
+        (def: "staandeklok", price: 26),
+    ]),
+    (name: "Kamperen", offers: [
+        (def: "tent", price: 32),
+        (def: "kampvuur", price: 18),
+        (def: "klapstoel", price: 10),
+        (def: "koelbox", price: 16),
+        (def: "campinglamp", price: 14),
+        (def: "kano", price: 26),
+    ]),
+    (name: "Feest", offers: [
+        (def: "taart", price: 12),
+        (def: "confettikanon", price: 18),
+        (def: "ballonnen", price: 10),
+        (def: "buffettafel", price: 22),
+        (def: "pinata", price: 15),
+        (def: "springkussen", price: 40),
+    ]),
 ]
