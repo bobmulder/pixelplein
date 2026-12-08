@@ -80,6 +80,341 @@ pub const PROEFPLEK_SPUL: &[(&str, TilePos, u8)] = &[
     ("dobbelsteen", TilePos::new(6, 6), 0),
 ];
 
+/// Spul on the Plein: a row of shopfronts on the terrace, each with a
+/// deurmat to one of the Pleinplekken, and benches and lanterns around the
+/// fountain.
+pub const PLEIN_SPUL: &[(&str, TilePos, u8)] = &[
+    // Café: a café table under a parasol.
+    ("cafetafel", TilePos::new(1, 1), 0),
+    ("parasol", TilePos::new(3, 1), 0),
+    // Park: two trees.
+    ("boom", TilePos::new(4, 1), 0),
+    ("boom", TilePos::new(6, 1), 0),
+    // Lounge: an armchair and a big plant.
+    ("fauteuil", TilePos::new(7, 1), 0),
+    ("grote-plant", TilePos::new(9, 1), 0),
+    // Speelhal: two arcade cabinets.
+    ("arcadekast", TilePos::new(10, 1), 0),
+    ("arcadekast", TilePos::new(12, 1), 0),
+    // Leeszaal: a bookcase.
+    ("boekenkast", TilePos::new(13, 1), 0),
+    // Around the fountain.
+    ("lantaarn", TilePos::new(5, 5), 0),
+    ("lantaarn", TilePos::new(10, 5), 0),
+    ("lantaarn", TilePos::new(5, 10), 0),
+    ("lantaarn", TilePos::new(10, 10), 0),
+    ("parkbank", TilePos::new(7, 5), 0),
+    ("parkbank", TilePos::new(7, 10), 4),
+    ("struik", TilePos::new(1, 4), 0),
+    ("struik", TilePos::new(14, 4), 0),
+    ("struik", TilePos::new(14, 14), 0),
+    ("struik", TilePos::new(1, 14), 0),
+];
+
+/// Deurmatten on the Plein: where they lie and where they go.
+pub const PLEIN_MATS: &[(TilePos, RoomId)] = &[
+    (TilePos::new(2, 2), CAFE_ID),
+    (TilePos::new(5, 2), PARK_ID),
+    (TilePos::new(8, 2), LOUNGE_ID),
+    (TilePos::new(11, 2), SPEELHAL_ID),
+    (TilePos::new(14, 2), LEESZAAL_ID),
+];
+
+/// Id of Koffiehuis Het Kopje.
+pub const CAFE_ID: RoomId = RoomId(4);
+/// Id of Het Stadspark.
+pub const PARK_ID: RoomId = RoomId(5);
+/// Id of De Lounge.
+pub const LOUNGE_ID: RoomId = RoomId(6);
+/// Id of De Speelhal.
+pub const SPEELHAL_ID: RoomId = RoomId(7);
+/// Id of De Leeszaal.
+pub const LEESZAAL_ID: RoomId = RoomId(8);
+
+/// One of the Pleinplekken: a public Plek that Pixelplein furnishes itself.
+/// Nobody builds in it; it starts the same after every restart.
+#[derive(Debug, Clone, Copy)]
+pub struct PublicPlek {
+    pub id: RoomId,
+    pub name: &'static str,
+    pub description: &'static str,
+    pub max_users: u16,
+    pub layout: &'static str,
+    /// Wall and floor colour, as in the plek settings.
+    pub wall: u8,
+    pub floor: u8,
+    /// Catalogue key, tile and rotation.
+    pub spul: &'static [(&'static str, TilePos, u8)],
+    /// Deurmatten: where they lie and where they go.
+    pub mats: &'static [(TilePos, RoomId)],
+}
+
+/// The Pleinplekken. Each has a deurmat back to the Plein next to its door,
+/// and the Plein has one to each of them.
+pub const PUBLIC_PLEKKEN: [PublicPlek; 5] = [
+    PublicPlek {
+        id: CAFE_ID,
+        name: "Koffiehuis Het Kopje",
+        description: "Koffie aan de bar, een plaatje op de jukebox.",
+        max_users: 40,
+        layout: "\
+xxxxxxxxxxxx
+x0000000111x
+x0000000111x
+x0000000000x
+x0000000000x
+x0000000000x
+d0000000000x
+x0000000000x
+x0000000000x
+xxxxxxxxxxxx
+",
+        wall: 1,
+        floor: 4,
+        spul: &[
+            ("koffiemachine", TilePos::new(1, 1), 0),
+            ("bar", TilePos::new(2, 1), 0),
+            ("bar", TilePos::new(4, 1), 0),
+            ("koelkast", TilePos::new(6, 1), 0),
+            ("barkruk", TilePos::new(2, 2), 4),
+            ("barkruk", TilePos::new(3, 2), 4),
+            ("barkruk", TilePos::new(4, 2), 4),
+            ("barkruk", TilePos::new(5, 2), 4),
+            ("jukebox", TilePos::new(8, 1), 0),
+            ("platenspeler", TilePos::new(9, 1), 0),
+            ("palm", TilePos::new(10, 1), 0),
+            ("speaker", TilePos::new(10, 2), 2),
+            ("radiator", TilePos::new(1, 3), 6),
+            ("kapstok", TilePos::new(1, 8), 0),
+            ("cafetafel", TilePos::new(4, 5), 0),
+            ("stoel", TilePos::new(3, 5), 6),
+            ("stoel", TilePos::new(5, 5), 2),
+            ("cafetafel", TilePos::new(8, 5), 0),
+            ("stoel", TilePos::new(7, 5), 6),
+            ("stoel", TilePos::new(9, 5), 2),
+            ("cafetafel", TilePos::new(4, 7), 0),
+            ("stoel", TilePos::new(3, 7), 6),
+            ("stoel", TilePos::new(5, 7), 2),
+            ("cafetafel", TilePos::new(8, 7), 0),
+            ("stoel", TilePos::new(7, 7), 6),
+            ("stoel", TilePos::new(9, 7), 2),
+            ("grote-plant", TilePos::new(10, 8), 0),
+            ("prullenbak", TilePos::new(10, 4), 0),
+        ],
+        mats: &[(TilePos::new(1, 7), PLEIN_ID)],
+    },
+    PublicPlek {
+        id: PARK_ID,
+        name: "Het Stadspark",
+        description: "Bomen, een fontein en bankjes in de zon.",
+        max_users: 50,
+        layout: "\
+xxxxxxxxxxxxxx
+x000000000000x
+x000000000000x
+x000000000000x
+x000000000000x
+d000000000000x
+x000000000000x
+x000000000000x
+x000000000000x
+x000000000000x
+x000000000000x
+xxxxxxxxxxxxxx
+",
+        wall: 2,
+        floor: 0,
+        spul: &[
+            ("boom", TilePos::new(1, 1), 0),
+            ("struik", TilePos::new(2, 1), 0),
+            ("boom", TilePos::new(4, 1), 0),
+            ("boom", TilePos::new(9, 1), 0),
+            ("struik", TilePos::new(10, 1), 0),
+            ("boom", TilePos::new(12, 1), 0),
+            // The path: across the park and up to the fountain.
+            ("tegelvloer", TilePos::new(1, 5), 0),
+            ("tegelvloer", TilePos::new(2, 5), 0),
+            ("tegelvloer", TilePos::new(3, 5), 0),
+            ("tegelvloer", TilePos::new(4, 5), 0),
+            ("tegelvloer", TilePos::new(5, 5), 0),
+            ("tegelvloer", TilePos::new(8, 5), 0),
+            ("tegelvloer", TilePos::new(9, 5), 0),
+            ("tegelvloer", TilePos::new(10, 5), 0),
+            ("tegelvloer", TilePos::new(11, 5), 0),
+            ("tegelvloer", TilePos::new(12, 5), 0),
+            ("tegelvloer", TilePos::new(6, 1), 0),
+            ("tegelvloer", TilePos::new(6, 2), 0),
+            ("tegelvloer", TilePos::new(6, 3), 0),
+            ("tegelvloer", TilePos::new(6, 6), 0),
+            ("tegelvloer", TilePos::new(6, 7), 0),
+            ("tegelvloer", TilePos::new(6, 8), 0),
+            ("tegelvloer", TilePos::new(6, 9), 0),
+            ("tegelvloer", TilePos::new(6, 10), 0),
+            ("fontein", TilePos::new(6, 4), 0),
+            ("lantaarn", TilePos::new(5, 3), 0),
+            ("lantaarn", TilePos::new(8, 6), 0),
+            ("parkbank", TilePos::new(2, 4), 0),
+            ("parkbank", TilePos::new(9, 4), 0),
+            ("parkbank", TilePos::new(2, 6), 4),
+            ("parkbank", TilePos::new(9, 6), 4),
+            ("picknicktafel", TilePos::new(9, 8), 0),
+            ("parasol", TilePos::new(11, 8), 0),
+            ("picknicktafel", TilePos::new(2, 8), 0),
+            ("struik", TilePos::new(4, 9), 0),
+            ("struik", TilePos::new(12, 10), 0),
+            ("boom", TilePos::new(12, 7), 0),
+            ("hek", TilePos::new(8, 10), 0),
+            ("hek", TilePos::new(10, 10), 0),
+        ],
+        mats: &[(TilePos::new(1, 4), PLEIN_ID)],
+    },
+    PublicPlek {
+        id: LOUNGE_ID,
+        name: "De Lounge",
+        description: "Diepe stoelen, zachte muziek en een aquarium.",
+        max_users: 30,
+        layout: "\
+xxxxxxxxxxxx
+x0000000000x
+x0000000000x
+x0000000000x
+x0000000000x
+x0000000000x
+x0000000000x
+d0000000000x
+x0000000000x
+xxxxxxxxxxxx
+",
+        wall: 3,
+        floor: 2,
+        spul: &[
+            ("boekenkast", TilePos::new(1, 1), 0),
+            ("bank", TilePos::new(4, 1), 0),
+            ("lamp", TilePos::new(6, 1), 0),
+            ("piano", TilePos::new(8, 1), 0),
+            ("grote-plant", TilePos::new(10, 1), 0),
+            ("aquarium", TilePos::new(1, 3), 6),
+            ("salontafel", TilePos::new(4, 3), 0),
+            ("fauteuil", TilePos::new(3, 3), 6),
+            ("fauteuil", TilePos::new(6, 3), 2),
+            ("platenspeler", TilePos::new(10, 3), 0),
+            ("bijzettafel", TilePos::new(10, 5), 0),
+            ("fauteuil", TilePos::new(10, 6), 2),
+            ("kleed", TilePos::new(5, 5), 0),
+            ("cactus", TilePos::new(1, 6), 0),
+            ("grote-plant", TilePos::new(10, 8), 0),
+        ],
+        mats: &[(TilePos::new(1, 8), PLEIN_ID)],
+    },
+    PublicPlek {
+        id: SPEELHAL_ID,
+        name: "De Speelhal",
+        description: "Kasten vol spelletjes, muziek, en de ingang van Kleurvlak.",
+        max_users: 40,
+        layout: "\
+xxxxxxxxxxxx
+x0000001111x
+x0000001111x
+x0000000000x
+x0000000000x
+d0000000000x
+x0000000000x
+x0000000000x
+x0000000000x
+xxxxxxxxxxxx
+",
+        wall: 4,
+        floor: 5,
+        spul: &[
+            ("arcadekast", TilePos::new(1, 1), 0),
+            ("arcadekast", TilePos::new(2, 1), 0),
+            ("arcadekast", TilePos::new(3, 1), 0),
+            ("arcadekast", TilePos::new(4, 1), 0),
+            ("barkruk", TilePos::new(2, 2), 4),
+            ("barkruk", TilePos::new(4, 2), 4),
+            ("speaker", TilePos::new(7, 1), 0),
+            ("dj-tafel", TilePos::new(8, 1), 0),
+            ("speaker", TilePos::new(10, 1), 0),
+            ("jukebox", TilePos::new(1, 3), 6),
+            ("waterkoeler", TilePos::new(1, 7), 6),
+            ("bord", TilePos::new(10, 7), 0),
+            ("prullenbak", TilePos::new(10, 4), 0),
+            ("cactus", TilePos::new(10, 3), 0),
+        ],
+        mats: &[
+            (TilePos::new(1, 6), PLEIN_ID),
+            (TilePos::new(10, 8), KLEURVLAK_ID),
+        ],
+    },
+    PublicPlek {
+        id: LEESZAAL_ID,
+        name: "De Leeszaal",
+        description: "Boeken, een globe en een rustig plekje om te praten.",
+        max_users: 30,
+        layout: "\
+xxxxxxxxxxxx
+x0000000000x
+x0000000000x
+x0000000000x
+x0000000000x
+d0000000000x
+x0000000000x
+x0000000000x
+x0000000000x
+xxxxxxxxxxxx
+",
+        wall: 1,
+        floor: 1,
+        spul: &[
+            ("boekenkast", TilePos::new(1, 1), 0),
+            ("boekenkast", TilePos::new(3, 1), 0),
+            ("boekenkast", TilePos::new(5, 1), 0),
+            ("boekenkast", TilePos::new(7, 1), 0),
+            ("wereldbol", TilePos::new(9, 1), 0),
+            ("grote-plant", TilePos::new(10, 1), 0),
+            ("boekenkast", TilePos::new(1, 2), 6),
+            ("boekenkast", TilePos::new(1, 7), 6),
+            ("tafel", TilePos::new(4, 4), 0),
+            ("stoel", TilePos::new(3, 4), 6),
+            ("stoel", TilePos::new(3, 5), 6),
+            ("stoel", TilePos::new(6, 4), 2),
+            ("stoel", TilePos::new(6, 5), 2),
+            ("bureau", TilePos::new(8, 3), 0),
+            ("stoel", TilePos::new(8, 4), 4),
+            ("bijzettafel", TilePos::new(10, 6), 0),
+            ("fauteuil", TilePos::new(10, 7), 2),
+            ("fauteuil", TilePos::new(8, 8), 0),
+            ("plant", TilePos::new(10, 8), 0),
+        ],
+        mats: &[(TilePos::new(1, 6), PLEIN_ID)],
+    },
+];
+
+/// One of the Pleinplekken by id.
+pub fn public_plek(id: RoomId) -> Option<&'static PublicPlek> {
+    PUBLIC_PLEKKEN.iter().find(|p| p.id == id)
+}
+
+/// A deurmat to `target`.
+fn mat(pos: TilePos, target: RoomId) -> StartItem {
+    StartItem {
+        def: "deurmat".to_owned(),
+        pos,
+        target: Some(target),
+        ..StartItem::default()
+    }
+}
+
+/// Spul from a table of catalogue key, tile and rotation.
+fn start_spul<'a>(spul: &'a [(&'a str, TilePos, u8)]) -> impl Iterator<Item = StartItem> + 'a {
+    spul.iter().map(|&(def, pos, rot)| StartItem {
+        def: def.to_owned(),
+        pos,
+        rot,
+        ..StartItem::default()
+    })
+}
+
 /// Who may come in and who may build.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Access {
@@ -200,7 +535,10 @@ pub fn builtin_room(id: RoomId) -> Option<RoomDef> {
             },
             layout: PLEIN_LAYOUT.to_owned(),
             access: Access::default(),
-            spul: vec![builtin_teleport(PLEIN_TELEPORT_AT, PROEFPLEK_ID)],
+            spul: start_spul(PLEIN_SPUL)
+                .chain(PLEIN_MATS.iter().map(|&(pos, to)| mat(pos, to)))
+                .chain([builtin_teleport(PLEIN_TELEPORT_AT, PROEFPLEK_ID)])
+                .collect(),
             stored: false,
             game: false,
         }),
@@ -218,14 +556,7 @@ pub fn builtin_room(id: RoomId) -> Option<RoomDef> {
                 everyone_builds: true,
                 ..Access::default()
             },
-            spul: PROEFPLEK_SPUL
-                .iter()
-                .map(|&(def, pos, rot)| StartItem {
-                    def: def.to_owned(),
-                    pos,
-                    rot,
-                    ..StartItem::default()
-                })
+            spul: start_spul(PROEFPLEK_SPUL)
                 .chain([builtin_teleport(PROEFPLEK_TELEPORT_AT, PLEIN_ID)])
                 .collect(),
             stored: false,
@@ -245,12 +576,39 @@ pub fn builtin_room(id: RoomId) -> Option<RoomDef> {
             stored: false,
             game: true,
         }),
-        _ => None,
+        _ => public_plek(id).map(|plek| RoomDef {
+            info: RoomInfo {
+                id: plek.id,
+                name: plek.name.to_owned(),
+                description: plek.description.to_owned(),
+                max_users: plek.max_users,
+                wall: plek.wall,
+                floor: plek.floor,
+                ..RoomInfo::default()
+            },
+            layout: plek.layout.to_owned(),
+            access: Access::default(),
+            spul: start_spul(plek.spul)
+                .chain(plek.mats.iter().map(|&(pos, to)| mat(pos, to)))
+                .collect(),
+            stored: false,
+            game: false,
+        }),
     }
 }
 
-/// Pixelplein's own Plekken, for the Plattegrond.
-pub const BUILTIN_ROOMS: [RoomId; 3] = [PLEIN_ID, PROEFPLEK_ID, KLEURVLAK_ID];
+/// Pixelplein's own Plekken, in the order of the Plattegrond: the Plein,
+/// the Pleinplekken, Kleurvlak and the Proefplek.
+pub const BUILTIN_ROOMS: [RoomId; 8] = [
+    PLEIN_ID,
+    CAFE_ID,
+    PARK_ID,
+    LOUNGE_ID,
+    SPEELHAL_ID,
+    LEESZAAL_ID,
+    KLEURVLAK_ID,
+    PROEFPLEK_ID,
+];
 
 /// A player's Plek from the database. `None` if its floor plan is unknown.
 pub fn stored_room(loaded: LoadedRoom) -> Option<RoomDef> {
@@ -356,7 +714,113 @@ mod tests {
         assert!(builtin_room(PLEIN_ID).is_some_and(|d| !d.info.may_build));
         assert!(builtin_room(PROEFPLEK_ID).is_some_and(|d| d.info.may_build));
         assert!(builtin_room(KLEURVLAK_ID).is_some_and(|d| d.game && !d.info.may_build));
-        assert!(builtin_room(RoomId(4)).is_none());
+        assert!(builtin_room(RoomId(9)).is_none());
+    }
+
+    /// Builds the world of one of Pixelplein's own Plekken with all its
+    /// start spul, failing on spul that does not fit.
+    fn furnished(id: RoomId) -> (RoomDef, pixelplein_world::Room<u32>) {
+        let catalogue = pixelplein_protocol::Catalogue::builtin();
+        let def = builtin_room(id).expect("room");
+        let mut room =
+            pixelplein_world::Room::<u32>::new(RoomLayout::parse(&def.layout).expect("layout"));
+        for (i, item) in def.spul.iter().enumerate() {
+            let shape = catalogue
+                .get(&item.def)
+                .unwrap_or_else(|| panic!("{}: unknown spul {}", def.info.name, item.def))
+                .shape();
+            let id = item.id.unwrap_or(i as u64 + 100);
+            room.place_item(id, shape, item.pos, item.rot)
+                .unwrap_or_else(|e| {
+                    panic!("{}: {} at {:?}: {e}", def.info.name, item.def, item.pos)
+                });
+        }
+        (def, room)
+    }
+
+    #[test]
+    fn all_start_spul_fits() {
+        for id in BUILTIN_ROOMS {
+            furnished(id);
+        }
+    }
+
+    #[test]
+    fn the_pleinplekken_are_public_and_furnished() {
+        for plek in &PUBLIC_PLEKKEN {
+            assert!(plek.id.0 < 100, "ids below 100 are Pixelplein's own");
+            assert!(
+                BUILTIN_ROOMS.contains(&plek.id),
+                "{} in the Plattegrond",
+                plek.name
+            );
+            let def = builtin_room(plek.id).expect("room");
+            assert!(!def.info.may_build && def.access.owner.is_none() && !def.stored);
+            assert_eq!(def.access.door, DoorMode::Open);
+            assert!(def.spul.len() >= 10, "{} has spul", plek.name);
+            assert!(usize::from(plek.wall) < usize::from(pixelplein_protocol::ROOM_COLOURS));
+            assert!(usize::from(plek.floor) < usize::from(pixelplein_protocol::ROOM_COLOURS));
+        }
+        for id in BUILTIN_ROOMS {
+            let info = builtin_room(id).expect("room").info;
+            // The game font has no accents: "Café" would show a box.
+            assert!(info.name.is_ascii(), "{} is plain ASCII", info.name);
+        }
+        let mut ids: Vec<RoomId> = BUILTIN_ROOMS.to_vec();
+        ids.sort();
+        ids.dedup();
+        assert_eq!(ids.len(), BUILTIN_ROOMS.len(), "no id twice");
+    }
+
+    #[test]
+    fn deurmatten_link_the_plein_and_the_pleinplekken() {
+        let targets = |id| -> Vec<RoomId> {
+            builtin_room(id)
+                .expect("room")
+                .spul
+                .iter()
+                .filter(|i| i.def == "deurmat")
+                .filter_map(|i| i.target)
+                .collect()
+        };
+        let from_plein = targets(PLEIN_ID);
+        for plek in &PUBLIC_PLEKKEN {
+            assert!(from_plein.contains(&plek.id), "Plein to {}", plek.name);
+            assert!(
+                targets(plek.id).contains(&PLEIN_ID),
+                "{} to the Plein",
+                plek.name
+            );
+        }
+        assert!(targets(SPEELHAL_ID).contains(&KLEURVLAK_ID));
+        for id in BUILTIN_ROOMS {
+            for to in targets(id) {
+                assert!(builtin_room(to).is_some() && to != id, "{id:?} to {to:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn from_the_door_you_reach_every_mat_and_seat() {
+        let catalogue = pixelplein_protocol::Catalogue::builtin();
+        for id in BUILTIN_ROOMS {
+            let (def, mut room) = furnished(id);
+            for item in &def.spul {
+                let shape = catalogue.get(&item.def).expect("known").shape();
+                if !(shape.sittable || item.def == "deurmat" || item.def == "teleportplaat") {
+                    continue;
+                }
+                room.add_avatar(1).expect("at the door");
+                assert!(
+                    room.walk_to(1, item.pos).is_ok(),
+                    "{}: no way to {} at {:?}",
+                    def.info.name,
+                    item.def,
+                    item.pos
+                );
+                room.remove_avatar(1);
+            }
+        }
     }
 
     #[test]

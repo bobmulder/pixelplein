@@ -212,7 +212,10 @@ fn spawn_panel(mut commands: Commands) {
                     ));
                     panel
                         .spawn(Node {
+                            width: Val::Px(412.0),
+                            flex_wrap: FlexWrap::Wrap,
                             column_gap: Val::Px(6.0),
+                            row_gap: Val::Px(6.0),
                             ..default()
                         })
                         .with_children(|tabs| {

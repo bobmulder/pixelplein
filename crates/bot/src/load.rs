@@ -103,7 +103,28 @@ async fn run_bot(
     let room = bot.join(config.room).await?;
     report.joined += 1;
     let me = bot.avatar();
-    let tiles: Vec<TilePos> = room.layout.tiles().map(|(pos, _)| pos).collect();
+    // Free floor only: spul is in the way, and a deurmat or teleport plate
+    // would take the bot out of the room.
+    let catalogue = pixelplein_protocol::Catalogue::builtin();
+    let covered: std::collections::HashSet<TilePos> = room
+        .items
+        .iter()
+        .filter_map(|item| {
+            let def = catalogue.get(&item.def)?;
+            Some(pixelplein_world::footprint(
+                &def.shape(),
+                item.pos,
+                item.rot,
+            ))
+        })
+        .flatten()
+        .collect();
+    let tiles: Vec<TilePos> = room
+        .layout
+        .tiles()
+        .map(|(pos, _)| pos)
+        .filter(|pos| !covered.contains(pos))
+        .collect();
 
     // Everyone keeps going until the same moment, however late they joined.
     let end = start + config.duration;
