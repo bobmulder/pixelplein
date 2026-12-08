@@ -156,13 +156,13 @@ crate::teksten! {
 
     // ── Markt
     Markt: "Markt",
-    KnopenRugzak: "{name} | {price} Knopen | {owned} in je rugzak",
-    PrijsKnopen: "{name} | {price} Knopen",
+    PrijsKnopen: "{price} Knopen",
+    AantalKeer: "{n}x",
     Kopen: "{name} kopen...",
     GekochtZitRugzak: "{name} gekocht! Het zit in je rugzak.",
     LogKnopInloggenKnopen: "Log in (knop Inloggen) om met Knopen te kopen.",
     HebtKnopen: "Je hebt {k} Knopen.",
-    AccountKrijgKnopenSpul: "Met een account krijg je Knopen om spul te kopen.",
+    LogInVoorKnopen: "Log in voor Knopen",
 
     // ── Mensen en meldingen
     GeenOpenMeldingen: "Geen open meldingen.",
@@ -301,7 +301,8 @@ crate::teksten! {
     UitJeRugzak: "Uit je rugzak:",
     Bevestig: "Bevestig",
     JaRuilen: "Ja, ruilen",
-    Geeft: "{name} geeft: {items}",
+    Geeft: "{name} geeft:",
+    GeeftNogNiets: "{name} geeft nog niets.",
     NietsKlein: "niets",
 
     // ── Accounts (server)
@@ -416,6 +417,7 @@ crate::teksten! {
     NaamPixelpleinKiesAndere: "Die naam mag niet op Pixelplein. Kies een andere.",
     SessieVerlopenLogOpnieuw: "Je sessie is verlopen. Log opnieuw in.",
     BentAlErgensAnders: "Je bent al ergens anders ingelogd.",
+    EldersIngelogdHierUit: "Je bent ergens anders ingelogd, dus hier ben je uitgelogd. Herlaad de pagina om hier verder te spelen.",
     WegRuilGestopt: "{name} is weg. De ruil is gestopt.",
     KuntAlleenRuilenBuur: "Je kunt alleen ruilen met een Buur.",
     RuilenAlleenBuurDezelfde: "Ruilen kan alleen met een Buur in dezelfde plek.",

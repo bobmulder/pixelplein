@@ -1,27 +1,90 @@
 // De Markt van Pixelplein (ontwerp M10): wat je met Knopen kunt kopen, per
 // pagina. def is een sleutel uit spul.ron, price is het aantal Knopen.
-// Alles hier is eigen werk van Pixelplein.
+// Alles hier is eigen werk van Pixelplein. Hoogstens acht dingen per pagina.
 [
     (name: "Zitten", offers: [
         (def: "stoel", price: 10),
         (def: "kruk", price: 6),
         (def: "bank", price: 18),
         (def: "bed", price: 24),
+        (def: "fauteuil", price: 16),
+        (def: "barkruk", price: 8),
+        (def: "parkbank", price: 16),
+    ]),
+    (name: "Tafels", offers: [
+        (def: "tafel", price: 15),
+        (def: "salontafel", price: 12),
+        (def: "cafetafel", price: 10),
+        (def: "nachtkastje", price: 8),
+        (def: "bijzettafel", price: 11),
+        (def: "picknicktafel", price: 20),
+        (def: "bar", price: 28),
     ]),
     (name: "Wonen", offers: [
-        (def: "tafel", price: 15),
         (def: "kast", price: 20),
-        (def: "plant", price: 8),
+        (def: "boekenkast", price: 22),
+        (def: "dressoir", price: 18),
+        (def: "tv-meubel", price: 20),
         (def: "lamp", price: 12),
+        (def: "kapstok", price: 7),
+        (def: "radiator", price: 9),
+        (def: "prullenbak", price: 3),
+    ]),
+    (name: "Kantoor", offers: [
+        (def: "bureau", price: 20),
+        (def: "archiefkast", price: 12),
+        (def: "printer", price: 10),
+        (def: "whiteboard", price: 14),
         (def: "bord", price: 9),
+        (def: "dozen", price: 4),
+        (def: "waterkoeler", price: 9),
         (def: "wand", price: 14),
     ]),
-    (name: "Vloer", offers: [
+    (name: "Planten", offers: [
+        (def: "plant", price: 8),
+        (def: "grote-plant", price: 12),
+        (def: "cactus", price: 6),
+        (def: "palm", price: 10),
+        (def: "boom", price: 14),
+        (def: "struik", price: 6),
+        (def: "kerstboom", price: 18),
+    ]),
+    (name: "Keuken", offers: [
+        (def: "keukenblok", price: 24),
+        (def: "fornuis", price: 18),
+        (def: "koelkast", price: 20),
+        (def: "koffiemachine", price: 15),
+        (def: "hoge-kast", price: 14),
+    ]),
+    (name: "Badkamer", offers: [
+        (def: "bad", price: 26),
+        (def: "douche", price: 22),
+        (def: "wc", price: 12),
+        (def: "wastafel", price: 14),
+    ]),
+    (name: "Muziek", offers: [
+        (def: "jukebox", price: 32),
+        (def: "platenspeler", price: 18),
+        (def: "dj-tafel", price: 34),
+        (def: "speaker", price: 14),
+        (def: "piano", price: 40),
+    ]),
+    (name: "Spel", offers: [
+        (def: "dobbelsteen", price: 7),
+        (def: "arcadekast", price: 36),
+        (def: "aquarium", price: 30),
+        (def: "wereldbol", price: 10),
+        (def: "schildersezel", price: 12),
+    ]),
+    (name: "Buiten", offers: [
+        (def: "lantaarn", price: 15),
+        (def: "hek", price: 6),
+        (def: "fontein", price: 45),
+        (def: "parasol", price: 12),
+    ]),
+    (name: "Vloer en reis", offers: [
         (def: "kleed", price: 12),
         (def: "tegelvloer", price: 3),
-    ]),
-    (name: "Spel en reizen", offers: [
-        (def: "dobbelsteen", price: 7),
         (def: "teleportplaat", price: 30),
         (def: "deurmat", price: 16),
     ]),
