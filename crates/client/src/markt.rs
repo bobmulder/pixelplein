@@ -174,7 +174,7 @@ fn spawn_panel(mut commands: Commands) {
             position_type: PositionType::Absolute,
             left: Val::Px(0.0),
             right: Val::Px(0.0),
-            top: Val::Px(56.0),
+            top: Val::Px(84.0),
             justify_content: JustifyContent::Center,
             ..default()
         })

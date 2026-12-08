@@ -219,6 +219,22 @@ fn client_samples() -> Vec<(&'static str, ClientMsg)> {
                 text: "Kom je naar mijn plek?".into(),
             },
         ),
+        ("ruil_ask", ClientMsg::RuilAsk { user: UserId(7) }),
+        (
+            "ruil_answer",
+            ClientMsg::RuilAnswer {
+                user: UserId(7),
+                accept: true,
+            },
+        ),
+        (
+            "ruil_offer",
+            ClientMsg::RuilOffer {
+                items: vec![ItemId(40), ItemId(41)],
+            },
+        ),
+        ("ruil_agree", ClientMsg::RuilAgree),
+        ("ruil_stop", ClientMsg::RuilStop),
     ]
 }
 
@@ -567,6 +583,50 @@ fn server_samples() -> Vec<(&'static str, ServerMsg)> {
                 },
             },
         ),
+        (
+            "ruil_asked",
+            ServerMsg::RuilAsked {
+                user: UserId(9),
+                name: "Sem".into(),
+            },
+        ),
+        (
+            "ruil_state",
+            ServerMsg::RuilState {
+                ruil: RuilView {
+                    with: UserId(9),
+                    name: "Sem".into(),
+                    mine: vec![RugzakItem {
+                        id: ItemId(40),
+                        def: "stoel".into(),
+                    }],
+                    theirs: vec![RugzakItem {
+                        id: ItemId(50),
+                        def: "lamp".into(),
+                    }],
+                    i_agree: true,
+                    they_agree: true,
+                    i_confirm: false,
+                    they_confirm: true,
+                },
+            },
+        ),
+        (
+            "ruil_closed",
+            ServerMsg::RuilClosed {
+                reason: "Sem stopte de ruil.".into(),
+            },
+        ),
+        (
+            "ruil_done",
+            ServerMsg::RuilDone {
+                gave: vec![ItemId(40)],
+                got: vec![RugzakItem {
+                    id: ItemId(50),
+                    def: "lamp".into(),
+                }],
+            },
+        ),
     ]
 }
 
@@ -600,6 +660,11 @@ fn client_kind(msg: &ClientMsg) -> &'static str {
         ClientMsg::RemoveBuur { .. } => "remove_buur",
         ClientMsg::FollowBuur { .. } => "follow_buur",
         ClientMsg::SendPrivate { .. } => "send_private",
+        ClientMsg::RuilAsk { .. } => "ruil_ask",
+        ClientMsg::RuilAnswer { .. } => "ruil_answer",
+        ClientMsg::RuilOffer { .. } => "ruil_offer",
+        ClientMsg::RuilAgree => "ruil_agree",
+        ClientMsg::RuilStop => "ruil_stop",
         ClientMsg::Ping { .. } => "ping",
     }
 }
@@ -630,6 +695,11 @@ const CLIENT_KINDS: &[&str] = &[
     "remove_buur",
     "follow_buur",
     "send_private",
+    "ruil_ask",
+    "ruil_answer",
+    "ruil_offer",
+    "ruil_agree",
+    "ruil_stop",
     "ping",
 ];
 
@@ -661,6 +731,10 @@ fn server_kind(msg: &ServerMsg) -> &'static str {
         ServerMsg::BuurRequested { .. } => "buur_requested",
         ServerMsg::BuurAsked { .. } => "buur_asked",
         ServerMsg::PrivateMsg { .. } => "private_msg",
+        ServerMsg::RuilAsked { .. } => "ruil_asked",
+        ServerMsg::RuilState { .. } => "ruil_state",
+        ServerMsg::RuilClosed { .. } => "ruil_closed",
+        ServerMsg::RuilDone { .. } => "ruil_done",
         ServerMsg::Error { .. } => "error",
         ServerMsg::Pong { .. } => "pong",
     }
@@ -692,6 +766,10 @@ const SERVER_KINDS: &[&str] = &[
     "buur_requested",
     "buur_asked",
     "private_msg",
+    "ruil_asked",
+    "ruil_state",
+    "ruil_closed",
+    "ruil_done",
     "error",
     "pong",
 ];

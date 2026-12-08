@@ -6,6 +6,7 @@ use crate::buren::{Buur, BuurRequest, PrivateMessage};
 use crate::ids::{AvatarId, ItemId, RoomId, UserId};
 use crate::markt::RugzakItem;
 use crate::rooms::{RoomSettings, RoomSummary, RoomTab};
+use crate::ruil::RuilView;
 use crate::types::{
     Appearance, AvatarState, AvatarStep, ChatMode, ErrorCode, GestureKind, ItemState, RoomInfo,
     TilePos, UserInfo,
@@ -98,6 +99,17 @@ pub enum ClientMsg {
     /// Send your Buur `to` a private message. It waits for them if they
     /// are offline.
     SendPrivate { to: UserId, text: String },
+    /// Ask your Buur `user`, in the same Plek, to ruil.
+    RuilAsk { user: UserId },
+    /// Answer a request to ruil; yes opens the ruil for both.
+    RuilAnswer { user: UserId, accept: bool },
+    /// What you put in the ruil, from your rugzak: all of it, each time.
+    /// Takes back both agreements.
+    RuilOffer { items: Vec<ItemId> },
+    /// Agree with what is on the table; once both agree, confirm the ruil.
+    RuilAgree,
+    /// Stop the ruil.
+    RuilStop,
     /// Keep-alive and latency check; the server answers [`ServerMsg::Pong`].
     Ping { nonce: u32 },
 }
@@ -196,6 +208,17 @@ pub enum ServerMsg {
     /// A private message to you, or one of yours that went out. Messages
     /// that waited while you were offline come after [`ServerMsg::Buren`].
     PrivateMsg { msg: PrivateMessage },
+    /// Your Buur `user` asks to ruil.
+    RuilAsked { user: UserId, name: String },
+    /// The ruil as it stands now; sent on every change.
+    RuilState { ruil: RuilView },
+    /// The ruil stopped without swapping anything; `reason` is shown.
+    RuilClosed { reason: String },
+    /// The ruil went through: `gave` left your rugzak, `got` came in.
+    RuilDone {
+        gave: Vec<ItemId>,
+        got: Vec<RugzakItem>,
+    },
     /// A request was refused or failed. `message` is shown to the player.
     Error { code: ErrorCode, message: String },
     /// Answer to [`ClientMsg::Ping`] with the same nonce.

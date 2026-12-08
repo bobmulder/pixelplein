@@ -115,6 +115,9 @@ pub enum ErrorCode {
     TooManyBuren,
     /// The Buur is offline or in no Plek, or cannot receive more messages.
     BuurAway,
+    /// No ruil, or no request to ruil, with that player; or one of you
+    /// is busy with another ruil.
+    NoRuil,
     /// Too many messages in a short time.
     RateLimited,
     /// Something went wrong on the server.
