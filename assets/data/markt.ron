@@ -144,4 +144,12 @@
         (def: "campinglamp", price: 14),
         (def: "kano", price: 26),
     ]),
+    (name: "Feest", offers: [
+        (def: "taart", price: 12),
+        (def: "confettikanon", price: 18),
+        (def: "ballonnen", price: 10),
+        (def: "buffettafel", price: 22),
+        (def: "pinata", price: 15),
+        (def: "springkussen", price: 40),
+    ]),
 ]

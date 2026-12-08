@@ -20,6 +20,8 @@ LOS = dict(V, floor=(H('#D8D0E8'), H('#CCC4DE')), cellbg=H('#F8F5FC'))
 
 KAMP = dict(V, floor=(H('#8CC070'), H('#80B464')), cellbg=H('#F0F6E6'))
 
+FEEST = dict(V, floor=(H('#F4D8E4'), H('#ECCCDA')), cellbg=H('#FFF4F8'))
+
 SPEEL = dict(V, floor=(H('#9AD07A'), H('#8CC46C')), cellbg=H('#F3F8E8'))
 
 cat = [
@@ -41,6 +43,9 @@ cat = [
     ('tent', tent, 2, 2, KAMP), ('kampvuur', campfire, 1, 1, KAMP),
     ('klapstoel', camp_chair, 1, 1, KAMP), ('koelbox', cool_box, 1, 1, KAMP),
     ('campinglamp', camp_lamp, 1, 1, KAMP), ('kano', canoe, 1, 2, KAMP),
+    ('taart', cake, 1, 1, FEEST), ('confettikanon', confetti_cannon, 1, 1, FEEST),
+    ('ballonnen', balloons, 1, 1, FEEST), ('buffettafel', buffet, 2, 1, FEEST),
+    ('pinata', pinata, 1, 1, FEEST), ('springkussen', bouncy_castle, 2, 2, FEEST),
 ]
 
 os.makedirs('ds', exist_ok=True)
