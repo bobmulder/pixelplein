@@ -96,7 +96,7 @@ Maat van een idee: **S** is een middag, **M** is een mijlpaal van gewone grootte
 | ✅ | Testbot en loadtest (`pixelplein-bot --users 50 --seconds 60`) | M3 |
 | ✅ | Controles in `scripts/check.sh`: fmt, clippy, tests, wasm-build, trunk | M0 |
 | ✅ | Snapshot- en roundtriptests voor elk protocolbericht | M2 |
-| ✅ | Alle teksten voor spelers in één tabel (`crates/tekst`): Nederlands nu, Engels per regel erbij; een test bewaakt dat er geen losse teksten in de code komen en dat elke `{naam}` wordt ingevuld | PR #TEKST |
+| ✅ | Alle teksten voor spelers in één tabel (`crates/tekst`): Nederlands nu, Engels per regel erbij; een test bewaakt dat er geen losse teksten in de code komen en dat elke `{naam}` wordt ingevuld | PR #27 |
 
 ---
 
