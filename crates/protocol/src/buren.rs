@@ -46,7 +46,16 @@ pub struct BuurRequest {
     pub name: String,
 }
 
-/// A private message between two Buren.
+/// Messages in one page of a conversation, see [`crate::ClientMsg::ChatHistory`].
+pub const CHAT_PAGE: usize = 30;
+
+/// Messages the server keeps of one conversation; older ones go.
+pub const MAX_KEPT_PER_CHAT: usize = 500;
+
+/// Conversations listed at once in [`crate::ServerMsg::Chats`], newest first.
+pub const MAX_CHATS_LISTED: usize = 50;
+
+/// A private message between two Vrienden.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PrivateMessage {
     pub from: UserId,
@@ -54,6 +63,25 @@ pub struct PrivateMessage {
     pub text: String,
     /// When it was sent, in seconds since 1970-01-01 (UTC).
     pub sent_at: i64,
+    /// The number the server keeps it under; later messages have higher
+    /// numbers. 0 for one the server could not keep.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub id: u64,
+}
+
+fn is_zero(n: &u64) -> bool {
+    *n == 0
+}
+
+/// One conversation in the chat window: with whom, the last message and
+/// how many of theirs you have not read yet.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChatSummary {
+    pub with: UserId,
+    pub name: String,
+    pub last: PrivateMessage,
+    #[serde(default)]
+    pub unread: u32,
 }
 
 /// The text of a private message without control characters and spaces

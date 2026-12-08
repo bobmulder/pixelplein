@@ -121,7 +121,7 @@ impl BurenUi {
                     None => {
                         self.list.push(buur.clone());
                         if self.open {
-                            self.message = tekst!(NuBuur, name = buur.name);
+                            self.message = tekst!(NuVriend, name = buur.name);
                         }
                     }
                 }
@@ -137,7 +137,7 @@ impl BurenUi {
             ServerMsg::BuurRequested { request } => {
                 if !self.requests.iter().any(|r| r.user == request.user) {
                     self.requests.push(request.clone());
-                    return Some(tekst!(WilBuurZijn, name = request.name));
+                    return Some(tekst!(WilVriendZijn, name = request.name));
                 }
             }
             ServerMsg::BuurAsked { name } => {
@@ -156,7 +156,7 @@ impl BurenUi {
                     *self.unread.entry(other).or_default() += 1;
                     let name = self
                         .buur(other)
-                        .map_or(Tekst::EenBuur.tekst(), |b| b.name.as_str());
+                        .map_or(Tekst::EenVriend.tekst(), |b| b.name.as_str());
                     return Some(tekst!(NieuwBericht, name));
                 }
             }
@@ -436,7 +436,7 @@ fn spawn_panel(mut commands: Commands) {
         .with_children(|panel| {
             panel.spawn((
                 Label::Title,
-                text(Tekst::Buren.tekst(), 16.0, palette::PANEL_TEXT),
+                text(Tekst::Vrienden.tekst(), 16.0, palette::PANEL_TEXT),
             ));
             panel
                 .spawn((
@@ -524,7 +524,7 @@ fn spawn_panel(mut commands: Commands) {
                         row.spawn(button(Tekst::Stuur.tekst(), BurenButton::Send, 80.0));
                         row.spawn(button(Tekst::Terug.tekst(), BurenButton::Back, 80.0));
                         row.spawn(button(
-                            Tekst::GeenBurenMeer.tekst(),
+                            Tekst::GeenVriendenMeer.tekst(),
                             BurenButton::Remove,
                             130.0,
                         ));
@@ -737,18 +737,18 @@ fn show_panel(
     for (label, mut text, mut colour) in &mut labels {
         let (content, tint) = match *label {
             Label::Toggle => match ui.waiting() {
-                0 => (Tekst::Buren.tekst().to_owned(), palette::PANEL_TEXT),
-                n => (tekst!(BurenAantal, n), palette::PANEL_TEXT),
+                0 => (Tekst::Vrienden.tekst().to_owned(), palette::PANEL_TEXT),
+                n => (tekst!(VriendenAantal, n), palette::PANEL_TEXT),
             },
             Label::Title => match talking {
                 Some(buur) => (tekst!(BerichtenMet, name = buur.name), palette::PANEL_TEXT),
-                None => (Tekst::Buren.tekst().to_owned(), palette::PANEL_TEXT),
+                None => (Tekst::Vrienden.tekst().to_owned(), palette::PANEL_TEXT),
             },
             Label::Empty => {
                 let hint = if !member {
-                    Tekst::AccountBurenHebbenKlik.tekst()
+                    Tekst::AccountVriendenHebbenKlik.tekst()
                 } else if ui.list.is_empty() {
-                    Tekst::GeenBurenVraagIemand.tekst()
+                    Tekst::GeenVriendenVraagIemand.tekst()
                 } else {
                     ""
                 };
@@ -781,7 +781,7 @@ fn show_panel(
                 let title = if ui.requests.is_empty() {
                     ""
                 } else {
-                    Tekst::WillenBuurWorden.tekst()
+                    Tekst::WillenVriendWorden.tekst()
                 };
                 (title.to_owned(), palette::PANEL_HINT)
             }

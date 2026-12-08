@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::buren::{Buur, BuurRequest, PrivateMessage};
+use crate::buren::{Buur, BuurRequest, ChatSummary, PrivateMessage};
 use crate::ids::{AvatarId, ItemId, RoomId, UserId};
 use crate::kleurvlak::{ColouredTile, KleurvlakState};
 use crate::markt::RugzakItem;
@@ -122,6 +122,19 @@ pub enum ClientMsg {
     /// Send your Buur `to` a private message. It waits for them if they
     /// are offline.
     SendPrivate { to: UserId, text: String },
+    /// Ask for the kept messages with `with`, newest first in pages of
+    /// [`crate::buren::CHAT_PAGE`]: those before message `before`, or the
+    /// newest without it. The server answers [`ServerMsg::ChatHistory`].
+    ChatHistory {
+        with: UserId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        before: Option<u64>,
+    },
+    /// You have read the messages of `with` up to message `upto`.
+    ChatRead { with: UserId, upto: u64 },
+    /// Report the conversation with `with` to the beheerders; its last
+    /// messages go with the report.
+    ReportChat { with: UserId, reason: ReportReason },
     /// Ask your Buur `user`, in the same Plek, to ruil.
     RuilAsk { user: UserId },
     /// Answer a request to ruil; yes opens the ruil for both.
@@ -268,6 +281,17 @@ pub enum ServerMsg {
     /// A private message to you, or one of yours that went out. Messages
     /// that waited while you were offline come after [`ServerMsg::Buren`].
     PrivateMsg { msg: PrivateMessage },
+    /// Your conversations, newest first; sent after [`ServerMsg::Buren`]
+    /// when logging in.
+    Chats { chats: Vec<ChatSummary> },
+    /// A page of kept messages with `with`, oldest first; `more` when
+    /// there are older ones.
+    ChatHistory {
+        with: UserId,
+        messages: Vec<PrivateMessage>,
+        #[serde(default)]
+        more: bool,
+    },
     /// Your Buur `user` asks to ruil.
     RuilAsked { user: UserId, name: String },
     /// The ruil as it stands now; sent on every change.

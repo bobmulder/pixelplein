@@ -36,7 +36,7 @@ pub mod rooms;
 pub mod ruil;
 mod types;
 
-pub use buren::{Buur, BuurPlace, BuurRequest, PrivateMessage};
+pub use buren::{Buur, BuurPlace, BuurRequest, ChatSummary, PrivateMessage};
 pub use catalogue::{Catalogue, DICE_ROLLING, Interaction, ItemDef, SPUL_RON, place_error_text};
 pub use codec::{DecodeError, MAX_FRAME_BYTES, decode, encode};
 pub use ids::{AvatarId, ItemId, RoomId, UserId};
