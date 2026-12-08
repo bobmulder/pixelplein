@@ -17,6 +17,7 @@ use crate::render::diamond;
 use crate::room::{self, CurrentRoom, TICK_SECONDS};
 use crate::shape::ShapeBuilder;
 use crate::ui_hit::{ButtonClicked, ClickButton, PointerOnUi, Solid, UiHitPlugin};
+use pixelplein_tekst::{Tekst, tekst};
 
 /// The game as the server last told it.
 #[derive(Resource, Debug, Clone, Default, PartialEq, Eq)]
@@ -63,33 +64,41 @@ impl KleurvlakView {
             .join("  |  ");
         let mine = me
             .and_then(|me| state.team_of(me))
-            .map(|t| format!("Jij bent {}.", team_name(t)));
+            .map(|t| tekst!(JijBent, team = team_name(t)));
         match state.phase {
             KleurvlakPhase::Waiting => (
-                "Kleurvlak: kleur met je team zoveel mogelijk tegels in 90 seconden.".to_owned(),
-                format!("Met {MIN_PLAYERS} of meer spelers kan het spel beginnen."),
+                Tekst::KleurvlakKleurTeamZoveel.tekst().to_owned(),
+                tekst!(MeerSpelersSpelBeginnen, MIN_PLAYERS),
             ),
             KleurvlakPhase::Countdown => (
-                format!("Het spel begint over {seconds}..."),
-                "Stap op tegels om ze in je teamkleur te kleuren.".to_owned(),
+                tekst!(SpelBegintOver, seconds),
+                Tekst::StapTegelsZeTeamkleur.tekst().to_owned(),
             ),
             KleurvlakPhase::Playing => (
-                format!("Nog {}:{:02}  |  {scores}", seconds / 60, seconds % 60),
-                mine.unwrap_or_else(|| "Je kijkt mee; doe het volgende spel mee.".to_owned()),
+                tekst!(
+                    Nog,
+                    tijd = format!("{}:{:02}", seconds / 60, seconds % 60),
+                    scores
+                ),
+                mine.unwrap_or_else(|| Tekst::KijktMeeDoeVolgende.tekst().to_owned()),
             ),
             KleurvlakPhase::Result => {
                 let winners: Vec<&str> = state.winners.iter().map(|&t| team_name(t)).collect();
                 let headline = match winners.as_slice() {
-                    [one] => format!("{one} wint!  {scores}"),
-                    many => format!("Gelijkspel tussen {}.  {scores}", many.join(" en ")),
+                    [one] => tekst!(Wint, one, scores),
+                    many => tekst!(
+                        GelijkspelTussen,
+                        teams = many.join(&format!(" {} ", Tekst::En)),
+                        scores
+                    ),
                 };
                 let won = me
                     .and_then(|me| state.team_of(me))
                     .is_some_and(|t| state.winners.contains(&t));
                 let second = if won {
-                    format!("Gewonnen! Met een account krijg je {REWARD} Knopen.")
+                    tekst!(GewonnenAccountKrijgKnopen, REWARD)
                 } else {
-                    "Zo meteen kan er een nieuw spel beginnen.".to_owned()
+                    Tekst::ZoMeteenNieuwSpel.tekst().to_owned()
                 };
                 (headline, second)
             }
@@ -196,7 +205,7 @@ fn spawn_board(mut commands: Commands) {
                         },
                         BackgroundColor(BUTTON),
                         children![(
-                            Text::new("Start spel"),
+                            Text::new(Tekst::StartSpel.tekst()),
                             TextFont::from_font_size(14.0),
                             TextColor(palette::PANEL_TEXT),
                         )],

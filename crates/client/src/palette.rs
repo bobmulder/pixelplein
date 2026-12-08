@@ -7,6 +7,7 @@
 //! takes its colour from here.
 
 use bevy::color::{Color, Hsla, Mix, Srgba};
+use pixelplein_tekst::Tekst;
 
 /// Warm cream background.
 pub const BACKGROUND: Color = Color::srgb(0.984, 0.953, 0.894);
@@ -41,8 +42,17 @@ pub const BODY_COLOURS: [Color; pixelplein_protocol::BODY_COLOURS as usize] = [
     Color::srgb(0.604, 0.416, 0.306),
 ];
 /// Dutch names of the body colours, for the editor.
-pub const BODY_NAMES: [&str; pixelplein_protocol::BODY_COLOURS as usize] = [
-    "Blauw", "Roze", "Groen", "Paars", "Oranje", "Zeegroen", "Rood", "Geel", "Grijs", "Bruin",
+pub const BODY_NAMES: [Tekst; pixelplein_protocol::BODY_COLOURS as usize] = [
+    Tekst::Blauw,
+    Tekst::Roze,
+    Tekst::Groen,
+    Tekst::Paars,
+    Tekst::Oranje,
+    Tekst::Zeegroen,
+    Tekst::Rood,
+    Tekst::Geel,
+    Tekst::Grijs,
+    Tekst::Bruin,
 ];
 /// Skin tones players pick from, by `Appearance::skin`.
 pub const SKIN_TONES: [Color; pixelplein_protocol::SKIN_TONES as usize] = [
@@ -155,8 +165,14 @@ const FLOOR_TOPS: [Color; ROOM_COLOURS] = [
 ];
 
 /// Names of the floors, in the plek settings.
-pub const FLOOR_NAMES: [&str; ROOM_COLOURS] =
-    ["mint", "zand", "lavendel", "hemel", "klei", "leisteen"];
+pub const FLOOR_NAMES: [Tekst; ROOM_COLOURS] = [
+    Tekst::Mint,
+    Tekst::Zand,
+    Tekst::Lavendel,
+    Tekst::Hemel,
+    Tekst::Klei,
+    Tekst::Leisteen,
+];
 
 /// Left faces of the walls to choose from; the first is the peach of the
 /// Plein.
@@ -170,7 +186,14 @@ const WALL_FACES: [Color; ROOM_COLOURS] = [
 ];
 
 /// Names of the walls, in the plek settings.
-pub const WALL_NAMES: [&str; ROOM_COLOURS] = ["perzik", "room", "salie", "lila", "zee", "baksteen"];
+pub const WALL_NAMES: [Tekst; ROOM_COLOURS] = [
+    Tekst::Perzik,
+    Tekst::Room,
+    Tekst::Salie,
+    Tekst::Lila,
+    Tekst::Zee,
+    Tekst::Baksteen,
+];
 
 /// Floor colour `index`; out of range gives the first.
 pub fn floor_colours(index: u8) -> FloorColours {

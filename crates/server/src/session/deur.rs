@@ -9,6 +9,7 @@ use tokio::sync::{mpsc, oneshot};
 use super::{Reply, Session, needs_account, not_in_room, room_error_text, too_fast};
 use crate::plein::{Entry as Door, builtin_room};
 use crate::room::{RoomCmd, RoomGone, RoomHandle};
+use pixelplein_tekst::{Tekst, tekst};
 
 /// Answers to one ring: there is only ever one.
 const BELL_CAPACITY: usize = 2;
@@ -42,7 +43,7 @@ impl Session {
             return too_fast();
         }
         if self.room.as_ref().is_some_and(|r| r.handle.id() == room_id) {
-            return Reply::error(ErrorCode::BadTarget, "Je bent al binnen.".to_owned());
+            return Reply::error(ErrorCode::BadTarget, Tekst::BentAlBinnen.tekst().to_owned());
         }
         let Some(handle) = self.state.registry.running_handle(room_id) else {
             // Nobody inside: nobody to open. But say so only if it exists.
@@ -61,14 +62,13 @@ impl Session {
             Door::Banned => {
                 return Reply::error(
                     ErrorCode::Banned,
-                    "De eigenaar heeft je uit deze plek verbannen.".to_owned(),
+                    Tekst::EigenaarHeeftDezePlek.tekst().to_owned(),
                 );
             }
             Door::Password(_) => {
                 return Reply::error(
                     ErrorCode::PasswordNeeded,
-                    "Deze plek heeft een wachtwoord; aanbellen kan alleen bij een deur op slot."
-                        .to_owned(),
+                    Tekst::AanbellenNietBijWachtwoord.tekst().to_owned(),
                 );
             }
             Door::Locked => {}
@@ -91,7 +91,7 @@ impl Session {
             Ok(Ok(name)) => {
                 self.ringing = Some(Ringing { handle, answers });
                 Reply::send(ServerMsg::Notice {
-                    text: format!("Je belt aan bij {name}. Even wachten tot iemand opendoet."),
+                    text: tekst!(BeltEvenWachtenTot, name),
                 })
             }
             Ok(Err(_)) | Err(RoomGone) => nobody_home(),
@@ -151,6 +151,6 @@ impl Session {
 fn nobody_home() -> Reply {
     Reply::error(
         ErrorCode::NoAnswer,
-        "Er is niemand binnen die de deur kan opendoen. Probeer het later nog eens.".to_owned(),
+        Tekst::NiemandBinnenDeurOpendoen.tekst().to_owned(),
     )
 }

@@ -11,13 +11,14 @@ use tokio::sync::oneshot;
 use super::{Reply, Session, internal, not_in_room, too_fast};
 use crate::db::unix_now;
 use crate::room::RoomCmd;
+use pixelplein_tekst::{Tekst, tekst};
 
 const DAY: i64 = 24 * 60 * 60;
 
 fn not_admin() -> Reply {
     Reply::error(
         ErrorCode::NotModerator,
-        "Alleen beheerders kunnen dat.".to_owned(),
+        Tekst::AlleenBeheerdersKunnen.tekst().to_owned(),
     )
 }
 
@@ -55,10 +56,7 @@ impl Session {
             Ok(None) => {
                 return Reply::error(
                     ErrorCode::UnknownPlayer,
-                    format!(
-                        "Er is geen speler met een account die {} heet.",
-                        name.trim()
-                    ),
+                    tekst!(GeenSpelerAccountHeet, name = name.trim()),
                 );
             }
             Err(err) => {
@@ -77,7 +75,7 @@ impl Session {
         if !self.report_limit.allow(Instant::now()) {
             return Reply::error(
                 ErrorCode::RateLimited,
-                "Je hebt net al een paar meldingen gedaan. Wacht even.".to_owned(),
+                Tekst::HebtNetAlPaar.tekst().to_owned(),
             );
         }
         self.send_to_room(|avatar| RoomCmd::Report {
@@ -95,7 +93,7 @@ impl Session {
         if days > MAX_BAN_DAYS {
             return Reply::error(
                 ErrorCode::BadSettings,
-                format!("Een ban duurt hoogstens {MAX_BAN_DAYS} dagen."),
+                tekst!(BanDuurtHoogstensDagen, MAX_BAN_DAYS),
             );
         }
         if !self.build_limit.allow(Instant::now()) {
@@ -104,7 +102,7 @@ impl Session {
         if self.user.as_ref().is_some_and(|u| u.info.id == user) {
             return Reply::error(
                 ErrorCode::BadTarget,
-                "Jezelf verbannen kan niet.".to_owned(),
+                Tekst::JezelfVerbannen.tekst().to_owned(),
             );
         }
         let until = (days > 0).then(|| unix_now().saturating_add(i64::from(days) * DAY));
@@ -113,7 +111,7 @@ impl Session {
             Ok(None) => {
                 return Reply::error(
                     ErrorCode::UnknownPlayer,
-                    "Die speler bestaat niet.".to_owned(),
+                    Tekst::SpelerBestaat.tekst().to_owned(),
                 );
             }
             Err(err) => {
@@ -126,7 +124,7 @@ impl Session {
                 user,
                 ServerMsg::Error {
                     code: ErrorCode::BannedEverywhere,
-                    message: "Een beheerder heeft je verbannen uit Pixelplein.".to_owned(),
+                    message: Tekst::BeheerderHeeftVerbannenPixelplein.tekst().to_owned(),
                 },
             );
             // Out of the Plek we are in too, if they are here.
@@ -140,9 +138,9 @@ impl Session {
         let by = self.user.as_ref().map(|u| u.info.id).unwrap_or_default();
         tracing::info!(%by, target = %user, days, "ban overal");
         let text = if days > 0 {
-            format!("{name} is verbannen uit Pixelplein voor {days} dagen.")
+            tekst!(VerbannenPixelpleinDagen, name, days)
         } else {
-            format!("De ban van {name} is opgeheven.")
+            tekst!(BanOpgeheven, name)
         };
         Reply::send(ServerMsg::Notice { text })
     }

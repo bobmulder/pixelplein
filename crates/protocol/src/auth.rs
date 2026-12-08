@@ -25,6 +25,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::types::UserInfo;
+use pixelplein_tekst::{Tekst, tekst};
 
 pub const REGISTER_PATH: &str = "/api/register";
 pub const LOGIN_PATH: &str = "/api/login";
@@ -214,27 +215,21 @@ pub enum AuthErrorCode {
 impl AuthError {
     pub fn new(code: AuthErrorCode) -> Self {
         let message = match code {
-            AuthErrorCode::BadName => format!(
-                "Een naam heeft {MIN_NAME_CHARS} tot {MAX_NAME_CHARS} letters, cijfers, - of _."
+            AuthErrorCode::BadName => tekst!(NaamHeeftTotLetters, MIN_NAME_CHARS, MAX_NAME_CHARS),
+            AuthErrorCode::NameTaken => Tekst::NaamAlBezet.tekst().to_owned(),
+            AuthErrorCode::BadPassword => tekst!(
+                WachtwoordHeeftTotTekens,
+                MIN_PASSWORD_CHARS,
+                MAX_PASSWORD_CHARS
             ),
-            AuthErrorCode::NameTaken => "Die naam is al bezet.".to_owned(),
-            AuthErrorCode::BadPassword => format!(
-                "Een wachtwoord heeft {MIN_PASSWORD_CHARS} tot {MAX_PASSWORD_CHARS} tekens."
-            ),
-            AuthErrorCode::BadEmail => "Dat is geen geldig e-mailadres.".to_owned(),
-            AuthErrorCode::EmailTaken => {
-                "Er is al een account met dat e-mailadres. Log daarmee in.".to_owned()
-            }
-            AuthErrorCode::TooYoung => format!(
-                "Pixelplein is voor spelers van {MIN_AGE} jaar en ouder. Bevestig je leeftijd."
-            ),
-            AuthErrorCode::WrongPassword => {
-                "Naam, e-mailadres of wachtwoord klopt niet.".to_owned()
-            }
-            AuthErrorCode::RateLimited => "Te veel pogingen. Wacht even.".to_owned(),
-            AuthErrorCode::Banned => "Dit account is verbannen door een beheerder.".to_owned(),
-            AuthErrorCode::NotLoggedIn => "Je bent niet meer ingelogd. Log opnieuw in.".to_owned(),
-            AuthErrorCode::Internal => "Er ging iets mis op de server.".to_owned(),
+            AuthErrorCode::BadEmail => Tekst::GeenGeldigEmailadres.tekst().to_owned(),
+            AuthErrorCode::EmailTaken => Tekst::EmailadresAlInGebruik.tekst().to_owned(),
+            AuthErrorCode::TooYoung => tekst!(VoorSpelersVanAf, MIN_AGE),
+            AuthErrorCode::WrongPassword => Tekst::NaamWachtwoordKlopt.tekst().to_owned(),
+            AuthErrorCode::RateLimited => Tekst::VeelPogingenWachtEven.tekst().to_owned(),
+            AuthErrorCode::Banned => Tekst::DitAccountVerbannenDoor.tekst().to_owned(),
+            AuthErrorCode::NotLoggedIn => Tekst::BentMeerIngelogdLog.tekst().to_owned(),
+            AuthErrorCode::Internal => Tekst::GingIetsMisServer.tekst().to_owned(),
         };
         Self { code, message }
     }

@@ -632,7 +632,7 @@ fn spul_arrives_moves_and_goes_and_building_becomes_messages() {
 #[test]
 fn without_an_account_the_form_asks_to_log_in_or_register() {
     use pixelplein_client::account::{AccountButton, AccountForm, AccountPlugin, Mode};
-    use pixelplein_client::net::{LOG_IN_FIRST, Session};
+    use pixelplein_client::net::{Session, log_in_first};
     use pixelplein_client::room::StatusLine;
 
     let rt = tokio::runtime::Runtime::new().expect("runtime");
@@ -649,7 +649,7 @@ fn without_an_account_the_form_asks_to_log_in_or_register() {
         std::thread::sleep(Duration::from_millis(5));
     }
     assert!(user(&app).is_none());
-    assert_eq!(app.world().resource::<StatusLine>().0, LOG_IN_FIRST);
+    assert_eq!(app.world().resource::<StatusLine>().0, log_in_first());
     {
         let form = app.world().resource::<AccountForm>();
         assert!(form.open && form.mode == Mode::LogIn);
@@ -959,7 +959,10 @@ fn spul_states_follow_the_server_and_use_becomes_messages() {
         },
     );
     app.update();
-    assert_eq!(app.world().resource::<Plekken>().map_message, PICK_TEXT);
+    assert_eq!(
+        app.world().resource::<Plekken>().map_message,
+        PICK_TEXT.tekst()
+    );
     click(&mut app, PlekButton::Row(0));
     let out = sent(&mut app);
     assert!(out.contains(&ClientMsg::SetItemTarget {

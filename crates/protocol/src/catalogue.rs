@@ -2,6 +2,7 @@
 //! read from `assets/data/spul.ron` (built into the program, so server and
 //! client always agree).
 
+use pixelplein_tekst::Tekst;
 use pixelplein_world::{Height, ItemShape, PlaceError};
 use serde::Deserialize;
 
@@ -11,14 +12,14 @@ pub const SPUL_RON: &str = include_str!("../../../assets/data/spul.ron");
 /// Tells a player, in Dutch, why spul cannot go somewhere.
 pub fn place_error_text(err: PlaceError) -> &'static str {
     match err {
-        PlaceError::NotFloor => "Dat past daar niet op de vloer.",
-        PlaceError::Door => "De deur moet vrij blijven.",
-        PlaceError::NotStackable => "Daar kan niets bovenop.",
-        PlaceError::Uneven => "De vloer is daar niet overal even hoog.",
-        PlaceError::Occupied => "Daar staat iemand.",
-        PlaceError::TooHigh => "Zo hoog kun je niet stapelen.",
-        PlaceError::Covered => "Er staat nog iets bovenop.",
-        PlaceError::Unknown => "Dat spul bestaat niet.",
+        PlaceError::NotFloor => Tekst::PastDaarVloer.tekst(),
+        PlaceError::Door => Tekst::DeurMoetVrijBlijven.tekst(),
+        PlaceError::NotStackable => Tekst::DaarNietsBovenop.tekst(),
+        PlaceError::Uneven => Tekst::VloerDaarOveralEven.tekst(),
+        PlaceError::Occupied => Tekst::DaarStaatIemand.tekst(),
+        PlaceError::TooHigh => Tekst::ZoHoogStapelen.tekst(),
+        PlaceError::Covered => Tekst::StaatIetsBovenop.tekst(),
+        PlaceError::Unknown => Tekst::SpulBestaat.tekst(),
     }
 }
 

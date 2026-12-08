@@ -25,10 +25,11 @@ use pixelplein_protocol::auth::{
     valid_password,
 };
 
-use crate::net::{LOG_IN_FIRST, NetConfig, Reconnect, Session};
+use crate::net::{NetConfig, Reconnect, Session, log_in_first};
 use crate::palette;
 use crate::room::{self, KeyboardTaken, StatusLine};
 use crate::ui_hit::{ButtonClicked, ClickButton, PointerOnUi, Solid, UiHitPlugin};
+use pixelplein_tekst::{Tekst, tekst};
 
 /// Which field of the form gets the keys.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -162,10 +163,10 @@ impl AccountForm {
     pub fn check_login(&self) -> Result<Credentials, String> {
         let login = self.login.trim();
         if login.is_empty() {
-            return Err("Typ je naam of je e-mailadres.".to_owned());
+            return Err(Tekst::TypNaamOfEmail.tekst().to_owned());
         }
         if self.password.is_empty() {
-            return Err("Typ je wachtwoord.".to_owned());
+            return Err(Tekst::TypJeWachtwoord.tekst().to_owned());
         }
         Ok(Credentials {
             login: login.to_owned(),
@@ -199,13 +200,13 @@ impl AccountForm {
     /// Checks the fields for a new password; the reason if wrong.
     pub fn check_new_password(&self, token: &str) -> Result<ChangePassword, String> {
         if self.password.is_empty() {
-            return Err("Typ eerst je huidige wachtwoord.".to_owned());
+            return Err(Tekst::TypEerstHuidigeWachtwoord.tekst().to_owned());
         }
         if !valid_password(&self.new_password) {
             return Err(AuthError::new(AuthErrorCode::BadPassword).message);
         }
         if self.new_password == self.password {
-            return Err("Het nieuwe wachtwoord is hetzelfde als het oude.".to_owned());
+            return Err(Tekst::NieuweWachtwoordHetzelfdeOude.tekst().to_owned());
         }
         Ok(ChangePassword {
             token: token.to_owned(),
@@ -221,7 +222,7 @@ impl AccountForm {
             return Err(AuthError::new(AuthErrorCode::BadEmail).message);
         }
         if self.password.is_empty() {
-            return Err("Typ ook je wachtwoord.".to_owned());
+            return Err(Tekst::TypOokWachtwoord.tekst().to_owned());
         }
         Ok(ChangeEmail {
             token: token.to_owned(),
@@ -251,20 +252,11 @@ impl AccountForm {
         }
         self.message = match mode {
             Mode::LogIn | Mode::Menu => String::new(),
-            Mode::Register => {
-                "Je e-mailadres gebruik je om in te loggen. Anderen zien het niet.".to_owned()
-            }
-            Mode::Password => {
-                "Andere apparaten waar je bent ingelogd, worden uitgelogd.".to_owned()
-            }
-            Mode::Email if self.needs_email() => "Je account heeft nog geen e-mailadres. Vul het \
-                in: daarmee log je voortaan ook in."
-                .to_owned(),
-            Mode::Email => "Je kunt ook met dit adres inloggen. Anderen zien het niet.".to_owned(),
-            Mode::Delete => "Je account gaat voor altijd weg, met je plekken, je spul, je \
-                Knopen, je Buren en je berichten. Spul van anderen in je plekken gaat terug naar \
-                hun rugzak. Dit kan niet ongedaan worden."
-                .to_owned(),
+            Mode::Register => Tekst::EmailGebruikJeOmInTeLoggen.tekst().to_owned(),
+            Mode::Password => Tekst::AndereApparatenWaarBent.tekst().to_owned(),
+            Mode::Email if self.needs_email() => Tekst::AccountHeeftGeenEmail.tekst().to_owned(),
+            Mode::Email => Tekst::OokMetDitAdresInloggen.tekst().to_owned(),
+            Mode::Delete => Tekst::AccountGaatVoorAltijdWeg.tekst().to_owned(),
         };
     }
 }
@@ -346,7 +338,7 @@ pub fn outcome(status: u16, body: &[u8], request: Request) -> AuthOutcome {
     }
     match serde_json::from_slice::<AuthError>(body) {
         Ok(err) => AuthOutcome::Refused(err.message),
-        Err(_) => AuthOutcome::Refused(format!("De server antwoordde {status}.")),
+        Err(_) => AuthOutcome::Refused(tekst!(ServerAntwoordde, status)),
     }
 }
 
@@ -360,7 +352,7 @@ fn post(url: String, body: Vec<u8>, inbox: AuthInbox, kind: Request) {
     ehttp::fetch(request, move |result| {
         let outcome = match result {
             Ok(response) => outcome(response.status, &response.bytes, kind),
-            Err(err) => AuthOutcome::Refused(format!("Geen verbinding met de server ({err}).")),
+            Err(err) => AuthOutcome::Refused(tekst!(GeenVerbindingServer, err)),
         };
         inbox.push(outcome);
     });
@@ -527,7 +519,10 @@ fn spawn_form(mut commands: Commands) {
             corner
                 .spawn(button("", AccountButton::Toggle, 110.0))
                 .with_children(|b| {
-                    b.spawn((ToggleText, text("Inloggen", 14.0, palette::PANEL_TEXT)));
+                    b.spawn((
+                        ToggleText,
+                        text(Tekst::Inloggen.tekst(), 14.0, palette::PANEL_TEXT),
+                    ));
                 });
         });
 
@@ -558,13 +553,17 @@ fn spawn_form(mut commands: Commands) {
             ))
             .with_children(|panel| {
                 panel.spawn(mode_part(Mode::LogIn)).with_children(|part| {
-                    part.spawn(text("Welkom op Pixelplein", 16.0, palette::PANEL_TEXT));
-                    labelled_field(part, "Naam of e-mailadres", Field::Login);
-                    labelled_field(part, "Wachtwoord", Field::Password);
+                    part.spawn(text(
+                        Tekst::WelkomOpPixelplein.tekst(),
+                        16.0,
+                        palette::PANEL_TEXT,
+                    ));
+                    labelled_field(part, Tekst::NaamOfEmail.tekst(), Field::Login);
+                    labelled_field(part, Tekst::Wachtwoord.tekst(), Field::Password);
                     part.spawn(hrow(8.0)).with_children(|buttons| {
-                        buttons.spawn(button("Inloggen", AccountButton::LogIn, 100.0));
+                        buttons.spawn(button(Tekst::Inloggen.tekst(), AccountButton::LogIn, 100.0));
                         buttons.spawn(button(
-                            "Nieuw account",
+                            Tekst::NieuwAccount.tekst(),
                             AccountButton::Show(Mode::Register),
                             130.0,
                         ));
@@ -573,10 +572,10 @@ fn spawn_form(mut commands: Commands) {
                 panel
                     .spawn(mode_part(Mode::Register))
                     .with_children(|part| {
-                        part.spawn(text("Nieuw account", 16.0, palette::PANEL_TEXT));
-                        labelled_field(part, "Naam (zien anderen)", Field::Name);
-                        labelled_field(part, "E-mailadres", Field::Email);
-                        labelled_field(part, "Wachtwoord", Field::Password);
+                        part.spawn(text(Tekst::NieuwAccount.tekst(), 16.0, palette::PANEL_TEXT));
+                        labelled_field(part, Tekst::NaamZienAnderen.tekst(), Field::Name);
+                        labelled_field(part, Tekst::Emailadres.tekst(), Field::Email);
+                        labelled_field(part, Tekst::Wachtwoord.tekst(), Field::Password);
                         part.spawn((
                             ClickButton,
                             AccountButton::ConfirmAge,
@@ -603,69 +602,109 @@ fn spawn_form(mut commands: Commands) {
                                 tick.spawn((AgeBox, text("", 14.0, palette::PANEL_TEXT)));
                             });
                             row.spawn(text(
-                                &format!("Ik ben {MIN_AGE} jaar of ouder"),
+                                &tekst!(IkBenOudGenoeg, MIN_AGE),
                                 14.0,
                                 palette::PANEL_TEXT,
                             ));
                         });
                         part.spawn(hrow(8.0)).with_children(|buttons| {
-                            buttons.spawn(button("Maak account", AccountButton::Register, 130.0));
-                            buttons.spawn(button("Terug", AccountButton::Show(Mode::LogIn), 70.0));
+                            buttons.spawn(button(
+                                Tekst::MaakAccount.tekst(),
+                                AccountButton::Register,
+                                130.0,
+                            ));
+                            buttons.spawn(button(
+                                Tekst::Terug.tekst(),
+                                AccountButton::Show(Mode::LogIn),
+                                70.0,
+                            ));
                         });
                     });
                 panel.spawn(mode_part(Mode::Menu)).with_children(|menu| {
-                    menu.spawn(text("Je account", 16.0, palette::PANEL_TEXT));
+                    menu.spawn(text(Tekst::JeAccount.tekst(), 16.0, palette::PANEL_TEXT));
                     menu.spawn((MemberText, text("", 14.0, palette::PANEL_TEXT)));
                     menu.spawn(hrow(8.0)).with_children(|buttons| {
-                        buttons.spawn(button("Uitloggen", AccountButton::LogOut, 100.0));
-                        buttons.spawn(button("Sluit", AccountButton::Close, 56.0));
+                        buttons.spawn(button(
+                            Tekst::Uitloggen.tekst(),
+                            AccountButton::LogOut,
+                            100.0,
+                        ));
+                        buttons.spawn(button(Tekst::Sluit.tekst(), AccountButton::Close, 56.0));
                     });
                     menu.spawn(button(
-                        "E-mailadres wijzigen",
+                        Tekst::EmailadresWijzigen.tekst(),
                         AccountButton::Show(Mode::Email),
                         180.0,
                     ));
                     menu.spawn(button(
-                        "Wachtwoord wijzigen",
+                        Tekst::WachtwoordWijzigen.tekst(),
                         AccountButton::Show(Mode::Password),
                         180.0,
                     ));
                     menu.spawn(button(
-                        "Account verwijderen",
+                        Tekst::AccountVerwijderen.tekst(),
                         AccountButton::Show(Mode::Delete),
                         180.0,
                     ));
                 });
                 panel.spawn(mode_part(Mode::Email)).with_children(|part| {
-                    part.spawn(text("Je e-mailadres", 16.0, palette::PANEL_TEXT));
-                    labelled_field(part, "E-mailadres", Field::Email);
-                    labelled_field(part, "Je wachtwoord", Field::Password);
+                    part.spawn(text(Tekst::JeEmailadres.tekst(), 16.0, palette::PANEL_TEXT));
+                    labelled_field(part, Tekst::Emailadres.tekst(), Field::Email);
+                    labelled_field(part, Tekst::JeWachtwoord.tekst(), Field::Password);
                     part.spawn(hrow(8.0)).with_children(|buttons| {
-                        buttons.spawn(button("Bewaar", AccountButton::SaveEmail, 90.0));
-                        buttons.spawn(button("Terug", AccountButton::Show(Mode::Menu), 70.0));
+                        buttons.spawn(button(
+                            Tekst::Bewaar.tekst(),
+                            AccountButton::SaveEmail,
+                            90.0,
+                        ));
+                        buttons.spawn(button(
+                            Tekst::Terug.tekst(),
+                            AccountButton::Show(Mode::Menu),
+                            70.0,
+                        ));
                     });
                 });
                 panel
                     .spawn(mode_part(Mode::Password))
                     .with_children(|part| {
-                        part.spawn(text("Nieuw wachtwoord", 16.0, palette::PANEL_TEXT));
-                        labelled_field(part, "Huidig wachtwoord", Field::Password);
-                        labelled_field(part, "Nieuw wachtwoord", Field::NewPassword);
+                        part.spawn(text(
+                            Tekst::NieuwWachtwoord.tekst(),
+                            16.0,
+                            palette::PANEL_TEXT,
+                        ));
+                        labelled_field(part, Tekst::HuidigWachtwoord.tekst(), Field::Password);
+                        labelled_field(part, Tekst::NieuwWachtwoord.tekst(), Field::NewPassword);
                         part.spawn(hrow(8.0)).with_children(|buttons| {
-                            buttons.spawn(button("Bewaar", AccountButton::SavePassword, 90.0));
-                            buttons.spawn(button("Terug", AccountButton::Show(Mode::Menu), 70.0));
+                            buttons.spawn(button(
+                                Tekst::Bewaar.tekst(),
+                                AccountButton::SavePassword,
+                                90.0,
+                            ));
+                            buttons.spawn(button(
+                                Tekst::Terug.tekst(),
+                                AccountButton::Show(Mode::Menu),
+                                70.0,
+                            ));
                         });
                     });
                 panel.spawn(mode_part(Mode::Delete)).with_children(|part| {
-                    part.spawn(text("Account verwijderen", 16.0, palette::PANEL_TEXT));
-                    labelled_field(part, "Je wachtwoord", Field::Password);
+                    part.spawn(text(
+                        Tekst::AccountVerwijderen.tekst(),
+                        16.0,
+                        palette::PANEL_TEXT,
+                    ));
+                    labelled_field(part, Tekst::JeWachtwoord.tekst(), Field::Password);
                     part.spawn(hrow(8.0)).with_children(|buttons| {
                         buttons.spawn(button(
-                            "Verwijder account",
+                            Tekst::VerwijderAccount.tekst(),
                             AccountButton::DeleteAccount,
                             170.0,
                         ));
-                        buttons.spawn(button("Terug", AccountButton::Show(Mode::Menu), 70.0));
+                        buttons.spawn(button(
+                            Tekst::Terug.tekst(),
+                            AccountButton::Show(Mode::Menu),
+                            70.0,
+                        ));
                     });
                 });
                 panel.spawn((
@@ -690,11 +729,11 @@ fn send(
     request: Request,
 ) {
     let (Some(base), Ok(body)) = (http_base(&config.url), body) else {
-        form.message = "Dit spel heeft geen serveradres.".to_owned();
+        form.message = Tekst::DitSpelHeeftGeen.tekst().to_owned();
         return;
     };
     form.busy = true;
-    form.message = "Even geduld...".to_owned();
+    form.message = Tekst::EvenGeduld.tekst().to_owned();
     post(format!("{base}{path}"), body, inbox.clone(), request);
 }
 
@@ -744,7 +783,7 @@ fn delete_account(form: &mut AccountForm, config: &NetConfig, inbox: &AuthInbox)
         return;
     };
     if form.password.is_empty() {
-        form.message = "Typ eerst je wachtwoord.".to_owned();
+        form.message = Tekst::TypEerstWachtwoord.tekst().to_owned();
         return;
     }
     let body = serde_json::to_vec(&DeleteAccount {
@@ -899,7 +938,7 @@ fn press_buttons(
                     );
                 }
                 crate::storage::save_token(None);
-                status.0 = "Uitgelogd. Tot ziens!".to_owned();
+                status.0 = Tekst::UitgelogdTotZiens.tekst().to_owned();
                 reconnect.write(Reconnect);
             }
         }
@@ -994,13 +1033,12 @@ fn receive_answers(
                     details.email_verified = false;
                 }
                 form.switch(Mode::Menu);
-                form.message = "Je e-mailadres is bewaard.".to_owned();
+                form.message = Tekst::EmailadresBewaard.tekst().to_owned();
             }
             AuthOutcome::PasswordChanged => {
                 form.busy = false;
                 form.switch(Mode::Menu);
-                form.message =
-                    "Je wachtwoord is gewijzigd. Andere apparaten zijn uitgelogd.".to_owned();
+                form.message = Tekst::WachtwoordGewijzigdAndereApparaten.tekst().to_owned();
             }
             AuthOutcome::AccountDeleted => {
                 form.busy = false;
@@ -1009,7 +1047,7 @@ fn receive_answers(
                 form.switch(Mode::LogIn);
                 form.details = None;
                 form.details_for = None;
-                status.0 = "Je account is verwijderd.".to_owned();
+                status.0 = Tekst::AccountVerwijderd.tekst().to_owned();
                 form.message = status.0.clone();
                 reconnect.write(Reconnect);
             }
@@ -1074,7 +1112,7 @@ fn show_form(
         } else if form.mode == Mode::LogIn {
             // Why we are here: an expired session, a deleted account.
             if status.0.is_empty() {
-                LOG_IN_FIRST.to_owned()
+                log_in_first().to_owned()
             } else {
                 status.0.clone()
             }
@@ -1085,8 +1123,8 @@ fn show_form(
     if let Some(user) = &user {
         for mut text in &mut texts.p2() {
             text.0 = match form.known_email() {
-                Some(email) => format!("Je bent ingelogd als {} ({email}).", user.name),
-                None => format!("Je bent ingelogd als {}.", user.name),
+                Some(email) => tekst!(BentIngelogdMetEmail, name = user.name, email),
+                None => tekst!(BentIngelogd, name = user.name),
             };
         }
     }
@@ -1095,9 +1133,9 @@ fn show_form(
     }
     for mut text in &mut texts.p3() {
         text.0 = if form.mode.logged_out() {
-            "Inloggen"
+            Tekst::Inloggen.tekst()
         } else {
-            "Account"
+            Tekst::Account.tekst()
         }
         .to_owned();
     }
