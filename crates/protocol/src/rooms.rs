@@ -4,6 +4,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::ids::RoomId;
+use pixelplein_tekst::Tekst;
 
 /// A floor plan a new Plek can be made from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -11,7 +12,7 @@ pub struct LayoutDef {
     /// Stored with the Plek and sent in [`crate::ClientMsg::CreateRoom`].
     pub key: &'static str,
     /// Shown to the player.
-    pub name: &'static str,
+    pub name: Tekst,
     /// In the text format of `pixelplein-world`.
     pub text: &'static str,
 }
@@ -20,7 +21,7 @@ pub struct LayoutDef {
 pub const LAYOUTS: &[LayoutDef] = &[
     LayoutDef {
         key: "kamertje",
-        name: "Kamertje",
+        name: Tekst::Kamertje,
         text: "\
 xxxxxxxx
 x000000x
@@ -34,7 +35,7 @@ xxxxxxxx
     },
     LayoutDef {
         key: "woonkamer",
-        name: "Woonkamer",
+        name: Tekst::Woonkamer,
         text: "\
 xxxxxxxxxxxx
 x0000000000x
@@ -50,7 +51,7 @@ xxxxxxxxxxxx
     },
     LayoutDef {
         key: "gang",
-        name: "Lange gang",
+        name: Tekst::LangeGang,
         text: "\
 xxxxxxxxxxxxxxxx
 x00000000000000x
@@ -62,7 +63,7 @@ xxxxxxxxxxxxxxxx
     },
     LayoutDef {
         key: "hoekhuis",
-        name: "Hoekhuis",
+        name: Tekst::Hoekhuis,
         text: "\
 xxxxxxxxxxx
 x000000000x
@@ -78,7 +79,7 @@ xxxxxxxxxxx
     },
     LayoutDef {
         key: "zolder",
-        name: "Zolder",
+        name: Tekst::Zolder,
         text: "\
 xxxxxxxxxxxx
 x2222000000x
@@ -93,7 +94,7 @@ xxxxxxxxxxxx
     },
     LayoutDef {
         key: "binnenplaats",
-        name: "Binnenplaats",
+        name: Tekst::Binnenplaats,
         text: "\
 xxxxxxxxxxxx
 x0000000000x
@@ -220,23 +221,23 @@ pub struct RoomSettings {
 /// Why settings cannot be saved, in words for the player.
 pub fn settings_problem(settings: &RoomSettings) -> Option<&'static str> {
     if !valid_room_name(&settings.name) {
-        return Some("Een plek heet 3 tot 30 tekens.");
+        return Some(Tekst::PlekHeetTotTekens.tekst());
     }
     if !valid_description(&settings.description) {
-        return Some("Een omschrijving is hoogstens 120 tekens.");
+        return Some(Tekst::OmschrijvingHoogstensTekens.tekst());
     }
     if settings
         .password
         .as_deref()
         .is_some_and(|p| !valid_room_password(p))
     {
-        return Some("Een wachtwoord voor de deur is 3 tot 32 tekens.");
+        return Some(Tekst::WachtwoordDeurTotTekens.tekst());
     }
     if !(1..=MAX_ROOM_USERS).contains(&settings.max_users) {
-        return Some("Een plek heeft plaats voor 1 tot 50 bezoekers.");
+        return Some(Tekst::PlekHeeftPlaatsTot.tekst());
     }
     if settings.wall >= ROOM_COLOURS || settings.floor >= ROOM_COLOURS {
-        return Some("Die kleur bestaat niet.");
+        return Some(Tekst::KleurBestaat.tekst());
     }
     None
 }

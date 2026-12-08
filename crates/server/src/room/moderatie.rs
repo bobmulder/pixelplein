@@ -11,6 +11,7 @@ use tokio::time::Instant;
 
 use super::{RoomActor, RoomEvent};
 use crate::moderatie::NewReport;
+use pixelplein_tekst::{Tekst, tekst};
 
 /// How long a mute lasts.
 const MUTE: Duration = Duration::from_secs(MUTE_MINUTES * 60);
@@ -32,13 +33,13 @@ impl RoomActor {
         };
         let line = match mode {
             ChatMode::Say => format!("{name}: {text}"),
-            ChatMode::Shout => format!("{name} (roept): {text}"),
+            ChatMode::Shout => tekst!(Roept, name, text),
             ChatMode::Whisper { target } => {
                 let to = self
                     .members
                     .get(&target)
                     .map_or("?", |m| m.user.name.as_str());
-                format!("{name} (fluistert tegen {to}): {text}")
+                tekst!(FluistertTegen, name, to, text)
             }
         };
         if self.chat_log.len() >= REPORT_CHAT_LINES {
@@ -83,7 +84,7 @@ impl RoomActor {
             self.send_error(
                 avatar,
                 ErrorCode::NotModerator,
-                "Alleen de eigenaar van deze plek of een beheerder kan dat.".to_owned(),
+                Tekst::AlleenEigenaarOfBeheerder.tekst().to_owned(),
             );
             return;
         }
@@ -91,7 +92,7 @@ impl RoomActor {
             self.send_error(
                 avatar,
                 ErrorCode::BadTarget,
-                "Die speler is niet meer in deze plek.".to_owned(),
+                Tekst::SpelerMeerDezePlek.tekst().to_owned(),
             );
             return;
         };
@@ -99,7 +100,7 @@ impl RoomActor {
             self.send_error(
                 avatar,
                 ErrorCode::BadTarget,
-                "Dat kun je niet bij jezelf doen.".to_owned(),
+                Tekst::JezelfDoen.tekst().to_owned(),
             );
             return;
         }
@@ -107,7 +108,7 @@ impl RoomActor {
             self.send_error(
                 avatar,
                 ErrorCode::BadTarget,
-                "De eigenaar van de plek kun je hier niets doen.".to_owned(),
+                Tekst::EigenaarPlekHierNiets.tekst().to_owned(),
             );
             return;
         }
@@ -115,35 +116,25 @@ impl RoomActor {
         match action {
             ModAction::Mute => {
                 self.muted.insert(user.id, Instant::now() + MUTE);
-                self.notice(
-                    target,
-                    format!("Je bent gedempt in deze plek: {MUTE_MINUTES} minuten niet praten."),
-                );
-                self.notice(
-                    avatar,
-                    format!("{name} is gedempt voor {MUTE_MINUTES} minuten."),
-                );
+                self.notice(target, tekst!(JeBentGedemptMinuten, MUTE_MINUTES));
+                self.notice(avatar, tekst!(GedemptMinuten, name, MUTE_MINUTES));
             }
             ModAction::Unmute => {
                 self.muted.remove(&user.id);
-                self.notice(target, "Je mag weer praten in deze plek.".to_owned());
-                self.notice(avatar, format!("{name} mag weer praten."));
+                self.notice(target, Tekst::WeerPratenDezePlek.tekst().to_owned());
+                self.notice(avatar, tekst!(WeerPraten, name));
             }
             ModAction::Kick => {
                 if self.info.id == PLEIN_ID {
                     self.send_error(
                         avatar,
                         ErrorCode::CannotUse,
-                        "Van Het Plein kun je niemand wegsturen. Demp de speler, of ban overal."
-                            .to_owned(),
+                        Tekst::PleinNiemandWegsturenDemp.tekst().to_owned(),
                     );
                     return;
                 }
-                self.kick(
-                    target,
-                    format!("Je bent weggestuurd uit {}.", self.info.name),
-                );
-                self.notice(avatar, format!("{name} is weggestuurd."));
+                self.kick(target, tekst!(BentWeggestuurd, room = self.info.name));
+                self.notice(avatar, tekst!(Weggestuurd, name));
             }
             ModAction::Ban => self.ban(avatar, target, user.id, name, user.guest).await,
         }
@@ -162,8 +153,7 @@ impl RoomActor {
             self.send_error(
                 avatar,
                 ErrorCode::CannotUse,
-                "Uit de plekken van Pixelplein kun je niemand verbannen. Stuur weg, of ban overal."
-                    .to_owned(),
+                Tekst::PlekkenPixelpleinNiemandVerbannen.tekst().to_owned(),
             );
             return;
         };
@@ -177,7 +167,7 @@ impl RoomActor {
                     self.send_error(
                         avatar,
                         ErrorCode::BadSettings,
-                        "Er zijn al te veel spelers verbannen uit deze plek.".to_owned(),
+                        Tekst::ZijnAlVeelSpelers.tekst().to_owned(),
                     );
                     return;
                 }
@@ -186,7 +176,7 @@ impl RoomActor {
                     self.send_error(
                         avatar,
                         ErrorCode::Internal,
-                        "De ban kon niet bewaard worden.".to_owned(),
+                        Tekst::BanKonBewaardWorden.tekst().to_owned(),
                     );
                     return;
                 }
@@ -195,8 +185,8 @@ impl RoomActor {
         self.change_access(|access| {
             access.banned.insert(user, name.clone());
         });
-        self.kick(target, format!("Je bent verbannen uit {}.", self.info.name));
-        self.notice(avatar, format!("{name} is verbannen uit deze plek."));
+        self.kick(target, tekst!(BentVerbannen, room = self.info.name));
+        self.notice(avatar, tekst!(IsVerbannenUitPlek, name));
         self.send_bans();
     }
 
@@ -219,7 +209,7 @@ impl RoomActor {
             self.send_error(
                 avatar,
                 ErrorCode::NotModerator,
-                "Alleen de eigenaar heft een ban op.".to_owned(),
+                Tekst::AlleenEigenaarHeftBan.tekst().to_owned(),
             );
             return;
         }
@@ -230,14 +220,14 @@ impl RoomActor {
             self.send_error(
                 avatar,
                 ErrorCode::Internal,
-                "De ban kon niet opgeheven worden.".to_owned(),
+                Tekst::BanKonOpgehevenWorden.tekst().to_owned(),
             );
             return;
         }
         let mut lifted = None;
         self.change_access(|access| lifted = access.banned.remove(&user));
         if let Some(name) = lifted {
-            self.notice(avatar, format!("{name} mag weer binnenkomen."));
+            self.notice(avatar, tekst!(WeerBinnenkomen, name));
         }
         self.send_bans();
     }
@@ -255,7 +245,7 @@ impl RoomActor {
             self.send_error(
                 avatar,
                 ErrorCode::BadTarget,
-                "Die speler is niet meer in deze plek.".to_owned(),
+                Tekst::SpelerMeerDezePlek.tekst().to_owned(),
             );
             return;
         };
@@ -263,7 +253,7 @@ impl RoomActor {
             self.send_error(
                 avatar,
                 ErrorCode::BadTarget,
-                "Jezelf melden kan niet.".to_owned(),
+                Tekst::JezelfMelden.tekst().to_owned(),
             );
             return;
         }
@@ -283,10 +273,7 @@ impl RoomActor {
                 tracing::info!(room_id = %self.info.id, report = id, target = %reported.id, "melding");
                 self.notice(
                     avatar,
-                    format!(
-                        "Bedankt. Je melding over {} is naar de beheerders gestuurd.",
-                        reported.name
-                    ),
+                    tekst!(BedanktMeldingOverBeheerders, name = reported.name),
                 );
             }
             Err(err) => {
@@ -294,7 +281,7 @@ impl RoomActor {
                 self.send_error(
                     avatar,
                     ErrorCode::Internal,
-                    "Je melding kon niet bewaard worden.".to_owned(),
+                    Tekst::MeldingKonBewaardWorden.tekst().to_owned(),
                 );
             }
         }
@@ -308,7 +295,7 @@ impl RoomActor {
         let out = member.out.clone();
         let _ = out.try_send(RoomEvent::Msg(ServerMsg::Error {
             code: ErrorCode::BannedEverywhere,
-            message: "Een beheerder heeft je verbannen uit Pixelplein.".to_owned(),
+            message: Tekst::BeheerderHeeftVerbannenPixelplein.tekst().to_owned(),
         }));
         self.leave(id);
         Some(found)

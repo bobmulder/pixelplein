@@ -96,6 +96,7 @@ Maat van een idee: **S** is een middag, **M** is een mijlpaal van gewone grootte
 | ✅ | Testbot en loadtest (`pixelplein-bot --users 50 --seconds 60`) | M3 |
 | ✅ | Controles in `scripts/check.sh`: fmt, clippy, tests, wasm-build, trunk | M0 |
 | ✅ | Snapshot- en roundtriptests voor elk protocolbericht | M2 |
+| ✅ | Alle teksten voor spelers in één tabel (`crates/tekst`): Nederlands nu, Engels per regel erbij; een test bewaakt dat er geen losse teksten in de code komen en dat elke `{naam}` wordt ingevuld | PR #27 |
 
 ---
 
@@ -105,7 +106,7 @@ Dingen die het ontwerp noemt of die bij een gebouwde feature horen, maar die nog
 
 | | Gat | Toelichting | Maat |
 |---|---|---|---|
-| 🟡 | Teksten in één tabel, Engels | Wordt gebouwd. Het ontwerp (2.1) wil alle teksten in één tabel zodat Engels kan. Nu staan ze verspreid in de code. | M |
+| ⬜ | Engels | Alle teksten staan in één tabel (`crates/tekst/src/tabel.rs`), klaar voor Engels. Nog te doen: de Engelse tekst per regel invullen, een taalkeuze in de client (of de taal van de browser), en de taal meesturen naar de server zodat die zijn meldingen per speler in de juiste taal stuurt. Namen van spul in `spul.ron` en `markt.ron` en van de Pleinplekken zijn nog alleen Nederlands. | M |
 | 🟡 | Geluid | Wordt gebouwd. Ontwerp 2.2 noemt zelfgemaakte synthgeluiden als optie. Er is nog geen geluid. | M |
 | 🟡 | Bediening op telefoon en tablet | Wordt gebouwd: tikken, knijpen om te zoomen, toetsenbord op het scherm, panelen op een klein scherm. | M |
 | ⬜ | Knopengeschiedenis in beeld | De server houdt elke mutatie bij (`transactions`), de speler ziet die niet. | S |

@@ -13,6 +13,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::ids::UserId;
+use pixelplein_tekst::Tekst;
 
 /// How long a mute lasts.
 pub const MUTE_MINUTES: u64 = 5;
@@ -67,10 +68,10 @@ impl ReportReason {
     /// The reason as players see it.
     pub fn label(self) -> &'static str {
         match self {
-            ReportReason::Language => "Schelden",
-            ReportReason::Bullying => "Pesten",
-            ReportReason::Spam => "Spam",
-            ReportReason::Other => "Anders",
+            ReportReason::Language => Tekst::Schelden.tekst(),
+            ReportReason::Bullying => Tekst::Pesten.tekst(),
+            ReportReason::Spam => Tekst::Spam.tekst(),
+            ReportReason::Other => Tekst::Anders.tekst(),
         }
     }
 }
