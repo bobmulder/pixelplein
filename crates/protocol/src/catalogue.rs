@@ -36,10 +36,34 @@ pub enum Interaction {
     Toggle,
     /// Rolls: state [`DICE_ROLLING`] for a moment, then 1 to 6.
     Dice,
+    /// Goes round `n` states, one further with every use: 0 is off, the
+    /// others are on in another way, such as another song on a jukebox.
+    Cycle(u8),
+    /// Plays something once with every use: states 1 to `n` in turn, such
+    /// as another tune on a piano. 0 means not played yet.
+    Play(u8),
     /// Takes whoever stands on it to its paired plate, in another plek.
     Teleport,
     /// Whoever steps on it goes to the plek it points to.
     Doormat,
+}
+
+impl Interaction {
+    /// The state after a use, from `state`; dice and travel are decided
+    /// elsewhere and keep their state here.
+    pub fn next_state(self, state: u8) -> u8 {
+        match self {
+            Interaction::Toggle => u8::from(state == 0),
+            Interaction::Cycle(n) => (state.saturating_add(1)) % n.max(1),
+            Interaction::Play(n) => state % n.max(1) + 1,
+            _ => state,
+        }
+    }
+
+    /// Whether it switches on and off: on is every state but 0.
+    pub fn switches(self) -> bool {
+        matches!(self, Interaction::Toggle | Interaction::Cycle(_))
+    }
 }
 
 /// The state of a dice while it rolls.
@@ -135,6 +159,11 @@ impl Catalogue {
             }
             if def.width == 0 || def.length == 0 || def.width > 4 || def.length > 4 {
                 return Err(format!("item {} has an odd size", def.key));
+            }
+            if let Interaction::Cycle(n) | Interaction::Play(n) = def.interaction
+                && !(2..=8).contains(&n)
+            {
+                return Err(format!("item {} has odd states", def.key));
             }
             if def.key.contains('#') || def.colours > MAX_COLOURS {
                 return Err(format!("item {} has odd colours", def.key));
@@ -241,6 +270,30 @@ mod tests {
         assert!(Catalogue::parse(hash).is_err());
         let many = r#"[(key: "a", name: "A", width: 1, length: 1, height: 1, colours: 9)]"#;
         assert!(Catalogue::parse(many).is_err());
+    }
+
+    #[test]
+    fn using_goes_round_the_states() {
+        let cycle = Interaction::Cycle(3);
+        let mut state = 0;
+        let seen: Vec<u8> = (0..4)
+            .map(|_| {
+                state = cycle.next_state(state);
+                state
+            })
+            .collect();
+        assert_eq!(seen, [1, 2, 0, 1]);
+        let play = Interaction::Play(3);
+        assert_eq!(
+            [0, 1, 2, 3].map(|s| play.next_state(s)),
+            [1, 2, 3, 1],
+            "a piano never stops at 0"
+        );
+        assert_eq!(Interaction::Toggle.next_state(1), 0);
+        assert!(Interaction::Cycle(5).switches() && !Interaction::Play(4).switches());
+        let odd =
+            r#"[(key: "a", name: "A", width: 1, length: 1, height: 1, interaction: Cycle(1))]"#;
+        assert!(Catalogue::parse(odd).is_err());
     }
 
     #[test]

@@ -168,7 +168,9 @@ impl LocalRoom {
         let state = self.states.get(&id).copied().unwrap_or(0);
         let next = match def.interaction {
             Interaction::None => return Ok(SpulChange::Refused(Tekst::DitSpulNietsDoen.tekst())),
-            Interaction::Toggle => u8::from(state == 0),
+            Interaction::Toggle | Interaction::Cycle(_) | Interaction::Play(_) => {
+                def.interaction.next_state(state)
+            }
             Interaction::Dice => {
                 // A fixed order that looks random enough for one player.
                 const ORDER: [u8; 6] = [4, 2, 6, 1, 5, 3];

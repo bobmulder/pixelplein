@@ -145,8 +145,20 @@ async fn the_lamp_switches_and_the_dice_rolls_for_everyone() -> TestResult {
     let dice = find(&joined, "dobbelsteen");
     use_item(&mut a, dice.id).await?;
     assert_eq!(changed(&mut b, dice.id).await?, DICE_ROLLING);
-    let rolled = changed(&mut b, dice.id).await?;
+    let mut rolled = changed(&mut b, dice.id).await?;
     assert!((1..=6).contains(&rolled), "rolled {rolled}");
+    // Every throw shows another number.
+    for _ in 0..6 {
+        tokio::time::sleep(Duration::from_millis(250)).await;
+        use_item(&mut a, dice.id).await?;
+        assert_eq!(changed(&mut b, dice.id).await?, DICE_ROLLING);
+        let next = changed(&mut b, dice.id).await?;
+        assert!(
+            (1..=6).contains(&next) && next != rolled,
+            "{rolled} then {next}"
+        );
+        rolled = next;
+    }
 
     // A plant does nothing; an unknown id is refused too.
     let plant = find(&joined, "plant");
@@ -154,6 +166,32 @@ async fn the_lamp_switches_and_the_dice_rolls_for_everyone() -> TestResult {
     a.expect_error(ErrorCode::CannotUse).await?;
     use_item(&mut a, ItemId(999_999)).await?;
     a.expect_error(ErrorCode::BadPlacement).await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_jukebox_goes_round_its_songs_and_a_piano_never_stops() -> TestResult {
+    let addr = server().await;
+    let mut owner = player(&addr, "Muzikant", REGISTER_PATH).await?;
+    let room = create(&mut owner, "Muziekkamer", "woonkamer").await?;
+    owner.join(room.id).await?;
+    let jukebox = place(&mut owner, "jukebox", TilePos::new(2, 2)).await?;
+    let mut states = Vec::new();
+    for _ in 0..5 {
+        tokio::time::sleep(Duration::from_millis(250)).await;
+        use_item(&mut owner, jukebox.id).await?;
+        states.push(changed(&mut owner, jukebox.id).await?);
+    }
+    assert_eq!(states, [1, 2, 3, 4, 0], "four songs, then off");
+    tokio::time::sleep(Duration::from_millis(250)).await;
+    let piano = place(&mut owner, "piano", TilePos::new(4, 4)).await?;
+    let mut states = Vec::new();
+    for _ in 0..5 {
+        tokio::time::sleep(Duration::from_millis(250)).await;
+        use_item(&mut owner, piano.id).await?;
+        states.push(changed(&mut owner, piano.id).await?);
+    }
+    assert_eq!(states, [1, 2, 3, 4, 1], "another tune every time");
     Ok(())
 }
 

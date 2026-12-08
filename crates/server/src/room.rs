@@ -419,8 +419,9 @@ struct RoomActor {
     shared: Arc<Shared>,
     /// Where the spul of a player's Plek is kept.
     store: Option<Db>,
-    /// Dice that are rolling, with the ticks they still roll.
-    rolling: BTreeMap<u64, u8>,
+    /// Dice that are rolling, with the ticks they still roll and the
+    /// number they showed before.
+    rolling: BTreeMap<u64, (u8, u8)>,
     /// For Knopen won in a game.
     db: Db,
     /// The game of the Kleurvlak plek.
@@ -1388,15 +1389,15 @@ impl RoomActor {
     /// Lets dice that rolled long enough show a number.
     async fn roll_dice(&mut self) {
         let mut done = Vec::new();
-        for (&id, ticks) in &mut self.rolling {
+        for (&id, (ticks, before)) in &mut self.rolling {
             *ticks = ticks.saturating_sub(1);
             if *ticks == 0 {
-                done.push(id);
+                done.push((id, *before));
             }
         }
-        for id in done {
+        for (id, before) in done {
             self.rolling.remove(&id);
-            self.set_state(id, roll_die()).await;
+            self.set_state(id, roll_die_except(before)).await;
         }
     }
 
@@ -1529,15 +1530,15 @@ impl RoomActor {
                 ErrorCode::CannotUse,
                 Tekst::DitSpulNietsDoen.tekst().to_owned(),
             ),
-            Interaction::Toggle => {
-                let state = u8::from(placed.state == 0);
+            Interaction::Toggle | Interaction::Cycle(_) | Interaction::Play(_) => {
+                let state = placed.interaction.next_state(placed.state);
                 self.set_state(id, state).await;
             }
             Interaction::Dice => {
                 if self.rolling.contains_key(&id) {
                     return;
                 }
-                self.rolling.insert(id, DICE_TICKS);
+                self.rolling.insert(id, (DICE_TICKS, placed.state));
                 self.set_state(id, DICE_ROLLING).await;
             }
             Interaction::Teleport | Interaction::Doormat => {
@@ -1673,6 +1674,16 @@ impl RoomActor {
 }
 
 /// A number from 1 to 6.
+/// A number from 1 to 6, never `before`: every throw shows another number.
+fn roll_die_except(before: u8) -> u8 {
+    loop {
+        let n = roll_die();
+        if n != before {
+            return n;
+        }
+    }
+}
+
 fn roll_die() -> u8 {
     let mut byte = [0u8; 1];
     loop {

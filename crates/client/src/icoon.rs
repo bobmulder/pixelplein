@@ -63,7 +63,9 @@ impl Plugin for IconPlugin {
 /// The state an item is shown in: a lamp that is on, a dice showing five.
 fn icon_state(def: &ItemDef) -> u8 {
     match def.interaction {
-        Interaction::Toggle => 1,
+        // A parasol shows itself open, as it stands at first.
+        Interaction::Toggle if def.base() == "parasol" => 0,
+        Interaction::Toggle | Interaction::Cycle(_) => 1,
         Interaction::Dice => 5,
         _ => 0,
     }
