@@ -39,6 +39,7 @@ pub mod chat;
 pub mod editor;
 pub mod figuur;
 pub mod hud;
+pub mod icoon;
 pub mod input;
 pub mod iso;
 pub mod kleurvlak;
