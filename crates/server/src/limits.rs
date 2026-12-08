@@ -55,6 +55,10 @@ pub const BUILD_WINDOW: Duration = Duration::from_secs(2);
 pub const LIST_LIMIT: usize = 5;
 /// Window of the list limit.
 pub const LIST_WINDOW: Duration = Duration::from_secs(2);
+/// "Read up to here" marks per [`READ_WINDOW`]; more are not kept.
+pub const READ_LIMIT: usize = 10;
+/// Window of the read limit.
+pub const READ_WINDOW: Duration = Duration::from_secs(2);
 /// New Plekken and door passwords tried per [`SLOW_WINDOW`].
 pub const SLOW_LIMIT: usize = 5;
 /// Window of the limit on new Plekken and passwords.
@@ -171,6 +175,12 @@ impl RateLimit {
     /// per 30 seconds.
     pub fn slow() -> Self {
         Self::new(SLOW_LIMIT, SLOW_WINDOW)
+    }
+
+    /// The limit on marking chats read, each a database write: 10 per 2
+    /// seconds.
+    pub fn read() -> Self {
+        Self::new(READ_LIMIT, READ_WINDOW)
     }
 
     /// The limit on reports: 3 per minute.

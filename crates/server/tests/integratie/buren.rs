@@ -417,3 +417,53 @@ async fn conversations_are_kept_read_and_reported() -> TestResult {
     assert_eq!(chats(&mut mira.bot).await?[0].unread, 0, "read stays read");
     Ok(())
 }
+
+/// Reports about private chats count towards the automatic mute too: three
+/// players who report their conversation with the same player mute them.
+#[tokio::test]
+async fn chat_reports_by_three_players_mute_automatically() -> TestResult {
+    let addr = server().await;
+    let mut pestkop = player(&addr, "Pestkop", REGISTER_PATH).await?;
+    let pestkop_id = pestkop.id;
+    let mut others = Vec::new();
+    for name in ["Een", "Twee", "Drie"] {
+        let mut other = player(&addr, name, REGISTER_PATH).await?;
+        make_buren(&mut other, &mut pestkop, "Pestkop").await?;
+        say(
+            &mut pestkop.bot,
+            other.id,
+            &format!("jij bent stom, {name}"),
+        )
+        .await?;
+        private(&mut pestkop.bot).await?;
+        private(&mut other.bot).await?;
+        other
+            .bot
+            .send(&ClientMsg::ReportChat {
+                with: pestkop_id,
+                reason: pixelplein_protocol::ReportReason::Bullying,
+            })
+            .await?;
+        other
+            .bot
+            .expect(WAIT, |msg| {
+                matches!(msg, ServerMsg::Notice { .. }).then_some(())
+            })
+            .await?;
+        others.push(other);
+    }
+    let text = pestkop
+        .bot
+        .expect(WAIT, |msg| match msg {
+            ServerMsg::Notice { text } if text.contains("automatisch gedempt") => {
+                Some(text.clone())
+            }
+            _ => None,
+        })
+        .await?;
+    assert!(text.contains("gemeld"), "{text}");
+    say(&mut pestkop.bot, others[0].id, "nog eentje").await?;
+    let refused = pestkop.bot.expect_error(ErrorCode::Muted).await?;
+    assert!(refused.contains("automatisch gedempt"), "{refused}");
+    Ok(())
+}
