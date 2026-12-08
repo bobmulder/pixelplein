@@ -24,6 +24,8 @@ FEEST = dict(V, floor=(H('#F4D8E4'), H('#ECCCDA')), cellbg=H('#FFF4F8'))
 
 TUIN = dict(V, floor=(H('#9AD07A'), H('#8CC46C')), cellbg=H('#F0F8E8'))
 
+SPORT = dict(V, floor=(H('#E8C898'), H('#DCBC8A')), cellbg=H('#FBF4EA'))
+
 SPEEL = dict(V, floor=(H('#9AD07A'), H('#8CC46C')), cellbg=H('#F3F8E8'))
 
 cat = [
@@ -51,6 +53,9 @@ cat = [
     ('barbecue', barbecue, 1, 1, TUIN), ('sproeier', sprinkler, 1, 1, TUIN),
     ('vijver', pond, 2, 2, TUIN), ('vogelhuisje', birdhouse, 1, 1, TUIN),
     ('kruiwagen', wheelbarrow, 1, 1, TUIN), ('tuinkabouter', gnome, 1, 1, TUIN),
+    ('basketbalpaal', hoop, 1, 1, SPORT), ('boksbal', punching_bag, 1, 1, SPORT),
+    ('hometrainer', exercise_bike, 1, 1, SPORT), ('pingpongtafel', ping_pong, 2, 1, SPORT),
+    ('voetbaldoel', goal, 2, 1, SPORT), ('halters', weights, 1, 1, SPORT),
 ]
 
 os.makedirs('ds', exist_ok=True)
