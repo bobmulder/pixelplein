@@ -18,6 +18,7 @@ pub mod plein;
 pub mod registry;
 pub mod room;
 pub mod session;
+pub mod store;
 
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};

@@ -1,7 +1,12 @@
-//! The fixed Plekken every player can enter: the Plein, and the Proefplek
-//! where everyone may try out spul until players have pleks of their own.
+//! What a Plek is before its actor starts: Pixelplein's own Plekken (the
+//! Plein, and the Proefplek where everyone may try out spul), and players'
+//! own Plekken from the database. Also who may enter and build.
 
-use pixelplein_protocol::{RoomId, RoomInfo, TilePos};
+use std::collections::BTreeMap;
+
+use pixelplein_protocol::{DoorMode, RoomId, RoomInfo, TilePos, UserId};
+
+use crate::store::LoadedRoom;
 
 /// Id of the Plein, the big public Plek.
 pub use pixelplein_protocol::{PLEIN_ID, PROEFPLEK_ID};
@@ -57,17 +62,75 @@ pub const PROEFPLEK_SPUL: &[(&str, TilePos, u8)] = &[
     ("lamp", TilePos::new(9, 3), 0),
 ];
 
+/// Who may come in and who may build.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Access {
+    pub owner: Option<UserId>,
+    /// Players the owner lets build, with their names.
+    pub rights: BTreeMap<UserId, String>,
+    pub door: DoorMode,
+    /// Argon2 hash of the door's password.
+    pub password_hash: Option<String>,
+    /// Everyone may build here (the Proefplek).
+    pub everyone_builds: bool,
+}
+
+/// What it takes for one player to get through the door.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Entry {
+    Free,
+    Locked,
+    /// The password must match this hash; `None` if no password was ever
+    /// set, so nobody gets in by guessing.
+    Password(Option<String>),
+}
+
+impl Access {
+    pub fn is_owner(&self, user: UserId) -> bool {
+        self.owner == Some(user)
+    }
+
+    pub fn may_build(&self, user: UserId) -> bool {
+        self.everyone_builds || self.is_owner(user) || self.rights.contains_key(&user)
+    }
+
+    /// The owner and those with rights always get in.
+    pub fn entry(&self, user: UserId) -> Entry {
+        if self.is_owner(user) || self.rights.contains_key(&user) {
+            return Entry::Free;
+        }
+        match self.door {
+            DoorMode::Open => Entry::Free,
+            DoorMode::Locked => Entry::Locked,
+            DoorMode::Password => Entry::Password(self.password_hash.clone()),
+        }
+    }
+}
+
+/// Spul a Plek starts with.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StartItem {
+    /// The id in the database, for stored Plekken.
+    pub id: Option<u64>,
+    pub def: String,
+    pub pos: TilePos,
+    pub rot: u8,
+}
+
 /// What the server knows about a Plek before it starts its actor.
 #[derive(Debug, Clone)]
 pub struct RoomDef {
+    /// As a visitor without rights sees it.
     pub info: RoomInfo,
-    pub layout: &'static str,
-    /// Spul placed when the actor starts.
-    pub spul: &'static [(&'static str, TilePos, u8)],
+    pub layout: String,
+    pub access: Access,
+    pub spul: Vec<StartItem>,
+    /// Kept in the database: changes to the spul are saved.
+    pub stored: bool,
 }
 
-/// Looks up a Plek by id.
-pub fn room_def(id: RoomId) -> Option<RoomDef> {
+/// Looks up one of Pixelplein's own Plekken by id.
+pub fn builtin_room(id: RoomId) -> Option<RoomDef> {
     match id {
         PLEIN_ID => Some(RoomDef {
             info: RoomInfo {
@@ -75,10 +138,12 @@ pub fn room_def(id: RoomId) -> Option<RoomDef> {
                 name: "Het Plein".to_owned(),
                 description: "Het grote plein in het midden van de stad.".to_owned(),
                 max_users: PLEIN_MAX_USERS,
-                may_build: false,
+                ..RoomInfo::default()
             },
-            layout: PLEIN_LAYOUT,
-            spul: &[],
+            layout: PLEIN_LAYOUT.to_owned(),
+            access: Access::default(),
+            spul: Vec::new(),
+            stored: false,
         }),
         PROEFPLEK_ID => Some(RoomDef {
             info: RoomInfo {
@@ -87,12 +152,70 @@ pub fn room_def(id: RoomId) -> Option<RoomDef> {
                 description: "Hier mag iedereen spul neerzetten.".to_owned(),
                 max_users: PROEFPLEK_MAX_USERS,
                 may_build: true,
+                ..RoomInfo::default()
             },
-            layout: PROEFPLEK_LAYOUT,
-            spul: PROEFPLEK_SPUL,
+            layout: PROEFPLEK_LAYOUT.to_owned(),
+            access: Access {
+                everyone_builds: true,
+                ..Access::default()
+            },
+            spul: PROEFPLEK_SPUL
+                .iter()
+                .map(|&(def, pos, rot)| StartItem {
+                    id: None,
+                    def: def.to_owned(),
+                    pos,
+                    rot,
+                })
+                .collect(),
+            stored: false,
         }),
         _ => None,
     }
+}
+
+/// Pixelplein's own Plekken, for the Plattegrond.
+pub const BUILTIN_ROOMS: [RoomId; 2] = [PLEIN_ID, PROEFPLEK_ID];
+
+/// A player's Plek from the database. `None` if its floor plan is unknown.
+pub fn stored_room(loaded: LoadedRoom) -> Option<RoomDef> {
+    let LoadedRoom {
+        room,
+        rights,
+        items,
+    } = loaded;
+    let layout = pixelplein_protocol::rooms::layout(&room.layout)?;
+    Some(RoomDef {
+        info: RoomInfo {
+            id: room.id,
+            name: room.name,
+            description: room.description,
+            max_users: room.max_users,
+            owner: Some(room.owner_name),
+            door: room.door,
+            wall: room.wall,
+            floor: room.floor,
+            ..RoomInfo::default()
+        },
+        layout: layout.text.to_owned(),
+        access: Access {
+            owner: Some(room.owner),
+            rights,
+            door: room.door,
+            password_hash: room.password_hash,
+            everyone_builds: false,
+        },
+        spul: items
+            .into_iter()
+            .map(|item| StartItem {
+                id: Some(item.id),
+                def: item.def,
+                pos: item.pos,
+                rot: item.rot,
+            })
+            .collect(),
+        stored: true,
+    })
 }
 
 #[cfg(test)]
@@ -120,8 +243,35 @@ mod tests {
 
     #[test]
     fn only_known_plekken_exist() {
-        assert!(room_def(PLEIN_ID).is_some_and(|d| !d.info.may_build));
-        assert!(room_def(PROEFPLEK_ID).is_some_and(|d| d.info.may_build));
-        assert!(room_def(RoomId(3)).is_none());
+        assert!(builtin_room(PLEIN_ID).is_some_and(|d| !d.info.may_build));
+        assert!(builtin_room(PROEFPLEK_ID).is_some_and(|d| d.info.may_build));
+        assert!(builtin_room(RoomId(3)).is_none());
+    }
+
+    #[test]
+    fn the_door_lets_owner_and_helpers_through() {
+        let owner = UserId(1);
+        let helper = UserId(2);
+        let visitor = UserId(3);
+        let mut access = Access {
+            owner: Some(owner),
+            rights: BTreeMap::from([(helper, "Helper".to_owned())]),
+            door: DoorMode::Locked,
+            password_hash: Some("hash".to_owned()),
+            everyone_builds: false,
+        };
+        assert_eq!(access.entry(owner), Entry::Free);
+        assert_eq!(access.entry(helper), Entry::Free);
+        assert_eq!(access.entry(visitor), Entry::Locked);
+        access.door = DoorMode::Password;
+        assert_eq!(
+            access.entry(visitor),
+            Entry::Password(Some("hash".to_owned()))
+        );
+        access.door = DoorMode::Open;
+        assert_eq!(access.entry(visitor), Entry::Free);
+        assert!(access.may_build(owner) && access.may_build(helper));
+        assert!(!access.may_build(visitor));
+        assert!(access.is_owner(owner) && !access.is_owner(helper));
     }
 }

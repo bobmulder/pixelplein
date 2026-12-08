@@ -18,6 +18,7 @@
 //! | [`spul::SpulPlugin`] | Spul, drawn from boxes and blobs in code. |
 //! | [`build::BuildPlugin`] | The rugzak: place, turn, move and pick up spul. |
 //! | [`account::AccountPlugin`] | Log in or make an account (online only). |
+//! | [`plekken::PlekkenPlugin`] | The Plattegrond and the settings of your own plek (online only). |
 //! | [`net::NetPlugin`] | The connection to the server, with reconnecting. |
 //! | [`offline::OfflinePlugin`] | The local room: route on click, tick every 500 ms. |
 
@@ -35,6 +36,7 @@ pub mod iso;
 pub mod net;
 pub mod offline;
 pub mod palette;
+pub mod plekken;
 pub mod render;
 pub mod room;
 pub mod shape;
@@ -168,8 +170,11 @@ impl Plugin for PixelpleinPlugin {
                 app.add_plugins(offline::OfflinePlugin);
             }
             Mode::Online(config) => {
-                app.insert_resource(config.clone())
-                    .add_plugins((net::NetPlugin, account::AccountPlugin));
+                app.insert_resource(config.clone()).add_plugins((
+                    net::NetPlugin,
+                    account::AccountPlugin,
+                    plekken::PlekkenPlugin,
+                ));
             }
         }
     }

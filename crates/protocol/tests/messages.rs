@@ -115,6 +115,53 @@ fn client_samples() -> Vec<(&'static str, ClientMsg)> {
         ("rotate_item", ClientMsg::RotateItem { id: ItemId(12) }),
         ("pickup_item", ClientMsg::PickupItem { id: ItemId(12) }),
         (
+            "list_rooms",
+            ClientMsg::ListRooms {
+                tab: RoomTab::Popular,
+            },
+        ),
+        (
+            "list_rooms_search",
+            ClientMsg::ListRooms {
+                tab: RoomTab::Search {
+                    query: "kelder".into(),
+                },
+            },
+        ),
+        (
+            "create_room",
+            ClientMsg::CreateRoom {
+                name: "Bobs hok".into(),
+                layout: "kamertje".into(),
+            },
+        ),
+        (
+            "update_room",
+            ClientMsg::UpdateRoom {
+                settings: RoomSettings {
+                    name: "Bobs hok".into(),
+                    description: "Kom binnen!".into(),
+                    door: DoorMode::Password,
+                    password: Some("sesam".into()),
+                    max_users: 12,
+                    wall: 3,
+                    floor: 1,
+                },
+            },
+        ),
+        (
+            "give_rights",
+            ClientMsg::GiveRights {
+                name: "Tegelfan".into(),
+            },
+        ),
+        (
+            "take_rights",
+            ClientMsg::TakeRights {
+                name: "Tegelfan".into(),
+            },
+        ),
+        (
             "set_appearance",
             ClientMsg::SetAppearance {
                 appearance: Appearance {
@@ -154,6 +201,7 @@ fn server_samples() -> Vec<(&'static str, ServerMsg)> {
                     description: "Iedereen is welkom.".into(),
                     max_users: 50,
                     may_build: true,
+                    ..RoomInfo::default()
                 },
                 layout: "x000\nd000\nx011".into(),
                 avatars: vec![avatar(1, "Tegelfan"), sitting],
@@ -270,6 +318,66 @@ fn server_samples() -> Vec<(&'static str, ServerMsg)> {
             },
         ),
         ("item_removed", ServerMsg::ItemRemoved { id: ItemId(12) }),
+        (
+            "room_list",
+            ServerMsg::RoomList {
+                tab: RoomTab::Mine,
+                rooms: vec![
+                    RoomSummary {
+                        id: RoomId(100),
+                        name: "Bobs hok".into(),
+                        owner: Some("Bob".into()),
+                        users: 3,
+                        max_users: 12,
+                        door: DoorMode::Locked,
+                    },
+                    RoomSummary {
+                        id: RoomId(1),
+                        name: "Het Plein".into(),
+                        owner: None,
+                        users: 40,
+                        max_users: 100,
+                        door: DoorMode::Open,
+                    },
+                ],
+            },
+        ),
+        (
+            "room_created",
+            ServerMsg::RoomCreated {
+                room: RoomSummary {
+                    id: RoomId(101),
+                    name: "Zolderkamer".into(),
+                    owner: Some("Bob".into()),
+                    users: 0,
+                    max_users: 25,
+                    door: DoorMode::Open,
+                },
+            },
+        ),
+        (
+            "room_updated",
+            ServerMsg::RoomUpdated {
+                room: RoomInfo {
+                    id: RoomId(101),
+                    name: "Zolderkamer".into(),
+                    description: String::new(),
+                    max_users: 25,
+                    may_build: true,
+                    owner: Some("Bob".into()),
+                    is_owner: true,
+                    door: DoorMode::Password,
+                    wall: 2,
+                    floor: 4,
+                },
+            },
+        ),
+        (
+            "room_rights",
+            ServerMsg::RoomRights {
+                names: vec!["Tegelfan".into(), "Mira".into()],
+            },
+        ),
     ]
 }
 
@@ -288,6 +396,11 @@ fn client_kind(msg: &ClientMsg) -> &'static str {
         ClientMsg::MoveItem { .. } => "move_item",
         ClientMsg::RotateItem { .. } => "rotate_item",
         ClientMsg::PickupItem { .. } => "pickup_item",
+        ClientMsg::ListRooms { .. } => "list_rooms",
+        ClientMsg::CreateRoom { .. } => "create_room",
+        ClientMsg::UpdateRoom { .. } => "update_room",
+        ClientMsg::GiveRights { .. } => "give_rights",
+        ClientMsg::TakeRights { .. } => "take_rights",
         ClientMsg::Ping { .. } => "ping",
     }
 }
@@ -303,6 +416,11 @@ const CLIENT_KINDS: &[&str] = &[
     "move_item",
     "rotate_item",
     "pickup_item",
+    "list_rooms",
+    "create_room",
+    "update_room",
+    "give_rights",
+    "take_rights",
     "ping",
 ];
 
@@ -319,6 +437,10 @@ fn server_kind(msg: &ServerMsg) -> &'static str {
         ServerMsg::ItemPlaced { .. } => "item_placed",
         ServerMsg::ItemMoved { .. } => "item_moved",
         ServerMsg::ItemRemoved { .. } => "item_removed",
+        ServerMsg::RoomList { .. } => "room_list",
+        ServerMsg::RoomCreated { .. } => "room_created",
+        ServerMsg::RoomUpdated { .. } => "room_updated",
+        ServerMsg::RoomRights { .. } => "room_rights",
         ServerMsg::Error { .. } => "error",
         ServerMsg::Pong { .. } => "pong",
     }
@@ -335,6 +457,10 @@ const SERVER_KINDS: &[&str] = &[
     "item_placed",
     "item_moved",
     "item_removed",
+    "room_list",
+    "room_created",
+    "room_updated",
+    "room_rights",
     "error",
     "pong",
 ];
@@ -496,6 +622,7 @@ fn full_room_snapshot_fits_in_a_frame() {
             description: "x".repeat(200),
             max_users: 50,
             may_build: false,
+            ..RoomInfo::default()
         },
         layout,
         avatars,

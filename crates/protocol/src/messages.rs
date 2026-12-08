@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::ids::{AvatarId, ItemId, RoomId};
+use crate::rooms::{RoomSettings, RoomSummary, RoomTab};
 use crate::types::{
     Appearance, AvatarState, AvatarStep, ChatMode, ErrorCode, GestureKind, ItemState, RoomInfo,
     TilePos, UserInfo,
@@ -51,6 +52,19 @@ pub enum ClientMsg {
     RotateItem { id: ItemId },
     /// Pick a placed item up, back into the rugzak.
     PickupItem { id: ItemId },
+    /// Ask for a list of the Plattegrond; the server answers
+    /// [`ServerMsg::RoomList`].
+    ListRooms { tab: RoomTab },
+    /// Make a new Plek of your own from one of the
+    /// [`LAYOUTS`](crate::LAYOUTS); the server answers
+    /// [`ServerMsg::RoomCreated`]. Needs an account.
+    CreateRoom { name: String, layout: String },
+    /// Change the settings of the Plek you are in and own.
+    UpdateRoom { settings: RoomSettings },
+    /// Let a player build in the Plek you are in and own.
+    GiveRights { name: String },
+    /// Take building rights away again.
+    TakeRights { name: String },
     /// Keep-alive and latency check; the server answers [`ServerMsg::Pong`].
     Ping { nonce: u32 },
 }
@@ -99,6 +113,19 @@ pub enum ServerMsg {
     ItemMoved { item: ItemState },
     /// An item was picked up.
     ItemRemoved { id: ItemId },
+    /// One list of the Plattegrond.
+    RoomList {
+        tab: RoomTab,
+        rooms: Vec<RoomSummary>,
+    },
+    /// Your new Plek is ready to enter.
+    RoomCreated { room: RoomSummary },
+    /// Something about the Plek you are in changed: its settings, or
+    /// whether you may build.
+    RoomUpdated { room: RoomInfo },
+    /// Who may build in your Plek; sent to its owner on entering and on
+    /// every change.
+    RoomRights { names: Vec<String> },
     /// A request was refused or failed. `message` is shown to the player.
     Error { code: ErrorCode, message: String },
     /// Answer to [`ClientMsg::Ping`] with the same nonce.

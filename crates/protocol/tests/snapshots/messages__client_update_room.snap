@@ -1,0 +1,5 @@
+---
+source: crates/protocol/tests/messages.rs
+expression: encode(&msg)
+---
+{"t":"update_room","settings":{"name":"Bobs hok","description":"Kom binnen!","door":"password","password":"sesam","max_users":12,"wall":3,"floor":1}}

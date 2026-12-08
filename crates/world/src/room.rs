@@ -181,6 +181,24 @@ impl<K: Copy + Ord> Room<K> {
         Ok(z)
     }
 
+    /// Gives item `from` the id `to`. Returns `false`, changing nothing, if
+    /// `from` is unknown or `to` is taken.
+    pub fn rename_item(&mut self, from: u64, to: u64) -> bool {
+        if from == to {
+            return self.furniture.get(from).is_some();
+        }
+        if self.furniture.get(to).is_some() {
+            return false;
+        }
+        match self.furniture.remove(from) {
+            Some(item) => {
+                self.furniture.insert(to, item);
+                true
+            }
+            None => false,
+        }
+    }
+
     /// Takes item `id` out of the room.
     pub fn remove_item(&mut self, id: u64) -> Result<Item, PlaceError> {
         if self.furniture.is_covered(id) {
@@ -603,5 +621,22 @@ mod tests {
         }
         assert_eq!(r.avatar(1).map(Avatar::pos), Some(TilePos::new(4, 2)));
         Ok(())
+    }
+
+    #[test]
+    fn items_can_be_renamed() {
+        let mut r = room("00000\n00000\nd0000\n00000\n");
+        r.place_item(1, table(), TilePos::new(2, 0), 0)
+            .expect("table fits");
+        r.place_item(2, table(), TilePos::new(4, 0), 0)
+            .expect("table fits");
+        assert!(!r.rename_item(1, 2), "id taken");
+        assert!(!r.rename_item(7, 8), "unknown item");
+        assert!(r.rename_item(1, 100));
+        assert!(r.furniture().get(1).is_none());
+        assert_eq!(
+            r.furniture().get(100).map(|i| i.pos),
+            Some(TilePos::new(2, 0))
+        );
     }
 }

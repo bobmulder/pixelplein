@@ -12,14 +12,13 @@
 
 use bevy::prelude::*;
 use bevy::sprite_render::AlphaMode2d;
-use pixelplein_protocol::{PLEIN_ID, PROEFPLEK_ID};
 use pixelplein_world::{Item, TilePos, footprint};
 
 use crate::input::{BuildClicked, HoveredTile};
 use crate::iso::{layer, tile_translation};
 use crate::palette;
 use crate::render::marker_mesh;
-use crate::room::{self, BuildRequest, CurrentRoom, RoomChosen, RoomSpul};
+use crate::room::{self, BuildRequest, CurrentRoom, PlekDetails, RoomSpul};
 use crate::spul::{catalogue, spawn_item};
 use crate::ui_hit::{ButtonClicked, ClickButton, PointerOnUi, Solid, UiHitPlugin};
 
@@ -88,8 +87,6 @@ pub enum BuildButton {
     Rotate,
     Move,
     Pickup,
-    /// Go to the Plein or the Proefplek.
-    GoTo(u64),
 }
 
 #[derive(Component)]
@@ -110,9 +107,6 @@ struct ToolHint;
 #[derive(Component)]
 struct ToggleLabel;
 
-#[derive(Component)]
-struct RoomButtonLabel;
-
 /// The see-through copy and the selection marks.
 #[derive(Component, Clone)]
 struct Ghost;
@@ -124,7 +118,7 @@ struct GhostMaterials {
     mark: Handle<ColorMaterial>,
 }
 
-/// The rugzak, the selection and the button to switch pleks.
+/// The rugzak and the selection.
 pub struct BuildPlugin;
 
 impl Plugin for BuildPlugin {
@@ -274,21 +268,6 @@ fn spawn_panel(mut commands: Commands) {
                     b.spawn((ToggleLabel, label("Bouwen", 14.0, palette::PANEL_TEXT)));
                 });
         });
-
-    commands
-        .spawn(Node {
-            position_type: PositionType::Absolute,
-            top: Val::Px(12.0),
-            right: Val::Px(12.0),
-            ..default()
-        })
-        .with_children(|corner| {
-            corner
-                .spawn(button("", BuildButton::GoTo(PROEFPLEK_ID.0), 150.0))
-                .with_children(|b| {
-                    b.spawn((RoomButtonLabel, label("", 14.0, palette::PANEL_TEXT)));
-                });
-        });
 }
 
 fn make_materials(mut commands: Commands, materials: Option<ResMut<Assets<ColorMaterial>>>) {
@@ -309,8 +288,10 @@ fn make_materials(mut commands: Commands, materials: Option<ResMut<Assets<ColorM
     });
 }
 
+/// A new plek, or rights taken away, ends building.
 fn reset_on_new_room(current: Res<CurrentRoom>, mut building: ResMut<Building>) {
-    if current.is_changed() && *building != Building::default() {
+    let stop = current.is_changed() || (building.open && !current.may_build);
+    if stop && *building != Building::default() {
         *building = Building::default();
     }
 }
@@ -321,7 +302,6 @@ fn press_buttons(
     current: Res<CurrentRoom>,
     mut building: ResMut<Building>,
     mut requests: MessageWriter<BuildRequest>,
-    mut rooms: MessageWriter<RoomChosen>,
 ) {
     for ButtonClicked(entity) in clicked.read() {
         let Ok(action) = buttons.get(*entity) else {
@@ -356,14 +336,6 @@ fn press_buttons(
                     requests.write(BuildRequest::Pickup { id });
                     building.tool = Tool::None;
                 }
-            }
-            BuildButton::GoTo(_) => {
-                let to = if current.id == PROEFPLEK_ID.0 {
-                    PLEIN_ID
-                } else {
-                    PROEFPLEK_ID
-                };
-                rooms.write(RoomChosen(to.0));
             }
         }
     }
@@ -443,25 +415,28 @@ pub fn hint(tool: &Tool, spul: &RoomSpul) -> String {
     }
 }
 
-#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+#[allow(clippy::type_complexity)]
 fn show_panel(
     building: Res<Building>,
     current: Res<CurrentRoom>,
+    details: Res<PlekDetails>,
     spul: Res<RoomSpul>,
     mut nodes: ParamSet<(
         Query<&mut Node, With<BuildRoot>>,
         Query<&mut Node, With<BuildPanel>>,
         Query<&mut Node, With<SelectionRow>>,
-        Query<(&mut Node, &BuildButton)>,
     )>,
     mut texts: ParamSet<(
         Query<&mut Text, With<SelectionName>>,
         Query<&mut Text, With<ToolHint>>,
         Query<&mut Text, With<ToggleLabel>>,
-        Query<&mut Text, With<RoomButtonLabel>>,
     )>,
 ) {
-    if !building.is_changed() && !current.is_changed() && !spul.is_changed() {
+    if !building.is_changed()
+        && !current.is_changed()
+        && !details.is_changed()
+        && !spul.is_changed()
+    {
         return;
     }
     let show = |on: bool| if on { Display::Flex } else { Display::None };
@@ -488,21 +463,6 @@ fn show_panel(
     }
     for mut text in &mut texts.p2() {
         text.0 = if building.open { "Klaar" } else { "Bouwen" }.to_owned();
-    }
-    // The plek switch is for the server's fixed pleks only.
-    let online = current.id == PLEIN_ID.0 || current.id == PROEFPLEK_ID.0;
-    for mut text in &mut texts.p3() {
-        text.0 = if current.id == PROEFPLEK_ID.0 {
-            "Naar het Plein"
-        } else {
-            "Naar de Proefplek"
-        }
-        .to_owned();
-    }
-    for (mut node, action) in &mut nodes.p3() {
-        if matches!(action, BuildButton::GoTo(_)) {
-            node.display = show(online);
-        }
     }
 }
 

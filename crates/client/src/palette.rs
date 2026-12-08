@@ -82,3 +82,90 @@ pub const PANEL_HINT: Color = Color::srgb(0.70, 0.72, 0.78);
 
 /// The soft shadow under an avatar.
 pub const SHADOW: Color = Color::srgba(0.14, 0.19, 0.29, 0.22);
+
+/// The colours of one floor a plek can have.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FloorColours {
+    pub top: Color,
+    pub grid: Color,
+    pub side_left: Color,
+    pub side_right: Color,
+}
+
+/// The colours of one kind of wall a plek can have.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WallColours {
+    pub left: Color,
+    pub right: Color,
+    pub top: Color,
+}
+
+const ROOM_COLOURS: usize = pixelplein_protocol::ROOM_COLOURS as usize;
+
+/// Top faces of the floors to choose from; the first is the mint of the
+/// Plein.
+const FLOOR_TOPS: [Color; ROOM_COLOURS] = [
+    FLOOR,
+    Color::srgb(0.93, 0.86, 0.72),
+    Color::srgb(0.86, 0.82, 0.93),
+    Color::srgb(0.78, 0.88, 0.95),
+    Color::srgb(0.90, 0.74, 0.64),
+    Color::srgb(0.72, 0.76, 0.82),
+];
+
+/// Names of the floors, in the plek settings.
+pub const FLOOR_NAMES: [&str; ROOM_COLOURS] =
+    ["mint", "zand", "lavendel", "hemel", "klei", "leisteen"];
+
+/// Left faces of the walls to choose from; the first is the peach of the
+/// Plein.
+const WALL_FACES: [Color; ROOM_COLOURS] = [
+    WALL_LEFT,
+    Color::srgb(0.97, 0.94, 0.86),
+    Color::srgb(0.80, 0.87, 0.76),
+    Color::srgb(0.85, 0.80, 0.92),
+    Color::srgb(0.66, 0.80, 0.86),
+    Color::srgb(0.84, 0.56, 0.48),
+];
+
+/// Names of the walls, in the plek settings.
+pub const WALL_NAMES: [&str; ROOM_COLOURS] = ["perzik", "room", "salie", "lila", "zee", "baksteen"];
+
+/// Floor colour `index`; out of range gives the first.
+pub fn floor_colours(index: u8) -> FloorColours {
+    if index == 0 {
+        return FloorColours {
+            top: FLOOR,
+            grid: FLOOR_GRID,
+            side_left: FLOOR_SIDE_LEFT,
+            side_right: FLOOR_SIDE_RIGHT,
+        };
+    }
+    let top = FLOOR_TOPS.get(usize::from(index)).copied().unwrap_or(FLOOR);
+    FloorColours {
+        top,
+        grid: darker(top, 0.07),
+        side_left: darker(top, 0.22),
+        side_right: darker(top, 0.32),
+    }
+}
+
+/// Wall colour `index`; out of range gives the first.
+pub fn wall_colours(index: u8) -> WallColours {
+    if index == 0 {
+        return WallColours {
+            left: WALL_LEFT,
+            right: WALL_RIGHT,
+            top: WALL_TOP,
+        };
+    }
+    let left = WALL_FACES
+        .get(usize::from(index))
+        .copied()
+        .unwrap_or(WALL_LEFT);
+    WallColours {
+        left,
+        right: darker(left, 0.08),
+        top: lighter(left, 0.45),
+    }
+}

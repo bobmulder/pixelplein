@@ -89,7 +89,7 @@ impl std::error::Error for DbError {}
 /// A pool of connections to the database. Cheap to clone.
 #[derive(Debug, Clone)]
 pub struct Db {
-    pool: SqlitePool,
+    pub(crate) pool: SqlitePool,
     token_lifetime: Duration,
 }
 
@@ -277,11 +277,11 @@ impl Db {
     }
 }
 
-fn user_id(id: i64) -> UserId {
+pub(crate) fn user_id(id: i64) -> UserId {
     UserId(u64::try_from(id).unwrap_or(0))
 }
 
-fn user_db_id(id: UserId) -> i64 {
+pub(crate) fn user_db_id(id: UserId) -> i64 {
     i64::try_from(id.0).unwrap_or(-1)
 }
 
@@ -298,7 +298,7 @@ fn new_token() -> Result<String, DbError> {
     Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }
 
-async fn hash_password(password: String) -> Result<String, DbError> {
+pub(crate) async fn hash_password(password: String) -> Result<String, DbError> {
     tokio::task::spawn_blocking(move || {
         Argon2::default()
             .hash_password(password.as_bytes())
@@ -309,7 +309,7 @@ async fn hash_password(password: String) -> Result<String, DbError> {
     .map_err(|e| DbError::Internal(e.to_string()))?
 }
 
-async fn verify_password(password: String, hash: String) -> Result<bool, DbError> {
+pub(crate) async fn verify_password(password: String, hash: String) -> Result<bool, DbError> {
     tokio::task::spawn_blocking(move || {
         let parsed = PasswordHash::new(&hash).map_err(|e| DbError::Internal(e.to_string()))?;
         Ok(Argon2::default()

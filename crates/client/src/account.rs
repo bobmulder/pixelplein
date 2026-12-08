@@ -479,7 +479,9 @@ fn type_in_form(
         .and_then(|s| s.user.as_ref())
         .is_none_or(|u| u.guest);
     let typing = form.open && guest;
-    taken.set_if_neq(KeyboardTaken(typing));
+    if taken.account != typing {
+        taken.account = typing;
+    }
     if !typing {
         return;
     }

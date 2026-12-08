@@ -25,6 +25,14 @@ pub const APPEARANCE_WINDOW: Duration = Duration::from_secs(2);
 pub const BUILD_LIMIT: usize = 10;
 /// Window of the build limit.
 pub const BUILD_WINDOW: Duration = Duration::from_secs(2);
+/// Plattegrond lists and settings changes allowed per [`LIST_WINDOW`].
+pub const LIST_LIMIT: usize = 5;
+/// Window of the list limit.
+pub const LIST_WINDOW: Duration = Duration::from_secs(2);
+/// New Plekken and door passwords tried per [`SLOW_WINDOW`].
+pub const SLOW_LIMIT: usize = 5;
+/// Window of the limit on new Plekken and passwords.
+pub const SLOW_WINDOW: Duration = Duration::from_secs(30);
 /// Register and login tries allowed per [`AUTH_WINDOW`], per name.
 pub const AUTH_LIMIT: usize = 5;
 /// Window of the login limit.
@@ -82,6 +90,16 @@ impl RateLimit {
 
     pub fn build() -> Self {
         Self::new(BUILD_LIMIT, BUILD_WINDOW)
+    }
+
+    /// The limit on Plattegrond lists and settings: 5 per 2 seconds.
+    pub fn list() -> Self {
+        Self::new(LIST_LIMIT, LIST_WINDOW)
+    }
+
+    /// The limit on new Plekken and door passwords: 5 per 30 seconds.
+    pub fn slow() -> Self {
+        Self::new(SLOW_LIMIT, SLOW_WINDOW)
     }
 
     /// Records a hit at `now` if the limit allows it. A refused hit is not
