@@ -405,6 +405,7 @@ pub fn build_message(request: &BuildRequest) -> ClientMsg {
         },
         BuildRequest::Rotate { id } => ClientMsg::RotateItem { id: ItemId(*id) },
         BuildRequest::Pickup { id } => ClientMsg::PickupItem { id: ItemId(*id) },
+        BuildRequest::PickupAll => ClientMsg::PickupAll,
         BuildRequest::PlaceOwned { id, pos, rot } => ClientMsg::PlaceOwned {
             id: ItemId(*id),
             pos: *pos,
