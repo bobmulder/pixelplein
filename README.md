@@ -3,6 +3,7 @@
 Een origineel isometrisch sociaal spel in de browser, gebouwd in Rust: loop met je eigen avatar door plekken, praat in tekstballonnen, richt je eigen plek in en ontmoet je buren.
 
 - Ontwerp, architectuur en mijlpalen: [docs/ONTWERP.md](docs/ONTWERP.md)
+- Wat er gebouwd is en wat nog niet, met ideeën voor nieuwe features: [docs/FEATURES.md](docs/FEATURES.md)
 - Stack: Rust-server (tokio + axum, WebSockets, sqlx/SQLite) en Rust-client (Bevy + bevy_egui, gecompileerd naar WebAssembly).
 
 Pixelplein is geen kopie van een bestaand spel. Alle beelden worden procedureel getekend of zijn zelfgemaakt; zie de originaliteitsregels in het ontwerp.
