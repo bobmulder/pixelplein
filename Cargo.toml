@@ -53,8 +53,8 @@ lto = "thin"
 
 # The browser client: built for a small download, not for build speed.
 # Fat LTO, one codegen unit and opt-level "z" (with wasm-opt -Oz in
-# web/index.html) take the wasm from 38.6 MB to 19.8 MB; the build takes
-# about as long. scripts/comprimeer.sh makes that 4.0 MB over the wire.
+# web/index.html) take the wasm from 38.6 MB to 20.2 MB; the build takes
+# about as long. scripts/comprimeer.sh makes that 4.1 MB over the wire.
 [profile.wasm-release]
 inherits = "release"
 opt-level = "z"
