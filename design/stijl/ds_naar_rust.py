@@ -75,6 +75,22 @@ CAT = [
     ('tent', ds_obj3.tent, 2, 2), ('kampvuur', ds_obj3.campfire, 1, 1),
     ('klapstoel', ds_obj3.camp_chair, 1, 1), ('koelbox', ds_obj3.cool_box, 1, 1),
     ('campinglamp', ds_obj3.camp_lamp, 1, 1), ('kano', ds_obj3.canoe, 1, 2),
+    # Ronde 3: feest.
+    ('taart', ds_obj3.cake, 1, 1), ('confettikanon', ds_obj3.confetti_cannon, 1, 1),
+    ('ballonnen', ds_obj3.balloons, 1, 1), ('buffettafel', ds_obj3.buffet, 2, 1),
+    ('pinata', ds_obj3.pinata, 1, 1), ('springkussen', ds_obj3.bouncy_castle, 2, 2),
+    # Ronde 3: tuin.
+    ('barbecue', ds_obj3.barbecue, 1, 1), ('sproeier', ds_obj3.sprinkler, 1, 1),
+    ('vijver', ds_obj3.pond, 2, 2), ('vogelhuisje', ds_obj3.birdhouse, 1, 1),
+    ('kruiwagen', ds_obj3.wheelbarrow, 1, 1), ('tuinkabouter', ds_obj3.gnome, 1, 1),
+    # Ronde 3: sport.
+    ('basketbalpaal', ds_obj3.hoop, 1, 1), ('boksbal', ds_obj3.punching_bag, 1, 1),
+    ('hometrainer', ds_obj3.exercise_bike, 1, 1), ('pingpongtafel', ds_obj3.ping_pong, 2, 1),
+    ('voetbaldoel', ds_obj3.goal, 2, 1), ('halters', ds_obj3.weights, 1, 1),
+    # Ronde 3: ruimte.
+    ('raket', ds_obj3.rocket, 1, 1), ('telescoop', ds_obj3.telescope, 1, 1),
+    ('robot', ds_obj3.robot, 1, 1), ('ufo', ds_obj3.ufo, 1, 1),
+    ('meteoriet', ds_obj3.meteorite, 1, 1), ('ruimtepak', ds_obj3.space_suit, 1, 1),
 ]
 
 

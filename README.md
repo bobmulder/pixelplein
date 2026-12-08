@@ -20,6 +20,8 @@ Pixelplein is geen kopie van een bestaand spel. Alle beelden worden procedureel 
    sudo apt-get install pkg-config libudev-dev libasound2-dev libwayland-dev libxkbcommon-dev
    ```
 
+Op Debian of Ubuntu doet `bash scripts/cloud-setup.sh` dit allemaal in één keer (ook trunk, wasm-bindgen en wasm-opt, en `cargo fetch`). Dat script is ook het setupscript van de Claude Code-cloudomgeving; zie [AGENTS.md](AGENTS.md).
+
 ### Spelen in de browser
 
 ```sh
@@ -46,6 +48,16 @@ Met een account maak je onder **Plattegrond → Mijn plekken → Nieuwe plek** j
 **Gezellig**: discobal, fotohokje, hangmat, zitzak, lavalamp en staande klok, op de Markt onder Gezellig. In de hangmat en de zitzak kun je zitten; dubbelklik zet de discobal en de lavalamp aan, laat het fotohokje flitsen en de slinger van de klok bewegen.
 
 **Kamperen**: tent, kampvuur, klapstoel, koelbox, campinglamp en kano, op de Markt onder Kamperen. Dubbelklik steekt het kampvuur aan, doet het lampje in de tent en de campinglamp aan, en uit de koelbox pak je net als uit de koelkast iets lekkers.
+
+**Feest**: taart, confettikanon, ballonnen, buffettafel, pinata en springkussen, op de Markt onder Feest. Dubbelklik steekt de kaarsjes aan, schiet confetti, laat de ballonnen dobberen, het springkussen veren en de pinata slingeren tot hij openbarst.
+
+**Tuin**: barbecue, sproeier, vijver, vogelhuisje, kruiwagen en tuinkabouter, op de Markt onder Tuin. Dubbelklik steekt de barbecue aan, zet de sproeier aan, laat de vissen zwemmen, een vogeltje bij het huisje zingen en de kabouter zwaaien.
+
+**Sport**: basketbalpaal, boksbal, hometrainer, pingpongtafel, voetbaldoel en halters, op de Markt onder Sport. Dubbelklik gooit de basketbal door de ring, schiet de voetbal in het doel, slaat het pingpongballetje over het net, laat de boksbal zwaaien en zet de hometrainer aan.
+
+**Ruimte**: raket, telescoop, robot, ufo, meteoriet en ruimtepak, op de Markt onder Ruimte. Dubbelklik laat de raket opstijgen, de telescoop draaien, de robot zijn armen opsteken, de ufo stralen en de meteoriet gloeien.
+
+**Ouder spul doet nu ook iets**: de tv, het bad, de wastafel, de waterkoeler, de printer, de radiator, de kerstboom, de prullenbak, de speaker en de draaitafel gaan aan en uit met dubbelklik. Het aquarium voer je, en de schildersezel toont steeds een ander schilderij.
 
 **Kleuren**: veel spul koop je ook in roze, groen, geel of paars. Kies een kleurrondje boven de kaarten in de Markt; elke kleur kost hetzelfde.
 
@@ -102,9 +114,9 @@ Instellen gaat met omgevingsvariabelen: `PIXELPLEIN_ADDR` (standaard `0.0.0.0:80
 | Client native, offline | `cargo run -p pixelplein-client -- --offline` |
 | Loadtest tegen een draaiende server (50 bots, 60 s) | `cargo run --release -p pixelplein-bot -- --users 50 --seconds 60` (elke bot maakt een account: start de server met `PIXELPLEIN_NIEUWE_ACCOUNTS=1000`) |
 | Alle tests | `cargo test --workspace` |
-| Alle controles (fmt, clippy, tests, wasm, trunk) | `scripts/check.sh` |
+| Snelle controles tijdens het werk (fmt, clippy ook voor wasm, tests) | `scripts/check.sh --snel` |
+| Alle controles, met de trunk-releasebuild (vlak voor het mergen) | `scripts/check.sh` |
 | Browserclient comprimeren (.br en .gz naast de wasm, na `trunk build --release`) | `scripts/comprimeer.sh` |
-| Controles zonder de trage trunk-build | `SKIP_TRUNK=1 scripts/check.sh` |
 
 De loadtest eindigt met `geen fouten` als alles goed ging. GitHub Actions draait niet automatisch; de workflow is met de hand te starten via het tabblad Actions.
 
