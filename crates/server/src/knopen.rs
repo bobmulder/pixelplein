@@ -100,6 +100,30 @@ impl Db {
         Ok(())
     }
 
+    /// Gives `amount` Knopen to the account called `name` (beheer, from
+    /// the command line), with a line in the audit. Stays under
+    /// [`MAX_KNOPEN`]. Returns the new balance, or `None` if there is no
+    /// such account.
+    pub async fn grant_knopen(&self, name: &str, amount: u32) -> Result<Option<u32>, DbError> {
+        let mut tx = self.write().await?;
+        let row: Option<(i64, i64)> = sqlx::query_as("SELECT id, knopen FROM users WHERE name = ?")
+            .bind(name)
+            .fetch_optional(&mut *tx)
+            .await?;
+        let Some((id, before)) = row else {
+            return Ok(None);
+        };
+        let after = (before + i64::from(amount)).min(i64::from(MAX_KNOPEN));
+        sqlx::query("UPDATE users SET knopen = ? WHERE id = ?")
+            .bind(after)
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        audit(&mut tx, id, after - before, "beheer", None, None).await?;
+        tx.commit().await?;
+        Ok(Some(knopen(after)))
+    }
+
     /// How many Knopen `user` has.
     pub async fn knopen(&self, user: UserId) -> Result<u32, DbError> {
         let row: Option<(i64,)> = sqlx::query_as("SELECT knopen FROM users WHERE id = ?")
@@ -375,6 +399,37 @@ mod tests {
             .expect("account")
             .account
             .id
+    }
+
+    #[tokio::test]
+    async fn beheer_grants_knopen_with_an_audit_line() {
+        let db = Db::memory().await.expect("db");
+        let user = account(&db, "Rijkaard").await;
+        assert_eq!(
+            db.grant_knopen("rijkaard", 10_000).await.expect("grant"),
+            Some(START_KNOPEN + 10_000),
+            "names without regard to case"
+        );
+        assert_eq!(
+            db.knopen(user).await.expect("knopen"),
+            START_KNOPEN + 10_000
+        );
+        let (delta, reason): (i64, String) = sqlx::query_as(
+            "SELECT delta, reason FROM transactions WHERE user_id = ? ORDER BY id DESC LIMIT 1",
+        )
+        .bind(user_db_id(user))
+        .fetch_one(&db.pool)
+        .await
+        .expect("audit");
+        assert_eq!((delta, reason.as_str()), (10_000, "beheer"));
+        assert_eq!(
+            db.grant_knopen("Rijkaard", MAX_KNOPEN)
+                .await
+                .expect("grant"),
+            Some(MAX_KNOPEN),
+            "never above the maximum"
+        );
+        assert_eq!(db.grant_knopen("Niemand", 5).await.expect("grant"), None);
     }
 
     #[tokio::test]
