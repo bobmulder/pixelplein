@@ -6,8 +6,9 @@
 // lopen. stackable: er kan ander spul op. interaction (ontwerp M13): wat er
 // gebeurt als je erop dubbelklikt: Toggle (aan/uit), Dice (dobbelen),
 // Teleport (naar de gekoppelde plaat), Doormat (stap erop en je gaat naar
-// de bestemming). wall: hangt aan een achterste muur in plaats van op de
-// vloer te staan (lengte 1, hoogte 0).
+// de bestemming), Draw (een tekenvel opent; iedereen tekent mee). wall:
+// hangt aan een achterste muur in plaats van op de vloer te staan (lengte 1,
+// hoogte 0).
 [
     (key: "stoel", name: "Stoel", width: 1, length: 1, height: 1, sittable: true, colours: 4),
     (key: "kruk", name: "Kruk", width: 1, length: 1, height: 1, sittable: true, colours: 4),
@@ -57,7 +58,7 @@
     (key: "archiefkast", name: "Archiefkast", width: 1, length: 1, height: 4),
     (key: "waterkoeler", name: "Waterkoeler", width: 1, length: 1, height: 4),
     (key: "printer", name: "Printer", width: 1, length: 1, height: 3),
-    (key: "whiteboard", name: "Whiteboard", width: 2, length: 1, height: 4),
+    (key: "whiteboard", name: "Whiteboard", width: 2, length: 1, height: 4, interaction: Draw),
     (key: "bar", name: "Bar", width: 2, length: 1, height: 4),
     (key: "koffiemachine", name: "Koffiemachine", width: 1, length: 1, height: 4, interaction: Toggle),
     (key: "jukebox", name: "Jukebox", width: 1, length: 1, height: 4, interaction: Cycle(5), colours: 4),
@@ -90,4 +91,11 @@
     (key: "strandbal", name: "Strandbal", width: 1, length: 1, height: 2, interaction: Play(3), colours: 4),
     (key: "emmertje", name: "Emmertje", width: 1, length: 1, height: 2, colours: 4),
     (key: "ijskar", name: "IJskar", width: 1, length: 1, height: 5, interaction: IceCart),
+    // Ronde 3: winter.
+    (key: "sneeuwpop", name: "Sneeuwpop", width: 1, length: 1, height: 4, interaction: Toggle),
+    (key: "slee", name: "Slee", width: 1, length: 2, height: 1, sittable: true, colours: 4),
+    (key: "openhaard", name: "Open haard", width: 2, length: 1, height: 4, interaction: Toggle),
+    (key: "cadeautjes", name: "Cadeautjes", width: 1, length: 1, height: 2, interaction: Toggle),
+    (key: "skirek", name: "Ski's", width: 1, length: 1, height: 5, colours: 4),
+    (key: "iglo", name: "Iglo", width: 2, length: 2, height: 4),
 ]
