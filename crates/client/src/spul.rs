@@ -126,6 +126,8 @@ fn ds_off_colour(key: &str, rgb: u32) -> u32 {
         ("tent", 0xFFE9A8) => 0x2E2A3A,
         ("barbecue", 0xF0A030) => 0x4A4560,
         ("hometrainer", 0x3A8AE0) => DARK,
+        ("nachtkastje", 0xFFF4D0) => OFF_LIGHT,
+        ("bureau", 0x5AB0F0) => DARK,
         ("ufo", 0xFFD84A) => 0x9A94A8,
         ("ufo", 0x8ADCF0) => 0x6A8090,
         ("meteoriet", 0xC06AF0) => 0x6A4A80,
@@ -289,6 +291,42 @@ fn on_extras(key: &str, state: u8) -> Option<Vec<Piece>> {
         "vaatwasser" => Some(steam(0.3, 0.7, 30.0)),
         "confettikanon" => Some(confetti(state)),
         "tv-meubel" => Some(tv_picture()),
+        "dozen" => {
+            // A cat peeks out of the top box.
+            const FUR: Color = Color::srgb(0.6, 0.58, 0.66);
+            const EYE: Color = Color::srgb(0.29, 0.75, 0.48);
+            Some(vec![
+                b((0.28, 0.46), (0.32, 0.5), (32.5, 40.0), FUR),
+                b((0.28, 0.32), (0.32, 0.36), (40.0, 43.0), FUR),
+                b((0.42, 0.46), (0.32, 0.36), (40.0, 43.0), FUR),
+                b((0.31, 0.35), (0.5, 0.51), (36.0, 38.0), EYE),
+                b((0.39, 0.43), (0.5, 0.51), (36.0, 38.0), EYE),
+            ])
+        }
+        "archiefkast" => {
+            // The top drawer pulled out, with files in it.
+            Some(vec![
+                b((0.24, 0.76), (0.82, 1.0), (31.0, 41.0), srgb(0xA4AEBE)),
+                b((0.3, 0.7), (0.86, 0.96), (41.0, 44.0), srgb(0xF6F2EA)),
+                b((0.42, 0.58), (1.0, 1.02), (37.0, 39.0), srgb(0xC8D0DC)),
+            ])
+        }
+        "dressoir" => {
+            // The middle drawer open, with a folded jumper.
+            Some(vec![
+                b((0.72, 1.28), (0.82, 1.0), (7.0, 23.0), srgb(0xA6724C)),
+                b((0.8, 1.2), (0.86, 0.98), (23.0, 26.0), srgb(0xFF6A8A)),
+                b((0.94, 1.06), (1.0, 1.02), (15.0, 17.0), srgb(0xE0B040)),
+            ])
+        }
+        "cactus" => {
+            // The cactus flowers.
+            Some(vec![
+                b((0.42, 0.58), (0.42, 0.58), (48.0, 52.0), srgb(0xFF6A8A)),
+                b((0.47, 0.53), (0.47, 0.53), (52.0, 53.0), srgb(0xFFD84A)),
+                b((0.26, 0.34), (0.47, 0.55), (40.0, 43.0), srgb(0xFF8AA8)),
+            ])
+        }
         "bad" => {
             // Foam on the water and the tap running.
             const FOAM: Color = Color::srgb(0.98, 0.98, 1.0);
@@ -561,6 +599,17 @@ fn ds_move(key: &str, state: u8, group: usize, p: spul_ds::DsPiece) -> spul_ds::
         ("hometrainer", _, 1) => {
             let dh = if h0 < 12.0 { 6.0 } else { -6.0 };
             (u0, u1, v0, v1, h0 + dh, h1 + dh, rgb)
+        }
+        // A globe turned: the land on its sides moves round.
+        ("wereldbol", _, _) if rgb == 0x4AC07A => {
+            let d = [0.0, 0.12, -0.1, 0.06][usize::from(state % 4)];
+            if v0 >= 0.7 {
+                (u0 + d, u1 + d, v0, v1, h0, h1, rgb)
+            } else if u0 >= 0.7 {
+                (u0, u1, v0 - d, v1 - d, h0, h1, rgb)
+            } else {
+                (u0 - d, u1 - d, v0 + d, v1 + d, h0, h1, rgb)
+            }
         }
         // Fish swimming round the pond.
         ("vijver", _, 1) => {
@@ -1805,7 +1854,7 @@ mod tests {
             }
         }
         assert_ne!(look("boksbal", 1), look("boksbal", 2), "the bag swings");
-        for (key, n) in [("telescoop", 3), ("robot", 3)] {
+        for (key, n) in [("telescoop", 3), ("robot", 3), ("wereldbol", 3)] {
             let all: Vec<String> = (0..=n).map(|s| look(key, s)).collect();
             for (i, a) in all.iter().enumerate() {
                 assert!(!all[i + 1..].contains(a), "{key} moves on after {i}");
