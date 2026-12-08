@@ -9,8 +9,12 @@
 //!
 //! What makes a sound: a line of chat, entering a plek, the doorbell, a
 //! private message or a Buur request, buying, placing and picking up
-//! spul, a lamp or a dice, the start and end of Kleurvlak, and a refusal
-//! from the server. [`sound_for`] maps server messages to sounds; chat
+//! spul, a lamp or a dice, switching on the coffee machine, the stove, the
+//! shower or the fountain, the start and end of Kleurvlak, and a refusal
+//! from the server.
+//!
+//! Music ([`Tune`]): while a jukebox or a record player in the plek is on,
+//! its own tune plays over and over, softly ([`music`]). [`sound_for`] maps server messages to sounds; chat
 //! comes from [`ChatSaid`], so it also sounds offline.
 //!
 //! The button **Geluid aan / Geluid uit** at the top left turns all of it
@@ -62,6 +66,14 @@ pub enum Sound {
     Klik,
     /// A dice is rolling.
     Dobbel,
+    /// The coffee machine starts: a gurgle and a hiss.
+    Koffie,
+    /// The stove goes on: a sizzle.
+    Sissen,
+    /// The shower runs.
+    Douche,
+    /// The fountain starts to splash.
+    Klater,
     /// Kleurvlak is about to start.
     Aftellen,
     /// Kleurvlak is over.
@@ -71,7 +83,7 @@ pub enum Sound {
 }
 
 impl Sound {
-    pub const ALL: [Sound; 14] = [
+    pub const ALL: [Sound; 18] = [
         Sound::Chat,
         Sound::Roep,
         Sound::Fluister,
@@ -83,6 +95,10 @@ impl Sound {
         Sound::Oppakken,
         Sound::Klik,
         Sound::Dobbel,
+        Sound::Koffie,
+        Sound::Sissen,
+        Sound::Douche,
+        Sound::Klater,
         Sound::Aftellen,
         Sound::Einde,
         Sound::Fout,
@@ -196,6 +212,32 @@ pub fn recipe(sound: Sound) -> Vec<Note> {
                     note(at, 0.02, 0.0, 0.0, Noise, 0.3),
                     note(at, 0.03, hz, hz * 0.8, Triangle, 0.25),
                 ]
+            })
+            .collect(),
+        Sound::Koffie => {
+            // Bubbles that rise, then steam.
+            let mut notes: Vec<Note> = (0..5)
+                .map(|i| {
+                    let at = i as f32 * 0.09;
+                    let hz = 260.0 + 70.0 * ((i * 3) % 5) as f32;
+                    note(at, 0.07, hz, hz * 1.6, Sine, 0.45)
+                })
+                .collect();
+            notes.push(note(0.4, 0.6, 0.0, 0.0, Noise, 0.12));
+            notes
+        }
+        Sound::Sissen => vec![
+            note(0.0, 0.9, 0.0, 0.0, Noise, 0.14),
+            note(0.0, 0.05, 1200.0, 900.0, Square, 0.08),
+        ],
+        Sound::Douche => (0..4)
+            .map(|i| note(i as f32 * 0.25, 0.4, 0.0, 0.0, Noise, 0.1))
+            .collect(),
+        Sound::Klater => (0..7)
+            .map(|i| {
+                let at = i as f32 * 0.13;
+                let hz = 900.0 + 260.0 * ((i * 4) % 7) as f32;
+                note(at, 0.06, hz, hz * 0.6, Sine, 0.3)
             })
             .collect(),
         Sound::Aftellen => vec![
@@ -343,9 +385,10 @@ pub fn sound_for(msg: &ServerMsg, cx: &Context) -> Option<Sound> {
                 .spul
                 .and_then(|spul| spul.defs.get(&id.0))
                 .and_then(|key| crate::spul::catalogue().get(key));
-            match def.map(|d| d.interaction) {
-                Some(Interaction::Dice) if *state == DICE_ROLLING => Some(Sound::Dobbel),
-                Some(Interaction::Dice) => None,
+            match def.map(|d| (d.interaction, d.key.as_str())) {
+                Some((Interaction::Dice, _)) if *state == DICE_ROLLING => Some(Sound::Dobbel),
+                Some((Interaction::Dice, _)) => None,
+                Some((Interaction::Toggle, key)) if *state != 0 => Some(switch_on_sound(key)),
                 _ => Some(Sound::Klik),
             }
         }
@@ -360,6 +403,147 @@ pub fn sound_for(msg: &ServerMsg, cx: &Context) -> Option<Sound> {
             _ => Some(Sound::Fout),
         },
         _ => None,
+    }
+}
+
+/// The sound of switching on spul of kind `key`.
+pub fn switch_on_sound(key: &str) -> Sound {
+    match key {
+        "koffiemachine" => Sound::Koffie,
+        "fornuis" => Sound::Sissen,
+        "douche" => Sound::Douche,
+        "fontein" => Sound::Klater,
+        _ => Sound::Klik,
+    }
+}
+
+/// Music that plays while a jukebox or a record player is on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Tune {
+    /// Bright and bouncy, with a bass line.
+    Jukebox,
+    /// A slow waltz with crackle, like an old record.
+    Platenspeler,
+}
+
+impl Tune {
+    pub const ALL: [Tune; 2] = [Tune::Jukebox, Tune::Platenspeler];
+
+    /// The tune of spul of kind `key`, if it plays one.
+    pub fn of(key: &str) -> Option<Tune> {
+        match key {
+            "jukebox" => Some(Tune::Jukebox),
+            "platenspeler" => Some(Tune::Platenspeler),
+            _ => None,
+        }
+    }
+}
+
+/// Notes from a list of `(beat, beats, hz)`, `beat` seconds a beat.
+fn melody(line: &[(f32, f32, f32)], beat: f32, wave: Wave, gain: f32) -> Vec<Note> {
+    line.iter()
+        .filter(|(_, _, hz)| *hz > 0.0)
+        .map(|&(at, len, hz)| note(at * beat, len * beat * 0.92, hz, hz, wave, gain))
+        .collect()
+}
+
+/// The notes of `tune`, one round; it is played over and over.
+pub fn tune_recipe(tune: Tune) -> Vec<Note> {
+    use Wave::*;
+    // Pitches for the tunes.
+    const C3: f32 = 130.81;
+    const F3: f32 = 174.61;
+    const G3: f32 = 196.0;
+    const A3: f32 = 220.0;
+    const C4: f32 = 261.63;
+    const D4: f32 = 293.66;
+    const E4: f32 = 329.63;
+    const F4: f32 = 349.23;
+    const G4: f32 = 392.0;
+    const A4: f32 = 440.0;
+    const D5: f32 = 587.33;
+    match tune {
+        Tune::Jukebox => {
+            // Four bars of four beats.
+            let beat = 0.25;
+            let mut notes = melody(
+                &[
+                    (0.0, 1.0, C5),
+                    (1.0, 0.5, E5),
+                    (1.5, 0.5, G5),
+                    (2.0, 1.0, A5),
+                    (3.0, 1.0, G5),
+                    (4.0, 1.0, F4 * 2.0),
+                    (5.0, 0.5, A5),
+                    (5.5, 0.5, G5),
+                    (6.0, 2.0, E5),
+                    (8.0, 1.0, D5),
+                    (9.0, 0.5, E5),
+                    (9.5, 0.5, F4 * 2.0),
+                    (10.0, 1.0, G5),
+                    (11.0, 1.0, E5),
+                    (12.0, 1.0, D5),
+                    (13.0, 1.0, B5),
+                    (14.0, 2.0, C5),
+                ],
+                beat,
+                Square,
+                0.22,
+            );
+            let bass: Vec<(f32, f32, f32)> = [C3, F3, G3, C3]
+                .iter()
+                .enumerate()
+                .flat_map(|(bar, &root)| {
+                    let at = bar as f32 * 4.0;
+                    [
+                        (at, 1.0, root),
+                        (at + 1.0, 1.0, root * 1.5),
+                        (at + 2.0, 1.0, root * 2.0),
+                        (at + 3.0, 1.0, root * 1.5),
+                    ]
+                })
+                .collect();
+            notes.extend(melody(&bass, beat, Triangle, 0.4));
+            // A soft tick on every off-beat.
+            notes.extend(
+                (0..16).map(|i| note((i as f32 + 0.5) * beat, 0.02, 0.0, 0.0, Noise, 0.06)),
+            );
+            notes
+        }
+        Tune::Platenspeler => {
+            // Four bars of a waltz.
+            let beat = 0.4;
+            let mut notes = melody(
+                &[
+                    (0.0, 2.0, E4),
+                    (2.0, 1.0, G4),
+                    (3.0, 2.0, A4),
+                    (5.0, 1.0, G4),
+                    (6.0, 1.0, F4),
+                    (7.0, 1.0, E4),
+                    (8.0, 1.0, D4),
+                    (9.0, 3.0, C4),
+                ],
+                beat,
+                Triangle,
+                0.4,
+            );
+            let bass: Vec<(f32, f32, f32)> = [C3, F3, G3, C3]
+                .iter()
+                .enumerate()
+                .flat_map(|(bar, &root)| {
+                    let at = bar as f32 * 3.0;
+                    [(at, 1.0, root), (at + 1.0, 1.0, A3), (at + 2.0, 1.0, A3)]
+                })
+                .collect();
+            notes.extend(melody(&bass, beat, Sine, 0.4));
+            // Crackle.
+            notes.extend((0..9).map(|i| {
+                let at = 0.13 + i as f32 * 0.51;
+                note(at, 0.01, 0.0, 0.0, Noise, 0.12)
+            }));
+            notes
+        }
     }
 }
 
@@ -430,6 +614,8 @@ impl Plugin for GeluidPlugin {
             .init_resource::<SoundBank>()
             .init_resource::<LastPlayed>()
             .init_resource::<HeardPhase>()
+            .init_resource::<TuneBank>()
+            .init_resource::<Music>()
             .add_systems(Startup, (make_sounds, spawn_button))
             .add_systems(
                 Update,
@@ -441,15 +627,27 @@ impl Plugin for GeluidPlugin {
                         .in_set(room::RoomSystems::Views),
                     (press_button, show_button, colour_button),
                     play.after(room::RoomSystems::Overlays),
+                    music.after(room::RoomSystems::Overlays),
                 ),
             );
     }
 }
 
-fn make_sounds(audio: Option<ResMut<Assets<AudioSource>>>, mut bank: ResMut<SoundBank>) {
+fn make_sounds(
+    audio: Option<ResMut<Assets<AudioSource>>>,
+    mut bank: ResMut<SoundBank>,
+    mut tunes: ResMut<TuneBank>,
+) {
     let Some(mut audio) = audio else {
         return;
     };
+    for tune in Tune::ALL {
+        let bytes = wav(&synth(&tune_recipe(tune)), SAMPLE_RATE);
+        let handle = audio.add(AudioSource {
+            bytes: Arc::from(bytes),
+        });
+        tunes.0.insert(tune, handle);
+    }
     for sound in Sound::ALL {
         let bytes = wav(&synth(&recipe(sound)), SAMPLE_RATE);
         let handle = audio.add(AudioSource {
@@ -486,6 +684,61 @@ fn server_sounds(
 fn chat_sounds(mut said: MessageReader<ChatSaid>, mut play: MessageWriter<PlaySound>) {
     for line in said.read() {
         play.write(PlaySound(chat_sound(line)));
+    }
+}
+
+/// The made tunes, ready to play.
+#[derive(Resource, Default)]
+pub struct TuneBank(pub HashMap<Tune, Handle<AudioSource>>);
+
+/// The tune playing now, and the entity that plays it.
+#[derive(Resource, Default, Debug)]
+pub struct Music(pub Option<(Tune, Entity)>);
+
+/// Marks the entity that plays the music.
+#[derive(Component, Debug)]
+pub struct MusicPlayer(pub Tune);
+
+/// The tune the plek should play: a jukebox that is on goes before a
+/// record player that is on.
+pub fn wanted_tune(spul: &RoomSpul) -> Option<Tune> {
+    spul.defs
+        .iter()
+        .filter(|(id, _)| spul.state(**id) != 0)
+        .filter_map(|(_, key)| Tune::of(key))
+        .min()
+}
+
+/// How loud music plays, under the other sounds.
+const MUSIC_VOLUME: f32 = 0.45;
+
+/// Starts, swaps or stops the music to match the spul in the plek.
+fn music(
+    spul: Res<RoomSpul>,
+    on: Res<SoundOn>,
+    bank: Res<TuneBank>,
+    mut playing: ResMut<Music>,
+    mut commands: Commands,
+) {
+    if !spul.is_changed() && !on.is_changed() {
+        return;
+    }
+    let wanted = wanted_tune(&spul).filter(|_| on.0);
+    if playing.0.map(|(tune, _)| tune) == wanted {
+        return;
+    }
+    if let Some((_, entity)) = playing.0.take() {
+        commands.entity(entity).despawn();
+    }
+    if let Some(tune) = wanted {
+        let mut player = commands.spawn(MusicPlayer(tune));
+        if let Some(handle) = bank.0.get(&tune) {
+            player.insert((
+                AudioPlayer(handle.clone()),
+                PlaybackSettings::LOOP.with_volume(Volume::Linear(MUSIC_VOLUME)),
+            ));
+        }
+        playing.0 = Some((tune, player.id()));
     }
 }
 
@@ -928,5 +1181,88 @@ mod tests {
             .write_message(Incoming(game(KleurvlakPhase::Countdown)));
         app.update();
         assert_eq!(playing(&mut app), vec![Sound::Roep, Sound::Aftellen]);
+    }
+
+    #[test]
+    fn tunes_are_clean_rounds_that_differ() {
+        for tune in Tune::ALL {
+            let notes = tune_recipe(tune);
+            let len = length(&notes);
+            assert!((3.0..=6.0).contains(&len), "{tune:?} lasts {len} s");
+            let samples = synth(&notes);
+            let peak = samples.iter().fold(0.0f32, |m, s| m.max(s.abs()));
+            assert!(peak > 0.05 && peak <= 1.0, "{tune:?} peak {peak}");
+            assert!(samples[0].abs() < 0.01, "{tune:?} starts with a click");
+            assert_eq!(*samples.last().expect("samples"), 0.0);
+        }
+        assert_ne!(
+            synth(&tune_recipe(Tune::Jukebox)),
+            synth(&tune_recipe(Tune::Platenspeler))
+        );
+    }
+
+    #[test]
+    fn switching_on_kitchen_and_water_spul_sounds_its_own() {
+        let mut spul = RoomSpul::default();
+        for (id, key) in [
+            (1, "koffiemachine"),
+            (2, "fornuis"),
+            (3, "douche"),
+            (4, "fontein"),
+        ] {
+            spul.defs.insert(id, key.into());
+        }
+        let cx = Context {
+            spul: Some(&spul),
+            ..Context::default()
+        };
+        let changed = |id, state| ServerMsg::ItemChanged {
+            id: ItemId(id),
+            state,
+        };
+        assert_eq!(sound_for(&changed(1, 1), &cx), Some(Sound::Koffie));
+        assert_eq!(sound_for(&changed(2, 1), &cx), Some(Sound::Sissen));
+        assert_eq!(sound_for(&changed(3, 1), &cx), Some(Sound::Douche));
+        assert_eq!(sound_for(&changed(4, 1), &cx), Some(Sound::Klater));
+        // Off is a plain click.
+        assert_eq!(sound_for(&changed(1, 0), &cx), Some(Sound::Klik));
+    }
+
+    #[test]
+    fn music_plays_while_a_jukebox_or_record_player_is_on() {
+        let mut app = app();
+        let music = |app: &mut App| {
+            let world = app.world_mut();
+            let mut query = world.query::<&MusicPlayer>();
+            query.iter(world).map(|m| m.0).collect::<Vec<_>>()
+        };
+        assert!(music(&mut app).is_empty());
+        {
+            let mut spul = app.world_mut().resource_mut::<RoomSpul>();
+            spul.defs.insert(1, "platenspeler".into());
+            spul.defs.insert(2, "jukebox".into());
+            spul.set_state(1, 1);
+        }
+        app.update();
+        assert_eq!(music(&mut app), [Tune::Platenspeler]);
+        // The jukebox goes before the record player.
+        app.world_mut().resource_mut::<RoomSpul>().set_state(2, 1);
+        app.update();
+        assert_eq!(music(&mut app), [Tune::Jukebox]);
+        // Sound off: silence.
+        app.world_mut().resource_mut::<SoundOn>().0 = false;
+        app.update();
+        assert!(music(&mut app).is_empty());
+        app.world_mut().resource_mut::<SoundOn>().0 = true;
+        app.update();
+        assert_eq!(music(&mut app), [Tune::Jukebox]);
+        // All off: silence.
+        {
+            let mut spul = app.world_mut().resource_mut::<RoomSpul>();
+            spul.set_state(1, 0);
+            spul.set_state(2, 0);
+        }
+        app.update();
+        assert!(music(&mut app).is_empty());
     }
 }
