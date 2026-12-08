@@ -569,7 +569,14 @@ fn spawn_panels(mut commands: Commands, bars: Option<Res<crate::uikit::Toolbars>
             Tekst::PlekAanpassen.tekst(),
         ),
     ] {
-        let tool = spawn_tool(&mut commands, bars.as_deref(), Bar::Bottom, place, icon, action);
+        let tool = spawn_tool(
+            &mut commands,
+            bars.as_deref(),
+            Bar::Bottom,
+            place,
+            icon,
+            action,
+        );
         commands
             .entity(tool)
             .with_child((ButtonText(action), text(label, 13.0, palette::PANEL_TEXT)));

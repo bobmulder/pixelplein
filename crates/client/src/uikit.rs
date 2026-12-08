@@ -2042,7 +2042,11 @@ mod tests {
             .expect("tools")
             .iter()
             .collect();
-        assert_eq!(row, vec![early, late], "Markt first, whatever spawned first");
+        assert_eq!(
+            row,
+            vec![early, late],
+            "Markt first, whatever spawned first"
+        );
         assert_eq!(world.get::<Tip>(early).expect("a tip").0, "Markt");
         let text = world.get::<Children>(early).expect("children")[1];
         assert_eq!(

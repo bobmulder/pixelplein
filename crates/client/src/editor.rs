@@ -223,7 +223,14 @@ fn spawn_editor(
             Tekst::Acties.tekst(),
         ),
     ] {
-        let tool = spawn_tool(&mut commands, bars.as_deref(), Bar::Bottom, place, icon, action);
+        let tool = spawn_tool(
+            &mut commands,
+            bars.as_deref(),
+            Bar::Bottom,
+            place,
+            icon,
+            action,
+        );
         commands.entity(tool).with_child((
             Text::new(label),
             TextFont::from_font_size(14.0),
