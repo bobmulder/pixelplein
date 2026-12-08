@@ -1,6 +1,6 @@
 //! Moderation (design M15): the button "Mensen" under the Markt button
-//! opens a list of everyone in the plek. Everyone can report a player
-//! there. The owner of the plek can also mute, send away and ban, and lift
+//! opens a list of everyone in the plek. Everyone can whisper to and
+//! report a player there. The owner of the plek can also mute, send away and ban, and lift
 //! a ban; a beheerder can do so in every plek, ban an account from all of
 //! Pixelplein and read the reports under "Meldingen". What the server
 //! tells you about it (`Notice`) shows for a few seconds under the status
@@ -17,6 +17,7 @@ use pixelplein_protocol::{
 
 use crate::account::AccountForm;
 use crate::buren::BurenUi;
+use crate::chat::{ChatInput, whisper_start};
 use crate::markt::MarktUi;
 use crate::net::{Incoming, Outgoing};
 use crate::palette;
@@ -87,6 +88,8 @@ pub struct ModUi {
     pub notice: Option<(String, f64)>,
     /// The panel opened this frame: close the others.
     pub just_opened: bool,
+    /// "Fluister" was clicked: the name to whisper to in the chat bar.
+    pub whisper: Option<String>,
 }
 
 impl ModUi {
@@ -279,6 +282,11 @@ impl ModUi {
                 }
                 None
             }
+            ModButton::Whisper(i) => {
+                self.whisper = Some(self.person(i)?.name.clone());
+                self.open = false;
+                None
+            }
             ModButton::Report(i) => {
                 self.reporting = self.person(i).map(|p| p.avatar);
                 self.message.clear();
@@ -378,6 +386,7 @@ pub enum ModButton {
     Reports,
     Previous,
     Next,
+    Whisper(usize),
     Report(usize),
     Reason(ReportReason),
     CancelReport,
@@ -439,7 +448,7 @@ const BUTTON_ACTIVE: Color = Color::srgb(0.96, 0.55, 0.22);
 const WARN: Color = Color::srgb(0.62, 0.25, 0.25);
 const NOTICE_BG: Color = Color::srgba(0.13, 0.16, 0.24, 0.92);
 
-const PANEL_WIDTH: f32 = 470.0;
+const PANEL_WIDTH: f32 = 550.0;
 const INNER: f32 = PANEL_WIDTH - 24.0;
 
 fn text(label: &str, size: f32, color: Color) -> impl Bundle {
@@ -572,6 +581,7 @@ fn spawn_panel(mut commands: Commands) {
                     for i in 0..PEOPLE_ROWS {
                         people.spawn((Part::Row(i), row())).with_children(|r| {
                             r.spawn(clipped(126.0, Label::Row(i), 13.0, palette::PANEL_TEXT));
+                            r.spawn(button(Tekst::Fluister.tekst(), ModButton::Whisper(i), 72.0));
                             r.spawn(button(Tekst::Meld.tekst(), ModButton::Report(i), 52.0));
                             r.spawn(labelled_button(ModButton::Mute(i), Label::Mute(i), 62.0));
                             r.spawn(button(Tekst::Weg.tekst(), ModButton::Kick(i), 46.0));
@@ -707,6 +717,7 @@ fn press_buttons(
     buttons: Query<&ModButton>,
     mut ui: ResMut<ModUi>,
     mut outgoing: MessageWriter<Outgoing>,
+    chat: Option<ResMut<ChatInput>>,
 ) {
     for ButtonClicked(entity) in clicked.read() {
         let Ok(action) = buttons.get(*entity) else {
@@ -715,6 +726,12 @@ fn press_buttons(
         if let Some(msg) = ui.press(*action) {
             outgoing.write(Outgoing(msg));
         }
+    }
+    // "Fluister" puts `@naam ` in the chat bar.
+    if let Some(name) = ui.whisper.take()
+        && let Some(mut chat) = chat
+    {
+        chat.0 = whisper_start(&name);
     }
 }
 
@@ -806,7 +823,9 @@ fn show_panel(
             (Some(Part::BansTitle), _) => displayed(ui.room.is_owner && !ui.bans.is_empty()),
             (Some(Part::BanRow(j)), _) => displayed(ui.room.is_owner && *j < ui.bans.len()),
             (Some(Part::ReportRow(k)), _) => displayed(ui.report(*k).is_some()),
-            (None, Some(ModButton::Report(i))) => displayed(ui.buttons(*i).0),
+            (None, Some(ModButton::Report(i) | ModButton::Whisper(i))) => {
+                displayed(ui.buttons(*i).0)
+            }
             (None, Some(ModButton::Mute(i))) => displayed(ui.buttons(*i).1),
             (None, Some(ModButton::Kick(i))) => {
                 displayed(ui.buttons(*i).1 && ui.room.id != PLEIN_ID)
@@ -989,6 +1008,15 @@ mod tests {
 
         let admin = in_plek(true, false);
         assert_eq!(admin.buttons(1), (true, true, true, true));
+    }
+
+    #[test]
+    fn fluister_picks_the_name_and_closes_the_panel() {
+        let mut ui = in_plek(false, false);
+        ui.open = true;
+        assert_eq!(ui.press(ModButton::Whisper(1)), None);
+        assert_eq!(ui.whisper.as_deref(), Some("Pim"));
+        assert!(!ui.open);
     }
 
     #[test]

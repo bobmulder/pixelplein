@@ -87,7 +87,10 @@ crate::teksten! {
     GeenBerichten: "Nog geen berichten.",
 
     // ── Chat
-    TypPratenDrukEnter: "Typ om te praten en druk op Enter",
+    TypPratenDrukEnter: "Typ om te praten en druk op Enter, @naam om te fluisteren",
+    Fluistert: "{name} fluistert: {text}",
+    BallonFluistertTegen: "{name} fluistert tegen {to}: {text}",
+    NiemandInPlek: "Er is niemand die {name} heet in deze plek.",
 
     // ── Uiterlijk en gebaren
     Huid: "Huid",
@@ -145,6 +148,7 @@ crate::teksten! {
     Mensen: "Mensen",
     Meldingen: "Meldingen",
     Meld: "Meld",
+    Fluister: "Fluister",
     Weg: "Weg",
     Annuleer: "Annuleer",
     VerbannenDezePlek: "Verbannen uit deze plek:",

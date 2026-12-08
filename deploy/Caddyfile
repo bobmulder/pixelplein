@@ -1,0 +1,6 @@
+# Caddy zet https op (Let's Encrypt) en stuurt alles door naar de server,
+# ook de websocket op /ws. Wordt bij elke uitrol opnieuw geïnstalleerd.
+pixelplein.madebybob.dev {
+	encode zstd gzip
+	reverse_proxy 127.0.0.1:8080
+}

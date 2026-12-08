@@ -1,0 +1,78 @@
+name: Deploy
+
+# Elke push naar main bouwt de server en de browserclient en zet ze als
+# release `main-latest` op GitHub. De server (pixelplein.madebybob.dev)
+# kijkt elke minuut of daar een nieuwe versie staat en rolt die zelf uit;
+# zie deploy/. Er zijn geen geheimen nodig.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  TRUNK_VERSION: "0.22.2"
+  SITE: https://pixelplein.madebybob.dev
+
+jobs:
+  build:
+    name: bouwen en uitrollen
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: deploy
+          cache-all-crates: true
+      - name: Install trunk
+        run: |
+          mkdir -p "$HOME/.local/bin"
+          curl -sSfL https://github.com/trunk-rs/trunk/releases/download/v${TRUNK_VERSION}/trunk-x86_64-unknown-linux-gnu.tar.gz \
+            | tar -xz -C "$HOME/.local/bin" trunk
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Build server
+        run: cargo build --release --locked -p pixelplein-server
+      - name: Build browser client
+        run: trunk build --release
+      - name: Package
+        run: |
+          mkdir -p out
+          cp target/release/pixelplein-server out/
+          cp -r dist out/dist
+          cp -r deploy out/deploy
+          echo "$GITHUB_SHA" > out/VERSION
+          tar -czf pixelplein.tar.gz -C out .
+          echo "$GITHUB_SHA" > version.txt
+          ls -lh pixelplein.tar.gz
+      - name: Publish release main-latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh release view main-latest >/dev/null 2>&1; then
+            gh release create main-latest --prerelease --target "$GITHUB_SHA" \
+              --title "main (laatste build)" \
+              --notes "Automatische build van main voor de testserver. Wordt bij elke push overschreven."
+          fi
+          # Eerst de tarball, dan version.txt: de server haalt pas op als die verandert.
+          gh release upload main-latest pixelplein.tar.gz --clobber
+          gh release upload main-latest version.txt --clobber
+      - name: Wait until the server runs this version
+        run: |
+          for i in $(seq 1 30); do
+            live="$(curl -fsS "$SITE/version.txt" 2>/dev/null || true)"
+            if [ "$live" = "$GITHUB_SHA" ]; then
+              echo "Live op $SITE: ${GITHUB_SHA::7}"
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::warning::Na 5 minuten draait $SITE nog niet ${GITHUB_SHA::7} (live: ${live:-niets})."

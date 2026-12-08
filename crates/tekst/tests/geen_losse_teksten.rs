@@ -39,6 +39,9 @@ const MAG_LOS: &[&str] = &[
     "{addr}: {err}",
     // Een chatregel in een melding: alleen naam en tekst.
     "{name}: {text}",
+    // Een chatballon: alleen naam en tekst, met ruimte eromheen.
+    " {name}: {text} ",
+    " {name}: {} ",
     // De opdrachtregel van de server, voor wie hem beheert.
     "{addr} antwoordt niet",
     "{addr} is niet gezond: {}",
