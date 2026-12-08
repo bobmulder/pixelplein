@@ -281,7 +281,8 @@ fn handle_incoming(
             // And the Mensen panel these.
             | ServerMsg::Notice { .. }
             | ServerMsg::RoomBans { .. }
-            | ServerMsg::Reports { .. } => {}
+            | ServerMsg::Reports { .. }
+            | ServerMsg::Kaartje { .. } => {}
             ServerMsg::Error { code, message } => {
                 if *code == ErrorCode::BannedEverywhere {
                     session.banned = true;

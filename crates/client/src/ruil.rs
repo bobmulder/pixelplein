@@ -1,6 +1,6 @@
 //! Ruilen (design M12): a panel in the middle of the screen where two
-//! Buren in the same plek swap spul. A ruil starts from the Buren list
-//! (button "Ruil"). Both put spul from their rugzak on the table; every
+//! players in the same plek swap spul. A ruil starts from someone's
+//! visitekaartje or from the Buren list (button "Ruil"). Both put spul from their rugzak on the table; every
 //! change takes back both agreements. When both agree, both confirm once
 //! more and the server swaps everything at once. Online only.
 

@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::buren::{Buur, BuurRequest, PrivateMessage};
 use crate::ids::{AvatarId, ItemId, RoomId, UserId};
+use crate::kaartje::Kaartje;
 use crate::kleurvlak::{ColouredTile, KleurvlakState};
 use crate::markt::RugzakItem;
 use crate::moderatie::{ModAction, Report, ReportReason};
@@ -112,7 +113,7 @@ pub enum ClientMsg {
     /// Send your Buur `to` a private message. It waits for them if they
     /// are offline.
     SendPrivate { to: UserId, text: String },
-    /// Ask your Buur `user`, in the same Plek, to ruil.
+    /// Ask `user`, a player with an account in the same Plek, to ruil.
     RuilAsk { user: UserId },
     /// Answer a request to ruil; yes opens the ruil for both.
     RuilAnswer { user: UserId, accept: bool },
@@ -143,6 +144,13 @@ pub enum ClientMsg {
     ListReports,
     /// Beheerders only: mark a report as handled.
     HandleReport { id: u64 },
+    /// Ask for the visitekaartje of `user`, a player with an account; the
+    /// server answers [`ServerMsg::Kaartje`].
+    Kaartje { user: UserId },
+    /// Change the short line on your own visitekaartje (needs an account).
+    /// An empty zin clears it. The server answers with your new
+    /// [`ServerMsg::Kaartje`].
+    SetZin { zin: String },
     /// Keep-alive and latency check; the server answers [`ServerMsg::Pong`].
     Ping { nonce: u32 },
 }
@@ -258,7 +266,7 @@ pub enum ServerMsg {
     /// A private message to you, or one of yours that went out. Messages
     /// that waited while you were offline come after [`ServerMsg::Buren`].
     PrivateMsg { msg: PrivateMessage },
-    /// Your Buur `user` asks to ruil.
+    /// `user`, in the same Plek, asks to ruil.
     RuilAsked { user: UserId, name: String },
     /// The ruil as it stands now; sent on every change.
     RuilState { ruil: RuilView },
@@ -282,6 +290,8 @@ pub enum ServerMsg {
     RoomBans { names: Vec<String> },
     /// The open reports, newest first; only sent to beheerders.
     Reports { reports: Vec<Report> },
+    /// The visitekaartje of a player with an account.
+    Kaartje { kaartje: Kaartje },
     /// A request was refused or failed. `message` is shown to the player.
     Error { code: ErrorCode, message: String },
     /// Answer to [`ClientMsg::Ping`] with the same nonce.

@@ -2,6 +2,7 @@
 //! passes them on to the Plek the player is in.
 
 mod deur;
+mod kaartje;
 mod moderatie;
 
 use std::collections::HashSet;
@@ -356,6 +357,8 @@ impl Session {
             ClientMsg::GlobalBan { user, days } => self.global_ban(user, days).await,
             ClientMsg::ListReports => self.list_reports().await,
             ClientMsg::HandleReport { id } => self.handle_report(id).await,
+            ClientMsg::Kaartje { user } => self.kaartje(user).await,
+            ClientMsg::SetZin { zin } => self.set_zin(&zin).await,
             ClientMsg::KleurvlakStart => {
                 if self.room.is_none() {
                     return not_in_room();
@@ -573,7 +576,7 @@ impl Session {
         }
     }
 
-    /// Asks Buur `other`, in the same Plek, to ruil.
+    /// Asks `other`, a player with an account in the same Plek, to ruil.
     async fn ruil_ask(&mut self, other: UserId) -> Reply {
         let Some((me, name)) = self.account_name() else {
             return needs_account();
@@ -581,10 +584,10 @@ impl Session {
         if !self.build_limit.allow(Instant::now()) {
             return too_fast();
         }
-        if !self.buren.contains(&other) {
+        if other == me || other.0 >= crate::GUEST_ID_BASE {
             return Reply::error(
                 ErrorCode::NoRuil,
-                "Je kunt alleen ruilen met een Buur.".to_owned(),
+                "Ruilen kan alleen met een andere speler met een account.".to_owned(),
             );
         }
         if let Some(problem) = self.not_together(other) {
@@ -610,7 +613,7 @@ impl Session {
         (!together).then(|| {
             Reply::error(
                 ErrorCode::NoRuil,
-                "Ruilen kan alleen met een Buur in dezelfde plek.".to_owned(),
+                "Ruilen kan alleen met iemand in dezelfde plek.".to_owned(),
             )
         })
     }
