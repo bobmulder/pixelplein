@@ -91,8 +91,10 @@ impl Markt {
         &self.pages
     }
 
-    /// What `def` costs, if it is for sale.
+    /// What `def` costs, if it is for sale. Every colour of an item costs
+    /// the same; whether `def` comes in that colour is for the catalogue.
     pub fn price(&self, def: &str) -> Option<u32> {
+        let def = crate::catalogue::split_colour(def).0;
         self.pages
             .iter()
             .flat_map(|p| &p.offers)
@@ -127,6 +129,11 @@ mod tests {
         assert!(markt.pages().iter().all(|p| p.name.is_ascii()));
         assert_eq!(markt.price("stoel"), Some(10));
         assert_eq!(markt.price("kasteel"), None);
+        assert_eq!(
+            markt.price("stoel#2"),
+            Some(10),
+            "every colour costs the same"
+        );
     }
 
     #[test]

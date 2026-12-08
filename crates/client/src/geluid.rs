@@ -385,7 +385,7 @@ pub fn sound_for(msg: &ServerMsg, cx: &Context) -> Option<Sound> {
                 .spul
                 .and_then(|spul| spul.defs.get(&id.0))
                 .and_then(|key| crate::spul::catalogue().get(key));
-            match def.map(|d| (d.interaction, d.key.as_str())) {
+            match def.map(|d| (d.interaction, d.base())) {
                 Some((Interaction::Dice, _)) if *state == DICE_ROLLING => Some(Sound::Dobbel),
                 Some((Interaction::Dice, _)) => None,
                 Some((Interaction::Toggle, key)) if *state != 0 => Some(switch_on_sound(key)),
@@ -705,7 +705,7 @@ pub fn wanted_tune(spul: &RoomSpul) -> Option<Tune> {
     spul.defs
         .iter()
         .filter(|(id, _)| spul.state(**id) != 0)
-        .filter_map(|(_, key)| Tune::of(key))
+        .filter_map(|(_, key)| Tune::of(pixelplein_protocol::split_colour(key).0))
         .min()
 }
 
