@@ -13,11 +13,13 @@
 use bevy::prelude::*;
 use ewebsock::{Options, WsEvent, WsMessage, WsReceiver, WsSender};
 use pixelplein_protocol::{
-    ChatMode, ClientMsg, ErrorCode, ItemId, PLEIN_ID, PROTOCOL_VERSION, RoomId, ServerMsg,
-    UserInfo, decode, encode,
+    AvatarId, ChatMode, ClientMsg, ErrorCode, ItemId, PLEIN_ID, PROTOCOL_VERSION, RoomId,
+    ServerMsg, UserInfo, decode, encode,
 };
 use pixelplein_world::RoomLayout;
 
+use crate::avatar::{AvatarName, AvatarView};
+use crate::chat::{ChatInput, whisper_parts, whisper_start};
 use crate::input::TileClicked;
 use crate::room::{
     self, AvatarAppeared, AvatarGestured, AvatarGone, AvatarRestyled, AvatarStepped, BuildRequest,
@@ -201,7 +203,10 @@ fn handle_incoming(
                     from: from.0,
                     text: text.clone(),
                     loud: *mode == ChatMode::Shout,
-                    quiet: matches!(mode, ChatMode::Whisper { .. }),
+                    whisper: match mode {
+                        ChatMode::Whisper { target } => Some(target.0),
+                        _ => None,
+                    },
                 });
             }
             ServerMsg::AvatarAppearance { id, appearance } => {
@@ -325,6 +330,9 @@ fn send_actions(
     current: Res<CurrentRoom>,
     session: Res<Session>,
     mut outgoing: MessageWriter<Outgoing>,
+    people: Query<(&AvatarView, &AvatarName)>,
+    mut status: ResMut<StatusLine>,
+    mut chat_input: Option<ResMut<ChatInput>>,
 ) {
     // A look counts even outside a plek: it comes along to the next one.
     if let Some(LookChosen(appearance)) = looks.read().last().copied()
@@ -344,9 +352,28 @@ fn send_actions(
         outgoing.write(Outgoing(ClientMsg::WalkTo { pos }));
     }
     for ChatTyped(text) in typed.read() {
-        if in_room {
-            outgoing.write(Outgoing(chat_message(text)));
+        if !in_room {
+            continue;
         }
+        let find = |name: &str| {
+            people
+                .iter()
+                .find(|(_, n)| n.0.eq_ignore_ascii_case(name))
+                .map(|(view, _)| AvatarId(view.id))
+        };
+        match chat_message(text, find) {
+            Ok(msg) => outgoing.write(Outgoing(msg)),
+            Err(name) => {
+                status.0 = format!("Er is niemand die {name} heet in deze plek.");
+                // Do not keep whispering to nobody.
+                if let Some(input) = chat_input.as_mut()
+                    && input.0 == whisper_start(&name)
+                {
+                    input.0.clear();
+                }
+                continue;
+            }
+        };
     }
     for request in builds.read() {
         if in_room {
@@ -391,9 +418,22 @@ pub fn build_message(request: &BuildRequest) -> ClientMsg {
     }
 }
 
-/// A typed line as a chat message. A line that starts with `!` is shouted.
-pub fn chat_message(line: &str) -> ClientMsg {
-    match line.strip_prefix('!') {
+/// A typed line as a chat message. A line that starts with `!` is
+/// shouted; one that starts with `@naam` is whispered to the player
+/// `find` gives for that name, or is the name back when nobody here has
+/// it.
+pub fn chat_message(
+    line: &str,
+    find: impl Fn(&str) -> Option<AvatarId>,
+) -> Result<ClientMsg, String> {
+    if let Some((name, text)) = whisper_parts(line) {
+        let target = find(name).ok_or_else(|| name.to_owned())?;
+        return Ok(ClientMsg::Chat {
+            text: text.to_owned(),
+            mode: ChatMode::Whisper { target },
+        });
+    }
+    Ok(match line.strip_prefix('!') {
         Some(rest) if !rest.trim().is_empty() => ClientMsg::Chat {
             text: rest.trim().to_owned(),
             mode: ChatMode::Shout,
@@ -402,7 +442,7 @@ pub fn chat_message(line: &str) -> ClientMsg {
             text: line.to_owned(),
             mode: ChatMode::Say,
         },
-    }
+    })
 }
 
 /// The hello message: with the session token of an account if there is
@@ -610,28 +650,47 @@ mod tests {
         );
     }
 
+    fn nobody(_: &str) -> Option<AvatarId> {
+        None
+    }
+
     #[test]
     fn a_bang_shouts() {
         assert_eq!(
-            chat_message("!hallo daar"),
-            ClientMsg::Chat {
+            chat_message("!hallo daar", nobody),
+            Ok(ClientMsg::Chat {
                 text: "hallo daar".to_owned(),
                 mode: ChatMode::Shout
-            }
+            })
         );
         assert_eq!(
-            chat_message("!"),
-            ClientMsg::Chat {
+            chat_message("!", nobody),
+            Ok(ClientMsg::Chat {
                 text: "!".to_owned(),
                 mode: ChatMode::Say
-            }
+            })
         );
         assert_eq!(
-            chat_message("hoi"),
-            ClientMsg::Chat {
+            chat_message("hoi", nobody),
+            Ok(ClientMsg::Chat {
                 text: "hoi".to_owned(),
                 mode: ChatMode::Say
-            }
+            })
         );
+    }
+
+    #[test]
+    fn an_at_whispers_to_someone_here() {
+        let noor = |name: &str| (name == "Noor").then_some(AvatarId(2));
+        assert_eq!(
+            chat_message("@Noor !psst", noor),
+            Ok(ClientMsg::Chat {
+                text: "!psst".to_owned(),
+                mode: ChatMode::Whisper {
+                    target: AvatarId(2)
+                }
+            })
+        );
+        assert_eq!(chat_message("@Pim hoi", noor), Err("Pim".to_owned()));
     }
 }

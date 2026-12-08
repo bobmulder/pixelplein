@@ -35,6 +35,7 @@ Maat van een idee: **S** is een middag, **M** is een mijlpaal van gewone grootte
 | | Feature | Waar |
 |---|---|---|
 | ✅ | Chat in ballonnen boven de avatar, roepen met `!` | M3, M5 |
+| ✅ | Fluisteren met `@naam tekst` in de chatbalk of de knop **Fluister** in **Mensen**; de naam blijft staan voor de volgende regel, en de ballon zegt tegen wie | M3, PR "Fluisteren in de client" |
 | ✅ | Naamlabels boven avatars | M5 |
 | ✅ | Avatar aanpassen: huid, kleur, patroon, hoofddeksel, ogen; anderen zien het meteen | M6 |
 | ✅ | Gebaren: zwaaien, dansen, zitten | M6 |
@@ -97,7 +98,6 @@ Dingen die het ontwerp noemt of die bij een gebouwde feature horen, maar die nog
 | | Gat | Toelichting | Maat |
 |---|---|---|---|
 | 🟡 | Nieuwe beeldstijl "Zondagmiddag" | Pixelweergave, palet, kamers, spul en avatars staan in PR #19 (draft). De UI-panelen in die stijl (pixelpanelen, lettertype, iconen) nog niet. Loopt in een aparte thread. | M |
-| 🟡 | Fluisteren | Server en protocol kunnen het (`ChatMode::Whisper`) en de client toont het, maar je kunt het in de client nog niet sturen. Bijvoorbeeld met `@naam tekst` of een knop in **Mensen**. | S |
 | ⬜ | Plek verwijderen | Je kunt een plek maken en aanpassen, niet weggooien. Spul gaat dan terug naar de rugzak. | S |
 | ⬜ | Wachtwoord wijzigen en account verwijderen | Er zijn alleen registreren, inloggen en uitloggen. Account verwijderen hoort er voor de AVG bij. | S |
 | ⬜ | Op een deur op slot aanbellen | Nu blijf je buiten. In het genre klop je aan en laat iemand met rechten je binnen. | S |
@@ -196,7 +196,7 @@ Gegroepeerd per thema. Elk idee heeft een maat en de mijlpalen waar het op leunt
 Een volgorde die eerst de gaten dicht en daarna spelers langer laat blijven:
 
 1. **Beeldstijl afmaken** (PR #19 en de UI-panelen): loopt al.
-2. **Kleine gaten**: fluisteren in de client, plek verwijderen, wachtwoord wijzigen en account verwijderen, aanbellen. Samen één mijlpaal van gewone grootte.
+2. **Kleine gaten**: plek verwijderen, wachtwoord wijzigen en account verwijderen, aanbellen. Samen één mijlpaal van gewone grootte.
 3. **Visitekaartje, uitnodigen en meer gebaren**: maakt het samen zijn rijker zonder nieuwe systemen.
 4. **Dagopdrachten en een spulreeks**: een reden om terug te komen en iets om Knopen aan uit te geven.
 5. **Telefoon en tablet**: veel spelers in het genre spelen op een telefoon.

@@ -286,8 +286,8 @@ pub struct ChatSaid {
     pub text: String,
     /// Shouted: the balloon stands out.
     pub loud: bool,
-    /// Whispered: only the two of them see it.
-    pub quiet: bool,
+    /// Whispered to this avatar: only the two of them see it.
+    pub whisper: Option<u32>,
 }
 
 /// The player typed a chat line and pressed Enter.
