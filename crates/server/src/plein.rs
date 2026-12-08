@@ -60,6 +60,7 @@ pub const PROEFPLEK_SPUL: &[(&str, TilePos, u8)] = &[
     ("stoel", TilePos::new(7, 6), 6),
     ("plant", TilePos::new(1, 1), 0),
     ("lamp", TilePos::new(9, 3), 0),
+    ("dobbelsteen", TilePos::new(6, 6), 0),
 ];
 
 /// Who may come in and who may build.
@@ -108,13 +109,41 @@ impl Access {
 }
 
 /// Spul a Plek starts with.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct StartItem {
-    /// The id in the database, for stored Plekken.
+    /// The id in the database for stored Plekken, or a fixed id for spul
+    /// that other Plekken point to.
     pub id: Option<u64>,
     pub def: String,
     pub pos: TilePos,
     pub rot: u8,
+    /// What it shows (design M13).
+    pub state: u8,
+    /// Where a deurmat sends you.
+    pub target: Option<RoomId>,
+    /// The fixed pair of a teleport plate in Pixelplein's own Plekken.
+    /// Stored plates find their pair in the database.
+    pub link: Option<(RoomId, u64)>,
+}
+
+/// Id of the teleport plate in the Plein and in the Proefplek: they are
+/// each other's pair.
+pub const BUILTIN_TELEPORT: u64 = 1;
+
+/// Where the Plein's teleport plate lies.
+pub const PLEIN_TELEPORT_AT: TilePos = TilePos::new(2, 11);
+
+/// Where the Proefplek's teleport plate lies.
+pub const PROEFPLEK_TELEPORT_AT: TilePos = TilePos::new(1, 8);
+
+fn builtin_teleport(pos: TilePos, to: RoomId) -> StartItem {
+    StartItem {
+        id: Some(BUILTIN_TELEPORT),
+        def: "teleportplaat".to_owned(),
+        pos,
+        link: Some((to, BUILTIN_TELEPORT)),
+        ..StartItem::default()
+    }
 }
 
 /// What the server knows about a Plek before it starts its actor.
@@ -142,7 +171,7 @@ pub fn builtin_room(id: RoomId) -> Option<RoomDef> {
             },
             layout: PLEIN_LAYOUT.to_owned(),
             access: Access::default(),
-            spul: Vec::new(),
+            spul: vec![builtin_teleport(PLEIN_TELEPORT_AT, PROEFPLEK_ID)],
             stored: false,
         }),
         PROEFPLEK_ID => Some(RoomDef {
@@ -162,11 +191,12 @@ pub fn builtin_room(id: RoomId) -> Option<RoomDef> {
             spul: PROEFPLEK_SPUL
                 .iter()
                 .map(|&(def, pos, rot)| StartItem {
-                    id: None,
                     def: def.to_owned(),
                     pos,
                     rot,
+                    ..StartItem::default()
                 })
+                .chain([builtin_teleport(PROEFPLEK_TELEPORT_AT, PLEIN_ID)])
                 .collect(),
             stored: false,
         }),
@@ -212,6 +242,9 @@ pub fn stored_room(loaded: LoadedRoom) -> Option<RoomDef> {
                 def: item.def,
                 pos: item.pos,
                 rot: item.rot,
+                state: item.state,
+                target: item.target,
+                link: None,
             })
             .collect(),
         stored: true,
@@ -238,6 +271,27 @@ mod tests {
             let def = catalogue.get(key).expect("known item");
             room.place_item(i as u64 + 1, def.shape(), *pos, *rot)
                 .unwrap_or_else(|e| panic!("{key} at {pos:?}: {e}"));
+        }
+    }
+
+    #[test]
+    fn the_builtin_teleport_plates_fit_and_point_at_each_other() {
+        let catalogue = pixelplein_protocol::Catalogue::builtin();
+        for (id, other) in [(PLEIN_ID, PROEFPLEK_ID), (PROEFPLEK_ID, PLEIN_ID)] {
+            let def = builtin_room(id).expect("room");
+            let mut room =
+                pixelplein_world::Room::<u32>::new(RoomLayout::parse(&def.layout).expect("layout"));
+            for (i, item) in def.spul.iter().enumerate() {
+                let shape = catalogue.get(&item.def).expect("known").shape();
+                room.place_item(i as u64 + 100, shape, item.pos, item.rot)
+                    .unwrap_or_else(|e| panic!("{} at {:?}: {e}", item.def, item.pos));
+            }
+            let plate = def
+                .spul
+                .iter()
+                .find(|i| i.def == "teleportplaat")
+                .expect("plate");
+            assert_eq!(plate.link, Some((other, BUILTIN_TELEPORT)));
         }
     }
 

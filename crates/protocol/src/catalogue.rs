@@ -23,6 +23,25 @@ pub fn place_error_text(err: PlaceError) -> &'static str {
 }
 
 /// One kind of item.
+/// What using an item (a double click) does (design M13).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Deserialize)]
+pub enum Interaction {
+    /// Nothing.
+    #[default]
+    None,
+    /// Switches between off (state 0) and on (state 1), like a lamp.
+    Toggle,
+    /// Rolls: state [`DICE_ROLLING`] for a moment, then 1 to 6.
+    Dice,
+    /// Takes whoever stands on it to its paired plate, in another plek.
+    Teleport,
+    /// Whoever steps on it goes to the plek it points to.
+    Doormat,
+}
+
+/// The state of a dice while it rolls.
+pub const DICE_ROLLING: u8 = 7;
+
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct ItemDef {
     /// Stable name in messages and the database, such as `stoel`.
@@ -38,6 +57,8 @@ pub struct ItemDef {
     pub walkable: bool,
     #[serde(default)]
     pub stackable: bool,
+    #[serde(default)]
+    pub interaction: Interaction,
 }
 
 impl ItemDef {
@@ -73,6 +94,13 @@ impl Catalogue {
             }
             if !(0..=12).contains(&def.height) {
                 return Err(format!("item {} has an odd height", def.key));
+            }
+            let stand_on = matches!(
+                def.interaction,
+                Interaction::Teleport | Interaction::Doormat
+            );
+            if stand_on && !(def.walkable && def.height == 0) {
+                return Err(format!("item {} must be flat and walkable", def.key));
             }
         }
         Ok(Self { defs })

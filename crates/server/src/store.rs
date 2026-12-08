@@ -46,6 +46,10 @@ pub struct StoredItem {
     pub pos: TilePos,
     pub z: i16,
     pub rot: u8,
+    /// What it shows (design M13).
+    pub state: u8,
+    /// Where a deurmat sends you.
+    pub target: Option<RoomId>,
 }
 
 /// Everything needed to start a stored Plek.
@@ -150,7 +154,8 @@ impl Db {
         .map(|row| Ok((user_id(row.try_get(0)?), row.try_get(1)?)))
         .collect::<Result<_, DbError>>()?;
         let items = sqlx::query(
-            "SELECT id, def_key, x, y, z, rot FROM items WHERE room_id = ? ORDER BY z, id",
+            "SELECT id, def_key, x, y, z, rot, state, target_room FROM items \
+             WHERE room_id = ? ORDER BY z, id",
         )
         .bind(room_db_id(id))
         .fetch_all(&self.pool)
@@ -162,12 +167,16 @@ impl Db {
             let y: i64 = row.try_get(3)?;
             let z: i64 = row.try_get(4)?;
             let rot: i64 = row.try_get(5)?;
+            let state: Option<String> = row.try_get(6)?;
+            let target: Option<i64> = row.try_get(7)?;
             Ok(StoredItem {
                 id: u64::try_from(id).unwrap_or(0),
                 def: row.try_get(1)?,
                 pos: TilePos::new(i16::try_from(x).unwrap_or(0), i16::try_from(y).unwrap_or(0)),
                 z: i16::try_from(z).unwrap_or(0),
                 rot: u8::try_from(rot).unwrap_or(0),
+                state: state.and_then(|s| s.parse().ok()).unwrap_or(0),
+                target: target.map(room_id),
             })
         })
         .collect::<Result<_, DbError>>()?;
@@ -329,6 +338,73 @@ impl Db {
         Ok(())
     }
 
+    /// Stores what an item shows.
+    pub async fn set_item_state(&self, id: u64, state: u8) -> Result<(), DbError> {
+        sqlx::query("UPDATE items SET state = ? WHERE id = ?")
+            .bind(state.to_string())
+            .bind(i64::try_from(id).unwrap_or(-1))
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    /// Stores where a deurmat sends you.
+    pub async fn set_item_target(&self, id: u64, target: RoomId) -> Result<(), DbError> {
+        sqlx::query("UPDATE items SET target_room = ? WHERE id = ?")
+            .bind(room_db_id(target))
+            .bind(i64::try_from(id).unwrap_or(-1))
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    /// Pairs a new teleport plate with the oldest plate of the same owner
+    /// and kind that stands in a plek and has no pair yet. Returns the
+    /// partner, if there was one.
+    pub async fn pair_teleport(
+        &self,
+        id: u64,
+        owner: UserId,
+        def: &str,
+    ) -> Result<Option<u64>, DbError> {
+        let mut tx = self.pool.begin().await?;
+        let id = i64::try_from(id).unwrap_or(-1);
+        let partner: Option<(i64,)> = sqlx::query_as(
+            "SELECT id FROM items WHERE owner_id = ? AND def_key = ? AND room_id IS NOT NULL \
+             AND link_id IS NULL AND id != ? ORDER BY id LIMIT 1",
+        )
+        .bind(user_db_id(owner))
+        .bind(def)
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await?;
+        let Some((partner,)) = partner else {
+            return Ok(None);
+        };
+        for (a, b) in [(id, partner), (partner, id)] {
+            sqlx::query("UPDATE items SET link_id = ? WHERE id = ?")
+                .bind(b)
+                .bind(a)
+                .execute(&mut *tx)
+                .await?;
+        }
+        tx.commit().await?;
+        Ok(u64::try_from(partner).ok())
+    }
+
+    /// The plek and id of a teleport plate's pair, if it has one that
+    /// still stands in a plek.
+    pub async fn teleport_target(&self, id: u64) -> Result<Option<(RoomId, u64)>, DbError> {
+        let row: Option<(i64, i64)> = sqlx::query_as(
+            "SELECT pair.room_id, pair.id FROM items JOIN items AS pair \
+             ON pair.id = items.link_id WHERE items.id = ? AND pair.room_id IS NOT NULL",
+        )
+        .bind(i64::try_from(id).unwrap_or(-1))
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(row.map(|(room, item)| (room_id(room), u64::try_from(item).unwrap_or(0))))
+    }
+
     /// Forgets spul that was picked up. (From M10 it goes to the rugzak.)
     pub async fn delete_item(&self, id: u64) -> Result<(), DbError> {
         sqlx::query("DELETE FROM items WHERE id = ?")
@@ -443,6 +519,68 @@ mod tests {
         let loaded = db.load_room(room.id).await.expect("load").expect("exists");
         assert!(loaded.rights.is_empty());
         assert!(db.load_room(RoomId(5000)).await.expect("load").is_none());
+    }
+
+    #[tokio::test]
+    async fn teleport_plates_pair_up_and_states_are_kept() {
+        let (db, owner) = db_with_owner().await;
+        let a = db
+            .create_room(owner, "Kamer A", "kamertje", 25)
+            .await
+            .expect("room");
+        let b = db
+            .create_room(owner, "Kamer B", "gang", 25)
+            .await
+            .expect("room");
+        let place = |room: RoomId, x: i16| {
+            let db = db.clone();
+            async move {
+                db.insert_item(room, Some(owner), "teleportplaat", TilePos::new(x, 2), 0, 0)
+                    .await
+                    .expect("item")
+            }
+        };
+        let first = place(a.id, 2).await;
+        assert_eq!(
+            db.pair_teleport(first, owner, "teleportplaat")
+                .await
+                .expect("pair"),
+            None
+        );
+        assert_eq!(db.teleport_target(first).await.expect("target"), None);
+        let second = place(b.id, 3).await;
+        assert_eq!(
+            db.pair_teleport(second, owner, "teleportplaat")
+                .await
+                .expect("pair"),
+            Some(first)
+        );
+        assert_eq!(
+            db.teleport_target(first).await.expect("target"),
+            Some((b.id, second))
+        );
+        assert_eq!(
+            db.teleport_target(second).await.expect("target"),
+            Some((a.id, first))
+        );
+        // A third waits for a partner of its own.
+        let third = place(b.id, 5).await;
+        assert_eq!(
+            db.pair_teleport(third, owner, "teleportplaat")
+                .await
+                .expect("pair"),
+            None
+        );
+        // Picking one up leaves the other without a pair.
+        db.delete_item(second).await.expect("delete");
+        assert_eq!(db.teleport_target(first).await.expect("target"), None);
+
+        db.set_item_state(first, 1).await.expect("state");
+        db.set_item_target(third, RoomId(2)).await.expect("target");
+        let loaded = db.load_room(a.id).await.expect("load").expect("room");
+        assert_eq!(loaded.items[0].state, 1);
+        let loaded = db.load_room(b.id).await.expect("load").expect("room");
+        assert_eq!(loaded.items[0].target, Some(RoomId(2)));
     }
 
     #[tokio::test]

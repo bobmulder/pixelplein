@@ -4,13 +4,18 @@
 //! [`CLICK_SLOP`] pixels is a click; a longer drag pans the camera instead
 //! (see [`crate::camera`]). While building, clicks go to
 //! [`crate::build`] instead of walking.
+//!
+//! Two clicks on the same tile within [`DOUBLE_CLICK`] seconds use the
+//! spul there (design M13): switch a lamp, roll a dice, go through a
+//! teleport. A click on spul you cannot walk onto but can use does not
+//! walk.
 
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use pixelplein_world::TilePos;
 
 use crate::iso::world_to_screen;
-use crate::room::{self, CurrentRoom};
+use crate::room::{self, BuildRequest, CurrentRoom, RoomSpul};
 use crate::ui_hit::PointerOnUi;
 
 /// How far, in logical pixels, the pointer may move between press and
@@ -34,6 +39,46 @@ pub struct BuildClicked(pub TilePos);
 #[derive(Resource, Default)]
 pub struct PressStart(pub Option<Vec2>);
 
+/// Most seconds between the two clicks of a double click.
+pub const DOUBLE_CLICK: f64 = 0.45;
+
+/// The last click on the floor and when it was, to spot a double click.
+#[derive(Resource, Default)]
+pub struct LastClick(pub Option<(TilePos, f64)>);
+
+/// What a click on `tile` at `now` (seconds) does outside building: use
+/// the spul there, walk, or nothing.
+pub fn floor_click(
+    last: &mut LastClick,
+    spul: &RoomSpul,
+    tile: TilePos,
+    now: f64,
+) -> Option<FloorAction> {
+    let usable = spul.usable_at(tile);
+    let double = last
+        .0
+        .is_some_and(|(at, when)| at == tile && now - when <= DOUBLE_CLICK);
+    if double {
+        last.0 = None;
+        if let Some((id, _)) = usable {
+            return Some(FloorAction::Use(id));
+        }
+    } else {
+        last.0 = Some((tile, now));
+    }
+    match usable {
+        Some((_, def)) if !def.walkable => None,
+        _ => Some(FloorAction::Walk),
+    }
+}
+
+/// See [`floor_click`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FloorAction {
+    Walk,
+    Use(u64),
+}
+
 /// Hover and click handling on the room's tiles.
 pub struct InputPlugin;
 
@@ -42,6 +87,7 @@ impl Plugin for InputPlugin {
         room::register(app);
         app.init_resource::<HoveredTile>()
             .init_resource::<PressStart>()
+            .init_resource::<LastClick>()
             .add_message::<TileClicked>()
             .add_message::<BuildClicked>()
             .add_systems(
@@ -103,8 +149,12 @@ fn click_tile(
     hovered: Res<HoveredTile>,
     mut press: ResMut<PressStart>,
     building: Option<Res<crate::build::Building>>,
+    spul: Res<RoomSpul>,
+    time: Option<Res<Time>>,
+    mut last: ResMut<LastClick>,
     mut clicks: MessageWriter<TileClicked>,
     mut build_clicks: MessageWriter<BuildClicked>,
+    mut uses: MessageWriter<BuildRequest>,
 ) {
     let cursor = windows.single().ok().and_then(Window::cursor_position);
     if buttons.just_pressed(MouseButton::Left) {
@@ -125,7 +175,16 @@ fn click_tile(
             if building.is_some_and(|b| b.open) {
                 build_clicks.write(BuildClicked(tile));
             } else {
-                clicks.write(TileClicked(tile));
+                let now = time.map_or(0.0, |t| t.elapsed_secs_f64());
+                match floor_click(&mut last, &spul, tile, now) {
+                    Some(FloorAction::Walk) => {
+                        clicks.write(TileClicked(tile));
+                    }
+                    Some(FloorAction::Use(id)) => {
+                        uses.write(BuildRequest::Use { id });
+                    }
+                    None => {}
+                }
             }
         }
     }
@@ -134,6 +193,64 @@ fn click_tile(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use pixelplein_protocol::{ItemId, ItemState};
+
+    fn spul() -> RoomSpul {
+        let item = |id, def: &str, x| ItemState {
+            id: ItemId(id),
+            def: def.to_owned(),
+            pos: TilePos::new(x, 0),
+            ..ItemState::default()
+        };
+        RoomSpul::from_items(&[
+            item(1, "lamp", 1),
+            item(2, "teleportplaat", 3),
+            item(3, "stoel", 5),
+        ])
+    }
+
+    #[test]
+    fn a_double_click_uses_spul_and_a_lamp_is_not_walked_into() {
+        let spul = spul();
+        let mut last = LastClick::default();
+        let lamp = TilePos::new(1, 0);
+        assert_eq!(floor_click(&mut last, &spul, lamp, 1.0), None);
+        assert_eq!(
+            floor_click(&mut last, &spul, lamp, 1.3),
+            Some(FloorAction::Use(1))
+        );
+        // A third click starts over.
+        assert_eq!(floor_click(&mut last, &spul, lamp, 1.5), None);
+
+        // A plate is walked onto, and used on the second click.
+        let plate = TilePos::new(3, 0);
+        assert_eq!(
+            floor_click(&mut last, &spul, plate, 5.0),
+            Some(FloorAction::Walk)
+        );
+        assert_eq!(
+            floor_click(&mut last, &spul, plate, 5.2),
+            Some(FloorAction::Use(2))
+        );
+        // Too slow, or another tile: just walking.
+        assert_eq!(
+            floor_click(&mut last, &spul, plate, 7.0),
+            Some(FloorAction::Walk)
+        );
+        assert_eq!(
+            floor_click(&mut last, &spul, plate, 7.9),
+            Some(FloorAction::Walk)
+        );
+        let chair = TilePos::new(5, 0);
+        assert_eq!(
+            floor_click(&mut last, &spul, chair, 8.0),
+            Some(FloorAction::Walk)
+        );
+        assert_eq!(
+            floor_click(&mut last, &spul, chair, 8.1),
+            Some(FloorAction::Walk)
+        );
+    }
 
     #[test]
     fn cursor_in_the_middle_is_the_camera() {

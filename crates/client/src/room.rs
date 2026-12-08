@@ -7,7 +7,7 @@
 use bevy::prelude::*;
 use std::collections::BTreeMap;
 
-use pixelplein_protocol::{Appearance, GestureKind, ItemState, RoomInfo};
+use pixelplein_protocol::{Appearance, GestureKind, Interaction, ItemDef, ItemState, RoomInfo};
 use pixelplein_world::{Furniture, Height, Item, RoomLayout, TilePos};
 
 /// Seconds between two room ticks, the same in the offline room and on the
@@ -59,6 +59,11 @@ pub struct RoomSpul {
     pub furniture: Furniture,
     /// Catalogue key of every item, by id.
     pub defs: BTreeMap<u64, String>,
+    /// What items show, such as a lamp that is on (design M13); 0 if
+    /// missing.
+    pub states: BTreeMap<u64, u8>,
+    /// Where deurmatten send you, by item id.
+    pub targets: BTreeMap<u64, u64>,
 }
 
 impl RoomSpul {
@@ -79,11 +84,38 @@ impl RoomSpul {
             },
         );
         self.defs.insert(item.id.0, item.def.clone());
+        self.set_state(item.id.0, item.state);
+        match item.target {
+            Some(room) => self.targets.insert(item.id.0, room.0),
+            None => self.targets.remove(&item.id.0),
+        };
     }
 
     pub fn remove(&mut self, id: u64) {
         self.furniture.remove(id);
         self.defs.remove(&id);
+        self.states.remove(&id);
+        self.targets.remove(&id);
+    }
+
+    /// What item `id` shows.
+    pub fn state(&self, id: u64) -> u8 {
+        self.states.get(&id).copied().unwrap_or(0)
+    }
+
+    pub fn set_state(&mut self, id: u64, state: u8) {
+        if state == 0 {
+            self.states.remove(&id);
+        } else {
+            self.states.insert(id, state);
+        }
+    }
+
+    /// The item on top at `tile` and what using it does, if anything.
+    pub fn usable_at(&self, tile: TilePos) -> Option<(u64, &'static ItemDef)> {
+        let (id, _) = self.furniture.top_at(tile, None)?;
+        let def = crate::spul::catalogue().get(self.defs.get(&id)?)?;
+        (def.interaction != Interaction::None).then_some((id, def))
     }
 
     /// The spul of a snapshot.
@@ -99,11 +131,37 @@ impl RoomSpul {
 /// What the player wants to do with the spul in a plek.
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
 pub enum BuildRequest {
-    Place { def: String, pos: TilePos, rot: u8 },
-    Move { id: u64, pos: TilePos, rot: u8 },
-    Rotate { id: u64 },
-    Pickup { id: u64 },
+    Place {
+        def: String,
+        pos: TilePos,
+        rot: u8,
+    },
+    Move {
+        id: u64,
+        pos: TilePos,
+        rot: u8,
+    },
+    Rotate {
+        id: u64,
+    },
+    Pickup {
+        id: u64,
+    },
+    /// Switch, roll or go through an item (design M13).
+    Use {
+        id: u64,
+    },
+    /// Point a deurmat at the plek `room`.
+    Target {
+        id: u64,
+        room: u64,
+    },
 }
+
+/// The player wants to choose where a deurmat goes: the Plattegrond opens
+/// to pick a plek.
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DestinationWanted(pub u64);
 
 /// The player wants to go to another plek.
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
@@ -219,6 +277,7 @@ pub fn register(app: &mut App) {
         .init_resource::<PlekDetails>()
         .add_message::<BuildRequest>()
         .add_message::<RoomChosen>()
+        .add_message::<DestinationWanted>()
         .add_message::<AvatarRestyled>()
         .add_message::<AvatarGestured>()
         .add_message::<LookChosen>()

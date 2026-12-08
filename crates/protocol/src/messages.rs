@@ -52,6 +52,12 @@ pub enum ClientMsg {
     RotateItem { id: ItemId },
     /// Pick a placed item up, back into the rugzak.
     PickupItem { id: ItemId },
+    /// Use an item: switch a lamp, roll a dice, take a teleport plate
+    /// (walking onto it first). See [`Interaction`](crate::Interaction).
+    UseItem { id: ItemId },
+    /// Choose where a deurmat sends whoever steps on it. Needs building
+    /// rights.
+    SetItemTarget { id: ItemId, room_id: RoomId },
     /// Ask for a list of the Plattegrond; the server answers
     /// [`ServerMsg::RoomList`].
     ListRooms { tab: RoomTab },
@@ -113,6 +119,8 @@ pub enum ServerMsg {
     ItemMoved { item: ItemState },
     /// An item was picked up.
     ItemRemoved { id: ItemId },
+    /// An item shows something else: on or off, a number on a dice.
+    ItemChanged { id: ItemId, state: u8 },
     /// One list of the Plattegrond.
     RoomList {
         tab: RoomTab,

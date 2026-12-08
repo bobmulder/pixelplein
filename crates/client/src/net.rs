@@ -216,6 +216,9 @@ fn handle_incoming(
             ServerMsg::ItemRemoved { id } => {
                 spul.remove(id.0);
             }
+            ServerMsg::ItemChanged { id, state } => {
+                spul.set_state(id.0, *state);
+            }
             ServerMsg::Pong { .. } => {}
             ServerMsg::RoomUpdated { room } if room.id.0 == current.id => {
                 // The same plek with new settings: keep the avatars.
@@ -330,6 +333,11 @@ pub fn build_message(request: &BuildRequest) -> ClientMsg {
         },
         BuildRequest::Rotate { id } => ClientMsg::RotateItem { id: ItemId(*id) },
         BuildRequest::Pickup { id } => ClientMsg::PickupItem { id: ItemId(*id) },
+        BuildRequest::Use { id } => ClientMsg::UseItem { id: ItemId(*id) },
+        BuildRequest::Target { id, room } => ClientMsg::SetItemTarget {
+            id: ItemId(*id),
+            room_id: RoomId(*room),
+        },
     }
 }
 

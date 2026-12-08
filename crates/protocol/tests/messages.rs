@@ -114,6 +114,14 @@ fn client_samples() -> Vec<(&'static str, ClientMsg)> {
         ),
         ("rotate_item", ClientMsg::RotateItem { id: ItemId(12) }),
         ("pickup_item", ClientMsg::PickupItem { id: ItemId(12) }),
+        ("use_item", ClientMsg::UseItem { id: ItemId(12) }),
+        (
+            "set_item_target",
+            ClientMsg::SetItemTarget {
+                id: ItemId(12),
+                room_id: RoomId(101),
+            },
+        ),
         (
             "list_rooms",
             ClientMsg::ListRooms {
@@ -205,13 +213,34 @@ fn server_samples() -> Vec<(&'static str, ServerMsg)> {
                 },
                 layout: "x000\nd000\nx011".into(),
                 avatars: vec![avatar(1, "Tegelfan"), sitting],
-                items: vec![ItemState {
-                    id: ItemId(9),
-                    def: "kruk".into(),
-                    pos: TilePos::new(2, 1),
-                    z: 0,
-                    rot: 2,
-                }],
+                items: vec![
+                    ItemState {
+                        id: ItemId(9),
+                        def: "kruk".into(),
+                        pos: TilePos::new(2, 1),
+                        z: 0,
+                        rot: 2,
+                        ..ItemState::default()
+                    },
+                    ItemState {
+                        id: ItemId(10),
+                        def: "lamp".into(),
+                        pos: TilePos::new(1, 1),
+                        z: 0,
+                        rot: 0,
+                        state: 1,
+                        target: None,
+                    },
+                    ItemState {
+                        id: ItemId(11),
+                        def: "deurmat".into(),
+                        pos: TilePos::new(1, 2),
+                        z: 0,
+                        rot: 0,
+                        state: 0,
+                        target: Some(RoomId(2)),
+                    },
+                ],
             },
         ),
         (
@@ -302,6 +331,7 @@ fn server_samples() -> Vec<(&'static str, ServerMsg)> {
                     pos: TilePos::new(2, 3),
                     z: 0,
                     rot: 0,
+                    ..ItemState::default()
                 },
             },
         ),
@@ -314,10 +344,18 @@ fn server_samples() -> Vec<(&'static str, ServerMsg)> {
                     pos: TilePos::new(4, 3),
                     z: 2,
                     rot: 2,
+                    ..ItemState::default()
                 },
             },
         ),
         ("item_removed", ServerMsg::ItemRemoved { id: ItemId(12) }),
+        (
+            "item_changed",
+            ServerMsg::ItemChanged {
+                id: ItemId(12),
+                state: 4,
+            },
+        ),
         (
             "room_list",
             ServerMsg::RoomList {
@@ -396,6 +434,8 @@ fn client_kind(msg: &ClientMsg) -> &'static str {
         ClientMsg::MoveItem { .. } => "move_item",
         ClientMsg::RotateItem { .. } => "rotate_item",
         ClientMsg::PickupItem { .. } => "pickup_item",
+        ClientMsg::UseItem { .. } => "use_item",
+        ClientMsg::SetItemTarget { .. } => "set_item_target",
         ClientMsg::ListRooms { .. } => "list_rooms",
         ClientMsg::CreateRoom { .. } => "create_room",
         ClientMsg::UpdateRoom { .. } => "update_room",
@@ -416,6 +456,8 @@ const CLIENT_KINDS: &[&str] = &[
     "move_item",
     "rotate_item",
     "pickup_item",
+    "use_item",
+    "set_item_target",
     "list_rooms",
     "create_room",
     "update_room",
@@ -437,6 +479,7 @@ fn server_kind(msg: &ServerMsg) -> &'static str {
         ServerMsg::ItemPlaced { .. } => "item_placed",
         ServerMsg::ItemMoved { .. } => "item_moved",
         ServerMsg::ItemRemoved { .. } => "item_removed",
+        ServerMsg::ItemChanged { .. } => "item_changed",
         ServerMsg::RoomList { .. } => "room_list",
         ServerMsg::RoomCreated { .. } => "room_created",
         ServerMsg::RoomUpdated { .. } => "room_updated",
@@ -457,6 +500,7 @@ const SERVER_KINDS: &[&str] = &[
     "item_placed",
     "item_moved",
     "item_removed",
+    "item_changed",
     "room_list",
     "room_created",
     "room_updated",

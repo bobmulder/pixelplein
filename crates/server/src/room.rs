@@ -11,9 +11,9 @@ use std::sync::{Arc, OnceLock, RwLock};
 use std::time::Duration;
 
 use pixelplein_protocol::{
-    Appearance, AvatarId, AvatarState, AvatarStep, Catalogue, ChatMode, Direction, DoorMode,
-    ErrorCode, GestureKind, ItemId, ItemState, RoomInfo, RoomSettings, ServerMsg, TilePos, UserId,
-    UserInfo,
+    Appearance, AvatarId, AvatarState, AvatarStep, Catalogue, ChatMode, DICE_ROLLING, Direction,
+    DoorMode, ErrorCode, GestureKind, Interaction, ItemId, ItemState, RoomId, RoomInfo,
+    RoomSettings, ServerMsg, TilePos, UserId, UserInfo,
 };
 use pixelplein_world::{PlaceError, Room, RoomLayout, Step};
 use tokio::sync::{mpsc, oneshot};
@@ -40,8 +40,21 @@ pub fn catalogue() -> &'static Catalogue {
     CATALOGUE.get_or_init(Catalogue::builtin)
 }
 
-/// Where the actor sends messages for one member.
-pub type Outbox = mpsc::Sender<ServerMsg>;
+/// What the actor sends one member's session.
+#[derive(Debug, Clone, PartialEq)]
+pub enum RoomEvent {
+    /// Pass this on to the client.
+    Msg(ServerMsg),
+    /// The player used a teleport or a deurmat: take them to `room`, onto
+    /// item `arrive` if it is given.
+    MoveTo { room: RoomId, arrive: Option<u64> },
+}
+
+/// Where the actor sends events for one member.
+pub type Outbox = mpsc::Sender<RoomEvent>;
+
+/// Ticks a dice rolls before it shows its number.
+const DICE_TICKS: u8 = 2;
 
 /// Timing of Plek actors.
 #[derive(Debug, Clone, Copy)]
@@ -69,6 +82,8 @@ pub enum RoomCmd {
     Join {
         user: UserInfo,
         appearance: Appearance,
+        /// Arrive on this item (a teleport plate) instead of at the door.
+        arrive: Option<u64>,
         out: Outbox,
         reply: oneshot::Sender<Result<AvatarId, ErrorCode>>,
     },
@@ -128,6 +143,17 @@ pub enum RoomCmd {
         name: String,
         give: bool,
     },
+    /// Use an item: switch it, roll it, or go through it.
+    UseItem {
+        avatar: AvatarId,
+        id: ItemId,
+    },
+    /// Point a deurmat at a Plek; the session checked that it exists.
+    SetItemTarget {
+        avatar: AvatarId,
+        id: ItemId,
+        target: RoomId,
+    },
 }
 
 /// The Plek actor stopped; look it up in the registry again.
@@ -183,12 +209,14 @@ impl RoomHandle {
         &self,
         user: UserInfo,
         appearance: Appearance,
+        arrive: Option<u64>,
         out: Outbox,
     ) -> Result<Result<AvatarId, ErrorCode>, RoomGone> {
         let (reply, answer) = oneshot::channel();
         self.send(RoomCmd::Join {
             user,
             appearance,
+            arrive,
             out,
             reply,
         })
@@ -226,11 +254,18 @@ pub fn spawn(
         next_item: LOCAL_ITEM_IDS,
         shared: shared.clone(),
         store: def.stored.then_some(db),
+        rolling: BTreeMap::new(),
     };
     for item in def.spul {
         let id = item.id.unwrap_or_else(|| actor.local_id());
         if let Err(err) = actor.put_item(id, &item.def, item.pos, item.rot) {
             tracing::error!(room_id = %actor.info.id, def = item.def, pos = ?item.pos, %err, "beginspul past niet");
+            continue;
+        }
+        if let Some(placed) = actor.items.get_mut(&id) {
+            placed.state = item.state;
+            placed.target = item.target;
+            placed.link = item.link;
         }
     }
     tokio::spawn(actor.run(rx, timing, generation, registry));
@@ -248,7 +283,20 @@ struct Member {
     gesture: Option<GestureKind>,
     /// Sitting because it stands on a seat, not because it chose to.
     on_seat: bool,
+    /// A teleport plate it walks to, to use on arrival.
+    pending_use: Option<u64>,
     out: Outbox,
+}
+
+/// What the actor keeps of one placed item besides its place.
+#[derive(Debug, Clone, Default)]
+struct Placed {
+    def: String,
+    interaction: Interaction,
+    state: u8,
+    target: Option<RoomId>,
+    /// The fixed pair of a built-in teleport plate.
+    link: Option<(RoomId, u64)>,
 }
 
 struct RoomActor {
@@ -257,12 +305,14 @@ struct RoomActor {
     room: Room<AvatarId>,
     members: BTreeMap<AvatarId, Member>,
     next_avatar: u32,
-    /// Catalogue key of every placed item, by item id.
-    items: BTreeMap<u64, String>,
+    /// Every placed item, by item id.
+    items: BTreeMap<u64, Placed>,
     next_item: u64,
     shared: Arc<Shared>,
     /// Where the spul of a player's Plek is kept.
     store: Option<Db>,
+    /// Dice that are rolling, with the ticks they still roll.
+    rolling: BTreeMap<u64, u8>,
 }
 
 impl RoomActor {
@@ -286,7 +336,7 @@ impl RoomActor {
                     None => break,
                 },
                 now = ticker.tick() => {
-                    self.tick();
+                    self.tick().await;
                     if !self.members.is_empty() {
                         empty_since = None;
                     } else if let Some(since) = empty_since {
@@ -313,10 +363,11 @@ impl RoomActor {
             RoomCmd::Join {
                 user,
                 appearance,
+                arrive,
                 out,
                 reply,
             } => {
-                let result = self.join(user, appearance, out);
+                let result = self.join(user, appearance, arrive, out);
                 // The session may have gone away meanwhile; then the
                 // avatar leaves again when its outbox turns out closed.
                 let _ = reply.send(result);
@@ -353,6 +404,10 @@ impl RoomActor {
                 name,
                 give,
             } => self.set_rights(avatar, user, name, give).await,
+            RoomCmd::UseItem { avatar, id } => self.use_item(avatar, id.0).await,
+            RoomCmd::SetItemTarget { avatar, id, target } => {
+                self.set_item_target(avatar, id.0, target).await;
+            }
         }
     }
 
@@ -396,18 +451,28 @@ impl RoomActor {
     fn put_item(&mut self, id: u64, def: &str, pos: TilePos, rot: u8) -> Result<(), PlaceError> {
         let def = catalogue().get(def).ok_or(PlaceError::Unknown)?;
         self.room.place_item(id, def.shape(), pos, rot)?;
-        self.items.insert(id, def.key.clone());
+        self.items.insert(
+            id,
+            Placed {
+                def: def.key.clone(),
+                interaction: def.interaction,
+                ..Placed::default()
+            },
+        );
         Ok(())
     }
 
     fn item_state(&self, id: u64) -> Option<ItemState> {
         let item = self.room.furniture().get(id)?;
+        let placed = self.items.get(&id)?;
         Some(ItemState {
             id: ItemId(id),
-            def: self.items.get(&id)?.clone(),
+            def: placed.def.clone(),
             pos: item.pos,
             z: item.z,
             rot: item.rot,
+            state: placed.state,
+            target: placed.target,
         })
     }
 
@@ -459,8 +524,15 @@ impl RoomActor {
                 .await;
             match saved {
                 Ok(stored) if self.room.rename_item(id, stored) => {
-                    self.items.remove(&id);
-                    self.items.insert(stored, item.def.clone());
+                    if let Some(placed) = self.items.remove(&id) {
+                        if placed.interaction == Interaction::Teleport
+                            && let Some(owner) = owner
+                            && let Err(err) = db.pair_teleport(stored, owner, &placed.def).await
+                        {
+                            tracing::error!(room_id = %self.info.id, %err, "teleport koppelen mislukt");
+                        }
+                        self.items.insert(stored, placed);
+                    }
                     item.id = ItemId(stored);
                 }
                 outcome => {
@@ -514,6 +586,12 @@ impl RoomActor {
         match self.room.remove_item(id.0) {
             Ok(_) => {
                 self.items.remove(&id.0);
+                self.rolling.remove(&id.0);
+                for member in self.members.values_mut() {
+                    if member.pending_use == Some(id.0) {
+                        member.pending_use = None;
+                    }
+                }
                 if let Some(db) = &self.store
                     && let Err(err) = db.delete_item(id.0).await
                 {
@@ -570,6 +648,7 @@ impl RoomActor {
         &mut self,
         user: UserInfo,
         appearance: Appearance,
+        arrive: Option<u64>,
         out: Outbox,
     ) -> Result<AvatarId, ErrorCode> {
         if self.members.len() >= usize::from(self.info.max_users) {
@@ -580,6 +659,10 @@ impl RoomActor {
         if self.room.add_avatar(id).is_err() {
             return Err(ErrorCode::Internal);
         }
+        if let Some(plate) = arrive.and_then(|item| self.room.furniture().get(item)) {
+            // Something may stand on the plate now; then the door it is.
+            let _ = self.room.place_avatar(id, plate.pos);
+        }
         self.members.insert(
             id,
             Member {
@@ -588,6 +671,7 @@ impl RoomActor {
                 dir: Direction::default(),
                 gesture: None,
                 on_seat: false,
+                pending_use: None,
                 out,
             },
         );
@@ -643,9 +727,10 @@ impl RoomActor {
             );
             return;
         }
-        // Walking ends sitting or dancing.
+        // Walking ends sitting or dancing, and changes the plan.
         let ended = self.members.get_mut(&id).is_some_and(|m| {
             m.on_seat = false;
+            m.pending_use = None;
             m.gesture.take().is_some()
         });
         if ended {
@@ -827,14 +912,17 @@ impl RoomActor {
         });
     }
 
-    fn tick(&mut self) {
+    async fn tick(&mut self) {
+        self.roll_dice().await;
         let steps = self.room.tick();
         if steps.is_empty() {
             return;
         }
-        let arrived = steps
+        let arrived: Vec<AvatarId> = steps
             .iter()
-            .any(|s| self.room.avatar(s.id).is_some_and(|a| !a.is_walking()));
+            .map(|s| s.id)
+            .filter(|&id| self.room.avatar(id).is_some_and(|a| !a.is_walking()))
+            .collect();
         let moves = steps
             .iter()
             .map(|step| {
@@ -851,8 +939,237 @@ impl RoomActor {
             })
             .collect();
         self.broadcast(&ServerMsg::AvatarMoves { moves });
-        if arrived {
+        if !arrived.is_empty() {
             self.update_seated();
+            for id in arrived {
+                self.arrive(id).await;
+            }
+        }
+    }
+
+    /// Lets dice that rolled long enough show a number.
+    async fn roll_dice(&mut self) {
+        let mut done = Vec::new();
+        for (&id, ticks) in &mut self.rolling {
+            *ticks = ticks.saturating_sub(1);
+            if *ticks == 0 {
+                done.push(id);
+            }
+        }
+        for id in done {
+            self.rolling.remove(&id);
+            self.set_state(id, roll_die()).await;
+        }
+    }
+
+    /// An avatar stopped walking: a teleport plate it meant to use, or a
+    /// deurmat it stepped on, takes it away.
+    async fn arrive(&mut self, avatar: AvatarId) {
+        let Some(pos) = self.room.avatar(avatar).map(|a| a.pos()) else {
+            return;
+        };
+        let pending = self
+            .members
+            .get_mut(&avatar)
+            .and_then(|m| m.pending_use.take());
+        if let Some(plate) = pending
+            && self.stands_on(avatar, plate)
+        {
+            self.teleport(avatar, plate).await;
+            return;
+        }
+        let mat = self
+            .room
+            .furniture()
+            .top_at(pos, None)
+            .map(|(id, _)| id)
+            .and_then(|id| self.items.get(&id).map(|p| (id, p)))
+            .filter(|(_, p)| p.interaction == Interaction::Doormat)
+            .and_then(|(_, p)| p.target);
+        if let Some(room) = mat
+            && room != self.info.id
+        {
+            self.depart(avatar, room, None);
+        }
+    }
+
+    /// Whether the avatar stands still on the item.
+    fn stands_on(&self, avatar: AvatarId, id: u64) -> bool {
+        let Some(avatar) = self.room.avatar(avatar).filter(|a| !a.is_walking()) else {
+            return false;
+        };
+        self.room
+            .furniture()
+            .get(id)
+            .is_some_and(|item| item.covers(avatar.pos()))
+    }
+
+    /// Tells the session to take its player to another Plek.
+    fn depart(&mut self, avatar: AvatarId, room: RoomId, arrive: Option<u64>) {
+        let sent = self
+            .members
+            .get(&avatar)
+            .is_some_and(|m| m.out.try_send(RoomEvent::MoveTo { room, arrive }).is_ok());
+        if !sent {
+            self.drop_members(vec![avatar]);
+        }
+    }
+
+    /// Sends an avatar that stands on a teleport plate to its pair.
+    async fn teleport(&mut self, avatar: AvatarId, plate: u64) {
+        let link = self.items.get(&plate).and_then(|p| p.link);
+        let pair = match (link, &self.store) {
+            (Some(link), _) => Some(link),
+            (None, Some(db)) => match db.teleport_target(plate).await {
+                Ok(pair) => pair,
+                Err(err) => {
+                    tracing::error!(room_id = %self.info.id, %err, "teleport opzoeken mislukt");
+                    None
+                }
+            },
+            (None, None) => None,
+        };
+        let Some((room, item)) = pair else {
+            self.send_error(
+                avatar,
+                ErrorCode::CannotUse,
+                "Deze teleportplaat heeft nog geen tweede plaat. Zet er nog een neer.".to_owned(),
+            );
+            return;
+        };
+        if room != self.info.id {
+            self.depart(avatar, room, Some(item));
+            return;
+        }
+        // Both plates stand here: hop over without leaving.
+        let Some(to) = self.room.furniture().get(item).map(|i| i.pos) else {
+            return;
+        };
+        if self.room.place_avatar(avatar, to).is_err() {
+            self.send_error(
+                avatar,
+                ErrorCode::CannotUse,
+                "De andere plaat is bezet.".to_owned(),
+            );
+            return;
+        }
+        self.broadcast(&ServerMsg::AvatarLeft { id: avatar });
+        if let Some(state) = self.avatar_state(avatar) {
+            self.broadcast(&ServerMsg::AvatarJoined { avatar: state });
+        }
+    }
+
+    /// Changes what an item shows, keeps it and tells everyone.
+    async fn set_state(&mut self, id: u64, state: u8) {
+        let Some(placed) = self.items.get_mut(&id) else {
+            return;
+        };
+        placed.state = state;
+        if let Some(db) = &self.store
+            && state != DICE_ROLLING
+            && let Err(err) = db.set_item_state(id, state).await
+        {
+            tracing::error!(room_id = %self.info.id, %err, "stand van spul opslaan mislukt");
+        }
+        self.broadcast(&ServerMsg::ItemChanged {
+            id: ItemId(id),
+            state,
+        });
+    }
+
+    async fn use_item(&mut self, avatar: AvatarId, id: u64) {
+        if !self.members.contains_key(&avatar) {
+            return;
+        }
+        let Some(placed) = self.items.get(&id) else {
+            self.placement_error(avatar, PlaceError::Unknown);
+            return;
+        };
+        match placed.interaction {
+            Interaction::None => self.send_error(
+                avatar,
+                ErrorCode::CannotUse,
+                "Met dit spul kun je niets doen.".to_owned(),
+            ),
+            Interaction::Toggle => {
+                let state = u8::from(placed.state == 0);
+                self.set_state(id, state).await;
+            }
+            Interaction::Dice => {
+                if self.rolling.contains_key(&id) {
+                    return;
+                }
+                self.rolling.insert(id, DICE_TICKS);
+                self.set_state(id, DICE_ROLLING).await;
+            }
+            Interaction::Teleport | Interaction::Doormat => {
+                let teleport = placed.interaction == Interaction::Teleport;
+                if teleport && self.stands_on(avatar, id) {
+                    self.teleport(avatar, id).await;
+                    return;
+                }
+                let Some(pos) = self.room.furniture().get(id).map(|i| i.pos) else {
+                    return;
+                };
+                if self.room.avatar(avatar).is_some_and(|a| a.pos() == pos) {
+                    // Already on the mat: as if stepping on it.
+                    self.arrive(avatar).await;
+                    return;
+                }
+                self.walk_to(avatar, pos);
+                if teleport
+                    && self
+                        .room
+                        .avatar(avatar)
+                        .is_some_and(|a| a.goal() == Some(pos))
+                    && let Some(member) = self.members.get_mut(&avatar)
+                {
+                    member.pending_use = Some(id);
+                }
+            }
+        }
+    }
+
+    async fn set_item_target(&mut self, avatar: AvatarId, id: u64, target: RoomId) {
+        if !self.may_build(avatar) {
+            return;
+        }
+        let Some(placed) = self.items.get(&id) else {
+            self.placement_error(avatar, PlaceError::Unknown);
+            return;
+        };
+        if placed.interaction != Interaction::Doormat {
+            self.send_error(
+                avatar,
+                ErrorCode::CannotUse,
+                "Alleen een deurmat kan naar een plek wijzen.".to_owned(),
+            );
+            return;
+        }
+        if target == self.info.id {
+            self.send_error(
+                avatar,
+                ErrorCode::BadSettings,
+                "Kies een andere plek dan deze.".to_owned(),
+            );
+            return;
+        }
+        if let Some(db) = &self.store
+            && let Err(err) = db.set_item_target(id, target).await
+        {
+            tracing::error!(room_id = %self.info.id, %err, "bestemming opslaan mislukt");
+            self.send_error(
+                avatar,
+                ErrorCode::Internal,
+                "De bestemming kon niet bewaard worden.".to_owned(),
+            );
+            return;
+        }
+        if let Some(placed) = self.items.get_mut(&id) {
+            placed.target = Some(target);
+        }
+        if let Some(item) = self.item_state(id) {
+            self.broadcast(&ServerMsg::ItemMoved { item });
         }
     }
 
@@ -879,7 +1196,7 @@ impl RoomActor {
         let delivered = self
             .members
             .get(&id)
-            .is_some_and(|m| m.out.try_send(msg).is_ok());
+            .is_some_and(|m| m.out.try_send(RoomEvent::Msg(msg)).is_ok());
         if !delivered {
             self.drop_members(vec![id]);
         }
@@ -898,7 +1215,7 @@ impl RoomActor {
             .members
             .iter()
             .filter(|(id, _)| Some(**id) != except)
-            .filter(|(_, m)| m.out.try_send(msg.clone()).is_err())
+            .filter(|(_, m)| m.out.try_send(RoomEvent::Msg(msg.clone())).is_err())
             .map(|(&id, _)| id)
             .collect();
         self.drop_members(failed);
@@ -913,6 +1230,20 @@ impl RoomActor {
                 tracing::debug!(room_id = %self.info.id, avatar = %id, "verbinding kan niet bijhouden");
                 self.leave(id);
             }
+        }
+    }
+}
+
+/// A number from 1 to 6.
+fn roll_die() -> u8 {
+    let mut byte = [0u8; 1];
+    loop {
+        if getrandom::fill(&mut byte).is_err() {
+            return 1;
+        }
+        // 252 is the largest multiple of 6 below 256: no number is likelier.
+        if byte[0] < 252 {
+            return byte[0] % 6 + 1;
         }
     }
 }

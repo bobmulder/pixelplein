@@ -3,7 +3,10 @@
 // width en length: tegels langs x en y bij draaiing 0.
 // height: halve stappen hoog (waar je op staat of zit, of waar het volgende
 // spul op komt). sittable: je kunt erop zitten. walkable: je kunt eroverheen
-// lopen. stackable: er kan ander spul op.
+// lopen. stackable: er kan ander spul op. interaction (ontwerp M13): wat er
+// gebeurt als je erop dubbelklikt: Toggle (aan/uit), Dice (dobbelen),
+// Teleport (naar de gekoppelde plaat), Doormat (stap erop en je gaat naar
+// de bestemming).
 [
     (key: "stoel", name: "Stoel", width: 1, length: 1, height: 1, sittable: true),
     (key: "kruk", name: "Kruk", width: 1, length: 1, height: 1, sittable: true),
@@ -11,10 +14,13 @@
     (key: "tafel", name: "Tafel", width: 2, length: 2, height: 3, stackable: true),
     (key: "kast", name: "Kast", width: 2, length: 1, height: 6, stackable: true),
     (key: "plant", name: "Plant", width: 1, length: 1, height: 4),
-    (key: "lamp", name: "Lamp", width: 1, length: 1, height: 6),
+    (key: "lamp", name: "Lamp", width: 1, length: 1, height: 6, interaction: Toggle),
     (key: "kleed", name: "Kleed", width: 2, length: 3, height: 0, walkable: true, stackable: true),
     (key: "tegelvloer", name: "Tegelvloer", width: 1, length: 1, height: 0, walkable: true, stackable: true),
     (key: "bed", name: "Bed", width: 1, length: 2, height: 2, sittable: true),
     (key: "wand", name: "Scheidingswand", width: 2, length: 1, height: 6),
     (key: "bord", name: "Bord", width: 1, length: 1, height: 5),
+    (key: "dobbelsteen", name: "Dobbelsteen", width: 1, length: 1, height: 1, interaction: Dice),
+    (key: "teleportplaat", name: "Teleportplaat", width: 1, length: 1, height: 0, walkable: true, interaction: Teleport),
+    (key: "deurmat", name: "Deurmat", width: 1, length: 1, height: 0, walkable: true, interaction: Doormat),
 ]

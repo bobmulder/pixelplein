@@ -9,7 +9,7 @@ use std::time::Duration;
 use bevy::prelude::*;
 use std::collections::BTreeMap;
 
-use pixelplein_protocol::{GestureKind, ItemId, ItemState, place_error_text};
+use pixelplein_protocol::{GestureKind, Interaction, ItemId, ItemState, place_error_text};
 use pixelplein_world::{PlaceError, Room, RoomLayout, Step, TilePos};
 
 use crate::input::TileClicked;
@@ -48,6 +48,7 @@ pub const DEMO_SPUL: &[(&str, TilePos, u8)] = &[
     ("bank", TilePos::new(2, 0), 0),
     ("plant", TilePos::new(0, 0), 0),
     ("lamp", TilePos::new(8, 0), 0),
+    ("dobbelsteen", TilePos::new(7, 2), 0),
 ];
 
 /// The room the client simulates on its own.
@@ -56,9 +57,13 @@ pub struct LocalRoom {
     pub room: Room<u32>,
     /// Catalogue key of every item, by id.
     pub defs: BTreeMap<u64, String>,
+    /// What items show (design M13), by id; 0 if missing.
+    pub states: BTreeMap<u64, u8>,
     next_item: u64,
     /// The player sits because it stands on a seat.
     on_seat: bool,
+    /// Throws so far, for the next number the dice shows.
+    throws: u32,
 }
 
 impl LocalRoom {
@@ -70,8 +75,10 @@ impl LocalRoom {
         Self {
             room,
             defs: BTreeMap::new(),
+            states: BTreeMap::new(),
             next_item: 1,
             on_seat: false,
+            throws: 0,
         }
     }
 
@@ -109,6 +116,8 @@ impl LocalRoom {
             pos: item.pos,
             z: item.z,
             rot: item.rot,
+            state: self.states.get(&id).copied().unwrap_or(0),
+            target: None,
         })
     }
 
@@ -134,9 +143,40 @@ impl LocalRoom {
             BuildRequest::Pickup { id } => {
                 self.room.remove_item(*id)?;
                 self.defs.remove(id);
+                self.states.remove(id);
                 Ok(SpulChange::Removed(*id))
             }
+            BuildRequest::Use { id } => self.use_item(*id),
+            BuildRequest::Target { .. } => Ok(SpulChange::Refused(OFFLINE_TRAVEL)),
         }
+    }
+
+    /// Switches or rolls an item, as the server would; the dice shows its
+    /// number at once.
+    fn use_item(&mut self, id: u64) -> Result<SpulChange, PlaceError> {
+        let def = self
+            .defs
+            .get(&id)
+            .and_then(|key| catalogue().get(key))
+            .ok_or(PlaceError::Unknown)?;
+        let state = self.states.get(&id).copied().unwrap_or(0);
+        let next = match def.interaction {
+            Interaction::None => return Ok(SpulChange::Refused("Met dit spul kun je niets doen.")),
+            Interaction::Toggle => u8::from(state == 0),
+            Interaction::Dice => {
+                // A fixed order that looks random enough for one player.
+                const ORDER: [u8; 6] = [4, 2, 6, 1, 5, 3];
+                self.throws = self.throws.wrapping_add(1);
+                ORDER[self.throws as usize % ORDER.len()]
+            }
+            Interaction::Teleport | Interaction::Doormat => {
+                return Ok(SpulChange::Refused(OFFLINE_TRAVEL));
+            }
+        };
+        self.states.insert(id, next);
+        self.item(id)
+            .map(SpulChange::Set)
+            .ok_or(PlaceError::Unknown)
     }
 
     /// All spul, for the screen.
@@ -162,7 +202,12 @@ impl LocalRoom {
 pub enum SpulChange {
     Set(ItemState),
     Removed(u64),
+    /// Nothing changed, for this reason.
+    Refused(&'static str),
 }
+
+/// Why teleports and deurmatten do nothing offline.
+pub const OFFLINE_TRAVEL: &str = "Zonder server kun je niet naar een andere plek.";
 
 /// Name of the player in the offline room.
 pub const PLAYER_NAME: &str = "Jij";
@@ -305,6 +350,7 @@ fn build(
         match local.build(request) {
             Ok(SpulChange::Set(item)) => spul.set(&item),
             Ok(SpulChange::Removed(id)) => spul.remove(id),
+            Ok(SpulChange::Refused(why)) => why.clone_into(&mut status.0),
             Err(err) => status.0 = place_error_text(err).to_owned(),
         }
         if let Some(kind) = local.update_seat() {
@@ -367,6 +413,44 @@ mod tests {
         let local = LocalRoom::demo();
         assert_eq!(local.defs.len(), DEMO_SPUL.len());
         assert_eq!(local.spul().furniture.len(), DEMO_SPUL.len());
+    }
+
+    #[test]
+    fn the_lamp_and_the_dice_work_offline() {
+        let mut local = LocalRoom::demo();
+        let find = |local: &LocalRoom, key: &str| {
+            local
+                .defs
+                .iter()
+                .find(|(_, k)| *k == key)
+                .map(|(&id, _)| id)
+                .expect("in the demo")
+        };
+        let lamp = find(&local, "lamp");
+        for expected in [1, 0, 1] {
+            let Ok(SpulChange::Set(item)) = local.build(&BuildRequest::Use { id: lamp }) else {
+                panic!("the lamp switches");
+            };
+            assert_eq!(item.state, expected);
+        }
+        let dice = find(&local, "dobbelsteen");
+        let mut seen = std::collections::BTreeSet::new();
+        for _ in 0..6 {
+            let Ok(SpulChange::Set(item)) = local.build(&BuildRequest::Use { id: dice }) else {
+                panic!("the dice rolls");
+            };
+            seen.insert(item.state);
+        }
+        assert_eq!(seen, (1..=6).collect());
+        let plant = find(&local, "plant");
+        assert!(matches!(
+            local.build(&BuildRequest::Use { id: plant }),
+            Ok(SpulChange::Refused(_))
+        ));
+        assert_eq!(
+            local.build(&BuildRequest::Target { id: plant, room: 1 }),
+            Ok(SpulChange::Refused(OFFLINE_TRAVEL))
+        );
     }
 
     #[test]

@@ -20,13 +20,13 @@ use pixelplein_protocol::rooms::{
     MAX_ROOM_USERS, MAX_SEARCH_CHARS, settings_problem,
 };
 use pixelplein_protocol::{
-    ClientMsg, DoorMode, ErrorCode, LAYOUTS, ROOM_COLOURS, RoomId, RoomInfo, RoomSettings,
+    ClientMsg, DoorMode, ErrorCode, ItemId, LAYOUTS, ROOM_COLOURS, RoomId, RoomInfo, RoomSettings,
     RoomSummary, RoomTab, ServerMsg,
 };
 
 use crate::net::{Incoming, Outgoing, Session};
 use crate::palette;
-use crate::room::{self, CurrentRoom, KeyboardTaken, PlekDetails};
+use crate::room::{self, CurrentRoom, DestinationWanted, KeyboardTaken, PlekDetails};
 use crate::ui_hit::{ButtonClicked, ClickButton, PointerOnUi, Solid, UiHitPlugin};
 
 /// Lines in the Plattegrond list.
@@ -227,6 +227,9 @@ pub struct Plekken {
     pub asks_password: bool,
     pub door_password: String,
     pub map_message: String,
+    /// Picking where this deurmat goes: a click on a plek points the mat
+    /// there instead of going there.
+    pub picking: Option<u64>,
 
     pub settings_open: bool,
     pub draft: Draft,
@@ -397,7 +400,7 @@ impl Plugin for PlekkenPlugin {
             .add_systems(Startup, spawn_panels)
             .add_systems(
                 Update,
-                (receive, press_buttons, type_keys)
+                (receive, pick_destination, press_buttons, type_keys)
                     .chain()
                     .in_set(room::RoomSystems::Sources),
             )
@@ -784,6 +787,27 @@ fn enter_with_password(plekken: &mut Plekken, outgoing: &mut MessageWriter<Outgo
     }));
 }
 
+/// What the Plattegrond says while picking where a deurmat goes.
+pub const PICK_TEXT: &str = "Klik op de plek waar de deurmat heen gaat.";
+
+/// The building panel asks where a deurmat should go: open the
+/// Plattegrond to pick a plek.
+fn pick_destination(
+    mut wanted: MessageReader<DestinationWanted>,
+    mut plekken: ResMut<Plekken>,
+    mut outgoing: MessageWriter<Outgoing>,
+) {
+    if let Some(DestinationWanted(id)) = wanted.read().last().copied() {
+        let p = &mut *plekken;
+        p.map_open = true;
+        p.settings_open = false;
+        p.focus = None;
+        p.asks_password = false;
+        p.picking = Some(id);
+        ask_list(p, &mut outgoing);
+    }
+}
+
 /// Answers from the server that concern the panels.
 fn receive(
     mut incoming: MessageReader<Incoming>,
@@ -796,7 +820,11 @@ fn receive(
             ServerMsg::RoomList { tab, rooms } if Tab::of(tab) == plekken.tab => {
                 plekken.rooms.clone_from(rooms);
                 plekken.map_message = if !rooms.is_empty() {
-                    String::new()
+                    if plekken.picking.is_some() {
+                        PICK_TEXT.to_owned()
+                    } else {
+                        String::new()
+                    }
                 } else {
                     match plekken.tab {
                         Tab::Popular => "Er is nu niemand in de plekken van spelers.",
@@ -819,6 +847,7 @@ fn receive(
                 plekken.joining = None;
                 plekken.asks_password = false;
                 plekken.focus = None;
+                plekken.picking = None;
                 plekken.map_message.clear();
                 plekken.draft = Draft::of(room);
             }
@@ -835,7 +864,9 @@ fn receive(
                     plekken.focus = Some(Field::DoorPassword);
                     plekken.map_message.clone_from(message);
                 }
-                ErrorCode::RoomLocked | ErrorCode::RoomFull | ErrorCode::RoomNotFound => {
+                ErrorCode::RoomLocked | ErrorCode::RoomFull | ErrorCode::RoomNotFound
+                    if plekken.joining.is_some() || plekken.map_open =>
+                {
                     plekken.joining = None;
                     plekken.asks_password = false;
                     plekken.map_open = true;
@@ -878,6 +909,7 @@ fn press_buttons(
                 p.map_open = !p.map_open;
                 p.settings_open = false;
                 p.focus = None;
+                p.picking = None;
                 if p.map_open {
                     p.asks_password = false;
                     ask_list(p, &mut outgoing);
@@ -895,6 +927,7 @@ fn press_buttons(
             PlekButton::CloseMap => {
                 p.map_open = false;
                 p.focus = None;
+                p.picking = None;
             }
             PlekButton::CloseSettings => {
                 p.settings_open = false;
@@ -913,11 +946,18 @@ fn press_buttons(
                 }
             }
             PlekButton::Search => ask_list(p, &mut outgoing),
-            PlekButton::Row(i) => {
-                if let Some(room) = p.rooms.get(i).cloned() {
-                    go_to(p, &room, &current, &mut outgoing);
+            PlekButton::Row(i) => match (p.rooms.get(i).cloned(), p.picking) {
+                (Some(room), Some(id)) => {
+                    outgoing.write(Outgoing(ClientMsg::SetItemTarget {
+                        id: ItemId(id),
+                        room_id: room.id,
+                    }));
+                    p.picking = None;
+                    p.map_open = false;
                 }
-            }
+                (Some(room), None) => go_to(p, &room, &current, &mut outgoing),
+                (None, _) => {}
+            },
             PlekButton::NewPlek => {
                 p.creating = !p.creating;
                 p.focus = p.creating.then_some(Field::NewName);

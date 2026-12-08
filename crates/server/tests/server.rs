@@ -557,7 +557,11 @@ async fn placing_moving_and_picking_up_reach_every_bot() -> TestResult {
     let mut b = Bot::login(&url, "Bram").await?;
     let first = b.join(PROEFPLEK_ID).await?;
     assert!(first.may_build);
-    assert_eq!(first.items.len(), PROEFPLEK_SPUL.len());
+    assert_eq!(
+        first.items.len(),
+        PROEFPLEK_SPUL.len() + 1,
+        "and the teleport plate"
+    );
     let (mut c, _) = in_proefplek(&url, "Cato").await?;
 
     a.send(&ClientMsg::PlaceItem {
@@ -594,17 +598,17 @@ async fn placing_moving_and_picking_up_reach_every_bot() -> TestResult {
     // Stacking: a lamp on the table stands on top of it.
     a.send(&ClientMsg::PlaceItem {
         def: "lamp".into(),
-        pos: TilePos::new(6, 6),
+        pos: TilePos::new(5, 6),
         rot: 0,
     })
     .await?;
-    let lamp = expect_placed(&mut c, "lamp", TilePos::new(6, 6)).await?;
+    let lamp = expect_placed(&mut c, "lamp", TilePos::new(5, 6)).await?;
     assert_eq!(lamp.z, 3, "on top of the table");
 
     // A latecomer sees everything as it is now.
     let mut d = Bot::login(&url, "Dirk").await?;
     let snapshot = d.join(PROEFPLEK_ID).await?;
-    assert_eq!(snapshot.items.len(), PROEFPLEK_SPUL.len() + 2);
+    assert_eq!(snapshot.items.len(), PROEFPLEK_SPUL.len() + 3);
     assert!(snapshot.items.iter().any(|i| i.id == id && i.rot == 6));
 
     a.send(&ClientMsg::PickupItem { id }).await?;
