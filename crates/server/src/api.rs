@@ -11,7 +11,8 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use pixelplein_protocol::auth::{
-    AuthError, AuthErrorCode, ChangePassword, Credentials, DeleteAccount, LoggedIn, Logout,
+    AccountDetails, AccountQuery, AuthError, AuthErrorCode, ChangeEmail, ChangePassword,
+    Credentials, DeleteAccount, LoggedIn, Logout, Registration, normalize_email, valid_email,
     valid_name, valid_password,
 };
 
@@ -25,8 +26,11 @@ fn status(code: AuthErrorCode) -> StatusCode {
         AuthErrorCode::RateLimited => StatusCode::TOO_MANY_REQUESTS,
         AuthErrorCode::Banned => StatusCode::FORBIDDEN,
         AuthErrorCode::Internal => StatusCode::INTERNAL_SERVER_ERROR,
-        AuthErrorCode::NameTaken => StatusCode::CONFLICT,
-        AuthErrorCode::BadName | AuthErrorCode::BadPassword => StatusCode::BAD_REQUEST,
+        AuthErrorCode::NameTaken | AuthErrorCode::EmailTaken => StatusCode::CONFLICT,
+        AuthErrorCode::BadName
+        | AuthErrorCode::BadPassword
+        | AuthErrorCode::BadEmail
+        | AuthErrorCode::TooYoung => StatusCode::BAD_REQUEST,
     }
 }
 
@@ -64,7 +68,8 @@ fn allow_ip(state: &AppState, ip: ClientIp) -> bool {
     ip.0.is_none_or(|ip| state.auth_ip_limits.allow(&ip, Instant::now()))
 }
 
-/// Whether another try for `name`, from `ip`, is allowed now.
+/// Whether another try for `name` (or e-mailadres), from `ip`, is allowed
+/// now.
 fn allow(state: &AppState, ip: ClientIp, name: &str) -> bool {
     if !allow_ip(state, ip) {
         return false;
@@ -78,10 +83,13 @@ fn allow(state: &AppState, ip: ClientIp, name: &str) -> bool {
 pub async fn register(
     State(state): State<AppState>,
     ip: ClientIp,
-    Json(body): Json<Credentials>,
+    Json(body): Json<Registration>,
 ) -> Response {
     if !allow(&state, ip, &body.name) {
         return refuse(AuthErrorCode::RateLimited);
+    }
+    if !body.age_confirmed {
+        return refuse(AuthErrorCode::TooYoung);
     }
     if state.filter.catches_name(&body.name) {
         return refuse(AuthErrorCode::BadName);
@@ -89,6 +97,9 @@ pub async fn register(
     // A typo in the form does not use up a new account.
     if !valid_name(&body.name) {
         return refuse(AuthErrorCode::BadName);
+    }
+    if !valid_email(&normalize_email(&body.email)) {
+        return refuse(AuthErrorCode::BadEmail);
     }
     if !valid_password(&body.password) {
         return refuse(AuthErrorCode::BadPassword);
@@ -106,7 +117,10 @@ pub async fn register(
         tracing::warn!("te veel nieuwe accounts tegelijk");
         return refuse(AuthErrorCode::RateLimited);
     }
-    let result = state.db.register(&body.name, &body.password).await;
+    let result = state
+        .db
+        .register(&body.name, &body.email, &body.password)
+        .await;
     if result.is_ok() {
         tracing::info!(name = %body.name, "account gemaakt");
     }
@@ -118,10 +132,49 @@ pub async fn login(
     ip: ClientIp,
     Json(body): Json<Credentials>,
 ) -> Response {
-    if !allow(&state, ip, &body.name) {
+    let login = body.login.trim();
+    let key = if login.contains('@') {
+        normalize_email(login)
+    } else {
+        login.to_owned()
+    };
+    if !allow(&state, ip, &key) {
         return refuse(AuthErrorCode::RateLimited);
     }
-    answer(state.db.login(&body.name, &body.password).await)
+    answer(state.db.login(login, &body.password).await)
+}
+
+pub async fn account(State(state): State<AppState>, Json(body): Json<AccountQuery>) -> Response {
+    match state.db.account_details(&body.token).await {
+        Ok((account, email, email_verified)) => Json(AccountDetails {
+            user: account.info(),
+            email,
+            email_verified,
+        })
+        .into_response(),
+        Err(err) => failed(err),
+    }
+}
+
+pub async fn change_email(
+    State(state): State<AppState>,
+    ip: ClientIp,
+    Json(body): Json<ChangeEmail>,
+) -> Response {
+    if !allow_token(&state, ip, &body.token) {
+        return refuse(AuthErrorCode::RateLimited);
+    }
+    match state
+        .db
+        .change_email(&body.token, &body.password, &body.email)
+        .await
+    {
+        Ok(user) => {
+            tracing::info!(%user, "e-mailadres gewijzigd");
+            StatusCode::NO_CONTENT.into_response()
+        }
+        Err(err) => failed(err),
+    }
 }
 
 pub async fn logout(State(state): State<AppState>, Json(body): Json<Logout>) -> StatusCode {

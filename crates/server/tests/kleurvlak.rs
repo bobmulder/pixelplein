@@ -6,7 +6,7 @@ use std::net::SocketAddr;
 use std::time::Duration;
 
 use pixelplein_bot::{Bot, BotError, post_json};
-use pixelplein_protocol::auth::{Credentials, LoggedIn, REGISTER_PATH};
+use pixelplein_protocol::auth::{LoggedIn, REGISTER_PATH, Registration};
 use pixelplein_protocol::kleurvlak::REWARD;
 use pixelplein_protocol::markt::{DAY_BONUS, START_KNOPEN};
 use pixelplein_protocol::{
@@ -36,9 +36,11 @@ async fn server() -> String {
 }
 
 async fn player(addr: &str, name: &str) -> Result<Bot, BotError> {
-    let creds = Credentials {
+    let creds = Registration {
         name: name.to_owned(),
+        email: format!("{}@example.nl", name).to_lowercase(),
         password: "geheimpje".to_owned(),
+        age_confirmed: true,
     };
     let (status, body) = post_json(addr, REGISTER_PATH, &creds).await?;
     assert_eq!(status, 200, "{body}");

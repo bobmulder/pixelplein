@@ -19,7 +19,7 @@ macro_rules! id_type {
 }
 
 id_type! {
-    /// A player account, or a guest for the length of one session.
+    /// A player account.
     UserId(u64)
 }
 

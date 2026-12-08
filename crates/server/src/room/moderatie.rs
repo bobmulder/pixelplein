@@ -136,19 +136,12 @@ impl RoomActor {
                 self.kick(target, tekst!(BentWeggestuurd, room = self.info.name));
                 self.notice(avatar, tekst!(Weggestuurd, name));
             }
-            ModAction::Ban => self.ban(avatar, target, user.id, name, user.guest).await,
+            ModAction::Ban => self.ban(avatar, target, user.id, name).await,
         }
         tracing::info!(room_id = %self.info.id, by = %avatar, target = %user.id, ?action, "moderatie");
     }
 
-    async fn ban(
-        &mut self,
-        avatar: AvatarId,
-        target: AvatarId,
-        user: UserId,
-        name: String,
-        guest: bool,
-    ) {
+    async fn ban(&mut self, avatar: AvatarId, target: AvatarId, user: UserId, name: String) {
         let Some(db) = self.store.clone() else {
             self.send_error(
                 avatar,
@@ -157,29 +150,24 @@ impl RoomActor {
             );
             return;
         };
-        // A guest has no account to remember: the ban lasts while the
-        // Plek runs, and a guest who comes back under another name is a
-        // new guest.
-        if !guest {
-            match db.ban_from_room(self.info.id, user).await {
-                Ok(true) => {}
-                Ok(false) => {
-                    self.send_error(
-                        avatar,
-                        ErrorCode::BadSettings,
-                        Tekst::ZijnAlVeelSpelers.tekst().to_owned(),
-                    );
-                    return;
-                }
-                Err(err) => {
-                    tracing::error!(room_id = %self.info.id, %err, "ban opslaan mislukt");
-                    self.send_error(
-                        avatar,
-                        ErrorCode::Internal,
-                        Tekst::BanKonBewaardWorden.tekst().to_owned(),
-                    );
-                    return;
-                }
+        match db.ban_from_room(self.info.id, user).await {
+            Ok(true) => {}
+            Ok(false) => {
+                self.send_error(
+                    avatar,
+                    ErrorCode::BadSettings,
+                    Tekst::ZijnAlVeelSpelers.tekst().to_owned(),
+                );
+                return;
+            }
+            Err(err) => {
+                tracing::error!(room_id = %self.info.id, %err, "ban opslaan mislukt");
+                self.send_error(
+                    avatar,
+                    ErrorCode::Internal,
+                    Tekst::BanKonBewaardWorden.tekst().to_owned(),
+                );
+                return;
             }
         }
         self.change_access(|access| {
@@ -262,7 +250,7 @@ impl RoomActor {
             reporter_name: reporter.name,
             target: reported.id,
             target_name: reported.name.clone(),
-            target_guest: reported.guest,
+            target_guest: false,
             room: self.info.id,
             room_name: self.info.name.clone(),
             reason,
@@ -288,10 +276,10 @@ impl RoomActor {
     }
 
     /// Closes the connection of `user` if they are here; a beheerder
-    /// banned them. Returns their name and whether they are a guest.
-    pub(super) fn send_away(&mut self, user: UserId) -> Option<(String, bool)> {
+    /// banned them. Returns their name.
+    pub(super) fn send_away(&mut self, user: UserId) -> Option<String> {
         let (&id, member) = self.members.iter().find(|(_, m)| m.user.id == user)?;
-        let found = (member.user.name.clone(), member.user.guest);
+        let found = member.user.name.clone();
         let out = member.out.clone();
         let _ = out.try_send(RoomEvent::Msg(ServerMsg::Error {
             code: ErrorCode::BannedEverywhere,
