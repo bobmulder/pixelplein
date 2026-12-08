@@ -68,7 +68,7 @@ docker compose up --build      # bouwt server en browserclient en start ze op ht
 
 De eerste keer bouwen duurt een tijdje (de server en de wasm-client worden in de image gecompileerd). De database staat in het volume `pixelplein-data`, dus accounts, plekken en spul blijven bewaard als de container opnieuw start; `docker compose down -v` gooit ze weg. De container meldt zich gezond via `GET /health` (Docker toont `healthy`) en stopt netjes bij `docker compose stop`. Zonder compose kan het ook: `docker build -t pixelplein .` en `docker run -p 8080:8080 -v pixelplein-data:/data pixelplein`.
 
-Instellen gaat met omgevingsvariabelen: `PIXELPLEIN_ADDR` (standaard `0.0.0.0:8080` in de container), `PIXELPLEIN_DB` (standaard `sqlite:///data/pixelplein.db`), `PIXELPLEIN_WOORDFILTER` (een eigen woordenlijst), `PIXELPLEIN_NIEUWE_ACCOUNTS` (hoeveel nieuwe accounts per tien minuten, standaard 20; hoger voor een loadtest) en `RUST_LOG` (standaard `info`). Zit je achter een proxy met een eigen certificaat, geef dat dan mee aan de build: `docker build --secret id=extra_ca,src=pad/naar/ca.crt .`
+Instellen gaat met omgevingsvariabelen: `PIXELPLEIN_ADDR` (standaard `0.0.0.0:8080` in de container), `PIXELPLEIN_DB` (standaard `sqlite:///data/pixelplein.db`), `PIXELPLEIN_WOORDFILTER` (een eigen woordenlijst), `PIXELPLEIN_NIEUWE_ACCOUNTS` (hoeveel nieuwe accounts per tien minuten, standaard 20; hoger voor een loadtest), `PIXELPLEIN_VERBINDINGEN_PER_ADRES` (spelverbindingen per bezoeker, standaard 8; hoger voor een loadtest tegen de testserver) en `RUST_LOG` (standaard `info`). Zit je achter een proxy met een eigen certificaat, geef dat dan mee aan de build: `docker build --secret id=extra_ca,src=pad/naar/ca.crt .`
 
 ### Andere commando's
 

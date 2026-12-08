@@ -25,6 +25,28 @@ pub const APPEARANCE_LIMIT: usize = 5;
 /// Window of the appearance limit.
 pub const APPEARANCE_WINDOW: Duration = Duration::from_secs(2);
 
+/// Gestures (wave, dance, sit) allowed per [`GESTURE_WINDOW`]. Every
+/// gesture goes to everyone in the Plek: without a limit one player could
+/// fill the queue of everyone else, and whoever falls behind is dropped.
+pub const GESTURE_LIMIT: usize = 5;
+/// Window of the gesture limit.
+pub const GESTURE_WINDOW: Duration = Duration::from_secs(2);
+/// Plekken entered per [`JOIN_WINDOW`]. Coming and going is told to
+/// everyone in both Plekken, and a Plek that is not running starts up.
+pub const JOIN_LIMIT: usize = 10;
+/// Window of the join limit.
+pub const JOIN_WINDOW: Duration = Duration::from_secs(10);
+/// Messages of any kind one connection may send per [`MESSAGE_WINDOW`].
+/// Far above what a player does (walking is 10 a second at most): a
+/// client that sends more is broken or flooding, and is closed.
+pub const MESSAGE_LIMIT: usize = 60;
+/// Window of the message limit.
+pub const MESSAGE_WINDOW: Duration = Duration::from_secs(1);
+
+/// Game connections open at once from one address. A family on one
+/// router plays together; a script with hundreds of sockets does not.
+pub const MAX_CONNECTIONS_PER_IP: usize = 8;
+
 /// Spul changes (place, move, turn, pick up) allowed per [`BUILD_WINDOW`].
 pub const BUILD_LIMIT: usize = 10;
 /// Window of the build limit.
@@ -114,6 +136,21 @@ impl RateLimit {
     /// The limit on appearance changes: 5 per 2 seconds.
     pub fn appearance() -> Self {
         Self::new(APPEARANCE_LIMIT, APPEARANCE_WINDOW)
+    }
+
+    /// The limit on gestures: 5 per 2 seconds.
+    pub fn gesture() -> Self {
+        Self::new(GESTURE_LIMIT, GESTURE_WINDOW)
+    }
+
+    /// The limit on entering Plekken: 10 per 10 seconds.
+    pub fn join() -> Self {
+        Self::new(JOIN_LIMIT, JOIN_WINDOW)
+    }
+
+    /// The limit on all messages of one connection: 60 a second.
+    pub fn messages() -> Self {
+        Self::new(MESSAGE_LIMIT, MESSAGE_WINDOW)
     }
 
     pub fn build() -> Self {
@@ -225,6 +262,49 @@ impl<K: Eq + Hash + Clone> KeyedLimits<K> {
     }
 }
 
+/// Open connections per address, each held by a [`ConnectionGuard`].
+#[derive(Debug, Clone, Default)]
+pub struct Connections {
+    open: std::sync::Arc<DashMap<std::net::IpAddr, usize>>,
+}
+
+impl Connections {
+    /// Counts one more connection from `ip`, if fewer than `max` are open.
+    pub fn open(&self, ip: std::net::IpAddr, max: usize) -> Option<ConnectionGuard> {
+        let mut count = self.open.entry(ip).or_insert(0);
+        if *count >= max {
+            return None;
+        }
+        *count += 1;
+        drop(count);
+        Some(ConnectionGuard {
+            ip,
+            open: self.open.clone(),
+        })
+    }
+
+    /// Connections open from `ip`.
+    pub fn count(&self, ip: std::net::IpAddr) -> usize {
+        self.open.get(&ip).map_or(0, |c| *c)
+    }
+}
+
+/// One open connection; counted until dropped.
+#[derive(Debug)]
+pub struct ConnectionGuard {
+    ip: std::net::IpAddr,
+    open: std::sync::Arc<DashMap<std::net::IpAddr, usize>>,
+}
+
+impl Drop for ConnectionGuard {
+    fn drop(&mut self) {
+        self.open.remove_if_mut(&self.ip, |_, count| {
+            *count = count.saturating_sub(1);
+            *count == 0
+        });
+    }
+}
+
 /// Refuses a chat message said more than [`REPEAT_LIMIT`] times in
 /// [`REPEAT_WINDOW`], ignoring case and spaces at the ends.
 #[derive(Debug, Clone, Default)]
@@ -306,6 +386,20 @@ mod tests {
         let later = now + Duration::from_secs(61);
         assert!(limits.allow(&"nieuw".to_owned(), later));
         assert!(limits.allow(&target, later));
+    }
+
+    #[test]
+    fn connections_are_counted_per_address() {
+        let connections = Connections::default();
+        let ip: std::net::IpAddr = "203.0.113.9".parse().expect("ip");
+        let first = connections.open(ip, 2);
+        let second = connections.open(ip, 2);
+        assert!(first.is_some() && second.is_some());
+        assert!(connections.open(ip, 2).is_none());
+        drop(first);
+        assert_eq!(connections.count(ip), 1);
+        assert!(connections.open(ip, 2).is_some());
+        drop(second);
     }
 
     #[test]

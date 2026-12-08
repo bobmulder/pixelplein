@@ -36,7 +36,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use axum::extract::{State, WebSocketUpgrade};
-use axum::response::Response;
+use axum::response::{IntoResponse, Response};
 use axum::{
     Router,
     routing::{get, post},
@@ -71,6 +71,10 @@ Bouw hem met `trunk build --release` in de map van het project en ververs deze p
 /// allows per [`limits::REGISTER_WINDOW`]; for load tests with many bots.
 pub const NEW_ACCOUNTS_ENV: &str = "PIXELPLEIN_NIEUWE_ACCOUNTS";
 
+/// Environment variable with the number of game connections one address
+/// may have open, for a loadtest against the testserver from one machine.
+pub const CONNECTIONS_ENV: &str = "PIXELPLEIN_VERBINDINGEN_PER_ADRES";
+
 /// How long a new connection may take to say hello.
 pub const HELLO_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -86,6 +90,8 @@ pub struct ServerConfig {
     /// How long an account stays in a plek for one
     /// [`markt::PAY`](pixelplein_protocol::markt::PAY).
     pub pay_interval: Duration,
+    /// Game connections open at once from one address.
+    pub connections_per_ip: usize,
 }
 
 impl Default for ServerConfig {
@@ -95,6 +101,7 @@ impl Default for ServerConfig {
             hello_timeout: HELLO_TIMEOUT,
             new_accounts: limits::REGISTER_LIMIT,
             pay_interval: Duration::from_secs(pixelplein_protocol::markt::PAY_INTERVAL_SECS),
+            connections_per_ip: limits::MAX_CONNECTIONS_PER_IP,
         }
     }
 }
@@ -108,8 +115,14 @@ impl ServerConfig {
             .ok()
             .and_then(|v| v.trim().parse().ok())
             .unwrap_or(defaults.new_accounts);
+        let connections_per_ip = std::env::var(CONNECTIONS_ENV)
+            .ok()
+            .and_then(|v| v.trim().parse().ok())
+            .filter(|&n: &usize| n > 0)
+            .unwrap_or(defaults.connections_per_ip);
         Self {
             new_accounts,
+            connections_per_ip,
             ..defaults
         }
     }
@@ -130,6 +143,8 @@ pub struct AppState {
     auth_limits: Arc<limits::KeyedLimits<String>>,
     /// Tries on the account endpoints per address.
     auth_ip_limits: Arc<limits::KeyedLimits<std::net::IpAddr>>,
+    /// Game connections open per address.
+    connections: limits::Connections,
     /// New accounts per address.
     register_ip_limits: Arc<limits::KeyedLimits<std::net::IpAddr>>,
     /// New accounts on the whole server.
@@ -157,6 +172,7 @@ impl AppState {
                 limits::AUTH_IP_WINDOW,
                 limits::MAX_LIMITED_KEYS,
             )),
+            connections: limits::Connections::default(),
             register_ip_limits: Arc::new(limits::KeyedLimits::new(
                 limits::REGISTER_IP_LIMIT,
                 limits::REGISTER_IP_WINDOW,
@@ -211,11 +227,28 @@ async fn health() -> &'static str {
     "ok"
 }
 
-async fn ws(upgrade: WebSocketUpgrade, State(state): State<AppState>) -> Response {
+async fn ws(
+    upgrade: WebSocketUpgrade,
+    State(state): State<AppState>,
+    ip: ip::ClientIp,
+) -> Response {
+    let guard = match ip.0 {
+        Some(ip) => match state.connections.open(ip, state.config.connections_per_ip) {
+            Some(guard) => Some(guard),
+            None => {
+                tracing::warn!(%ip, "te veel verbindingen vanaf één adres");
+                return axum::http::StatusCode::TOO_MANY_REQUESTS.into_response();
+            }
+        },
+        None => None,
+    };
     upgrade
         .max_message_size(MAX_FRAME_BYTES)
         .max_frame_size(MAX_FRAME_BYTES)
-        .on_upgrade(move |socket| session::run(socket, state))
+        .on_upgrade(move |socket| async move {
+            session::run(socket, state).await;
+            drop(guard);
+        })
 }
 
 /// Adds the browser client in `dir` to `router`: `/` serves

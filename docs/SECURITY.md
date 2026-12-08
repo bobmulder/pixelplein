@@ -12,9 +12,12 @@ Een doorlopende sessie zoekt en repareert beveiligingsproblemen: elk probleem wo
 
 | | Probleem | Ernst | Oplossing | PR |
 |---|---|---|---|---|
-| 🟡 | **Geheugen op bij een golf inlogpogingen.** Elke Argon2-hash kost ongeveer 19 MiB. Inloggen met steeds een andere naam omzeilde de limiet per naam, en er mochten honderden hashes tegelijk lopen: genoeg om de droplet zonder geheugen te zetten. | Hoog | Hoogstens één hash per processorkern tegelijk; de rest wacht. | deze |
-| 🟡 | **Limiet per naam te wissen.** Na 10.000 verschillende namen werd de hele tabel met pogingen leeggemaakt, ook de pogingen op het account dat je probeerde te raden. Zo kon je onbeperkt wachtwoorden raden. | Hoog | Alleen namen waarvan de minuut voorbij is worden vergeten; namen die nog tellen blijven staan. | deze |
-| 🟡 | **Geen limiet per bezoeker.** Eén bezoeker kon één wachtwoord voor duizenden namen proberen, en met 20 accounts in 10 minuten het registreren voor iedereen blokkeren. | Middel | Per adres: 30 pogingen per minuut op de accountadressen en 3 nieuwe accounts per 10 minuten. Het adres komt van Caddy (`X-Forwarded-For`), alleen geloofd als de verbinding van de machine zelf komt; IPv6 telt per /64. | deze |
+| ✅ | **Geheugen op bij een golf inlogpogingen.** Elke Argon2-hash kost ongeveer 19 MiB. Inloggen met steeds een andere naam omzeilde de limiet per naam, en er mochten honderden hashes tegelijk lopen: genoeg om de droplet zonder geheugen te zetten. | Hoog | Hoogstens één hash per processorkern tegelijk; de rest wacht. | #30 |
+| ✅ | **Limiet per naam te wissen.** Na 10.000 verschillende namen werd de hele tabel met pogingen leeggemaakt, ook de pogingen op het account dat je probeerde te raden. Zo kon je onbeperkt wachtwoorden raden. | Hoog | Alleen namen waarvan de minuut voorbij is worden vergeten; namen die nog tellen blijven staan. | #30 |
+| ✅ | **Geen limiet per bezoeker.** Eén bezoeker kon één wachtwoord voor duizenden namen proberen, en met 20 accounts in 10 minuten het registreren voor iedereen blokkeren. | Middel | Per adres: 30 pogingen per minuut op de accountadressen en 3 nieuwe accounts per 10 minuten. Het adres komt van Caddy (`X-Forwarded-For`), alleen geloofd als de verbinding van de machine zelf komt; IPv6 telt per /64. | #30 |
+
+| 🟡 | **Eén speler kon anderen uit een plek laten vliegen.** Zwaaien en dansen hadden geen limiet en gaan naar iedereen in de plek. Wie achterloopt met zijn wachtrij (256 berichten) wordt uit de plek gezet: met een vloed gebaren kon je dat bij iedereen op een trage verbinding veroorzaken. Wisselen van plek had ook geen limiet. | Middel | 5 gebaren per 2 s en 10 keer van plek wisselen per 10 s. Daarbij een vangnet: een verbinding die meer dan 60 berichten per seconde stuurt, wordt gesloten. | deze |
+| 🟡 | **Onbeperkt veel verbindingen per bezoeker.** Elke verbinding kost geheugen en een gastnaam. | Middel | Hoogstens 8 spelverbindingen tegelijk per adres (`PIXELPLEIN_VERBINDINGEN_PER_ADRES` om dat voor een loadtest te verhogen). Vanaf de machine zelf zonder Caddy geldt geen limiet, zodat de lokale loadtest blijft werken. | deze |
 
 ## Gecontroleerd en in orde
 
@@ -27,9 +30,7 @@ Een doorlopende sessie zoekt en repareert beveiligingsproblemen: elk probleem wo
 
 | | Wat | Waarom |
 |---|---|---|
-| ⬜ | Limiet op zwaaien/dansen en op wisselen van plek | Zonder limiet kan één speler de uitgaande wachtrij van iedereen in de plek vullen; wie dan achterloopt, vliegt eruit. |
-| ⬜ | Limiet op het totaal aantal berichten per verbinding | Vangnet voor berichten zonder eigen limiet. |
-| ⬜ | Hoogstens een paar verbindingen per bezoeker | Elke verbinding kost geheugen; nu onbeperkt. |
+| ⬜ | Automatische moderatie | Automatisch dempen bij herhaald filtergebruik, spam en meerdere meldingen, met een logboek (wens van Bob). |
 | ⬜ | Kleurvlak-beloningen per dag begrenzen | Twee accounts die stil staan spelen gelijk en winnen allebei: zo'n 500 Knopen per uur per account, zonder iets te doen. |
 | ⬜ | Beveiligingsheaders in Caddy (HSTS, nosniff, frame-ancestors) | Clickjacking en MIME-sniffing. |
 | ⬜ | systemd-dienst verder afschermen | Minder wat een lek in de server zou kunnen. |
