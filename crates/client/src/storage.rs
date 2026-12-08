@@ -92,9 +92,9 @@ pub fn save_sound_on(on: bool) {
 #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 const CORNERS_KEY: &str = "pixelplein.hoeken";
 
-/// Whether the UI has round corners; round unless the player chose square.
+/// Whether the UI has round corners; square (option B) unless the player chose round.
 pub fn load_round_corners() -> bool {
-    read(CORNERS_KEY).as_deref() != Some("hoekig")
+    read(CORNERS_KEY).as_deref() == Some("rond")
 }
 
 /// Remembers the choice for round or square corners.
