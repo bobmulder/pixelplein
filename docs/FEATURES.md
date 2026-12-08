@@ -67,7 +67,7 @@ Maat van een idee: **S** is een middag, **M** is een mijlpaal van gewone grootte
 | ✅ | Interactief spul: lamp aan/uit, dobbelsteen (server kiest), teleportplaten die vanzelf koppelen, deurmat naar een andere plek | M13 |
 | ✅ | **Meer interactief spul**: lantaarn, bijzettafel en arcadekast aan/uit; jukebox en platenspeler spelen elk een eigen synthdeuntje zolang ze aan staan; koffiemachine (pruttelt, damp), fornuis (sist, damp boven de pan), douche (water op de deur) en fontein (straal aan/uit) met eigen geluid en beeld | PR #43 |
 | ✅ | **Muurspul**: schilderij, raam, wandplank, klok, lichtslinger (aan/uit) en prikbord hangen aan de achterste muren; klik op een tegel langs de muur, draaien kiest de muur. Vloerspul en muurspul zitten elkaar niet in de weg. Op de Markt onder **Muur** | PR #47 |
-| ✅ | **Tekenen op het whiteboard**: dubbelklik op een whiteboard en er opent een tekenvel (42×24 pixels) met negen stiftkleuren, gum, fijn of dik. Iedereen in de plek tekent mee en ziet de streken meteen op het bord in de kamer; de tekening blijft bij het whiteboard, ook na een herstart en in de rugzak. Wie mag bouwen veegt het bord schoon (met een tweede klik), beheerders overal; iedereen kan een tekening **melden** tegen wie het laatst tekende, en na drie meldingen van verschillende spelers veegt de server het bord zelf schoon (in het moderatielogboek). Gedempt is ook niet tekenen; hoogstens 20 batches per 2 s | PR #PRNR, `crates/client/src/whiteboard.rs` |
+| ✅ | **Tekenen op het whiteboard**: dubbelklik op een whiteboard en er opent een tekenvel (42×24 pixels) met negen stiftkleuren, gum, fijn of dik. Iedereen in de plek tekent mee en ziet de streken meteen op het bord in de kamer; de tekening blijft bij het whiteboard, ook na een herstart en in de rugzak. Wie mag bouwen veegt het bord schoon (met een tweede klik), beheerders overal; iedereen kan een tekening **melden** tegen wie het laatst tekende, en na drie meldingen van verschillende spelers veegt de server het bord zelf schoon (in het moderatielogboek). Gedempt is ook niet tekenen; hoogstens 20 batches per 2 s | PR #59, `crates/client/src/whiteboard.rs` |
 | ✅ | Spul en toestanden blijven bewaard na een herstart | M9, M13 |
 
 ### Economie en sociaal
@@ -148,7 +148,7 @@ Verzoeken die Bob zelf deed, met hun stand. Een wens die gebouwd is, gaat naar *
 | ✅ | Standaard ingerichte publieke kamers | Gebouwd: de vijf Pleinplekken (PR #25) |
 | ✅ | Geen gasten: alleen ingelogd, registreren met e-mailadres, 16+ | Gebouwd (PR #32) |
 | ✅ | Eigenaars tekenen zelf de vorm van hun plek (geen vaste plattegronden alleen) | Gebouwd: Plattegrond tekenen (PR #37) |
-| ✅ | Whiteboard interactief: tekenen in een venster met een paint-achtig tooltje | Gebouwd: Tekenen op het whiteboard (PR #PRNR) |
+| ✅ | Whiteboard interactief: tekenen in een venster met een paint-achtig tooltje | Gebouwd: Tekenen op het whiteboard (PR #59) |
 
 ---
 
