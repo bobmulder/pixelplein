@@ -70,7 +70,10 @@ crate::teksten! {
     Spul: "Spul",
     GaatPlek: "{name}, gaat naar plek {room}",
     KiesIetsRugzakKlik: "Kies iets uit je rugzak, of klik op spul in de plek.",
-    KlikVloerNeerZetten: "Klik op de vloer om {name} neer te zetten. Rechts klikken draait, Esc stopt.",
+    KlikVloerNeerZetten: "Klik op de vloer om {name} neer te zetten, Shift voor een rij. Rechts draait, Esc stopt.",
+    Ongedaan: "Ongedaan",
+    AllesOppakken: "Alles oppakken",
+    AllesOppakkenZeker: "Klik nog eens op Alles oppakken: al het spul gaat terug naar de rugzak.",
     KlikWaarHeenMoet: "Klik waar {name} heen moet. Rechts klikken draait, Esc stopt.",
     RechtsKlikkenDraaitOok: "Rechts klikken draait ook.",
     Het: "het",
@@ -356,6 +359,7 @@ crate::teksten! {
 
     // ── In een plek (server)
     DezePlekGeenSpul: "Je mag in deze plek geen spul neerzetten.",
+    AllesOppakkenEigenaar: "Alleen de eigenaar kan alles tegelijk oppakken.",
     MeerDanSpullenPlek: "Er kan niet meer dan {MAX_ITEMS} spullen in een plek.",
     KoopSpulMarktZet: "Koop spul in de Markt en zet het neer vanuit je rugzak.",
     HierZetSpulRugzak: "Hier zet je spul uit je rugzak niet neer.",
