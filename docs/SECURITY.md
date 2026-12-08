@@ -20,6 +20,9 @@ Een doorlopende sessie zoekt en repareert beveiligingsproblemen: elk probleem wo
 | ✅ | **Onbeperkt veel verbindingen per bezoeker.** Elke verbinding kost geheugen en een gastnaam. | Middel | Hoogstens 8 spelverbindingen tegelijk per adres (`PIXELPLEIN_VERBINDINGEN_PER_ADRES` om dat voor een loadtest te verhogen). Vanaf de machine zelf zonder Caddy geldt geen limiet, zodat de lokale loadtest blijft werken. | #38 |
 
 
+| 🟡 | **Geen beveiligingsheaders.** De site kon in een frame van een andere site (clickjacking), browsers mochten MIME-types raden, en er was geen HSTS. | Laag | Caddy zet HSTS, `nosniff`, `X-Frame-Options: DENY`, `frame-ancestors 'none'`, een Referrer- en Permissions-Policy, en haalt de `Server`-header weg. Lichamen op `/api/*` hoogstens 16 KB. | deze |
+| 🟡 | **systemd-dienst weinig afgeschermd** (`systemd-analyze security`: 8,3 *EXPOSED*). | Laag | Geen apparaten, kernel, klok, namespaces of capabilities; alleen IPv4/IPv6/Unix-sockets; geen schrijfbaar-en-uitvoerbaar geheugen; `UMask=0077`. Nu 2,8 *OK*. | deze |
+
 ## Automatische moderatie
 
 Wens van Bob: moderatie gaat vooral automatisch. De server dempt een speler zelf, in elke plek en voor privéberichten:
@@ -30,7 +33,7 @@ Wens van Bob: moderatie gaat vooral automatisch. De server dempt een speler zelf
 | 4 keer een bericht geweigerd als spam (te snel, steeds hetzelfde) binnen 2 minuten | daarna 10, 20, 40 en hoogstens 60 minuten |
 | 3 verschillende spelers melden dezelfde speler binnen 30 minuten | als het die dag vaker gebeurt |
 
-Bij elke automatische demping komt er een melding van **Pixelplein (automatisch)** bij de beheerders, met de laatste chatregels, zodat ze kunnen ingrijpen (ban overal). Een beheerder kan een automatische demping opheffen met **Ontdemp**. Alles staat in het **moderatielogboek** (tabel `moderation_log`): automatische dempingen, en dempen, wegsturen en bannen door eigenaars en beheerders, bans overal en afgehandelde meldingen. Lezen kan met `pixelplein-server logboek [AANTAL]` op de server. Status: 🟡 in de PR na #38.
+Bij elke automatische demping komt er een melding van **Pixelplein (automatisch)** bij de beheerders, met de laatste chatregels, zodat ze kunnen ingrijpen (ban overal). Een beheerder kan een automatische demping opheffen met **Ontdemp**. Alles staat in het **moderatielogboek** (tabel `moderation_log`): automatische dempingen, en dempen, wegsturen en bannen door eigenaars en beheerders, bans overal en afgehandelde meldingen. Lezen kan met `pixelplein-server logboek [AANTAL]` op de server. Status: ✅ #44.
 
 ## Gecontroleerd en in orde
 
@@ -44,7 +47,5 @@ Bij elke automatische demping komt er een melding van **Pixelplein (automatisch)
 | | Wat | Waarom |
 |---|---|---|
 | ⬜ | Kleurvlak-beloningen per dag begrenzen | Twee accounts die stil staan spelen gelijk en winnen allebei: zo'n 500 Knopen per uur per account, zonder iets te doen. |
-| ⬜ | Beveiligingsheaders in Caddy (HSTS, nosniff, frame-ancestors) | Clickjacking en MIME-sniffing. |
-| ⬜ | systemd-dienst verder afschermen | Minder wat een lek in de server zou kunnen. |
 | ⬜ | `cargo audit` in CI | Bekende lekken in afhankelijkheden vroeg zien. |
 | ⬜ | GitHub Actions vastpinnen op een commit | De uitrol-workflow heeft schrijfrechten. |
