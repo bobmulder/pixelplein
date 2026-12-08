@@ -71,9 +71,9 @@ Maat van een idee: **S** is een middag, **M** is een mijlpaal van gewone grootte
 | ✅ | Account verwijderen: plekken, spul, Knopen, Buren en berichten gaan mee; spul van anderen gaat terug naar hun rugzak. Meldingen blijven voor de beheerders | PR #22 |
 | ✅ | Knopen: 200 bij de start, 25 per dag dat je langskomt, auditregel per mutatie | M10 |
 | ✅ | De Markt met vier pagina's (`assets/data/markt.ron`), kopen is één keer per klik, saldo nooit onder nul | M10 |
-| ✅ | Geld dat voelt: saldo altijd in beeld naast de statusregel (met "+5" of "-10" na een wijziging), te dure aanbiedingen gedimd met wat er nog ontbreekt, de Markt zegt hoe je Knopen verdient | PR (dit) |
-| ✅ | Knopen verdienen door er te zijn: 5 per 10 minuten in een plek met een account, hoogstens 30 per dag (auditregel `aanwezig`) | PR (dit) |
-| ✅ | Bouwpaneel in de Proefplek heet **Proberen (gratis)** en zegt dat het spul weer verdwijnt; alleen in je eigen plek is het je **Rugzak** | PR (dit) |
+| ✅ | Geld dat voelt: saldo altijd in beeld naast de statusregel (met "+5" of "-10" na een wijziging), te dure aanbiedingen gedimd met wat er nog ontbreekt, de Markt zegt hoe je Knopen verdient | PR #36 |
+| ✅ | Knopen verdienen door er te zijn: 5 per 10 minuten in een plek met een account, hoogstens 30 per dag (auditregel `aanwezig`) | PR #36 |
+| ✅ | Bouwpaneel in de Proefplek heet **Proberen (gratis)** en zegt dat het spul weer verdwijnt; alleen in je eigen plek is het je **Rugzak** | PR #36 |
 | ✅ | Rugzak: gekocht en opgepakt spul, plaatsen vanuit de rugzak | M10 |
 | ✅ | Buren: verzoek, ja/nee, online-status en plek, volgen | M11 |
 | ✅ | Privéberichten, ook aan Buren die offline zijn; teller op de knop | M11 |
