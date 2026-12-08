@@ -11,12 +11,12 @@ use pixelplein_bot::Bot;
 use pixelplein_client::avatar::{
     AvatarMotion, AvatarPlugin, AvatarView, Gesture, Look, standing_translation,
 };
-use pixelplein_client::chat::{Balloon, ChatPlugin};
+use pixelplein_client::chat::{Balloon, ChatInput, ChatPlugin};
 use pixelplein_client::input::TileClicked;
 use pixelplein_client::net::{Incoming, NetConfig, NetLogicPlugin, NetPlugin, Outgoing};
 use pixelplein_client::room::{
     BuildRequest, ChatTyped, CurrentRoom, GestureChosen, LookChosen, MyLook, RoomChosen, RoomSpul,
-    TICK_SECONDS,
+    StatusLine, TICK_SECONDS,
 };
 use pixelplein_protocol::{
     Appearance, AvatarId, AvatarState, AvatarStep, ChatMode, ClientMsg, Direction, Eyes,
@@ -235,6 +235,54 @@ fn chat_becomes_balloons_and_actions_become_messages() {
         app.update();
     }
     assert!(balloon_texts(&mut app).is_empty());
+}
+
+#[test]
+fn an_at_name_whispers_and_the_balloon_says_to_whom() {
+    let mut app = logic_app();
+    enter_room(&mut app);
+    // Names count without upper and lower case.
+    app.world_mut()
+        .write_message(ChatTyped("@noor psst".to_owned()));
+    app.update();
+    assert!(sent(&mut app).contains(&ClientMsg::Chat {
+        text: "psst".to_owned(),
+        mode: ChatMode::Whisper {
+            target: AvatarId(2)
+        }
+    }));
+
+    // Nobody by that name: nothing goes, and the status line says so.
+    *app.world_mut().resource_mut::<ChatInput>() = ChatInput("@Pim ".to_owned());
+    app.world_mut()
+        .write_message(ChatTyped("@Pim hoi".to_owned()));
+    app.update();
+    assert!(
+        !sent(&mut app)
+            .iter()
+            .any(|m| matches!(m, ClientMsg::Chat { text, .. } if text == "hoi"))
+    );
+    assert_eq!(
+        app.world().resource::<StatusLine>().0,
+        "Er is niemand die Pim heet in deze plek."
+    );
+    assert!(app.world().resource::<ChatInput>().0.is_empty());
+
+    receive(
+        &mut app,
+        ServerMsg::ChatMessage {
+            from: AvatarId(2),
+            text: "geheim".to_owned(),
+            mode: ChatMode::Whisper {
+                target: AvatarId(1),
+            },
+        },
+    );
+    app.update();
+    assert_eq!(
+        balloon_texts(&mut app),
+        vec![" Noor fluistert tegen Mira: geheim ".to_owned()]
+    );
 }
 
 fn look_of(app: &mut App, id: u32) -> Option<Appearance> {
@@ -880,7 +928,10 @@ fn spul_states_follow_the_server_and_use_becomes_messages() {
         },
     );
     app.update();
-    assert_eq!(app.world().resource::<Plekken>().map_message, PICK_TEXT);
+    assert_eq!(
+        app.world().resource::<Plekken>().map_message,
+        PICK_TEXT.tekst()
+    );
     click(&mut app, PlekButton::Row(0));
     let out = sent(&mut app);
     assert!(out.contains(&ClientMsg::SetItemTarget {

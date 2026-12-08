@@ -17,6 +17,7 @@ use crate::palette;
 use crate::room::{self, MyKnopen, MyRugzak};
 use crate::spul::catalogue;
 use crate::ui_hit::{ButtonClicked, ClickButton, PointerOnUi, Solid, UiHitPlugin};
+use pixelplein_tekst::{Tekst, tekst};
 
 /// The built-in Markt, read once.
 pub fn markt() -> &'static Markt {
@@ -66,7 +67,7 @@ impl MarktUi {
         self.next_key = self.next_key.wrapping_add(1);
         self.pending = Some(key);
         let name = catalogue().get(def).map_or(def, |d| d.name.as_str());
-        self.message = format!("{name} kopen...");
+        self.message = tekst!(Kopen, name);
         Some(ClientMsg::Buy {
             def: def.to_owned(),
             key,
@@ -260,7 +261,7 @@ fn spawn_panel(mut commands: Commands) {
             ..default()
         })
         .with_children(|corner| {
-            corner.spawn(button("Markt", MarktButton::Toggle, 76.0));
+            corner.spawn(button(Tekst::Markt.tekst(), MarktButton::Toggle, 76.0));
         });
 
     commands
@@ -296,7 +297,7 @@ fn spawn_panel(mut commands: Commands) {
                             ..default()
                         })
                         .with_children(|top| {
-                            top.spawn(text("Markt", 18.0, palette::PANEL_TEXT));
+                            top.spawn(text(Tekst::Markt.tekst(), 18.0, palette::PANEL_TEXT));
                             top.spawn((Balance, text("", 14.0, palette::GOLD)));
                         });
                     // Tabs fill the row and wrap onto a next row when
@@ -350,19 +351,19 @@ fn spawn_panel(mut commands: Commands) {
                             ..default()
                         },
                     ));
-                    panel.spawn(button("Sluit", MarktButton::Close, 74.0));
+                    panel.spawn(button(Tekst::Sluit.tekst(), MarktButton::Close, 74.0));
                 });
         });
 }
 
 /// The price on a card.
 pub fn price_text(price: u32) -> String {
-    format!("{price} Knopen")
+    tekst!(PrijsKnopen, price)
 }
 
 /// The badge on a card: how many the player has already, if any.
 pub fn owned_text(owned: usize) -> Option<String> {
-    (owned > 0).then(|| format!("{owned}x"))
+    (owned > 0).then(|| tekst!(AantalKeer, n = owned))
 }
 
 fn is_member(session: Option<&Session>) -> bool {
@@ -379,7 +380,7 @@ fn receive(mut incoming: MessageReader<Incoming>, mut ui: ResMut<MarktUi>) {
                 let name = catalogue()
                     .get(&item.def)
                     .map_or(item.def.as_str(), |d| d.name.as_str());
-                ui.message = format!("{name} gekocht! Het zit in je rugzak.");
+                ui.message = tekst!(GekochtZitRugzak, name);
             }
             ServerMsg::Error { code, message }
                 if ui.pending.is_some()
@@ -434,7 +435,7 @@ fn press_buttons(
                     continue;
                 };
                 if !is_member(session.as_deref()) {
-                    ui.message = "Log in (knop Inloggen) om met Knopen te kopen.".to_owned();
+                    ui.message = Tekst::LogKnopInloggenKnopen.tekst().to_owned();
                     continue;
                 }
                 if let Some(msg) = ui.buy(&offer.def) {
@@ -525,8 +526,8 @@ fn show_panel(
         text.0 = owned_text(owned(*i)).unwrap_or_default();
     }
     let balance = match knopen.0 {
-        Some(k) if member => format!("{k} Knopen"),
-        _ => "Log in voor Knopen".to_owned(),
+        Some(k) if member => tekst!(HebtKnopen, k),
+        _ => Tekst::LogInVoorKnopen.tekst().to_owned(),
     };
     for mut text in &mut texts.p3() {
         text.0.clone_from(&balance);

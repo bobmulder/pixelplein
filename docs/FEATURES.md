@@ -1,6 +1,8 @@
 # Pixelplein — featurelijst
 
-*Bijgewerkt 8 december 2026 · gecontroleerd tegen `main` op commit `97cc6d7`*
+*Bijgewerkt 8 december 2026 · gecontroleerd tegen `main` op commit `4d6d33c`*
+
+Wat je kunt testen, wat in aanbouw is en wat gewenst is, staat ook op de [overzichtspagina](https://claude.ai/artifact/C4a7VYvW59DFqw68AmPjum), die bij elke merge wordt bijgewerkt.
 
 Dit is de lijst van wat Pixelplein kan en wat het nog niet kan. Het ontwerp en de mijlpalen M0 t/m M16 staan in [ONTWERP.md](ONTWERP.md); die zijn allemaal gebouwd. Deze lijst kijkt verder: wat ontbreekt er nog aan wat er staat, en welke nieuwe features passen bij het spel.
 
@@ -29,16 +31,19 @@ Maat van een idee: **S** is een middag, **M** is een mijlpaal van gewone grootte
 | ✅ | Browserclient (Bevy naar WebAssembly) en native client, offline-modus zonder server | M4, M5 |
 | ✅ | Camera slepen en zoomen, avatars bewegen vloeiend tussen tegels | M4, M5 |
 | ✅ | Verbindingsstatus en zelf opnieuw verbinden (1, 2, 4 … tot 10 s) | M5 |
+| ✅ | Geluid: veertien korte synthgeluiden die in de code worden gemaakt (chat, roepen, fluisteren, deur, bel, bericht, kopen, spul neerzetten en oppakken, lamp, dobbelsteen, Kleurvlak, fout); knop **Geluid aan/uit** linksboven, de keuze wordt onthouden | PR #28, `crates/client/src/geluid.rs` |
 
 ### Praten en avatars
 
 | | Feature | Waar |
 |---|---|---|
 | ✅ | Chat in ballonnen boven de avatar, roepen met `!` | M3, M5 |
+| ✅ | Fluisteren met `@naam tekst` in de chatbalk of de knop **Fluister** in **Mensen**; de naam blijft staan voor de volgende regel, en de ballon zegt tegen wie | M3, PR #21 |
 | ✅ | Naamlabels boven avatars | M5 |
 | ✅ | Avatar aanpassen: huid, kleur, patroon, hoofddeksel, ogen; anderen zien het meteen | M6 |
 | ✅ | Gebaren: zwaaien, dansen, zitten | M6 |
 | ✅ | Uiterlijk bewaard in de browser (gast) of in het account | M6, M8 |
+| ✅ | Beeldstijl "Grote koppen": pixelweergave, figuren, spul en muren uit blokken | PR #19 |
 
 ### Spul en plekken
 
@@ -92,6 +97,7 @@ Maat van een idee: **S** is een middag, **M** is een mijlpaal van gewone grootte
 | ✅ | Testbot en loadtest (`pixelplein-bot --users 50 --seconds 60`) | M3 |
 | ✅ | Controles in `scripts/check.sh`: fmt, clippy, tests, wasm-build, trunk | M0 |
 | ✅ | Snapshot- en roundtriptests voor elk protocolbericht | M2 |
+| ✅ | Alle teksten voor spelers in één tabel (`crates/tekst`): Nederlands nu, Engels per regel erbij; een test bewaakt dat er geen losse teksten in de code komen en dat elke `{naam}` wordt ingevuld | PR #27 |
 
 ---
 
@@ -101,15 +107,27 @@ Dingen die het ontwerp noemt of die bij een gebouwde feature horen, maar die nog
 
 | | Gat | Toelichting | Maat |
 |---|---|---|---|
-| 🟡 | Nieuwe beeldstijl "Zondagmiddag" | Pixelweergave, palet, kamers, spul en avatars staan in PR #19 (draft). De UI-panelen in die stijl (pixelpanelen, lettertype, iconen) nog niet. Loopt in een aparte thread. | M |
-| 🟡 | Fluisteren | Server en protocol kunnen het (`ChatMode::Whisper`) en de client toont het, maar je kunt het in de client nog niet sturen. Bijvoorbeeld met `@naam tekst` of een knop in **Mensen**. | S |
-| ⬜ | Teksten in één tabel, Engels | Het ontwerp (2.1) wil alle teksten in één tabel zodat Engels kan. Nu staan ze verspreid in de code. | M |
-| ⬜ | Geluid | Ontwerp 2.2 noemt zelfgemaakte synthgeluiden als optie. Er is nog geen geluid. | M |
-| ⬜ | Bediening op telefoon en tablet | Niet gebouwd en niet getest: tikken, knijpen om te zoomen, toetsenbord op het scherm, panelen op een klein scherm. | M |
+| ⬜ | Engels | Alle teksten staan in één tabel (`crates/tekst/src/tabel.rs`), klaar voor Engels. Nog te doen: de Engelse tekst per regel invullen, een taalkeuze in de client (of de taal van de browser), en de taal meesturen naar de server zodat die zijn meldingen per speler in de juiste taal stuurt. Namen van spul in `spul.ron` en `markt.ron` en van de Pleinplekken zijn nog alleen Nederlands. | M |
+| 🟡 | Bediening op telefoon en tablet | Wordt gebouwd: tikken, knijpen om te zoomen, toetsenbord op het scherm, panelen op een klein scherm. | M |
 | ⬜ | Knopengeschiedenis in beeld | De server houdt elke mutatie bij (`transactions`), de speler ziet die niet. | S |
 | ⬜ | Postgres | Het ontwerp houdt Postgres open voor later; nu alleen SQLite. Nodig zodra één server niet meer genoeg is. | M |
 | ⬜ | CI die vanzelf draait | De workflow start alleen met de hand, om minuten te sparen. Een lichte variant (fmt, clippy, tests zonder trunk) op elke PR zou fouten vroeger vangen. | S |
 | ⬜ | Binaire codering | Het protocol is JSON. `postcard` achter dezelfde types scheelt bandbreedte bij drukke plekken. | M |
+
+---
+
+## 2b. Wensen van Bob
+
+Verzoeken die Bob zelf deed, met hun stand. Een wens die gebouwd is, gaat naar *Gebouwd*.
+
+| | Wens | Stand |
+|---|---|---|
+| ✅ | Eigen visuele stijl | Gebouwd: stijl Grote koppen (PR #19) |
+| ✅ | Featurelijst met bouwstatus | Gebouwd: dit document (PR #20) |
+| ✅ | Online testen op een kleine DigitalOcean-server, met automatische uitrol | Gebouwd: https://pixelplein.madebybob.dev, main rolt vanzelf uit (PR #23) |
+| 🟡 | Markt mooier, met plaatjes van het spul zelf | Wordt gebouwd |
+| 🟡 | Publieke plekken standaard ingericht | Wordt gebouwd |
+| ⬜ | Meer meubels | 55 objecten ontworpen in de stijlgids; in het spel staan er nog 15 |
 
 ---
 
@@ -197,8 +215,8 @@ Gegroepeerd per thema. Elk idee heeft een maat en de mijlpalen waar het op leunt
 
 Een volgorde die eerst de gaten dicht en daarna spelers langer laat blijven:
 
-1. **Beeldstijl afmaken** (PR #19 en de UI-panelen): loopt al.
-2. **Kleine gaten**: fluisteren in de client. (Plek verwijderen, wachtwoord wijzigen, account verwijderen en aanbellen zijn klaar, PR #22.)
+1. **Beeldstijl afmaken**: Grote koppen staat (PR #19); de UI-panelen en meer meubels in die stijl volgen.
+2. **Kleine gaten**: klaar. Fluisteren in de client (PR #21); plek verwijderen, wachtwoord wijzigen, account verwijderen en aanbellen (PR #22).
 3. **Visitekaartje, uitnodigen en meer gebaren**: maakt het samen zijn rijker zonder nieuwe systemen.
 4. **Dagopdrachten en een spulreeks**: een reden om terug te komen en iets om Knopen aan uit te geven.
 5. **Telefoon en tablet**: veel spelers in het genre spelen op een telefoon.

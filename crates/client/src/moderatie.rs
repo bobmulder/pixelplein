@@ -1,6 +1,6 @@
 //! Moderation (design M15): the button "Mensen" under the Markt button
-//! opens a list of everyone in the plek. Everyone can report a player
-//! there. The owner of the plek can also mute, send away and ban, and lift
+//! opens a list of everyone in the plek. Everyone can whisper to and
+//! report a player there. The owner of the plek can also mute, send away and ban, and lift
 //! a ban; a beheerder can do so in every plek, ban an account from all of
 //! Pixelplein and read the reports under "Meldingen". What the server
 //! tells you about it (`Notice`) shows for a few seconds under the status
@@ -17,12 +17,14 @@ use pixelplein_protocol::{
 
 use crate::account::AccountForm;
 use crate::buren::BurenUi;
+use crate::chat::{ChatInput, whisper_start};
 use crate::markt::MarktUi;
 use crate::net::{Incoming, Outgoing};
 use crate::palette;
 use crate::plekken::Plekken;
 use crate::room::{self, StatusLine};
 use crate::ui_hit::{ButtonClicked, ClickButton, PointerOnUi, Solid, UiHitPlugin};
+use pixelplein_tekst::{Tekst, tekst};
 
 /// People shown at once.
 pub const PEOPLE_ROWS: usize = 8;
@@ -86,6 +88,8 @@ pub struct ModUi {
     pub notice: Option<(String, f64)>,
     /// The panel opened this frame: close the others.
     pub just_opened: bool,
+    /// "Fluister" was clicked: the name to whisper to in the chat bar.
+    pub whisper: Option<String>,
 }
 
 impl ModUi {
@@ -204,7 +208,7 @@ impl ModUi {
                     self.report_page = 0;
                 }
                 self.message = if reports.is_empty() {
-                    "Geen open meldingen.".to_owned()
+                    Tekst::GeenOpenMeldingen.tekst().to_owned()
                 } else {
                     String::new()
                 };
@@ -254,7 +258,7 @@ impl ModUi {
             }
             ModButton::Reports => {
                 self.view = View::Reports;
-                self.message = "Even kijken...".to_owned();
+                self.message = Tekst::EvenKijken.tekst().to_owned();
                 Some(ClientMsg::ListReports)
             }
             ModButton::Previous => {
@@ -278,6 +282,11 @@ impl ModUi {
                 }
                 None
             }
+            ModButton::Whisper(i) => {
+                self.whisper = Some(self.person(i)?.name.clone());
+                self.open = false;
+                None
+            }
             ModButton::Report(i) => {
                 self.reporting = self.person(i).map(|p| p.avatar);
                 self.message.clear();
@@ -285,7 +294,7 @@ impl ModUi {
             }
             ModButton::Reason(reason) => {
                 let avatar = self.reporting.take()?;
-                self.message = "Melding versturen...".to_owned();
+                self.message = Tekst::MeldingVersturen.tekst().to_owned();
                 Some(ClientMsg::Report { avatar, reason })
             }
             ModButton::CancelReport => {
@@ -377,6 +386,7 @@ pub enum ModButton {
     Reports,
     Previous,
     Next,
+    Whisper(usize),
     Report(usize),
     Reason(ReportReason),
     CancelReport,
@@ -438,7 +448,7 @@ const BUTTON_ACTIVE: Color = Color::srgb(0.96, 0.55, 0.22);
 const WARN: Color = Color::srgb(0.62, 0.25, 0.25);
 const NOTICE_BG: Color = Color::srgba(0.13, 0.16, 0.24, 0.92);
 
-const PANEL_WIDTH: f32 = 470.0;
+const PANEL_WIDTH: f32 = 550.0;
 const INNER: f32 = PANEL_WIDTH - 24.0;
 
 fn text(label: &str, size: f32, color: Color) -> impl Bundle {
@@ -520,7 +530,7 @@ fn spawn_panel(mut commands: Commands) {
             ..default()
         })
         .with_children(|corner| {
-            corner.spawn(button("Mensen", ModButton::Toggle, 76.0));
+            corner.spawn(button(Tekst::Mensen.tekst(), ModButton::Toggle, 76.0));
         });
 
     // Notices, under the status line.
@@ -562,8 +572,8 @@ fn spawn_panel(mut commands: Commands) {
         .with_children(|panel| {
             panel.spawn((Label::Title, text("", 16.0, palette::PANEL_TEXT)));
             panel.spawn((Part::Tabs, row())).with_children(|tabs| {
-                tabs.spawn(button("Mensen", ModButton::People, 100.0));
-                tabs.spawn(button("Meldingen", ModButton::Reports, 100.0));
+                tabs.spawn(button(Tekst::Mensen.tekst(), ModButton::People, 100.0));
+                tabs.spawn(button(Tekst::Meldingen.tekst(), ModButton::Reports, 100.0));
             });
             panel
                 .spawn((Part::People, column(6.0)))
@@ -571,9 +581,10 @@ fn spawn_panel(mut commands: Commands) {
                     for i in 0..PEOPLE_ROWS {
                         people.spawn((Part::Row(i), row())).with_children(|r| {
                             r.spawn(clipped(126.0, Label::Row(i), 13.0, palette::PANEL_TEXT));
-                            r.spawn(button("Meld", ModButton::Report(i), 52.0));
+                            r.spawn(button(Tekst::Fluister.tekst(), ModButton::Whisper(i), 72.0));
+                            r.spawn(button(Tekst::Meld.tekst(), ModButton::Report(i), 52.0));
                             r.spawn(labelled_button(ModButton::Mute(i), Label::Mute(i), 62.0));
-                            r.spawn(button("Weg", ModButton::Kick(i), 46.0));
+                            r.spawn(button(Tekst::Weg.tekst(), ModButton::Kick(i), 46.0));
                             r.spawn(labelled_button(ModButton::Ban(i), Label::Ban(i), 58.0));
                             r.spawn(labelled_button(
                                 ModButton::Everywhere(i),
@@ -594,17 +605,21 @@ fn spawn_panel(mut commands: Commands) {
                                         80.0,
                                     ));
                                 }
-                                r.spawn(button("Annuleer", ModButton::CancelReport, 80.0));
+                                r.spawn(button(
+                                    Tekst::Annuleer.tekst(),
+                                    ModButton::CancelReport,
+                                    80.0,
+                                ));
                             });
                         });
                     people.spawn((
                         Part::BansTitle,
-                        text("Verbannen uit deze plek:", 13.0, palette::PANEL_HINT),
+                        text(Tekst::VerbannenDezePlek.tekst(), 13.0, palette::PANEL_HINT),
                     ));
                     for j in 0..BAN_ROWS {
                         people.spawn((Part::BanRow(j), row())).with_children(|r| {
                             r.spawn(clipped(200.0, Label::BanName(j), 13.0, palette::PANEL_TEXT));
-                            r.spawn(button("Hef op", ModButton::Lift(j), 70.0));
+                            r.spawn(button(Tekst::HefOp.tekst(), ModButton::Lift(j), 70.0));
                         });
                     }
                 });
@@ -632,7 +647,11 @@ fn spawn_panel(mut commands: Commands) {
                                     },
                                 ));
                                 r.spawn(row()).with_children(|b| {
-                                    b.spawn(button("Afgehandeld", ModButton::Handled(k), 110.0));
+                                    b.spawn(button(
+                                        Tekst::Afgehandeld.tekst(),
+                                        ModButton::Handled(k),
+                                        110.0,
+                                    ));
                                     b.spawn(labelled_button(
                                         ModButton::BanReported(k),
                                         Label::BanReported(k),
@@ -664,7 +683,7 @@ fn spawn_panel(mut commands: Commands) {
                     ..default()
                 },
             ));
-            panel.spawn(button("Sluit", ModButton::Close, 74.0));
+            panel.spawn(button(Tekst::Sluit.tekst(), ModButton::Close, 74.0));
         });
 }
 
@@ -698,6 +717,7 @@ fn press_buttons(
     buttons: Query<&ModButton>,
     mut ui: ResMut<ModUi>,
     mut outgoing: MessageWriter<Outgoing>,
+    chat: Option<ResMut<ChatInput>>,
 ) {
     for ButtonClicked(entity) in clicked.read() {
         let Ok(action) = buttons.get(*entity) else {
@@ -706,6 +726,12 @@ fn press_buttons(
         if let Some(msg) = ui.press(*action) {
             outgoing.write(Outgoing(msg));
         }
+    }
+    // "Fluister" puts `@naam ` in the chat bar.
+    if let Some(name) = ui.whisper.take()
+        && let Some(mut chat) = chat
+    {
+        chat.0 = whisper_start(&name);
     }
 }
 
@@ -751,19 +777,20 @@ fn displayed(on: bool) -> Display {
 /// The lines shown for report `report`.
 fn report_lines(report: &Report) -> (String, String) {
     let who = if report.target_guest {
-        format!("{} (gast)", report.target)
+        tekst!(NaamGast, name = report.target)
     } else {
         report.target.clone()
     };
-    let head = format!(
-        "{} meldde {who} in {}: {}",
-        report.reporter,
-        report.room,
-        report.reason.label()
+    let head = tekst!(
+        MeldingKop,
+        reporter = report.reporter,
+        who,
+        room = report.room,
+        reason = report.reason.label()
     );
     let start = report.chat.len().saturating_sub(REPORT_CHAT);
     let chat = if report.chat.is_empty() {
-        "Geen chat in de plek.".to_owned()
+        Tekst::GeenChatPlek.tekst().to_owned()
     } else {
         report.chat[start..].join("\n")
     };
@@ -796,7 +823,9 @@ fn show_panel(
             (Some(Part::BansTitle), _) => displayed(ui.room.is_owner && !ui.bans.is_empty()),
             (Some(Part::BanRow(j)), _) => displayed(ui.room.is_owner && *j < ui.bans.len()),
             (Some(Part::ReportRow(k)), _) => displayed(ui.report(*k).is_some()),
-            (None, Some(ModButton::Report(i))) => displayed(ui.buttons(*i).0),
+            (None, Some(ModButton::Report(i) | ModButton::Whisper(i))) => {
+                displayed(ui.buttons(*i).0)
+            }
             (None, Some(ModButton::Mute(i))) => displayed(ui.buttons(*i).1),
             (None, Some(ModButton::Kick(i))) => {
                 displayed(ui.buttons(*i).1 && ui.room.id != PLEIN_ID)
@@ -814,7 +843,7 @@ fn show_panel(
     }
     let sure = |c: Confirm, label: &str| {
         if ui.confirm == Some(c) {
-            "Zeker?".to_owned()
+            Tekst::Zeker.tekst().to_owned()
         } else {
             label.to_owned()
         }
@@ -822,25 +851,25 @@ fn show_panel(
     for (label, mut text) in &mut labels {
         let content = match *label {
             Label::Title => match ui.view {
-                View::People => format!("Mensen in {}", ui.room.name),
-                View::Reports => "Meldingen".to_owned(),
+                View::People => tekst!(MensenIn, room = ui.room.name),
+                View::Reports => Tekst::Meldingen.tekst().to_owned(),
             },
             Label::Row(i) => match ui.person(i) {
-                Some(p) if Some(p.user) == ui.me => format!("{} (jij)", p.name),
-                Some(p) if ui.is_owner_name(&p.name) => format!("{} (eigenaar)", p.name),
+                Some(p) if Some(p.user) == ui.me => tekst!(NaamJij, name = p.name),
+                Some(p) if ui.is_owner_name(&p.name) => tekst!(NaamEigenaar, name = p.name),
                 Some(p) => p.name.clone(),
                 None => String::new(),
             },
             Label::Mute(i) => match ui.person(i) {
-                Some(p) if ui.muted.contains(&p.avatar) => "Praat".to_owned(),
-                _ => "Demp".to_owned(),
+                Some(p) if ui.muted.contains(&p.avatar) => Tekst::Praat.tekst().to_owned(),
+                _ => Tekst::Demp.tekst().to_owned(),
             },
             Label::Ban(i) => match ui.person(i) {
-                Some(p) => sure(Confirm::Ban(p.avatar), "Ban"),
+                Some(p) => sure(Confirm::Ban(p.avatar), Tekst::Ban.tekst()),
                 None => String::new(),
             },
             Label::Everywhere(i) => match ui.person(i) {
-                Some(p) => sure(Confirm::Everywhere(p.user), "Overal"),
+                Some(p) => sure(Confirm::Everywhere(p.user), Tekst::Overal.tekst()),
                 None => String::new(),
             },
             Label::Reason => {
@@ -848,13 +877,13 @@ fn show_panel(
                     .reporting
                     .and_then(|a| ui.people.iter().find(|p| p.avatar == a))
                     .map_or("", |p| p.name.as_str());
-                format!("Waarom meld je {name}? De beheerders zien ook de laatste chat.")
+                tekst!(WaaromMeldBeheerdersZien, name)
             }
             Label::BanName(j) => ui.bans.get(j).cloned().unwrap_or_default(),
             Label::ReportHead(k) => ui.report(k).map(|r| report_lines(r).0).unwrap_or_default(),
             Label::ReportChat(k) => ui.report(k).map(|r| report_lines(r).1).unwrap_or_default(),
             Label::BanReported(k) => match ui.report(k) {
-                Some(r) => sure(Confirm::Everywhere(r.target_user), "Ban overal"),
+                Some(r) => sure(Confirm::Everywhere(r.target_user), Tekst::BanOveral.tekst()),
                 None => String::new(),
             },
             Label::Page => {
@@ -979,6 +1008,15 @@ mod tests {
 
         let admin = in_plek(true, false);
         assert_eq!(admin.buttons(1), (true, true, true, true));
+    }
+
+    #[test]
+    fn fluister_picks_the_name_and_closes_the_panel() {
+        let mut ui = in_plek(false, false);
+        ui.open = true;
+        assert_eq!(ui.press(ModButton::Whisper(1)), None);
+        assert_eq!(ui.whisper.as_deref(), Some("Pim"));
+        assert!(!ui.open);
     }
 
     #[test]
