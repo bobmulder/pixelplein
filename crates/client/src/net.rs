@@ -133,6 +133,10 @@ fn handle_incoming(
     mut details: ResMut<PlekDetails>,
     (mut knopen, mut rugzak): (ResMut<MyKnopen>, ResMut<MyRugzak>),
 ) {
+    // Who came and went this frame, in order; only the last word on each
+    // avatar counts. The server takes an avatar that hops between two
+    // teleport plates in one Plek away and puts it back in one go.
+    let mut presence: Vec<(u32, Option<AvatarAppeared>)> = Vec::new();
     for Incoming(msg) in incoming.read() {
         match msg {
             ServerMsg::Welcome { user, .. } => {
@@ -188,13 +192,15 @@ fn handle_incoming(
                     status.0 = tekst!(BentBinnen, name = user.name);
                 }
                 *spul = RoomSpul::from_items(items);
-                appeared.write_batch(avatars.iter().map(appeared_from));
+                // The avatars of the plek we left no longer matter.
+                presence.clear();
+                presence.extend(avatars.iter().map(|a| (a.id.0, Some(appeared_from(a)))));
             }
             ServerMsg::AvatarJoined { avatar } => {
-                appeared.write(appeared_from(avatar));
+                presence.push((avatar.id.0, Some(appeared_from(avatar))));
             }
             ServerMsg::AvatarLeft { id } => {
-                gone.write(AvatarGone(id.0));
+                presence.push((id.0, None));
             }
             ServerMsg::AvatarMoves { moves } => {
                 stepped.write_batch(moves.iter().map(|step| AvatarStepped {
@@ -312,6 +318,22 @@ fn handle_incoming(
                     crate::storage::save_token(None);
                 }
                 status.0 = message.clone();
+            }
+        }
+    }
+    let mut seen = std::collections::HashSet::new();
+    let last: Vec<_> = presence
+        .into_iter()
+        .rev()
+        .filter(|(id, _)| seen.insert(*id))
+        .collect();
+    for (id, came) in last.into_iter().rev() {
+        match came {
+            Some(avatar) => {
+                appeared.write(avatar);
+            }
+            None => {
+                gone.write(AvatarGone(id));
             }
         }
     }
