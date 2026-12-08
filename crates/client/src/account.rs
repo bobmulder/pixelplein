@@ -519,7 +519,7 @@ fn spawn_form(mut commands: Commands) {
                                 labelled_field(part, "Je wachtwoord", Field::Password);
                                 part.spawn(hrow(8.0)).with_children(|buttons| {
                                     buttons.spawn(button(
-                                        "Verwijder voor altijd",
+                                        "Verwijder account",
                                         AccountButton::DeleteAccount,
                                         170.0,
                                     ));
