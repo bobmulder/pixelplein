@@ -346,8 +346,6 @@ const CELL: f32 = 14.0;
 const GAP: f32 = 1.0;
 const SHEET_PX: f32 = SIZE as f32 * (CELL + GAP) - GAP;
 
-const BUTTON: Color = Color::srgb(0.27, 0.33, 0.45);
-const BUTTON_HOVER: Color = Color::srgb(0.36, 0.43, 0.57);
 const EMPTY: Color = Color::srgb(0.22, 0.20, 0.31);
 const GRID: Color = Color::srgb(0.15, 0.13, 0.22);
 const UNREACHABLE: Color = Color::srgb(0.90, 0.33, 0.33);
@@ -379,7 +377,7 @@ fn button(parent: &mut ChildSpawnerCommands, label: &str, action: TekenButton, w
                 align_items: AlignItems::Center,
                 ..default()
             },
-            BackgroundColor(BUTTON),
+            crate::uikit::Look::Button,
         ))
         .with_children(|b| {
             b.spawn(text(label, 13.0, palette::PANEL_TEXT));
@@ -409,7 +407,7 @@ fn spawn_sheet(mut commands: Commands) {
                         width: Val::Px(SHEET_PX + 28.0),
                         ..default()
                     },
-                    BackgroundColor(palette::PANEL),
+                    crate::uikit::Look::Panel,
                 ))
                 .with_children(|panel| {
                     panel.spawn(text(
@@ -584,20 +582,12 @@ fn paint(
 }
 
 fn colour_buttons(
-    pointer: Res<PointerOnUi>,
     tekenen: Res<Tekenen>,
-    mut buttons: Query<(Entity, &TekenButton, &mut BackgroundColor)>,
+    mut buttons: Query<(&TekenButton, &mut crate::uikit::On)>,
 ) {
-    for (entity, action, mut colour) in &mut buttons {
+    for (action, mut on) in &mut buttons {
         let chosen = matches!(action, TekenButton::Tool(tool) if *tool == tekenen.tool);
-        let wanted = if chosen || pointer.pressed == Some(entity) {
-            palette::ACCENT
-        } else if pointer.button == Some(entity) {
-            BUTTON_HOVER
-        } else {
-            BUTTON
-        };
-        colour.set_if_neq(BackgroundColor(wanted));
+        on.set_if_neq(crate::uikit::On(chosen));
     }
 }
 
