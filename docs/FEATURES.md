@@ -66,10 +66,10 @@ Maat van een idee: **S** is een middag, **M** is een mijlpaal van gewone grootte
 
 | | Feature | Waar |
 |---|---|---|
-| ✅ | Alleen ingelogd spelen: geen gasten meer. Zonder account verbindt de client niet en staat het inlogscherm open | M8, PR #30 |
-| ✅ | Accounts met naam, e-mailadres (uniek, gecontroleerd) en wachtwoord (argon2), sessie van 30 dagen; inloggen met naam of e-mailadres | M8, PR #30 |
-| ✅ | Leeftijdsbevestiging bij registreren: vinkje "Ik ben 16 jaar of ouder" (verplicht, moment wordt bewaard) | PR #30 |
-| ✅ | E-mailadres wijzigen in **Account** (met wachtwoord); oude accounts zonder e-mailadres krijgen na het inloggen de vraag het in te vullen | PR #30 |
+| ✅ | Alleen ingelogd spelen: geen gasten meer. Zonder account verbindt de client niet en staat het inlogscherm open | M8, PR #32 |
+| ✅ | Accounts met naam, e-mailadres (uniek, gecontroleerd) en wachtwoord (argon2), sessie van 30 dagen; inloggen met naam of e-mailadres | M8, PR #32 |
+| ✅ | Leeftijdsbevestiging bij registreren: vinkje "Ik ben 16 jaar of ouder" (verplicht, moment wordt bewaard) | PR #32 |
+| ✅ | E-mailadres wijzigen in **Account** (met wachtwoord); oude accounts zonder e-mailadres krijgen na het inloggen de vraag het in te vullen | PR #32 |
 | ✅ | Wachtwoord wijzigen (het oude wordt nog eens gevraagd, andere apparaten worden uitgelogd) | PR #22 |
 | ✅ | Account verwijderen: plekken, spul, Knopen, Buren en berichten gaan mee; spul van anderen gaat terug naar hun rugzak. Meldingen blijven voor de beheerders | PR #22 |
 | ✅ | Knopen: 200 bij de start, 25 per dag dat je langskomt, auditregel per mutatie | M10 |
@@ -96,7 +96,7 @@ Maat van een idee: **S** is een middag, **M** is een mijlpaal van gewone grootte
 |---|---|---|
 | ✅ | Docker-image met server en browserclient, `docker compose up`, volume voor SQLite, healthcheck op `/health` | M16 |
 | ✅ | Online testserver op pixelplein.madebybob.dev (DigitalOcean), elke push naar `main` rolt automatisch uit | `deploy/` |
-| ✅ | Testbot en loadtest (`pixelplein-bot --users 50 --seconds 60`); elke bot maakt een eigen account (`PIXELPLEIN_NIEUWE_ACCOUNTS=1000` op de server voor veel bots) | M3, PR #30 |
+| ✅ | Testbot en loadtest (`pixelplein-bot --users 50 --seconds 60`); elke bot maakt een eigen account (`PIXELPLEIN_NIEUWE_ACCOUNTS=1000` op de server voor veel bots) | M3, PR #32 |
 | ✅ | Controles in `scripts/check.sh`: fmt, clippy, tests, wasm-build, trunk | M0 |
 | ✅ | Snapshot- en roundtriptests voor elk protocolbericht | M2 |
 | ✅ | Alle teksten voor spelers in één tabel (`crates/tekst`): Nederlands nu, Engels per regel erbij; een test bewaakt dat er geen losse teksten in de code komen en dat elke `{naam}` wordt ingevuld | PR #27 |
@@ -130,7 +130,7 @@ Verzoeken die Bob zelf deed, met hun stand. Een wens die gebouwd is, gaat naar *
 | ✅ | Online testen op een kleine DigitalOcean-server, met automatische uitrol | Gebouwd: https://pixelplein.madebybob.dev, main rolt vanzelf uit (PR #23) |
 | 🟡 | Markt mooier, met plaatjes van het spul zelf | Wordt gebouwd |
 | 🟡 | Publieke plekken standaard ingericht | Wordt gebouwd |
-| ✅ | Geen gasten: alleen ingelogd, registreren met e-mailadres, 16+ | Gebouwd (PR #30) |
+| ✅ | Geen gasten: alleen ingelogd, registreren met e-mailadres, 16+ | Gebouwd (PR #32) |
 | ⬜ | Meer meubels | 55 objecten ontworpen in de stijlgids; in het spel staan er nog 15 |
 
 ---
