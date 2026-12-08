@@ -198,7 +198,12 @@ impl Building {
                 Some(BuildRequest::Move { id, pos: tile, rot })
             }
             Tool::None | Tool::Selected(_) => {
-                self.tool = match spul.furniture.top_at(tile, None) {
+                // What stands there, or else what hangs on the wall above.
+                let found = spul
+                    .furniture
+                    .top_at(tile, None)
+                    .or_else(|| spul.furniture.wall_at(tile, None));
+                self.tool = match found {
                     Some((id, _)) => Tool::Selected(id),
                     None => Tool::None,
                 };
@@ -488,7 +493,7 @@ fn spawn_panel(mut commands: Commands) {
                             },
                         ))
                         .with_children(|grid| {
-                            for def in catalogue().iter() {
+                            for def in catalogue().iter_all() {
                                 spawn_pick(grid, &def.key, &def.name);
                             }
                         });
@@ -947,7 +952,8 @@ fn show_panel(
     let owned = from_rugzak(&details);
     for (mut node, action) in &mut nodes.p4() {
         if let BuildButton::Pick(def) = action {
-            let display = if !owned || rugzak.count(def) > 0 {
+            // Pixelplein's own Plekken use each kind in its own colours.
+            let display = if owned && rugzak.count(def) > 0 || !owned && !def.contains('#') {
                 Display::Flex
             } else {
                 Display::None

@@ -45,8 +45,9 @@ Maat van een idee: **S** is een middag, **M** is een mijlpaal van gewone grootte
 | ✅ | Gebaren: zwaaien, dansen, zitten | M6 |
 | ✅ | Uiterlijk bewaard in het account (een nieuw account neemt het uiterlijk uit de editor mee) | M6, M8 |
 | ✅ | Beeldstijl "Grote koppen": pixelweergave, figuren, spul en muren uit blokken | PR #19 |
-| 🟡 | Avatar kijkt in acht richtingen: schuin over het raster zoals op het figuurbord, en recht naar voren, achteren, links en rechts met een vooraanzicht, achteraanzicht en zijaanzicht (ook bij lopen, zwaaien, dansen, met elk haar en hoofddeksel); wie binnenkomt kijkt de kant op die de server meegeeft | PR #53 |
+| ✅ | Avatar kijkt in acht richtingen: schuin over het raster zoals op het figuurbord, en recht naar voren, achteren, links en rechts met een vooraanzicht, achteraanzicht en zijaanzicht (ook bij lopen, zwaaien, dansen, met elk haar en hoofddeksel); wie binnenkomt kijkt de kant op die de server meegeeft | PR #53 |
 | ⬜ | Echte zithouding op stoel, bank, kruk en wc, en een lighouding op bed (nu staat het poppetje bovenop het meubel) | gevraagd |
+| ✅ | Visitekaartje: klik op een avatar (zonder dat je erheen loopt) en je ziet naam, eigen zin, sinds wanneer en aantal plekken, met **Buur vragen**, **Bericht**, **Fluister**, **Ruil** en **Meld**; eigenaars en beheerders ook **Demp**, **Stuur weg** en **Ban**. Op je eigen kaartje schrijf je je zin (hoogstens 60 tekens, door het woordfilter) | PR #39 |
 
 ### Spul en plekken
 
@@ -57,7 +58,8 @@ Maat van een idee: **S** is een middag, **M** is een mijlpaal van gewone grootte
 | ✅ | **Bouwhulp**: knop **Ongedaan** (of Ctrl+Z) neemt de laatste bouwstap terug; Shift-klik zet een hele rij neer vanaf het vorige stuk (tot acht tegelijk); de eigenaar pakt met **Alles oppakken** (twee keer klikken) al het spul in één keer op, terug naar ieders rugzak | PR #41 |
 | ✅ | Zitten op stoel, kruk, barkruk, bank, parkbank, fauteuil, bed en wc | M7, PR #43 |
 | ✅ | De Proefplek: iedereen bouwt gratis, begint na een minuut leeg weer zoals nieuw | M7 |
-| ✅ | Eigen plekken maken uit zes plattegronden, hoogstens tien per account | M9 |
+| ✅ | Eigen plekken maken uit zes plattegronden of een klein tekenvel, hoogstens tien per account | M9, PR #37 |
+| ✅ | Eigen plattegrond tekenen: tegels aan/uit, hoogte en deur in een tekenvel van bovenaf (hoogstens 24×24); onbereikbare tegels kleuren rood, de server controleert met `RoomLayout::parse`. Spul op weggehaalde tegels gaat terug naar de rugzak, wie daar stond gaat naar de deur, iedereen in de plek ziet de nieuwe vorm meteen | PR #37, `crates/client/src/tekenen.rs` |
 | ✅ | Plekinstellingen: naam, omschrijving, deur (open, op slot, wachtwoord), max. bezoekers, muur- en vloerkleur | M9 |
 | ✅ | Bouwrechten geven en afnemen | M9 |
 | ✅ | Plattegrond: Pleinplekken, populair, mijn plekken, zoeken | M9 |
@@ -66,6 +68,8 @@ Maat van een idee: **S** is een middag, **M** is een mijlpaal van gewone grootte
 | ✅ | Aanbellen bij een deur op slot: wie binnen is en mag bouwen, doet open (één keer naar binnen) of niet; is er niemand, dan hoor je dat meteen | PR #22 |
 | ✅ | Interactief spul: lamp aan/uit, dobbelsteen (server kiest), teleportplaten die vanzelf koppelen, deurmat naar een andere plek | M13 |
 | ✅ | **Meer interactief spul**: lantaarn, bijzettafel en arcadekast aan/uit; jukebox en platenspeler spelen elk een eigen synthdeuntje zolang ze aan staan; koffiemachine (pruttelt, damp), fornuis (sist, damp boven de pan), douche (water op de deur) en fontein (straal aan/uit) met eigen geluid en beeld | PR #43 |
+| ✅ | **Muurspul**: schilderij, raam, wandplank, klok, lichtslinger (aan/uit) en prikbord hangen aan de achterste muren; klik op een tegel langs de muur, draaien kiest de muur. Vloerspul en muurspul zitten elkaar niet in de weg. Op de Markt onder **Muur** | PR #47 |
+| ✅ | **Kleur kiezen bij kopen**: stoel, kruk, barkruk, bank, fauteuil, bed, kleed, prullenbak, arcadekast, jukebox en parasol zijn er ook in roze, groen, geel en paars. Kies het kleurrondje boven de kaarten in de Markt; de prijs is gelijk. In je rugzak staat elke kleur apart | PR #51 |
 | ✅ | Spul en toestanden blijven bewaard na een herstart | M9, M13 |
 
 ### Economie en sociaal
@@ -87,7 +91,7 @@ Maat van een idee: **S** is een middag, **M** is een mijlpaal van gewone grootte
 | ✅ | Plaatjes van het spul zelf in de Markt (kaartjes met naam, prijs en hoeveel je er al hebt), de rugzak (scrollt als hij vol is) en het ruilpaneel (wat jij en de ander geven). Getekend met dezelfde code als in de plek | PR #33 |
 | ✅ | Buren: verzoek, ja/nee, online-status en plek, volgen | M11 |
 | ✅ | Privéberichten, ook aan Buren die offline zijn; teller op de knop | M11 |
-| ✅ | Ruilen met een Buur in dezelfde plek: akkoord en bevestigen door beiden, alles of niets | M12 |
+| ✅ | Ruilen met iedereen met een account in dezelfde plek (vanaf het visitekaartje of de Burenlijst): akkoord en bevestigen door beiden, alles of niets | M12, PR #39 |
 | ✅ | Minispel Kleurvlak: 2–4 teams, 90 s, scorebord, 15 Knopen voor het winnende team | M14 |
 
 ### Moderatie en beheer
@@ -99,6 +103,7 @@ Maat van een idee: **S** is een middag, **M** is een mijlpaal van gewone grootte
 | ✅ | Eigenaar kan dempen (5 min), wegsturen en bannen uit de eigen plek | M15 |
 | ✅ | Beheerdersrol: overal modereren, ban van 7 dagen uit heel Pixelplein, meldingen afhandelen | M15 |
 | ✅ | Limieten op chat, lopen, bouwen, inloggen, registreren, melden en herhalen | M3, M15 |
+| 🟡 | Automatische moderatie: zelf dempen bij herhaald filtergebruik, spam en meldingen van drie spelers, met een melding voor de beheerders en een moderatielogboek (`pixelplein-server logboek`); zie [SECURITY.md](SECURITY.md) | security |
 
 ### Techniek en uitrol
 
@@ -144,6 +149,7 @@ Verzoeken die Bob zelf deed, met hun stand. Een wens die gebouwd is, gaat naar *
 | ✅ | Meer meubels | Gebouwd: alle 55 objecten uit de stijlgids staan in het spel en op de Markt (PR #25) |
 | ✅ | Standaard ingerichte publieke kamers | Gebouwd: de vijf Pleinplekken (PR #25) |
 | ✅ | Geen gasten: alleen ingelogd, registreren met e-mailadres, 16+ | Gebouwd (PR #32) |
+| ✅ | Eigenaars tekenen zelf de vorm van hun plek (geen vaste plattegronden alleen) | Gebouwd: Plattegrond tekenen (PR #37) |
 
 ---
 
@@ -155,7 +161,6 @@ Gegroepeerd per thema. Elk idee heeft een maat en de mijlpalen waar het op leunt
 
 | | Idee | Wat | Maat | Leunt op |
 |---|---|---|---|---|
-| ⬜ | **Visitekaartje** | Klik op een avatar: naam, een korte eigen zin, sinds wanneer, aantal plekken, knoppen Buur vragen, Bericht, Ruil, Meld. | S | M8, M11 |
 | ⬜ | **Uitnodigen** | Nodig een Buur uit naar je plek; die krijgt een melding met **Ga erheen**. | S | M11 |
 | ⬜ | **Verenigingen** | Groepen van spelers met een naam, een eigen kleur en een clubplek. Leden zien elkaar in een eigen lijst en hebben een groepschat. | L | M9, M11 |
 | ⬜ | **Prikbord op het Plein** | Spelers zetten er een activiteit op ("Kleurvlak om 20:00 in …"). Verloopt vanzelf. Gefilterd en te melden. | M | M15 |
@@ -166,7 +171,6 @@ Gegroepeerd per thema. Elk idee heeft een maat en de mijlpalen waar het op leunt
 
 | | Idee | Wat | Maat | Leunt op |
 |---|---|---|---|---|
-| ⬜ | **Eigen plattegrond tekenen** | Een tegeleditor: tegels aan/uit, hoogte, deur verplaatsen. Gebruikt de bestaande `RoomLayout::parse`-controle. | M | M9 |
 | ⬜ | **Duimpje voor een plek** | Bezoekers geven een plek één duimpje. Plattegrond krijgt een tab **Gewaardeerd**. | S | M9 |
 | ⬜ | **Favoriete plekken** | Een ster bij een plek; een tab **Favorieten** in de Plattegrond. | S | M9 |
 | ⬜ | **Soorten plekken** | Eigenaar kiest een soort (chatten, spel, feest, rust, bouwen); de Plattegrond filtert erop. | S | M9 |
@@ -179,8 +183,8 @@ Gegroepeerd per thema. Elk idee heeft een maat en de mijlpalen waar het op leunt
 | | Idee | Wat | Maat | Leunt op |
 |---|---|---|---|---|
 | ⬜ | **Meer spul in reeksen** | Nieuwe reeksen van 6–10 stuks met een eigen sfeer: Tuin, Café, Strand, Winter. Elk procedureel getekend. | M per reeks | M7, M10 |
-| ⬜ | **Muurspul** | Schilderij, raam, plank, klok, lichtslinger: spul dat aan de muur hangt in plaats van op de vloer. | M | M7 |
-| ⬜ | **Kleur kiezen bij kopen** | Hetzelfde spul in een paar kleuren uit het palet. | S | M10 |
+| ✅ | **Muurspul** | Gebouwd (PR #47): schilderij, raam, wandplank, klok, lichtslinger (aan/uit) en prikbord hangen aan de achterste muren. | M | M7 |
+| ✅ | **Kleur kiezen bij kopen** | Gebouwd (PR #51): elf soorten spul in vier extra kleuren, kies het rondje in de Markt. | S | M10 |
 | ⬜ | **Schakelaars** | Eenvoudige logica die eigenaars zelf koppelen: een drukplaat of knop zet een lamp aan, opent een poortje of telt bezoekers. Maakt zelfgebouwde spelletjes en doolhoven mogelijk. Eigen namen en eigen ontwerp, geen kopie van bestaande systemen. | L | M13 |
 | ⬜ | **Zeldzaam spul** | Spul dat maar een tijdje of in beperkte aantallen te koop is, genummerd. Maakt ruilen interessanter. | M | M10, M12 |
 | ✅ | **Bouwhulp** | Gebouwd (PR #41): ongedaan maken, een rij met Shift-klik, alles oppakken. | S | M7 |
@@ -233,7 +237,7 @@ Een volgorde die eerst de gaten dicht en daarna spelers langer laat blijven:
 
 1. **Beeldstijl afmaken**: Grote koppen staat (PR #19) en alle meubels staan in het spel; de UI-panelen in die stijl volgen.
 2. **Kleine gaten**: klaar. Fluisteren in de client (PR #21); plek verwijderen, wachtwoord wijzigen, account verwijderen en aanbellen (PR #22).
-3. **Visitekaartje, uitnodigen en meer gebaren**: maakt het samen zijn rijker zonder nieuwe systemen.
+3. **Uitnodigen en meer gebaren**: maakt het samen zijn rijker zonder nieuwe systemen. Het visitekaartje staat (PR #39).
 4. **Dagopdrachten en een spulreeks**: een reden om terug te komen en iets om Knopen aan uit te geven.
 5. ~~**Telefoon en tablet**~~: klaar (PR #35). Getest in een nagebootste telefoon (Chromium), nog niet op een echt toestel.
-6. **Eigen plattegrond tekenen en Schakelaars**: spelers bouwen zelf spellen; de grootste stap, en wat het spel lang leuk houdt.
+6. **Schakelaars**: spelers bouwen zelf spellen; de grootste stap, en wat het spel lang leuk houdt. Eigen plattegrond tekenen staat al (PR #37).

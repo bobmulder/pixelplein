@@ -25,6 +25,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         return set_admin().await;
     }
 
+    // `pixelplein-server logboek [AANTAL]` prints the newest lines of the
+    // moderation log.
+    if std::env::args().nth(1).as_deref() == Some("logboek") {
+        return print_log().await;
+    }
+
     // `pixelplein-server knopen NAAM AANTAL` gives an account Knopen.
     if std::env::args().nth(1).as_deref() == Some("knopen") {
         return grant_knopen().await;
@@ -88,6 +94,20 @@ async fn set_admin() -> Result<(), Box<dyn std::error::Error>> {
             eprintln!("Er is geen account dat {name} heet.");
             std::process::exit(1);
         }
+    }
+    Ok(())
+}
+
+async fn print_log() -> Result<(), Box<dyn std::error::Error>> {
+    let count = std::env::args()
+        .nth(2)
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(50);
+    let db = pixelplein_server::Db::open(&pixelplein_server::db_url()).await?;
+    let lines = db.moderation_log(count).await?;
+    db.close().await;
+    for line in lines.iter().rev() {
+        println!("{}", pixelplein_server::moderatie::log_line(line));
     }
     Ok(())
 }

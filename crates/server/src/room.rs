@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicU16, Ordering};
 use std::sync::{Arc, OnceLock, RwLock};
 use std::time::Duration;
 
-use pixelplein_protocol::kleurvlak::REWARD;
+use pixelplein_protocol::kleurvlak::{REWARD, REWARDS_PER_DAY};
 use pixelplein_protocol::{
     Appearance, AvatarId, AvatarState, AvatarStep, Catalogue, ChatMode, DICE_ROLLING, Direction,
     DoorMode, ErrorCode, GestureKind, Interaction, ItemId, ItemState, Markt, ModAction,
@@ -23,6 +23,7 @@ use pixelplein_world::{PlaceError, Room, RoomLayout, Step};
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::{Instant, MissedTickBehavior};
 
+use crate::automod::{Automod, Mute};
 use crate::db::Db;
 use crate::kleurvlak::Kleurvlak;
 use crate::plein::{Access, Entry, RoomDef};
@@ -112,6 +113,11 @@ pub enum RoomCmd {
         text: String,
         mode: ChatMode,
     },
+    /// The server muted the player of `avatar` by itself.
+    AutoMuted {
+        avatar: AvatarId,
+        mute: Mute,
+    },
     Gesture {
         avatar: AvatarId,
         kind: GestureKind,
@@ -161,6 +167,12 @@ pub enum RoomCmd {
         avatar: AvatarId,
         settings: RoomSettings,
         password_hash: Option<String>,
+    },
+    /// The owner gives the Plek a floor plan they drew, checked by the
+    /// session already.
+    SaveLayout {
+        avatar: AvatarId,
+        layout: RoomLayout,
     },
     /// The owner gives (`give`) or takes building rights.
     SetRights {
@@ -348,6 +360,7 @@ pub fn spawn(
         chat_log: VecDeque::new(),
         bells: BTreeMap::new(),
         closing: false,
+        automod: registry.automod().clone(),
     };
     for item in def.spul {
         let id = item.id.unwrap_or_else(|| actor.local_id());
@@ -420,6 +433,8 @@ struct RoomActor {
     bells: BTreeMap<UserId, deur::Bell>,
     /// The Plek was thrown away; the actor stops.
     closing: bool,
+    /// Automatic mutes, which hold in every Plek.
+    automod: Automod,
 }
 
 impl RoomActor {
@@ -487,6 +502,7 @@ impl RoomActor {
             RoomCmd::Leave { avatar } => self.leave(avatar),
             RoomCmd::WalkTo { avatar, pos } => self.walk_to(avatar, pos),
             RoomCmd::Chat { avatar, text, mode } => self.chat(avatar, text, mode),
+            RoomCmd::AutoMuted { avatar, mute } => self.auto_muted(avatar, mute).await,
             RoomCmd::Gesture { avatar, kind } => self.gesture(avatar, kind),
             RoomCmd::SetAppearance { avatar, appearance } => {
                 self.set_appearance(avatar, appearance);
@@ -518,6 +534,7 @@ impl RoomActor {
                 settings,
                 password_hash,
             } => self.update_settings(avatar, settings, password_hash).await,
+            RoomCmd::SaveLayout { avatar, layout } => self.save_layout(avatar, layout).await,
             RoomCmd::SetRights {
                 avatar,
                 user,
@@ -939,12 +956,35 @@ impl RoomActor {
             },
         );
 
+        let user_id = self.members.get(&id).map(|m| m.user.id).unwrap_or_default();
+        self.send_snapshot(id);
+        if let Some(game) = &self.game {
+            let (state, tiles) = (game.state(), game.tiles());
+            self.send_to(id, ServerMsg::Kleurvlak { game: state });
+            if !tiles.is_empty() {
+                self.send_to(id, ServerMsg::TilesColoured { tiles });
+            }
+        }
+        if let Some(avatar) = self.avatar_state(id) {
+            self.broadcast_except(id, &ServerMsg::AvatarJoined { avatar });
+        }
+        self.bells_on_join(id, user_id);
+        self.count_users();
+        tracing::debug!(room_id = %self.info.id, avatar = %id, "binnengekomen");
+        Ok(id)
+    }
+
+    /// Sends member `id` the whole Plek as it is now, and its owner who
+    /// may build and who is banned.
+    fn send_snapshot(&mut self, id: AvatarId) {
+        let Some(user_id) = self.members.get(&id).map(|m| m.user.id) else {
+            return;
+        };
         let avatars = self
             .members
             .keys()
             .filter_map(|&a| self.avatar_state(a))
             .collect();
-        let user_id = self.members.get(&id).map(|m| m.user.id).unwrap_or_default();
         let snapshot = ServerMsg::RoomSnapshot {
             room: self.info_for(user_id),
             layout: self.layout_text.clone(),
@@ -962,20 +1002,6 @@ impl RoomActor {
             let names = self.ban_names();
             self.send_to(id, ServerMsg::RoomBans { names });
         }
-        if let Some(game) = &self.game {
-            let (state, tiles) = (game.state(), game.tiles());
-            self.send_to(id, ServerMsg::Kleurvlak { game: state });
-            if !tiles.is_empty() {
-                self.send_to(id, ServerMsg::TilesColoured { tiles });
-            }
-        }
-        if let Some(avatar) = self.avatar_state(id) {
-            self.broadcast_except(id, &ServerMsg::AvatarJoined { avatar });
-        }
-        self.bells_on_join(id, user_id);
-        self.count_users();
-        tracing::debug!(room_id = %self.info.id, avatar = %id, "binnengekomen");
-        Ok(id)
     }
 
     fn leave(&mut self, id: AvatarId) {
@@ -1085,6 +1111,81 @@ impl RoomActor {
             }
         });
         self.send_room_updates(None);
+    }
+
+    /// Puts the Plek on a new floor plan: spul that no longer fits goes
+    /// back into its owner's rugzak, whoever stood on a tile that is gone
+    /// goes to the door, and everyone gets the Plek anew.
+    async fn save_layout(&mut self, avatar: AvatarId, layout: RoomLayout) {
+        let Some(db) = self.store.clone().filter(|_| self.owner_of(avatar)) else {
+            self.send_error(
+                avatar,
+                ErrorCode::NoRights,
+                Tekst::AlleenEigenaarTekent.tekst().to_owned(),
+            );
+            return;
+        };
+        let text = layout.to_text();
+        let (room, removed) = self.room.with_layout(layout);
+        let old = self.room.furniture();
+        let heights: Vec<(u64, i16)> = room
+            .furniture()
+            .iter()
+            .filter(|&(id, item)| old.get(id).is_some_and(|o| o.z != item.z))
+            .map(|(id, item)| (id, item.z))
+            .collect();
+        let back = match db
+            .save_room_layout(self.info.id, &text, &removed, &heights)
+            .await
+        {
+            Ok(back) => back,
+            Err(err) => {
+                tracing::error!(room_id = %self.info.id, %err, "plattegrond opslaan mislukt");
+                self.send_error(
+                    avatar,
+                    ErrorCode::Internal,
+                    Tekst::PlattegrondNietBewaard.tekst().to_owned(),
+                );
+                return;
+            }
+        };
+        self.room = room;
+        self.layout_text = text;
+        for id in &removed {
+            self.items.remove(id);
+            self.rolling.remove(id);
+        }
+        for member in self.members.values_mut() {
+            member.pending_use = None;
+        }
+        self.update_seated();
+        let ids: Vec<AvatarId> = self.members.keys().copied().collect();
+        for &id in &ids {
+            self.send_snapshot(id);
+        }
+        // Spul back in a rugzak: tell its owner if they are here.
+        for (owner, item) in back {
+            let here: Vec<AvatarId> = self
+                .members
+                .iter()
+                .filter(|(_, m)| m.user.id == owner)
+                .map(|(&a, _)| a)
+                .collect();
+            for id in here {
+                self.send_to(id, ServerMsg::RugzakAdded { item: item.clone() });
+            }
+        }
+        for id in ids {
+            let text = if id != avatar {
+                Tekst::PlattegrondVeranderd.tekst().to_owned()
+            } else if removed.is_empty() {
+                Tekst::PlattegrondBewaard.tekst().to_owned()
+            } else {
+                tekst!(PlattegrondBewaardSpulTerug, n = removed.len())
+            };
+            self.send_to(id, ServerMsg::Notice { text });
+        }
+        tracing::info!(room_id = %self.info.id, removed = removed.len(), "plattegrond bewaard");
     }
 
     async fn set_rights(&mut self, avatar: AvatarId, user: UserId, name: String, give: bool) {
@@ -1258,8 +1359,19 @@ impl RoomActor {
             let Some(user) = self.members.get(&avatar).map(|m| m.user.id) else {
                 continue;
             };
-            match self.db.reward(user, REWARD, "kleurvlak").await {
-                Ok(knopen) => self.send_to(avatar, ServerMsg::Wallet { knopen, bonus: 0 }),
+            let day = crate::knopen::today();
+            match self
+                .db
+                .reward(user, REWARD, "kleurvlak", day, REWARDS_PER_DAY)
+                .await
+            {
+                Ok(Some(knopen)) => self.send_to(avatar, ServerMsg::Wallet { knopen, bonus: 0 }),
+                Ok(None) => self.send_to(
+                    avatar,
+                    ServerMsg::Notice {
+                        text: tekst!(KleurvlakGenoegVandaag, most = REWARDS_PER_DAY),
+                    },
+                ),
                 Err(err) => tracing::error!(%err, %user, "beloning mislukt"),
             }
         }

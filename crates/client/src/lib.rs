@@ -23,10 +23,12 @@
 //! | [`geluid::GeluidPlugin`] | Sound effects made in code, and the button to turn them off. |
 //! | [`account::AccountPlugin`] | Log in or make an account (online only). |
 //! | [`plekken::PlekkenPlugin`] | The Plattegrond and the settings of your own plek (online only). |
+//! | [`tekenen::TekenenPlugin`] | Draw the floor plan of your own plek (online only). |
 //! | [`markt::MarktPlugin`] | The Markt: buy spul with Knopen (online only). |
 //! | [`buren::BurenPlugin`] | Buren, following them and private messages (online only). |
 //! | [`ruil::RuilPlugin`] | Ruilen spul with a Buur in the same plek (online only). |
 //! | [`kleurvlak::KleurvlakPlugin`] | The minigame Kleurvlak: coloured tiles and scoreboard (online only). |
+//! | [`kaartje::KaartjePlugin`] | Click an avatar: its visitekaartje with what you can do (online only). |
 //! | [`moderatie::ModeratiePlugin`] | People in the plek: report, mute, send away, ban; reports for beheerders (online only). |
 //! | [`net::NetPlugin`] | The connection to the server, with reconnecting. |
 //! | [`offline::OfflinePlugin`] | The local room: route on click, tick every 500 ms. |
@@ -47,6 +49,7 @@ pub mod hud;
 pub mod icoon;
 pub mod input;
 pub mod iso;
+pub mod kaartje;
 pub mod kleurvlak;
 pub mod markt;
 pub mod mobiel;
@@ -62,6 +65,7 @@ pub mod shape;
 pub mod spul;
 pub mod spul_ds;
 pub mod storage;
+pub mod tekenen;
 pub mod toetsenbord;
 pub mod touch;
 pub mod ui_hit;
@@ -188,11 +192,13 @@ impl Plugin for PixelpleinPlugin {
                     net::NetPlugin,
                     account::AccountPlugin,
                     plekken::PlekkenPlugin,
+                    tekenen::TekenenPlugin,
                     markt::MarktPlugin,
                     buren::BurenPlugin,
                     ruil::RuilPlugin,
                     kleurvlak::KleurvlakPlugin,
                     moderatie::ModeratiePlugin,
+                    kaartje::KaartjePlugin,
                 ));
             }
         }

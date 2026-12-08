@@ -2,5 +2,25 @@
 # ook de websocket op /ws. Wordt bij elke uitrol opnieuw geïnstalleerd.
 pixelplein.madebybob.dev {
 	encode zstd gzip
+
+	# Beveiligingsheaders (docs/SECURITY.md): alleen https, geen
+	# MIME-sniffing, niet in een frame van een andere site (clickjacking),
+	# geen camera/microfoon/locatie, en geen serverversie in het antwoord.
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Content-Security-Policy "frame-ancestors 'none'"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()"
+		-Server
+	}
+
+	# De accountadressen krijgen kleine JSON-berichten; een groot lichaam
+	# is nooit nodig. De websocket valt hier niet onder.
+	request_body /api/* {
+		max_size 16KB
+	}
+
 	reverse_proxy 127.0.0.1:8080
 }

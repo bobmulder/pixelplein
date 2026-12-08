@@ -16,7 +16,7 @@ use pixelplein_protocol::{Catalogue, DICE_ROLLING, Interaction, ItemDef};
 use pixelplein_world::{HALF_STEP_PIXELS, Item, TILE_HEIGHT, TILE_WIDTH, TilePos, footprint};
 
 use crate::blok::{self, Blok, blok};
-use crate::iso::{layer, tile_depth, tile_translation};
+use crate::iso::{WALL_DEPTH, layer, tile_depth, tile_translation};
 use crate::palette;
 use crate::room::{self, CurrentRoom, RoomSpul};
 use crate::shape::ShapeBuilder;
@@ -197,6 +197,100 @@ fn ds_piece(key: &str, state: u8, (u0, u1, v0, v1, h0, h1, rgb): spul_ds::DsPiec
     )
 }
 
+/// Hues, in degrees, of the other colours spul comes in: colour 1 is
+/// pink, 2 green, 3 yellow and 4 purple.
+pub const COLOUR_HUES: [f32; 4] = [330.0, 135.0, 48.0, 268.0];
+
+/// The swatch for colour `n` in the Markt; colour 0 is the item's own.
+pub fn colour_swatch(n: u8) -> Color {
+    match COLOUR_HUES.get(usize::from(n).wrapping_sub(1)) {
+        Some(&hue) => Color::hsl(hue, 0.62, 0.6),
+        None => WOOD,
+    }
+}
+
+/// Whether a colour has a hue worth changing: not grey, black or white.
+fn has_hue(hsl: Hsla) -> bool {
+    hsl.saturation >= 0.3 && (0.12..=0.92).contains(&hsl.lightness)
+}
+
+/// How far apart two hues are, in degrees.
+fn hue_distance(a: f32, b: f32) -> f32 {
+    let d = (a - b).rem_euclid(360.0);
+    d.min(360.0 - d)
+}
+
+/// The hue that colour `n` gives a thing whose main hue is `accent`: the
+/// colour's own hue, unless that is too much like the accent already.
+fn target_hue(accent: f32, n: u8) -> Option<f32> {
+    let hue = *COLOUR_HUES.get(usize::from(n).checked_sub(1)?)?;
+    Some(if hue_distance(hue, accent) < 40.0 {
+        (hue + 180.0).rem_euclid(360.0)
+    } else {
+        hue
+    })
+}
+
+/// `color` with hues near `accent` turned towards `target`.
+fn shift_hue(color: Color, accent: f32, target: f32) -> Color {
+    let hsl = Hsla::from(color);
+    if !has_hue(hsl) || hue_distance(hsl.hue, accent) > 25.0 {
+        return color;
+    }
+    let hue = (target + hsl.hue - accent).rem_euclid(360.0);
+    Color::from(Hsla::new(
+        hue,
+        hsl.saturation.max(0.45),
+        hsl.lightness,
+        hsl.alpha,
+    ))
+}
+
+/// One colour, such as that of a rug, in colour `n`.
+fn tint(color: Color, n: u8) -> Color {
+    let accent = Hsla::from(color).hue;
+    target_hue(accent, n).map_or(color, |target| shift_hue(color, accent, target))
+}
+
+/// The main hue of a drawing: the hue that covers the most, among the
+/// colours that have one.
+fn accent_hue(groups: &Groups) -> Option<f32> {
+    let mut bins = [0.0f32; 12];
+    let mut best: Vec<(f32, f32)> = Vec::new();
+    for p in groups.iter().flatten() {
+        let hsl = Hsla::from(p.color);
+        if !has_hue(hsl) {
+            continue;
+        }
+        let size = (p.x.1 - p.x.0) * (p.y.1 - p.y.0) * (p.h.1 - p.h.0).max(1.0);
+        bins[(hsl.hue / 30.0) as usize % 12] += size;
+        best.push((hsl.hue, size));
+    }
+    let (bin, _) = bins
+        .iter()
+        .enumerate()
+        .max_by(|a, b| a.1.total_cmp(b.1))
+        .filter(|(_, size)| **size > 0.0)?;
+    best.into_iter()
+        .filter(|(hue, _)| (hue / 30.0) as usize % 12 == bin)
+        .max_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(hue, _)| hue)
+}
+
+/// The pieces of `def` showing `state`, in its colour.
+fn def_pieces(def: &ItemDef, state: u8) -> Groups {
+    let mut groups = pieces(def.base(), state);
+    let colour = def.colour();
+    if let Some((accent, target)) =
+        accent_hue(&groups).and_then(|a| Some((a, target_hue(a, colour)?)))
+    {
+        for p in groups.iter_mut().flatten() {
+            p.color = shift_hue(p.color, accent, target);
+        }
+    }
+    groups
+}
+
 /// The pieces of an item showing `state`, facing `+v` (rotation 0).
 fn pieces(key: &str, state: u8) -> Groups {
     let w = WOOD;
@@ -366,6 +460,127 @@ fn pieces(key: &str, state: u8) -> Groups {
             b((0.2, 0.75), (0.53, 0.54), (58.0, 61.0), FABRIC),
             b((0.2, 0.5), (0.53, 0.54), (51.0, 54.0), LEAF),
         ]],
+        // Wall items, in wall space: `u` along the wall, `v` out of it,
+        // `h` up from the floor (see `wall_item_shape`).
+        "schilderij" => {
+            let frame = Color::srgb(0.353, 0.243, 0.169);
+            vec![vec![
+                b((0.15, 1.85), (0.0, 0.05), (42.0, 78.0), frame),
+                b(
+                    (0.22, 1.78),
+                    (0.05, 0.06),
+                    (46.0, 74.0),
+                    Color::srgb(0.557, 0.816, 0.961),
+                ),
+                b((0.22, 1.1), (0.05, 0.07), (46.0, 55.0), LEAF),
+                b(
+                    (0.9, 1.78),
+                    (0.05, 0.065),
+                    (46.0, 52.0),
+                    blok::shade(LEAF, 0.15),
+                ),
+                b(
+                    (1.35, 1.52),
+                    (0.05, 0.07),
+                    (63.0, 69.0),
+                    Color::srgb(1.0, 0.847, 0.290),
+                ),
+            ]]
+        }
+        "raam" => {
+            let frame = WHITE;
+            let sky = Color::srgb(0.486, 0.769, 0.941);
+            vec![vec![
+                b((0.15, 1.85), (0.0, 0.14), (33.0, 36.0), frame),
+                b((0.2, 1.8), (0.0, 0.05), (36.0, 82.0), frame),
+                b((0.27, 1.73), (0.05, 0.055), (40.0, 58.0), sky),
+                b(
+                    (0.27, 1.73),
+                    (0.05, 0.055),
+                    (60.0, 78.0),
+                    blok::light(sky, 0.3),
+                ),
+                b((0.97, 1.03), (0.05, 0.06), (40.0, 78.0), frame),
+                b((0.27, 1.73), (0.05, 0.06), (58.0, 60.0), frame),
+            ]]
+        }
+        "plank" => {
+            let books = [
+                ROSE,
+                Color::srgb(0.541, 0.863, 0.941),
+                Color::srgb(1.0, 0.847, 0.290),
+                Color::srgb(0.541, 0.416, 0.941),
+                LEAF,
+            ];
+            let mut p = vec![
+                b((0.25, 0.31), (0.0, 0.2), (42.0, 50.0), METAL),
+                b((1.69, 1.75), (0.0, 0.2), (42.0, 50.0), METAL),
+                b((0.1, 1.9), (0.0, 0.26), (50.0, 53.0), w),
+            ];
+            for (i, colour) in books.into_iter().enumerate() {
+                let u = 0.2 + i as f32 * 0.13;
+                let top = 53.0 + [12.0, 10.0, 13.0, 9.0, 11.0][i];
+                p.push(b((u, u + 0.11), (0.04, 0.22), (53.0, top), colour));
+            }
+            p.push(b((1.4, 1.7), (0.04, 0.22), (53.0, 60.0), POT));
+            p.push(b((1.45, 1.65), (0.08, 0.18), (60.0, 68.0), LEAF));
+            vec![p]
+        }
+        "klok" => vec![vec![
+            b((0.22, 0.78), (0.0, 0.06), (54.0, 80.0), w),
+            b((0.28, 0.72), (0.06, 0.07), (58.0, 76.0), WHITE),
+            // Ten past ten.
+            b((0.49, 0.52), (0.07, 0.075), (67.0, 74.0), blok::INK),
+            b((0.5, 0.64), (0.07, 0.075), (66.5, 68.0), blok::INK),
+            b((0.47, 0.55), (0.0, 0.04), (80.0, 83.0), GOLD),
+        ]],
+        "lichtslinger" => {
+            let colours = [
+                ROSE,
+                Color::srgb(1.0, 0.847, 0.290),
+                Color::srgb(0.541, 0.863, 0.941),
+                LEAF,
+            ];
+            let mut p = vec![b((0.05, 1.95), (0.0, 0.03), (85.0, 86.0), METAL)];
+            for i in 0..7 {
+                let u = 0.12 + i as f32 * 0.26;
+                let sag = [0.0, 2.0, 3.0, 3.5, 3.0, 2.0, 0.0][i];
+                let lit = if state == 0 {
+                    SHADE_OFF
+                } else {
+                    colours[i % colours.len()]
+                };
+                p.push(b(
+                    (u, u + 0.08),
+                    (0.02, 0.09),
+                    (79.0 - sag, 84.0 - sag),
+                    lit,
+                ));
+            }
+            vec![p]
+        }
+        "prikbord" => {
+            let cork = Color::srgb(0.784, 0.627, 0.376);
+            vec![vec![
+                b(
+                    (0.15, 1.85),
+                    (0.0, 0.05),
+                    (38.0, 70.0),
+                    blok::shade(cork, 0.25),
+                ),
+                b((0.2, 1.8), (0.05, 0.055), (41.0, 67.0), cork),
+                b((0.3, 0.7), (0.055, 0.06), (52.0, 63.0), WHITE),
+                b(
+                    (0.85, 1.15),
+                    (0.055, 0.06),
+                    (45.0, 56.0),
+                    Color::srgb(1.0, 0.847, 0.290),
+                ),
+                b((1.3, 1.7), (0.055, 0.06), (54.0, 64.0), ROSE),
+                b((0.45, 0.53), (0.06, 0.07), (61.0, 63.0), TERRA),
+                b((1.46, 1.54), (0.06, 0.07), (62.0, 64.0), FABRIC),
+            ]]
+        }
         // The rest of the design system, generated from its scripts.
         // Anything new in the catalogue without a drawing: no pieces, and
         // `item_shape` draws a plain box.
@@ -406,7 +621,10 @@ fn turn(u: f32, v: f32, w: f32, l: f32, rot: u8) -> (f32, f32) {
 /// around the centre of its first tile at the height it stands on.
 pub fn item_shape(def: &ItemDef, rot: u8, state: u8) -> ShapeBuilder {
     let (w, l) = (f32::from(def.width), f32::from(def.length));
-    let mut groups = pieces(&def.key, state);
+    if def.wall {
+        return wall_item_shape(def, rot, state);
+    }
+    let mut groups = def_pieces(def, state);
     if groups.is_empty() {
         let top = f32::from(def.height.max(1)) * STEP;
         groups.push(vec![b((0.1, w - 0.1), (0.1, l - 0.1), (0.0, top), WOOD)]);
@@ -423,7 +641,7 @@ pub fn item_shape(def: &ItemDef, rot: u8, state: u8) -> ShapeBuilder {
             .collect();
         blok::draw(&mut shape, &turned);
     }
-    if def.key == "dobbelsteen" && state != DICE_ROLLING {
+    if def.base() == "dobbelsteen" && state != DICE_ROLLING {
         // Pips on the top face, two by one pixels each.
         let number = if (1..=6).contains(&state) { state } else { 1 };
         for &(du, dv) in pips(number) {
@@ -437,6 +655,25 @@ pub fn item_shape(def: &ItemDef, rot: u8, state: u8) -> ShapeBuilder {
                 PIP,
             );
         }
+    }
+    shape
+}
+
+/// The mesh of a wall item: its pieces are drawn in wall space, `x` along
+/// the wall from its first tile, `y` out of the wall, and hung on the wall
+/// that rotation `rot` says (see [`Item::on_x_wall`]).
+fn wall_item_shape(def: &ItemDef, rot: u8, state: u8) -> ShapeBuilder {
+    let on_x_wall = rot.is_multiple_of(4);
+    let mut shape = ShapeBuilder::new();
+    for group in &def_pieces(def, state) {
+        let hung: Vec<Blok> = group
+            .iter()
+            .map(|p| {
+                let ((x0, x1), (y0, y1)) = if on_x_wall { (p.x, p.y) } else { (p.y, p.x) };
+                blok((x0 - 0.5, x1 - 0.5), (y0 - 0.5, y1 - 0.5), p.h, p.color)
+            })
+            .collect();
+        blok::draw(&mut shape, &hung);
     }
     shape
 }
@@ -455,8 +692,9 @@ pub fn flat_tile_shape(def: &ItemDef, w: i16, l: i16, dx: i16, dy: i16) -> Shape
             point(a, b, up),
         ]
     };
-    if def.key == "kleed" {
-        shape.polygon(&corners(0.0), RUG);
+    let colour = def.colour();
+    if def.base() == "kleed" {
+        shape.polygon(&corners(0.0), tint(RUG, colour));
         // A border along the outer edges of the rug.
         let t = 0.14;
         let edges = [
@@ -472,17 +710,17 @@ pub fn flat_tile_shape(def: &ItemDef, w: i16, l: i16, dx: i16, dy: i16) -> Shape
                     point(x1, y0, up),
                     point(x1, y1, up),
                     point(x0, y1, up),
-                    RUG_EDGE,
+                    tint(RUG_EDGE, colour),
                 );
             }
         }
-    } else if def.key == "teleportplaat" {
+    } else if def.base() == "teleportplaat" {
         // Flat squares, one inside the other: no rings, no glow lines.
         shape.polygon(&corners(0.04), PLATE);
         shape.polygon(&corners(0.14), blok::shade(GLOW, 0.34));
         shape.polygon(&corners(0.22), GLOW);
         shape.polygon(&corners(0.34), blok::light(GLOW, 0.5));
-    } else if def.key == "deurmat" {
+    } else if def.base() == "deurmat" {
         shape.polygon(&corners(0.06), blok::shade(MAT, 0.34));
         shape.polygon(&corners(0.12), MAT);
         // Bristle stripes across the mat, a flat tone darker.
@@ -527,6 +765,12 @@ pub struct SpulPiece;
 /// Where to draw an item: its first tile at its height, at the depth of
 /// its front tile, a little higher the higher it is stacked.
 pub fn item_translation(item: &Item) -> Vec3 {
+    if item.shape.wall {
+        // On the wall: in front of it, behind everything on the floor.
+        let mut at = tile_translation(item.pos, item.z, 0.0);
+        at.z = WALL_DEPTH + 1.0;
+        return at;
+    }
     let (w, l) = item.shape.size(item.rot);
     let front = TilePos::new(item.pos.x + w - 1, item.pos.y + l - 1);
     let mut at = tile_translation(item.pos, item.z, 0.0);
@@ -730,6 +974,50 @@ mod tests {
         }
         // Spul that does not switch ignores the state.
         assert_eq!(colours("piano", 0), colours("piano", 1));
+    }
+
+    #[test]
+    fn every_colour_looks_different() {
+        let look = |def: &ItemDef, state| -> Vec<String> {
+            if is_flat(def) {
+                let shape = flat_tile_shape(def, 2, 2, 0, 0);
+                vec![format!("{shape:?}")]
+            } else {
+                def_pieces(def, state)
+                    .into_iter()
+                    .flatten()
+                    .map(|p| format!("{:?}", p.color))
+                    .collect()
+            }
+        };
+        let mut checked = 0;
+        for def in catalogue().iter().filter(|d| d.colours > 0) {
+            for state in [0, 1] {
+                let mut seen = vec![look(def, state)];
+                for n in 1..=def.colours {
+                    let other = catalogue()
+                        .get(&pixelplein_protocol::colour_key(&def.key, n))
+                        .expect("the colour exists");
+                    let looks = look(other, state);
+                    assert!(
+                        !seen.contains(&looks),
+                        "{} colour {n} looks like another",
+                        def.key
+                    );
+                    seen.push(looks);
+                    checked += 1;
+                }
+            }
+        }
+        assert!(checked >= 8 * 4 * 2, "{checked}");
+        // A colour keeps the item's shape: the same blocks, other paint.
+        let chair = catalogue().get("stoel").expect("chair");
+        let pink = catalogue().get("stoel#1").expect("pink chair");
+        assert_eq!(
+            item_shape(chair, 0, 0).triangle_count(),
+            item_shape(pink, 0, 0).triangle_count()
+        );
+        assert_eq!(tint(WOOD, 0), WOOD, "colour 0 is the item's own");
     }
 
     #[test]
