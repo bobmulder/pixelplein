@@ -138,7 +138,7 @@ pub struct AppState {
     /// Ruilen underway and requests to ruil.
     pub ruilen: ruil::Ruilen,
     /// Names of every account logged in, lowercased.
-    names: Arc<DashMap<String, ()>>,
+    names: Arc<DashMap<String, session::NameSlot>>,
     /// Register and login tries per lowercased name.
     auth_limits: Arc<limits::KeyedLimits<String>>,
     /// Tries on the account endpoints per address.
@@ -254,6 +254,10 @@ async fn ws(
 /// Adds the browser client in `dir` to `router`: `/` serves
 /// `dir/index.html` and other paths the files next to it. Without a built
 /// client, `/` explains how to build one.
+///
+/// A file with a `.br` or `.gz` copy next to it (made by
+/// `scripts/comprimeer.sh`) goes out compressed to browsers that accept
+/// that, so the wasm download is a fraction of its size.
 pub fn with_web_client(router: Router, dir: &Path) -> Router {
     let missing = Router::new().fallback(|| async {
         (
@@ -265,7 +269,12 @@ pub fn with_web_client(router: Router, dir: &Path) -> Router {
             NO_CLIENT,
         )
     });
-    router.fallback_service(ServeDir::new(dir).fallback(missing))
+    router.fallback_service(
+        ServeDir::new(dir)
+            .precompressed_br()
+            .precompressed_gzip()
+            .fallback(missing),
+    )
 }
 
 /// Reads the web folder from the environment, falling back to
@@ -415,13 +424,18 @@ mod tests {
     }
 
     async fn get(router: Router, path: &str) -> String {
+        get_with(router, path, "").await
+    }
+
+    /// GET with extra header lines, each ending in `\r\n`.
+    async fn get_with(router: Router, path: &str, headers: &str) -> String {
         let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
         let addr = listener.local_addr().expect("local addr");
         tokio::spawn(axum::serve(listener, router).into_future());
         let mut stream = tokio::net::TcpStream::connect(addr).await.expect("connect");
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         let request =
-            format!("GET {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+            format!("GET {path} HTTP/1.1\r\nHost: localhost\r\n{headers}Connection: close\r\n\r\n");
         stream.write_all(request.as_bytes()).await.expect("write");
         let mut response = String::new();
         stream.read_to_string(&mut response).await.expect("read");
@@ -443,6 +457,40 @@ mod tests {
         // The game routes still win.
         let health = get(with_web_client(router().await, &dir), "/health").await;
         assert!(health.ends_with("ok"), "{health}");
+
+        std::fs::remove_dir_all(&dir).expect("clean up");
+    }
+
+    #[tokio::test]
+    async fn serves_precompressed_files_to_browsers_that_ask() {
+        let dir = std::env::temp_dir().join(format!("pixelplein-br-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        std::fs::write(dir.join("spel.wasm"), "groot").expect("wasm");
+        std::fs::write(dir.join("spel.wasm.br"), "br").expect("br");
+        std::fs::write(dir.join("spel.wasm.gz"), "gz").expect("gz");
+
+        let br = get_with(
+            with_web_client(router().await, &dir),
+            "/spel.wasm",
+            "Accept-Encoding: gzip, br\r\n",
+        )
+        .await;
+        assert!(br.contains("content-encoding: br"), "{br}");
+        assert!(br.contains("application/wasm"), "{br}");
+        assert!(br.ends_with("br"), "{br}");
+
+        let gz = get_with(
+            with_web_client(router().await, &dir),
+            "/spel.wasm",
+            "Accept-Encoding: gzip\r\n",
+        )
+        .await;
+        assert!(gz.contains("content-encoding: gzip"), "{gz}");
+        assert!(gz.ends_with("gz"), "{gz}");
+
+        let plain = get(with_web_client(router().await, &dir), "/spel.wasm").await;
+        assert!(!plain.contains("content-encoding"), "{plain}");
+        assert!(plain.ends_with("groot"), "{plain}");
 
         std::fs::remove_dir_all(&dir).expect("clean up");
     }

@@ -6,6 +6,9 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <title>Pixelplein</title>
+    <!-- Echte grootte van de wasm in bytes, ingevuld door
+         scripts/wasm-grootte.sh (een trunk-hook) voor de voortgangsbalk. -->
+    <meta name="pixelplein-wasm-bytes" content="" />
     <script>
       // Browsers only let a page make sound after the player clicked,
       // tapped or typed something. The game opens its audio before that,
@@ -30,12 +33,19 @@
         });
       })();
     </script>
-    <link data-trunk rel="rust" href="../crates/client/Cargo.toml" data-bin="pixelplein-client" data-cargo-profile="wasm-release" data-wasm-opt="s" />
+    <link data-trunk rel="rust" href="../crates/client/Cargo.toml" data-bin="pixelplein-client" data-cargo-profile="wasm-release" data-wasm-opt="z" data-initializer="laden.mjs" />
     <style>
+      :root {
+        --creme: #fbf3e4;
+        --inkt: #2b2340;
+        --oranje: #ff8a3d;
+        --oranje-licht: #ffb27a;
+        --mint: #c3e6cb;
+      }
       html, body {
         margin: 0;
         height: 100%;
-        background: #fbf3e4;
+        background: var(--creme);
         overflow: hidden;
         overscroll-behavior: none;
         -webkit-user-select: none;
@@ -78,10 +88,289 @@
       @media (max-width: 699.98px) {
         #toetsenbord { bottom: 60px; }
       }
+
+      /* Laadscherm (stijl Grote koppen): crème kaart met een inktrand van
+         2 px en een harde schaduw, pixellogo, blokjesbalk. */
+      #laden {
+        position: fixed;
+        inset: 0;
+        z-index: 10;
+        display: grid;
+        place-items: center;
+        background: var(--creme);
+        font: 600 15px/1.4 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+        color: var(--inkt);
+        transition: opacity 0.35s steps(4);
+      }
+      #laden.weg { opacity: 0; pointer-events: none; }
+      .kaart {
+        width: min(360px, calc(100vw - 48px));
+        padding: 28px 24px 22px;
+        background: #fffaf0;
+        border: 2px solid var(--inkt);
+        box-shadow: 6px 6px 0 var(--inkt);
+        text-align: center;
+      }
+      #figuur {
+        width: 64px;
+        height: 88px;
+        image-rendering: pixelated;
+        animation: wip 0.8s steps(1) infinite;
+      }
+      @keyframes wip {
+        0% { transform: translateY(0); }
+        50% { transform: translateY(-4px); }
+      }
+      #woordmerk {
+        display: block;
+        margin: 14px auto 22px;
+        width: 100%;
+        max-width: 300px;
+        height: auto;
+      }
+      .balk {
+        position: relative;
+        height: 22px;
+        border: 2px solid var(--inkt);
+        background: var(--mint);
+        overflow: hidden;
+      }
+      .vulling {
+        height: 100%;
+        width: 0%;
+        background: var(--oranje);
+        box-shadow: inset 0 4px 0 var(--oranje-licht), inset -2px 0 0 var(--inkt);
+      }
+      /* Zonder bekende eindgrootte, en tijdens het starten: blokjes die
+         over de balk schuiven. */
+      .balk.onbepaald .vulling {
+        width: 100% !important;
+        box-shadow: none;
+        background: repeating-linear-gradient(90deg, var(--oranje) 0 12px, var(--oranje-licht) 12px 24px);
+        background-size: 24px 100%;
+        animation: schuif 0.6s steps(6) infinite;
+      }
+      @keyframes schuif { to { background-position: 24px 0; } }
+      #status { margin: 12px 0 0; min-height: 1.4em; }
+      #hint { margin: 6px 0 0; font-weight: 400; font-size: 13px; opacity: 0.75; min-height: 1.4em; }
+      #fout { margin-top: 16px; }
+      #fout p { margin: 0 0 6px; }
+      #fout code {
+        display: block;
+        margin: 8px 0 14px;
+        padding: 6px 8px;
+        max-height: 6.5em;
+        overflow: auto;
+        text-align: left;
+        font-size: 12px;
+        font-weight: 400;
+        background: var(--creme);
+        border: 2px solid var(--inkt);
+        word-break: break-word;
+      }
+      #fout button {
+        font: inherit;
+        color: var(--inkt);
+        background: var(--oranje);
+        border: 2px solid var(--inkt);
+        box-shadow: 3px 3px 0 var(--inkt);
+        padding: 6px 14px;
+        cursor: pointer;
+      }
+      #fout button:active { transform: translate(3px, 3px); box-shadow: none; }
+      #laden.mis .balk, #laden.mis #status, #laden.mis #hint { display: none; }
+      #laden.mis #figuur { animation: none; }
+      @media (prefers-reduced-motion: reduce) {
+        #figuur, .balk.onbepaald .vulling { animation: none; }
+      }
     </style>
   </head>
   <body>
     <canvas id="pixelplein" tabindex="0"></canvas>
+
+    <div id="laden" role="status" aria-live="polite">
+      <div class="kaart">
+        <svg id="figuur" viewBox="0 0 16 22" shape-rendering="crispEdges" aria-hidden="true"></svg>
+        <svg id="woordmerk" shape-rendering="crispEdges" role="img" aria-label="Pixelplein"></svg>
+        <div class="balk onbepaald" aria-hidden="true"><div class="vulling"></div></div>
+        <p id="status">Pixelplein wordt opgehaald…</p>
+        <p id="hint"></p>
+        <div id="fout" hidden>
+          <p><strong>Pixelplein kon niet starten.</strong></p>
+          <p id="fout-uitleg"></p>
+          <code id="fout-detail"></code>
+          <button type="button" id="opnieuw">Opnieuw proberen</button>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      // Het laadscherm. laden.mjs (de initializer die trunk aanroept) meldt
+      // start, voortgang en fouten; de game zelf stuurt "pixelplein-klaar"
+      // zodra hij tekent. Werkt ook als laden.mjs nooit aankomt.
+      (() => {
+        const $ = (id) => document.getElementById(id);
+        const svg = (el, kleur, x, y, w = 1, h = 1) => {
+          const r = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+          r.setAttribute("x", x); r.setAttribute("y", y);
+          r.setAttribute("width", w); r.setAttribute("height", h);
+          r.setAttribute("fill", kleur);
+          el.appendChild(r);
+        };
+
+        // Een figuur met een groot hoofd, pixel voor pixel.
+        const FIGUUR = [
+          "....kkkkkkkk....",
+          "..kkhhhhhhhhkk..",
+          ".khhhhhhhhhhhhk.",
+          "khhhhhhhhhhhhhhk",
+          "khhsssssssssshhk",
+          "khssssssssssssSk",
+          "kssweesssweessSk",
+          "ksseeessseeessSk",
+          "ksbbsssssssbbsSk",
+          "kssssseeeesssSSk",
+          "kssssssssssssSSk",
+          ".kSSSSSSSSSSSSk.",
+          "..kkkkkkkkkkkk..",
+          "...kcccccccck...",
+          "..kcccccccccCk..",
+          "..kccccccccCCk..",
+          "..ksccccccccCsk.",
+          "..kkcccccccCCkk.",
+          "...kppppppppk...",
+          "...kpppkkpppk...",
+          "..kdddk..kdddk..",
+          "..kkkkk..kkkkk..",
+        ];
+        const KLEUR = {
+          k: "#2b2340", h: "#7a4a2e", s: "#f4c59c", S: "#d99f78", w: "#ffffff",
+          e: "#2b2340", b: "#f2a0a0", c: "#4f8fe0", C: "#3a6db8", p: "#5a4a78", d: "#8a5a3c",
+        };
+        const figuur = $("figuur");
+        FIGUUR.forEach((rij, y) => [...rij].forEach((t, x) => KLEUR[t] && svg(figuur, KLEUR[t], x, y)));
+
+        // Het woord PIXELPLEIN in blokletters van 5×7, oranje met een
+        // harde inktschaduw.
+        const LETTER = {
+          P: ["####.", "#...#", "#...#", "####.", "#....", "#....", "#...."],
+          I: ["###", ".#.", ".#.", ".#.", ".#.", ".#.", "###"],
+          X: ["#...#", "#...#", ".#.#.", "..#..", ".#.#.", "#...#", "#...#"],
+          E: ["#####", "#....", "#....", "####.", "#....", "#....", "#####"],
+          L: ["#....", "#....", "#....", "#....", "#....", "#....", "#####"],
+          N: ["#...#", "##..#", "#.#.#", "#..##", "#...#", "#...#", "#...#"],
+        };
+        const merk = $("woordmerk");
+        let x = 0;
+        const cellen = [];
+        for (const teken of "PIXELPLEIN") {
+          const l = LETTER[teken];
+          l.forEach((rij, y) => [...rij].forEach((t, dx) => t === "#" && cellen.push([x + dx, y])));
+          x += l[0].length + 2;
+        }
+        // Elke letter is een blok: een inktrand eromheen, licht bovenvlak,
+        // en een donkere zijkant eronder.
+        const bezet = new Set(cellen.map(([cx, cy]) => `${cx},${cy}`));
+        for (const [cx, cy] of cellen) {
+          for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 2; dy++) {
+            svg(merk, "#2b2340", cx + dx + 1, cy + dy + 1);
+          }
+        }
+        cellen.forEach(([cx, cy]) => svg(merk, "#c4562a", cx + 1, cy + 2));
+        cellen.forEach(([cx, cy]) => svg(merk, bezet.has(`${cx},${cy - 1}`) ? "#ff8a3d" : "#ffc08f", cx + 1, cy + 1));
+        merk.setAttribute("viewBox", `0 0 ${x + 1} 11`);
+
+        const laden = $("laden");
+        const balk = laden.querySelector(".balk");
+        const vulling = laden.querySelector(".vulling");
+        const mb = (b) => (b / 1e6).toLocaleString("nl-NL", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+
+        let gestart = false, klaar = false, mis = false;
+        let laatsteTeken = Date.now();
+        const levensteken = () => { laatsteTeken = Date.now(); $("hint").textContent = ""; };
+
+        const zet = (tekst) => { $("status").textContent = tekst; };
+
+        const api = {
+          start() {
+            if (mis) return;
+            gestart = true; levensteken(); zet("Pixelplein wordt opgehaald…");
+          },
+          voortgang(huidig, totaal) {
+            if (mis) return;
+            gestart = true; levensteken();
+            const eind = totaal;
+            if (eind > 0 && huidig <= eind) {
+              balk.classList.remove("onbepaald");
+              const deel = huidig / eind;
+              vulling.style.width = `${Math.round(deel * 100)}%`;
+              zet(`Ophalen: ${mb(huidig)} van ${mb(eind)} MB (${Math.floor(deel * 100)}%)`);
+            } else {
+              balk.classList.add("onbepaald");
+              zet(`Ophalen: ${mb(huidig)} MB`);
+            }
+          },
+          gedownload() {
+            if (mis) return;
+            levensteken();
+            balk.classList.add("onbepaald");
+            zet("Spel starten…");
+          },
+          klaar() {
+            if (klaar || mis) return;
+            klaar = true;
+            vulling.style.width = "100%";
+            laden.classList.add("weg");
+            setTimeout(() => laden.remove(), 400);
+            document.getElementById("pixelplein").focus();
+          },
+          fout(reden) {
+            if (klaar || mis) return;
+            mis = true;
+            laden.classList.add("mis");
+            const tekst = String(reden?.message || reden || "onbekende fout");
+            let uitleg = "Het laden is mislukt. Controleer je internetverbinding en probeer het opnieuw.";
+            if (/webgl|webgpu|adapter|gpu|canvas/i.test(tekst)) {
+              uitleg = "Je browser kan de graphics van het spel niet tekenen. Probeer een recente versie van Chrome, Firefox of Safari, of zet hardwareversnelling aan.";
+            } else if (/memory|geheugen|allocation/i.test(tekst)) {
+              uitleg = "Je apparaat had niet genoeg geheugen vrij. Sluit wat tabbladen en probeer het opnieuw.";
+            }
+            zet("");
+            $("hint").textContent = "";
+            $("fout-uitleg").textContent = uitleg;
+            $("fout-detail").textContent = tekst;
+            $("fout").hidden = false;
+          },
+        };
+        window.pixelpleinLaden = api;
+
+        $("opnieuw").addEventListener("click", () => location.reload());
+        addEventListener("pixelplein-klaar", () => api.klaar());
+
+        // Winit gebruikt een exceptie om de eventloop over te nemen; dat is
+        // geen fout.
+        const isControleflow = (r) => /Using exceptions for control flow/.test(String(r?.message || r));
+        addEventListener("error", (e) => {
+          if (klaar || isControleflow(e.error || e.message)) return;
+          // Een script of wasm-bestand dat niet laadt geeft een error-event
+          // op het element zelf, zonder e.error.
+          const doel = e.target && e.target !== window ? e.target.src || e.target.href : "";
+          api.fout(e.error || e.message || (doel ? `Kon ${doel} niet laden` : "Laden mislukt"));
+        }, true);
+        addEventListener("unhandledrejection", (e) => {
+          if (!klaar && !isControleflow(e.reason)) api.fout(e.reason);
+        });
+
+        // Geen teken van leven: zeg dat het lang duurt, en na een minuut
+        // zonder start dat het mis is.
+        setInterval(() => {
+          if (klaar || mis) return;
+          const stil = Date.now() - laatsteTeken;
+          if (!gestart && stil > 60000) api.fout("Het spel is na een minuut nog niet begonnen met laden.");
+          else if (stil > 12000) $("hint").textContent = "Dit duurt lang. Een trage verbinding? Even geduld…";
+        }, 1000);
+      })();
+    </script>
     <input id="toetsenbord" type="text" autocomplete="off" autocapitalize="sentences" spellcheck="false" enterkeyhint="send" aria-label="Typ om te praten" />
     <script>
       // Bridge between the phone keyboard and the game; the game reads it
