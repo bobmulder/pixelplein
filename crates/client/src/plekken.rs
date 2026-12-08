@@ -1534,7 +1534,10 @@ mod tests {
             ..PlekDetails::default()
         };
         let lines: Vec<String> = details.people().iter().map(person_text).collect();
-        assert_eq!(lines, ["Mira (bouwt)", "Noor (gast)", "Sam (gast)"]);
+        assert_eq!(
+            lines,
+            ["Mira (bouwt)", "Noor (vaste gast)", "Sam (vaste gast)"]
+        );
         assert_eq!(more_people_text(3), "");
         assert_eq!(more_people_text(PEOPLE_ROWS), "");
         assert_eq!(more_people_text(PEOPLE_ROWS + 2), "En nog 2 meer.");

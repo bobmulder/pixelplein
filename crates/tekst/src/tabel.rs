@@ -311,7 +311,7 @@ crate::teksten! {
     VasteGastenEnBouwers: "Vaste gasten en bouwers",
     MagAltijdBinnen: "Altijd binnen",
     MagBouwen: "Mag bouwen",
-    NaamIsGast: "{name} (gast)",
+    NaamIsGast: "{name} (vaste gast)",
     NaamBouwt: "{name} (bouwt)",
     EnNogMeer: "En nog {n} meer.",
     DoeOpen: "Doe open",
