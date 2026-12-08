@@ -121,7 +121,7 @@ pub struct AppState {
     /// Ruilen underway and requests to ruil.
     pub ruilen: ruil::Ruilen,
     /// Names of every account logged in, lowercased.
-    names: Arc<DashMap<String, ()>>,
+    names: Arc<DashMap<String, session::NameSlot>>,
     /// Register and login tries per lowercased name.
     auth_limits: Arc<limits::KeyedLimits<String>>,
     /// Tries on the account endpoints per address.
