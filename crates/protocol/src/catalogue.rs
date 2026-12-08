@@ -36,10 +36,37 @@ pub enum Interaction {
     Toggle,
     /// Rolls: state [`DICE_ROLLING`] for a moment, then 1 to 6.
     Dice,
+    /// Goes round `n` states, one further with every use: 0 is off, the
+    /// others are on in another way, such as another song on a jukebox.
+    Cycle(u8),
+    /// Plays something once with every use: states 1 to `n` in turn, such
+    /// as another tune on a piano. 0 means not played yet.
+    Play(u8),
+    /// A fridge: whoever uses it takes something out to hold, and the door
+    /// is open (state 1) for a moment.
+    Fridge,
     /// Takes whoever stands on it to its paired plate, in another plek.
     Teleport,
     /// Whoever steps on it goes to the plek it points to.
     Doormat,
+}
+
+impl Interaction {
+    /// The state after a use, from `state`; dice and travel are decided
+    /// elsewhere and keep their state here.
+    pub fn next_state(self, state: u8) -> u8 {
+        match self {
+            Interaction::Toggle => u8::from(state == 0),
+            Interaction::Cycle(n) => (state.saturating_add(1)) % n.max(1),
+            Interaction::Play(n) => state % n.max(1) + 1,
+            _ => state,
+        }
+    }
+
+    /// Whether it switches on and off: on is every state but 0.
+    pub fn switches(self) -> bool {
+        matches!(self, Interaction::Toggle | Interaction::Cycle(_))
+    }
 }
 
 /// The state of a dice while it rolls.
@@ -65,9 +92,44 @@ pub struct ItemDef {
     /// Hangs on a wall (a painting, a clock) instead of standing.
     #[serde(default)]
     pub wall: bool,
+    /// How many other colours it can be bought in, up to [`MAX_COLOURS`].
+    /// Colour `n` is the item with key `key#n` (see [`split_colour`]).
+    #[serde(default)]
+    pub colours: u8,
+}
+
+/// The most colours an item can come in, besides its own.
+pub const MAX_COLOURS: u8 = 4;
+
+/// Splits a key such as `stoel#2` into the kind (`stoel`) and its colour
+/// (2); a key without colour has colour 0.
+pub fn split_colour(def: &str) -> (&str, u8) {
+    match def.split_once('#') {
+        Some((base, n)) => (base, n.parse().unwrap_or(0)),
+        None => (def, 0),
+    }
+}
+
+/// The key of kind `base` in colour `colour`; colour 0 is the kind itself.
+pub fn colour_key(base: &str, colour: u8) -> String {
+    if colour == 0 {
+        base.to_owned()
+    } else {
+        format!("{base}#{colour}")
+    }
 }
 
 impl ItemDef {
+    /// The kind without its colour: `stoel` for `stoel#2`.
+    pub fn base(&self) -> &str {
+        split_colour(&self.key).0
+    }
+
+    /// Which colour this is; 0 for the item's own colours.
+    pub fn colour(&self) -> u8 {
+        split_colour(&self.key).1
+    }
+
     /// The properties that matter for placing and walking.
     pub fn shape(&self) -> ItemShape {
         ItemShape {
@@ -86,6 +148,8 @@ impl ItemDef {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Catalogue {
     defs: Vec<ItemDef>,
+    /// The other colours of the items that have them.
+    colours: Vec<ItemDef>,
 }
 
 impl Catalogue {
@@ -98,6 +162,14 @@ impl Catalogue {
             }
             if def.width == 0 || def.length == 0 || def.width > 4 || def.length > 4 {
                 return Err(format!("item {} has an odd size", def.key));
+            }
+            if let Interaction::Cycle(n) | Interaction::Play(n) = def.interaction
+                && !(2..=8).contains(&n)
+            {
+                return Err(format!("item {} has odd states", def.key));
+            }
+            if def.key.contains('#') || def.colours > MAX_COLOURS {
+                return Err(format!("item {} has odd colours", def.key));
             }
             if !(0..=12).contains(&def.height) {
                 return Err(format!("item {} has an odd height", def.key));
@@ -117,7 +189,16 @@ impl Catalogue {
                 ));
             }
         }
-        Ok(Self { defs })
+        let colours = defs
+            .iter()
+            .flat_map(|def| {
+                (1..=def.colours).map(|n| ItemDef {
+                    key: colour_key(&def.key, n),
+                    ..def.clone()
+                })
+            })
+            .collect();
+        Ok(Self { defs, colours })
     }
 
     /// The built-in catalogue.
@@ -129,12 +210,25 @@ impl Catalogue {
         }
     }
 
+    /// The kind `key`, in any of its colours (`stoel`, `stoel#2`).
     pub fn get(&self, key: &str) -> Option<&ItemDef> {
-        self.defs.iter().find(|d| d.key == key)
+        if key.contains('#') {
+            self.colours.iter().find(|d| d.key == key)
+        } else {
+            self.defs.iter().find(|d| d.key == key)
+        }
     }
 
+    /// Every kind, in its own colours.
     pub fn iter(&self) -> impl Iterator<Item = &ItemDef> + '_ {
         self.defs.iter()
+    }
+
+    /// Every kind in every colour: each kind followed by its colours.
+    pub fn iter_all(&self) -> impl Iterator<Item = &ItemDef> + '_ {
+        self.defs.iter().flat_map(|def| {
+            std::iter::once(def).chain(self.colours.iter().filter(|c| c.base() == def.key))
+        })
     }
 
     pub fn len(&self) -> usize {
@@ -175,5 +269,61 @@ mod tests {
         assert!(Catalogue::parse(deep).is_err());
         let seat = r#"[(key: "a", name: "A", width: 1, length: 1, height: 0, wall: true, sittable: true)]"#;
         assert!(Catalogue::parse(seat).is_err());
+        let hash = r#"[(key: "a#1", name: "A", width: 1, length: 1, height: 1)]"#;
+        assert!(Catalogue::parse(hash).is_err());
+        let many = r#"[(key: "a", name: "A", width: 1, length: 1, height: 1, colours: 9)]"#;
+        assert!(Catalogue::parse(many).is_err());
+    }
+
+    #[test]
+    fn using_goes_round_the_states() {
+        let cycle = Interaction::Cycle(3);
+        let mut state = 0;
+        let seen: Vec<u8> = (0..4)
+            .map(|_| {
+                state = cycle.next_state(state);
+                state
+            })
+            .collect();
+        assert_eq!(seen, [1, 2, 0, 1]);
+        let play = Interaction::Play(3);
+        assert_eq!(
+            [0, 1, 2, 3].map(|s| play.next_state(s)),
+            [1, 2, 3, 1],
+            "a piano never stops at 0"
+        );
+        assert_eq!(Interaction::Toggle.next_state(1), 0);
+        assert!(Interaction::Cycle(5).switches() && !Interaction::Play(4).switches());
+        let odd =
+            r#"[(key: "a", name: "A", width: 1, length: 1, height: 1, interaction: Cycle(1))]"#;
+        assert!(Catalogue::parse(odd).is_err());
+    }
+
+    #[test]
+    fn items_come_in_other_colours() {
+        let text = r#"[(key: "a", name: "A", width: 1, length: 1, height: 1, colours: 2),
+                       (key: "b", name: "B", width: 1, length: 1, height: 1)]"#;
+        let catalogue = Catalogue::parse(text).expect("parses");
+        assert_eq!(catalogue.len(), 2, "colours are not kinds of their own");
+        let pink = catalogue.get("a#2").expect("colour 2");
+        assert_eq!(
+            (pink.base(), pink.colour(), pink.name.as_str()),
+            ("a", 2, "A")
+        );
+        assert!(catalogue.get("a#3").is_none(), "only two colours");
+        assert!(catalogue.get("b#1").is_none(), "b has none");
+        assert!(catalogue.get("a#x").is_none());
+        let all: Vec<&str> = catalogue.iter_all().map(|d| d.key.as_str()).collect();
+        assert_eq!(all, ["a", "a#1", "a#2", "b"]);
+        assert_eq!(split_colour("stoel"), ("stoel", 0));
+        assert_eq!(colour_key("stoel", 3), "stoel#3");
+        assert!(
+            Catalogue::builtin()
+                .iter()
+                .filter(|d| d.colours > 0)
+                .count()
+                >= 8,
+            "the Markt has spul in colours"
+        );
     }
 }

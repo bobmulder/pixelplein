@@ -260,6 +260,27 @@ impl Hat {
     ];
 }
 
+/// Something an avatar holds, taken from a fridge.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Snack {
+    Cola,
+    Appelsap,
+    Ijsje,
+    Kaas,
+    Appel,
+}
+
+impl Snack {
+    pub const ALL: [Self; 5] = [
+        Self::Cola,
+        Self::Appelsap,
+        Self::Ijsje,
+        Self::Kaas,
+        Self::Appel,
+    ];
+}
+
 /// The shape of an avatar's eyes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
