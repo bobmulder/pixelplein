@@ -7,6 +7,7 @@
 
 mod deur;
 mod moderatie;
+mod tekening;
 
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::atomic::{AtomicU16, Ordering};
@@ -199,6 +200,23 @@ pub enum RoomCmd {
         avatar: AvatarId,
         id: ItemId,
     },
+    /// Draw dots on a whiteboard; the session checked them.
+    Draw {
+        avatar: AvatarId,
+        id: ItemId,
+        dots: Vec<pixelplein_protocol::tekening::Dot>,
+    },
+    /// Wipe a whiteboard. `admin`: a beheerder, who may everywhere.
+    WipeDrawing {
+        avatar: AvatarId,
+        id: ItemId,
+        admin: bool,
+    },
+    /// Report the drawing on a whiteboard.
+    ReportDrawing {
+        avatar: AvatarId,
+        id: ItemId,
+    },
     /// Point a deurmat at a Plek; the session checked that it exists.
     SetItemTarget {
         avatar: AvatarId,
@@ -367,6 +385,7 @@ pub fn spawn(
         shared: shared.clone(),
         store: def.stored.then(|| db.clone()),
         rolling: BTreeMap::new(),
+        boards: BTreeMap::new(),
         open_doors: BTreeMap::new(),
         db,
         game: def.game.then(Kleurvlak::default),
@@ -440,6 +459,8 @@ struct RoomActor {
     rolling: BTreeMap<u64, (u8, u8)>,
     /// Fridges with the door open, with the ticks until it shuts.
     open_doors: BTreeMap<u64, u8>,
+    /// The drawings on whiteboards, by item id.
+    boards: BTreeMap<u64, tekening::Board>,
     /// For Knopen won in a game.
     db: Db,
     /// The game of the Kleurvlak plek.
@@ -469,6 +490,7 @@ impl RoomActor {
         let mut ticker = tokio::time::interval(timing.tick);
         ticker.set_missed_tick_behavior(MissedTickBehavior::Skip);
         let mut empty_since = Some(Instant::now());
+        self.load_boards().await;
 
         loop {
             tokio::select! {
@@ -500,6 +522,7 @@ impl RoomActor {
         // still in the inbox is dropped with its reply channel, so the
         // sender looks the Plek up again and starts a fresh actor.
         rx.close();
+        self.save_boards().await;
         registry.remove(room_id, generation);
         tracing::info!(%room_id, "plek gestopt");
     }
@@ -567,6 +590,11 @@ impl RoomActor {
                 add,
             } => self.set_guest(avatar, user, name, add).await,
             RoomCmd::UseItem { avatar, id } => self.use_item(avatar, id.0).await,
+            RoomCmd::Draw { avatar, id, dots } => self.draw(avatar, id, &dots),
+            RoomCmd::WipeDrawing { avatar, id, admin } => {
+                self.wipe_drawing(avatar, id, admin).await;
+            }
+            RoomCmd::ReportDrawing { avatar, id } => self.report_drawing(avatar, id).await,
             RoomCmd::SetItemTarget { avatar, id, target } => {
                 self.set_item_target(avatar, id.0, target).await;
             }
@@ -788,6 +816,7 @@ impl RoomActor {
                 return;
             }
         }
+        self.load_board(id).await;
         if self.items.get(&id).map(|p| p.interaction) == Some(Interaction::Teleport)
             && let Err(err) = db.pair_teleport(id, owner, &def).await
         {
@@ -867,6 +896,7 @@ impl RoomActor {
             Ok(_) => {
                 self.items.remove(&id.0);
                 self.rolling.remove(&id.0);
+                self.put_away_board(id.0).await;
                 for member in self.members.values_mut() {
                     if member.pending_use == Some(id.0) {
                         member.pending_use = None;
@@ -1022,6 +1052,7 @@ impl RoomActor {
                 .collect(),
         };
         self.send_to(id, snapshot);
+        self.send_boards(id);
         let holders: Vec<(AvatarId, Snack)> = self
             .members
             .iter()
@@ -1200,6 +1231,7 @@ impl RoomActor {
         for id in &removed {
             self.items.remove(id);
             self.rolling.remove(id);
+            self.put_away_board(*id).await;
         }
         for member in self.members.values_mut() {
             member.pending_use = None;
@@ -1393,6 +1425,7 @@ impl RoomActor {
     }
 
     async fn tick(&mut self) {
+        self.save_boards().await;
         self.roll_dice().await;
         self.shut_doors().await;
         self.finish_snacks();
@@ -1674,16 +1707,17 @@ impl RoomActor {
                 ErrorCode::CannotUse,
                 Tekst::DitSpulNietsDoen.tekst().to_owned(),
             ),
+            Interaction::Draw => self.open_board(avatar, id),
             Interaction::Toggle | Interaction::Cycle(_) | Interaction::Play(_) => {
                 let state = placed.interaction.next_state(placed.state);
                 self.set_state(id, state).await;
             }
-            Interaction::Fridge => {
+            Interaction::Fridge | Interaction::IceCart => {
                 let before = self
                     .members
                     .get(&avatar)
                     .and_then(|m| m.holding.map(|(s, _)| s));
-                let snack = pick_snack(before);
+                let snack = pick_snack(before, placed.interaction.treats());
                 if let Some(member) = self.members.get_mut(&avatar) {
                     member.holding = Some((snack, Instant::now() + HOLD_TIME));
                 }
@@ -1835,21 +1869,25 @@ impl RoomActor {
 }
 
 /// A number from 1 to 6.
-/// Something from the fridge, never what the avatar held already.
-fn pick_snack(before: Option<Snack>) -> Snack {
+/// Something from `choices`, never what the avatar held already if there
+/// is anything else.
+fn pick_snack(before: Option<Snack>, choices: &[Snack]) -> Snack {
+    if let [only] = choices {
+        return *only;
+    }
     let mut byte = [0u8; 1];
     for _ in 0..16 {
         if getrandom::fill(&mut byte).is_err() {
             break;
         }
-        let snack = Snack::ALL[usize::from(byte[0]) % Snack::ALL.len()];
+        let snack = choices[usize::from(byte[0]) % choices.len()];
         if Some(snack) != before {
             return snack;
         }
     }
     // The next one along, without randomness.
-    let i = before.and_then(|b| Snack::ALL.iter().position(|&s| s == b));
-    Snack::ALL[i.map_or(0, |i| (i + 1) % Snack::ALL.len())]
+    let i = before.and_then(|b| choices.iter().position(|&s| s == b));
+    choices[i.map_or(0, |i| (i + 1) % choices.len())]
 }
 
 /// A number from 1 to 6, never `before`: every throw shows another number.

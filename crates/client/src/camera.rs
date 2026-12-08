@@ -58,6 +58,9 @@ impl Plugin for CameraPlugin {
 struct Dragging {
     active: bool,
     last: Option<Vec2>,
+    /// The press began on a panel (drawing on a whiteboard, say): it
+    /// never moves the room.
+    on_ui: bool,
 }
 
 /// Centre of the room's floor in world space.
@@ -248,6 +251,7 @@ fn centre_on_room(
 
 fn pan(
     buttons: Res<ButtonInput<MouseButton>>,
+    ui: Option<Res<crate::ui_hit::PointerOnUi>>,
     windows: Query<&Window, With<PrimaryWindow>>,
     touch: Option<Res<crate::touch::TouchPointer>>,
     press: Res<PressStart>,
@@ -260,6 +264,12 @@ fn pan(
         .and_then(|w| crate::touch::pointer(w, touch.as_deref()));
     if !buttons.pressed(MouseButton::Left) {
         *dragging = Dragging::default();
+        return;
+    }
+    if buttons.just_pressed(MouseButton::Left) && ui.is_some_and(|u| u.any) {
+        dragging.on_ui = true;
+    }
+    if dragging.on_ui {
         return;
     }
     let (Some(cursor), Some(start)) = (cursor, press.0) else {

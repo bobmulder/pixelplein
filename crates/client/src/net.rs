@@ -282,8 +282,10 @@ fn handle_incoming(
             | ServerMsg::Doorbell { .. }
             | ServerMsg::DoorbellDone { .. }
             | ServerMsg::BellAnswer { .. }
-            // The Buren panel handles these.
+            // The Vrienden lade and the chat windows handle these.
             | ServerMsg::Buren { .. }
+            | ServerMsg::Chats { .. }
+            | ServerMsg::ChatHistory { .. }
             | ServerMsg::BuurChanged { .. }
             | ServerMsg::BuurRemoved { .. }
             | ServerMsg::BuurRequested { .. }
@@ -301,7 +303,10 @@ fn handle_incoming(
             | ServerMsg::Notice { .. }
             | ServerMsg::RoomBans { .. }
             | ServerMsg::Reports { .. }
-            | ServerMsg::Kaartje { .. } => {}
+            | ServerMsg::Kaartje { .. }
+            // And the whiteboards these.
+            | ServerMsg::Drawing { .. }
+            | ServerMsg::DrawingDots { .. } => {}
             ServerMsg::Error { code, message } => {
                 if *code == ErrorCode::BannedEverywhere {
                     session.banned = true;

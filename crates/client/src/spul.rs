@@ -116,6 +116,7 @@ fn ds_off_colour(key: &str, rgb: u32) -> u32 {
         ("jukebox", 0xFF6A8A | 0xFFD84A | 0x8ADCF0 | 0x4AC07A) => DARK,
         ("koffiemachine", 0xFFD84A | 0x4AC07A) => DARK,
         ("arcadekast", 0x3A8AE0) | ("platenspeler" | "fornuis", 0xF0A030) => DARK,
+        ("openhaard", 0xF0A030 | 0xFFD84A | 0xFFF4D0) => 0x2E2A3A,
         _ => rgb,
     }
 }
@@ -123,7 +124,7 @@ fn ds_off_colour(key: &str, rgb: u32) -> u32 {
 /// Whether a block of the design system only shows while the item is on:
 /// the jet of the fountain.
 fn ds_only_when_on(key: &str, (_, _, _, _, h0, _, _): spul_ds::DsPiece) -> bool {
-    key == "fontein" && h0 >= 34.0
+    matches!(key, "fontein" | "zandkasteel") && h0 >= 34.0
 }
 
 /// Steam: three small puffs rising from `(u, v)` at height `h`.
@@ -163,6 +164,15 @@ fn on_extras(key: &str, state: u8) -> Option<Vec<Piece>> {
             Some(p)
         }
         "koffiemachine" => Some(steam(0.45, 0.4, 55.0)),
+        "ijskar" => {
+            // An ice cream rises out of the open lid.
+            let cone = Color::srgb_u8(0xD8, 0xA0, 0x60);
+            let scoop = Color::srgb_u8(0xFF, 0x8A, 0xA8);
+            Some(vec![
+                b((0.62, 0.7), (0.62, 0.7), (34.0, 40.0), cone),
+                b((0.58, 0.74), (0.58, 0.74), (40.0, 45.0), scoop),
+            ])
+        }
         "fornuis" => Some(steam(0.28, 0.28, 37.0)),
         "douche" => {
             const WATER: Color = Color::srgb(0.416, 0.784, 0.910);
@@ -179,6 +189,16 @@ fn on_extras(key: &str, state: u8) -> Option<Vec<Piece>> {
 
 /// A box from the generated tables of the design system, for an item of
 /// kind `key` showing `state`.
+/// How far a block of the design system rises while the item is on: the
+/// hat of a snowman raised to greet, the lid of a present lifted off.
+fn ds_lift(key: &str, h0: f32) -> f32 {
+    match key {
+        "sneeuwpop" if h0 >= 50.0 => 8.0,
+        "cadeautjes" if h0 >= 26.0 => 10.0,
+        _ => 0.0,
+    }
+}
+
 fn ds_piece(key: &str, state: u8, (u0, u1, v0, v1, h0, h1, rgb): spul_ds::DsPiece) -> Piece {
     let toggles = catalogue()
         .get(key)
@@ -189,10 +209,11 @@ fn ds_piece(key: &str, state: u8, (u0, u1, v0, v1, h0, h1, rgb): spul_ds::DsPiec
         rgb
     };
     let channel = |shift: u32| ((rgb >> shift) & 0xFF) as u8;
+    let lift = if state != 0 { ds_lift(key, h0) } else { 0.0 };
     b(
         (u0, u1),
         (v0, v1),
-        (h0, h1),
+        (h0 + lift, h1 + lift),
         Color::srgb_u8(channel(16), channel(8), channel(0)),
     )
 }
@@ -429,6 +450,28 @@ fn pieces(key: &str, state: u8) -> Groups {
                     b((0.86, 0.9), (0.86, 1.0), (2.0, 38.0), c(0xEAE7E4)),
                 ],
             ]
+        }
+        "strandbal" if state != 0 => {
+            // Kicked: the ball lies somewhere else on its tile.
+            let (du, dv) = [(-0.2, 0.18), (0.2, -0.16), (0.16, 0.22)][usize::from(state - 1) % 3];
+            spul_ds::pieces(key)
+                .map(|groups| {
+                    groups
+                        .iter()
+                        .map(|g| {
+                            g.iter()
+                                .map(|&(u0, u1, v0, v1, h0, h1, rgb)| {
+                                    ds_piece(
+                                        key,
+                                        state,
+                                        (u0 + du, u1 + du, v0 + dv, v1 + dv, h0, h1, rgb),
+                                    )
+                                })
+                                .collect()
+                        })
+                        .collect()
+                })
+                .unwrap_or_default()
         }
         "parasol" if state != 0 => {
             // Folded: the cloth hangs down along the pole.
@@ -740,6 +783,61 @@ pub fn item_shape(def: &ItemDef, rot: u8, state: u8) -> ShapeBuilder {
         }
     }
     shape
+}
+
+/// Where the drawing goes on a whiteboard, in item space: `u` across,
+/// `v` the plane just in front of the white face, `h` from top to bottom
+/// in pixels. Matches the white piece of `WHITEBOARD` in [`spul_ds`].
+const BOARD_FACE_U: (f32, f32) = (0.12, 1.88);
+const BOARD_FACE_V: f32 = 0.475;
+const BOARD_FACE_H: (f32, f32) = (56.0, 24.0);
+
+/// The drawing on a whiteboard of kind `def` turned to `rot`, as a mesh
+/// to draw just in front of the item. `None` when there is nothing to
+/// see: an empty drawing, another kind of spul, or a board turned with
+/// its back to us.
+pub fn drawing_shape(
+    def: &ItemDef,
+    rot: u8,
+    drawing: &pixelplein_protocol::tekening::Drawing,
+) -> Option<ShapeBuilder> {
+    use pixelplein_protocol::tekening::{COLOURS, HEIGHT, WIDTH};
+    if def.key != "whiteboard" || !matches!(rot, 0 | 6) || drawing.is_empty() {
+        return None;
+    }
+    let (w, l) = (f32::from(def.width), f32::from(def.length));
+    let du = (BOARD_FACE_U.1 - BOARD_FACE_U.0) / WIDTH as f32;
+    let dh = (BOARD_FACE_H.0 - BOARD_FACE_H.1) / HEIGHT as f32;
+    let at = |u: f32, h: f32| {
+        let (x, y) = turn(u, BOARD_FACE_V, w, l, rot);
+        point(x, y, h)
+    };
+    let mut shape = ShapeBuilder::new();
+    for py in 0..HEIGHT {
+        let mut px = 0;
+        while px < WIDTH {
+            let c = drawing.get(px, py);
+            // One quad for a run of the same colour.
+            let start = px;
+            while px < WIDTH && drawing.get(px, py) == c {
+                px += 1;
+            }
+            if c == 0 {
+                continue;
+            }
+            let (u0, u1) = (
+                BOARD_FACE_U.0 + start as f32 * du,
+                BOARD_FACE_U.0 + px as f32 * du,
+            );
+            let (h0, h1) = (
+                BOARD_FACE_H.0 - py as f32 * dh,
+                BOARD_FACE_H.0 - (py + 1) as f32 * dh,
+            );
+            let colour = palette::hex(COLOURS[usize::from(c)]);
+            shape.quad(at(u0, h1), at(u1, h1), at(u1, h0), at(u0, h0), colour);
+        }
+    }
+    Some(shape)
 }
 
 /// The mesh of a wall item: its pieces are drawn in wall space, `x` along
@@ -1094,7 +1192,7 @@ mod tests {
             pieces(key, state)
                 .into_iter()
                 .flatten()
-                .map(|p| format!("{:?}", p.color))
+                .map(|p| format!("{p:?}"))
                 .collect::<Vec<_>>()
         };
         for def in catalogue().iter() {
@@ -1134,8 +1232,24 @@ mod tests {
                 .fold(0.0f32, f32::max)
         };
         assert!(top(0) > 0.9, "open, the cloth is wide");
-        let fridge = |state| format!("{:?}", pieces("koelkast", state));
-        assert_ne!(fridge(0), fridge(1), "an open fridge shows its inside");
+        let look = |key, state| format!("{:?}", pieces(key, state));
+        assert_ne!(
+            look("koelkast", 0),
+            look("koelkast", 1),
+            "an open fridge shows its inside"
+        );
+        assert_ne!(
+            look("ijskar", 0),
+            look("ijskar", 1),
+            "an ice cream comes out"
+        );
+        let balls: Vec<String> = (0..=3).map(|s| look("strandbal", s)).collect();
+        for (i, a) in balls.iter().enumerate() {
+            assert!(
+                !balls[i + 1..].contains(a),
+                "the ball lies elsewhere after kick {i}"
+            );
+        }
         assert!(top(1) < 0.35, "folded, it is narrow");
     }
 

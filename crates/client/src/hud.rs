@@ -25,6 +25,12 @@ impl Plugin for HudPlugin {
 #[derive(Component)]
 struct StatusText;
 
+/// The row at the top with the status line and the Knopen. It grows when
+/// its line wraps, and what sits under it moves along (see
+/// [`crate::geluid`]).
+#[derive(Component, Debug, Clone, Copy, Default)]
+pub struct StatusRow;
+
 #[derive(Component)]
 struct KnopenPill;
 
@@ -86,6 +92,7 @@ fn pill() -> Node {
 fn spawn_status(mut commands: Commands) {
     commands
         .spawn((
+            StatusRow,
             // On a phone: at the bottom, above the chat bar.
             crate::mobiel::Verschuif::bottom(crate::mobiel::STATUS_BOTTOM_COMPACT),
             // Under the panels, which on a phone can reach this far down,

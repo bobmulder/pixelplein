@@ -1154,7 +1154,7 @@ fn knopen_rugzak_and_the_markt_follow_the_server() {
 }
 
 #[test]
-fn buren_and_private_messages_follow_the_server() {
+fn vrienden_and_chats_follow_the_server() {
     use pixelplein_client::buren::{BurenButton, BurenPlugin, BurenUi};
     use pixelplein_protocol::{Buur, BuurPlace, BuurRequest, PrivateMessage, RoomId};
 
@@ -1203,39 +1203,56 @@ fn buren_and_private_messages_follow_the_server() {
                 to: UserId(10),
                 text: "Kom je?".to_owned(),
                 sent_at: 1,
+                id: 5,
             },
         },
     );
     app.update();
-    assert_eq!(app.world().resource::<BurenUi>().waiting(), 2);
+    assert_eq!(app.world().resource::<BurenUi>().waiting(), 1);
+    assert_eq!(app.world().resource::<BurenUi>().unread(), 1);
 
-    // Saying yes to Sem, then opening the messages with Noor and answering.
+    // Saying yes to Sem, then opening the chat with Noor and answering.
     click(&mut app, BurenButton::Toggle);
+    click(&mut app, BurenButton::TabVerzoeken);
     click(&mut app, BurenButton::Accept(0));
     assert!(sent(&mut app).contains(&ClientMsg::AnswerBuur {
         user: UserId(12),
         accept: true
     }));
     click(&mut app, BurenButton::Talk(0));
-    assert_eq!(app.world().resource::<BurenUi>().waiting(), 0);
+    assert_eq!(app.world().resource::<BurenUi>().unread(), 0);
+    let asked = sent(&mut app);
+    assert!(asked.contains(&ClientMsg::ChatHistory {
+        with: UserId(11),
+        before: None
+    }));
+    assert!(asked.contains(&ClientMsg::ChatRead {
+        with: UserId(11),
+        upto: 5
+    }));
     assert!(
         app.world()
             .resource::<pixelplein_client::room::KeyboardTaken>()
             .buren,
         "typing goes to the message"
     );
-    app.world_mut().resource_mut::<BurenUi>().line = "Ik kom eraan".to_owned();
-    click(&mut app, BurenButton::Send);
+    app.world_mut()
+        .resource_mut::<BurenUi>()
+        .chats
+        .get_mut(&11)
+        .expect("conversation")
+        .line = "Ik kom eraan".to_owned();
+    click(&mut app, BurenButton::Send(0));
     assert!(sent(&mut app).contains(&ClientMsg::SendPrivate {
         to: UserId(11),
         text: "Ik kom eraan".to_owned()
     }));
 
-    // Following Noor closes the panel.
-    click(&mut app, BurenButton::Back);
+    // Following Noor closes the lade; the chat window stays.
     click(&mut app, BurenButton::Follow(0));
     assert!(sent(&mut app).contains(&ClientMsg::FollowBuur { user: UserId(11) }));
     assert!(!app.world().resource::<BurenUi>().open);
+    assert_eq!(app.world().resource::<BurenUi>().windows, [11]);
 
     // Noor goes offline: no following any more.
     receive(
