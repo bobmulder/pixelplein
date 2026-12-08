@@ -14,6 +14,11 @@ pub const TEAM_NAMES: [Tekst; 4] = [Tekst::Oranje, Tekst::Blauw, Tekst::Groen, T
 /// Knopen for every winner with an account.
 pub const REWARD: u32 = 15;
 
+/// Games won per account per day (UTC) that pay [`REWARD`]: so 120
+/// Knopen a day. More would pay for standing still: two accounts that do
+/// nothing draw every game, and a draw is a win for both.
+pub const REWARDS_PER_DAY: u32 = 8;
+
 /// Fewest players to start a game.
 pub const MIN_PLAYERS: usize = 2;
 

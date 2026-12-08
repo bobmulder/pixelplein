@@ -90,13 +90,8 @@ pub struct Walls {
 /// row, and on its top-right edge when it is the first of its column. That
 /// puts walls along the whole back of any room shape.
 pub fn walls_for(layout: &RoomLayout, pos: TilePos) -> Walls {
-    if !layout.is_tile(pos) {
-        return Walls::default();
-    }
-    Walls {
-        left: (0..pos.x).all(|x| !layout.is_tile(TilePos::new(x, pos.y))),
-        right: (0..pos.y).all(|y| !layout.is_tile(TilePos::new(pos.x, y))),
-    }
+    let (left, right) = layout.walls(pos);
+    Walls { left, right }
 }
 
 /// The walls of a tile at height `z`, as tall as needed for their tops to

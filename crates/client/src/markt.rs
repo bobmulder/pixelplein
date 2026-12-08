@@ -10,13 +10,13 @@ use std::sync::OnceLock;
 
 use bevy::prelude::*;
 use pixelplein_protocol::markt::{DAY_BONUS, PAY, PAY_INTERVAL_SECS, PAYS_PER_DAY};
-use pixelplein_protocol::{ClientMsg, ErrorCode, Markt, ServerMsg};
+use pixelplein_protocol::{ClientMsg, ErrorCode, MAX_COLOURS, Markt, ServerMsg, colour_key};
 
 use crate::icoon::{IconPlugin, ItemIcon};
 use crate::net::{Incoming, Outgoing, Session};
 use crate::palette;
 use crate::room::{self, MyKnopen, MyRugzak};
-use crate::spul::catalogue;
+use crate::spul::{catalogue, colour_swatch};
 use crate::ui_hit::{ButtonClicked, ClickButton, PointerOnUi, Solid, UiHitPlugin};
 use pixelplein_tekst::{Tekst, tekst};
 
@@ -40,6 +40,8 @@ pub struct MarktUi {
     /// When (in seconds since start) the last offer was clicked: a second
     /// click soon after belongs to the same double click.
     pub last_offer_click: Option<f64>,
+    /// The colour chosen with the swatches; 0 is each item's own.
+    pub colour: u8,
 }
 
 impl Default for MarktUi {
@@ -53,11 +55,25 @@ impl Default for MarktUi {
             next_key: crate::random_below(u32::MAX),
             message: String::new(),
             last_offer_click: None,
+            colour: 0,
         }
     }
 }
 
 impl MarktUi {
+    /// What a card for `def` sells in the chosen colour: `def` itself if it
+    /// does not come in that colour.
+    pub fn in_colour(&self, def: &str) -> String {
+        let has = catalogue()
+            .get(def)
+            .is_some_and(|d| d.colours >= self.colour);
+        if has {
+            colour_key(def, self.colour)
+        } else {
+            def.to_owned()
+        }
+    }
+
     /// A click on offer `def`: the message to send, unless a purchase is
     /// still underway.
     pub fn buy(&mut self, def: &str) -> Option<ClientMsg> {
@@ -84,7 +100,12 @@ pub enum MarktButton {
     Page(usize),
     /// Offer `n` on the current page.
     Offer(usize),
+    /// Colour `n` for what is bought next; 0 is each item's own.
+    Colour(u8),
 }
+
+#[derive(Component)]
+struct ColourRow;
 
 #[derive(Component)]
 struct MarktPanel;
@@ -337,6 +358,41 @@ fn spawn_panel(mut commands: Commands) {
                             }
                         });
                     panel
+                        .spawn((
+                            ColourRow,
+                            Node {
+                                column_gap: Val::Px(6.0),
+                                align_items: AlignItems::Center,
+                                ..default()
+                            },
+                        ))
+                        .with_children(|row| {
+                            row.spawn(text(Tekst::Kleur.tekst(), 13.0, palette::PANEL_HINT));
+                            for n in 0..=MAX_COLOURS {
+                                row.spawn((
+                                    ClickButton,
+                                    MarktButton::Colour(n),
+                                    Node {
+                                        width: Val::Px(26.0),
+                                        height: Val::Px(26.0),
+                                        padding: UiRect::all(Val::Px(3.0)),
+                                        border_radius: BorderRadius::all(Val::Px(13.0)),
+                                        ..default()
+                                    },
+                                    BackgroundColor(BUTTON),
+                                    children![(
+                                        Node {
+                                            width: Val::Percent(100.0),
+                                            height: Val::Percent(100.0),
+                                            border_radius: BorderRadius::all(Val::Px(10.0)),
+                                            ..default()
+                                        },
+                                        BackgroundColor(colour_swatch(n)),
+                                    )],
+                                ));
+                            }
+                        });
+                    panel
                         .spawn(Node {
                             flex_wrap: FlexWrap::Wrap,
                             column_gap: Val::Px(8.0),
@@ -373,7 +429,16 @@ pub fn earn_hint() -> String {
     let day = DAY_BONUS;
     let most = PAY * PAYS_PER_DAY;
     let win = pixelplein_protocol::kleurvlak::REWARD;
-    tekst!(MeerKnopenVerdienen, day, pay = PAY, minutes, most, win)
+    let wins = pixelplein_protocol::kleurvlak::REWARDS_PER_DAY;
+    tekst!(
+        MeerKnopenVerdienen,
+        day,
+        pay = PAY,
+        minutes,
+        most,
+        win,
+        wins
+    )
 }
 
 /// The price on a card.
@@ -447,6 +512,7 @@ fn press_buttons(
             }
             MarktButton::Close => ui.open = false,
             MarktButton::Page(i) => ui.page = i.min(markt().pages().len().saturating_sub(1)),
+            MarktButton::Colour(n) => ui.colour = n.min(MAX_COLOURS),
             MarktButton::Offer(i) => {
                 let double = ui.last_offer_click.is_some_and(|t| now - t < DOUBLE_CLICK);
                 ui.last_offer_click = Some(now);
@@ -464,7 +530,8 @@ fn press_buttons(
                     ui.message = tekst!(NogKnopenTeWeinig, missing);
                     continue;
                 }
-                if let Some(msg) = ui.buy(&offer.def) {
+                let def = ui.in_colour(&offer.def);
+                if let Some(msg) = ui.buy(&def) {
                     outgoing.write(Outgoing(msg));
                 }
             }
@@ -493,6 +560,7 @@ fn show_panel(
         Query<&mut Node, With<MarktPanel>>,
         Query<(&mut Node, &MarktButton)>,
         Query<(&mut Node, &OwnedBadge)>,
+        Query<&mut Node, With<ColourRow>>,
     )>,
     mut icons: Query<(&mut ItemIcon, &OfferIcon)>,
     mut texts: ParamSet<(
@@ -518,12 +586,21 @@ fn show_panel(
             node.display = show(offer(*i).is_some());
         }
     }
-    let owned = |i: usize| offer(i).map_or(0, |o| rugzak.count(&o.def));
+    let shown = |i: usize| offer(i).map(|o| ui.in_colour(&o.def));
+    let colourful = page.is_some_and(|p| {
+        p.offers
+            .iter()
+            .any(|o| catalogue().get(&o.def).is_some_and(|d| d.colours > 0))
+    });
+    for mut node in &mut nodes.p3() {
+        node.display = show(colourful);
+    }
+    let owned = |i: usize| shown(i).map_or(0, |def| rugzak.count(&def));
     for (mut node, OwnedBadge(i)) in &mut nodes.p2() {
         node.display = show(owned(*i) > 0);
     }
     for (mut icon, OfferIcon(i)) in &mut icons {
-        let def = offer(*i).map(|o| o.def.clone());
+        let def = shown(*i);
         if icon.def != def {
             icon.def = def;
         }
@@ -571,6 +648,7 @@ fn colour_buttons(
     for (entity, action, mut background) in &mut buttons {
         let active = match action {
             MarktButton::Page(i) => *i == ui.page,
+            MarktButton::Colour(n) => *n == ui.colour,
             MarktButton::Toggle => ui.open,
             _ => false,
         };
@@ -604,6 +682,27 @@ mod tests {
             panic!("a purchase");
         };
         assert_ne!(key, next, "every purchase has its own key");
+    }
+
+    #[test]
+    fn the_chosen_colour_is_bought_where_the_item_has_it() {
+        let mut ui = MarktUi::default();
+        assert_eq!(ui.in_colour("stoel"), "stoel");
+        ui.colour = 2;
+        assert_eq!(ui.in_colour("stoel"), "stoel#2");
+        assert_eq!(ui.in_colour("piano"), "piano", "a piano has one colour");
+        let Some(ClientMsg::Buy { def, .. }) = ui.buy(&ui.in_colour("bank")) else {
+            panic!("a purchase");
+        };
+        assert_eq!(def, "bank#2");
+        assert!(
+            markt().pages().iter().flat_map(|p| &p.offers).any(|o| {
+                catalogue()
+                    .get(&o.def)
+                    .is_some_and(|d| d.colours == MAX_COLOURS)
+            }),
+            "the Markt sells spul in colours"
+        );
     }
 
     #[test]

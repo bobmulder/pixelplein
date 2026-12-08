@@ -13,16 +13,18 @@ use std::sync::atomic::{AtomicU16, Ordering};
 use std::sync::{Arc, OnceLock, RwLock};
 use std::time::Duration;
 
-use pixelplein_protocol::kleurvlak::REWARD;
+use pixelplein_protocol::kleurvlak::{REWARD, REWARDS_PER_DAY};
 use pixelplein_protocol::{
     Appearance, AvatarId, AvatarState, AvatarStep, Catalogue, ChatMode, DICE_ROLLING, Direction,
     DoorMode, ErrorCode, GestureKind, Interaction, ItemId, ItemState, Markt, ModAction,
-    ReportReason, RoomId, RoomInfo, RoomSettings, RugzakItem, ServerMsg, TilePos, UserId, UserInfo,
+    ReportReason, RoomId, RoomInfo, RoomSettings, RugzakItem, ServerMsg, Snack, TilePos, UserId,
+    UserInfo,
 };
 use pixelplein_world::{PlaceError, Room, RoomLayout, Step};
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::{Instant, MissedTickBehavior};
 
+use crate::automod::{Automod, Mute};
 use crate::db::Db;
 use crate::kleurvlak::Kleurvlak;
 use crate::plein::{Access, Entry, RoomDef};
@@ -67,6 +69,10 @@ pub type Outbox = mpsc::Sender<RoomEvent>;
 
 /// Ticks a dice rolls before it shows its number.
 const DICE_TICKS: u8 = 2;
+/// Ticks a fridge door stays open.
+const DOOR_TICKS: u8 = 3;
+/// How long an avatar holds what it took from a fridge.
+pub const HOLD_TIME: Duration = Duration::from_secs(60);
 
 /// Timing of Plek actors.
 #[derive(Debug, Clone, Copy)]
@@ -112,6 +118,11 @@ pub enum RoomCmd {
         text: String,
         mode: ChatMode,
     },
+    /// The server muted the player of `avatar` by itself.
+    AutoMuted {
+        avatar: AvatarId,
+        mute: Mute,
+    },
     Gesture {
         avatar: AvatarId,
         kind: GestureKind,
@@ -150,12 +161,23 @@ pub enum RoomCmd {
         avatar: AvatarId,
         id: ItemId,
     },
+    /// Pick up all spul in the Plek at once: the owner, or anyone where
+    /// everyone builds.
+    PickupAll {
+        avatar: AvatarId,
+    },
     /// New settings from the owner, checked by the session already.
     /// `password_hash` is the hash of a new password, if one came.
     UpdateSettings {
         avatar: AvatarId,
         settings: RoomSettings,
         password_hash: Option<String>,
+    },
+    /// The owner gives the Plek a floor plan they drew, checked by the
+    /// session already.
+    SaveLayout {
+        avatar: AvatarId,
+        layout: RoomLayout,
     },
     /// The owner gives (`give`) or takes building rights.
     SetRights {
@@ -337,12 +359,14 @@ pub fn spawn(
         shared: shared.clone(),
         store: def.stored.then(|| db.clone()),
         rolling: BTreeMap::new(),
+        open_doors: BTreeMap::new(),
         db,
         game: def.game.then(Kleurvlak::default),
         muted: BTreeMap::new(),
         chat_log: VecDeque::new(),
         bells: BTreeMap::new(),
         closing: false,
+        automod: registry.automod().clone(),
     };
     for item in def.spul {
         let id = item.id.unwrap_or_else(|| actor.local_id());
@@ -375,6 +399,8 @@ struct Member {
     on_seat: bool,
     /// A teleport plate it walks to, to use on arrival.
     pending_use: Option<u64>,
+    /// What it took from a fridge, and until when it holds it.
+    holding: Option<(Snack, Instant)>,
     out: Outbox,
 }
 
@@ -401,8 +427,11 @@ struct RoomActor {
     shared: Arc<Shared>,
     /// Where the spul of a player's Plek is kept.
     store: Option<Db>,
-    /// Dice that are rolling, with the ticks they still roll.
-    rolling: BTreeMap<u64, u8>,
+    /// Dice that are rolling, with the ticks they still roll and the
+    /// number they showed before.
+    rolling: BTreeMap<u64, (u8, u8)>,
+    /// Fridges with the door open, with the ticks until it shuts.
+    open_doors: BTreeMap<u64, u8>,
     /// For Knopen won in a game.
     db: Db,
     /// The game of the Kleurvlak plek.
@@ -415,6 +444,8 @@ struct RoomActor {
     bells: BTreeMap<UserId, deur::Bell>,
     /// The Plek was thrown away; the actor stops.
     closing: bool,
+    /// Automatic mutes, which hold in every Plek.
+    automod: Automod,
 }
 
 impl RoomActor {
@@ -482,6 +513,7 @@ impl RoomActor {
             RoomCmd::Leave { avatar } => self.leave(avatar),
             RoomCmd::WalkTo { avatar, pos } => self.walk_to(avatar, pos),
             RoomCmd::Chat { avatar, text, mode } => self.chat(avatar, text, mode),
+            RoomCmd::AutoMuted { avatar, mute } => self.auto_muted(avatar, mute).await,
             RoomCmd::Gesture { avatar, kind } => self.gesture(avatar, kind),
             RoomCmd::SetAppearance { avatar, appearance } => {
                 self.set_appearance(avatar, appearance);
@@ -507,11 +539,13 @@ impl RoomActor {
             } => self.move_item(avatar, id, Some((pos, rot))).await,
             RoomCmd::RotateItem { avatar, id } => self.move_item(avatar, id, None).await,
             RoomCmd::PickupItem { avatar, id } => self.pickup_item(avatar, id).await,
+            RoomCmd::PickupAll { avatar } => self.pickup_all(avatar).await,
             RoomCmd::UpdateSettings {
                 avatar,
                 settings,
                 password_hash,
             } => self.update_settings(avatar, settings, password_hash).await,
+            RoomCmd::SaveLayout { avatar, layout } => self.save_layout(avatar, layout).await,
             RoomCmd::SetRights {
                 avatar,
                 user,
@@ -778,6 +812,43 @@ impl RoomActor {
         if !self.may_build(avatar) {
             return;
         }
+        if let Err(err) = self.take_item(id).await {
+            self.placement_error(avatar, err);
+        }
+    }
+
+    /// Picks up every item in the Plek, the top of each stack first. Only
+    /// the owner may (those with building rights pick up one by one), or
+    /// anyone where everyone builds.
+    async fn pickup_all(&mut self, avatar: AvatarId) {
+        let Some(member) = self.members.get(&avatar) else {
+            return;
+        };
+        let access = self.access();
+        if !access.is_owner(member.user.id) && !access.everyone_builds {
+            self.send_error(
+                avatar,
+                ErrorCode::NoRights,
+                Tekst::AllesOppakkenEigenaar.tekst().to_owned(),
+            );
+            return;
+        }
+        let mut items: Vec<(u64, i16)> = self
+            .room
+            .furniture()
+            .iter()
+            .map(|(id, item)| (id, item.z))
+            .collect();
+        items.sort_by_key(|&(id, z)| (std::cmp::Reverse(z), id));
+        for (id, _) in items {
+            if let Err(err) = self.take_item(ItemId(id)).await {
+                tracing::warn!(room_id = %self.info.id, id, ?err, "alles oppakken: item bleef staan");
+            }
+        }
+    }
+
+    /// Takes item `id` out of the Plek, back to its owner's rugzak.
+    async fn take_item(&mut self, id: ItemId) -> Result<(), PlaceError> {
         match self.room.remove_item(id.0) {
             Ok(_) => {
                 self.items.remove(&id.0);
@@ -819,8 +890,9 @@ impl RoomActor {
                 }
                 self.update_seated();
             }
-            Err(err) => self.placement_error(avatar, err),
+            Err(err) => return Err(err),
         }
+        Ok(())
     }
 
     fn placement_error(&mut self, avatar: AvatarId, err: PlaceError) {
@@ -891,33 +963,13 @@ impl RoomActor {
                 gesture: None,
                 on_seat: false,
                 pending_use: None,
+                holding: None,
                 out,
             },
         );
 
-        let avatars = self
-            .members
-            .keys()
-            .filter_map(|&a| self.avatar_state(a))
-            .collect();
         let user_id = self.members.get(&id).map(|m| m.user.id).unwrap_or_default();
-        let snapshot = ServerMsg::RoomSnapshot {
-            room: self.info_for(user_id),
-            layout: self.layout_text.clone(),
-            avatars,
-            items: self
-                .items
-                .keys()
-                .filter_map(|&i| self.item_state(i))
-                .collect(),
-        };
-        self.send_to(id, snapshot);
-        if self.access().is_owner(user_id) {
-            let names = self.rights_names();
-            self.send_to(id, ServerMsg::RoomRights { names });
-            let names = self.ban_names();
-            self.send_to(id, ServerMsg::RoomBans { names });
-        }
+        self.send_snapshot(id);
         if let Some(game) = &self.game {
             let (state, tiles) = (game.state(), game.tiles());
             self.send_to(id, ServerMsg::Kleurvlak { game: state });
@@ -932,6 +984,50 @@ impl RoomActor {
         self.count_users();
         tracing::debug!(room_id = %self.info.id, avatar = %id, "binnengekomen");
         Ok(id)
+    }
+
+    /// Sends member `id` the whole Plek as it is now, and its owner who
+    /// may build and who is banned.
+    fn send_snapshot(&mut self, id: AvatarId) {
+        let Some(user_id) = self.members.get(&id).map(|m| m.user.id) else {
+            return;
+        };
+        let avatars = self
+            .members
+            .keys()
+            .filter_map(|&a| self.avatar_state(a))
+            .collect();
+        let snapshot = ServerMsg::RoomSnapshot {
+            room: self.info_for(user_id),
+            layout: self.layout_text.clone(),
+            avatars,
+            items: self
+                .items
+                .keys()
+                .filter_map(|&i| self.item_state(i))
+                .collect(),
+        };
+        self.send_to(id, snapshot);
+        let holders: Vec<(AvatarId, Snack)> = self
+            .members
+            .iter()
+            .filter_map(|(&a, m)| Some((a, m.holding?.0)))
+            .collect();
+        for (avatar, snack) in holders {
+            self.send_to(
+                id,
+                ServerMsg::AvatarHolds {
+                    id: avatar,
+                    snack: Some(snack),
+                },
+            );
+        }
+        if self.access().is_owner(user_id) {
+            let names = self.rights_names();
+            self.send_to(id, ServerMsg::RoomRights { names });
+            let names = self.ban_names();
+            self.send_to(id, ServerMsg::RoomBans { names });
+        }
     }
 
     fn leave(&mut self, id: AvatarId) {
@@ -1043,6 +1139,81 @@ impl RoomActor {
         self.send_room_updates(None);
     }
 
+    /// Puts the Plek on a new floor plan: spul that no longer fits goes
+    /// back into its owner's rugzak, whoever stood on a tile that is gone
+    /// goes to the door, and everyone gets the Plek anew.
+    async fn save_layout(&mut self, avatar: AvatarId, layout: RoomLayout) {
+        let Some(db) = self.store.clone().filter(|_| self.owner_of(avatar)) else {
+            self.send_error(
+                avatar,
+                ErrorCode::NoRights,
+                Tekst::AlleenEigenaarTekent.tekst().to_owned(),
+            );
+            return;
+        };
+        let text = layout.to_text();
+        let (room, removed) = self.room.with_layout(layout);
+        let old = self.room.furniture();
+        let heights: Vec<(u64, i16)> = room
+            .furniture()
+            .iter()
+            .filter(|&(id, item)| old.get(id).is_some_and(|o| o.z != item.z))
+            .map(|(id, item)| (id, item.z))
+            .collect();
+        let back = match db
+            .save_room_layout(self.info.id, &text, &removed, &heights)
+            .await
+        {
+            Ok(back) => back,
+            Err(err) => {
+                tracing::error!(room_id = %self.info.id, %err, "plattegrond opslaan mislukt");
+                self.send_error(
+                    avatar,
+                    ErrorCode::Internal,
+                    Tekst::PlattegrondNietBewaard.tekst().to_owned(),
+                );
+                return;
+            }
+        };
+        self.room = room;
+        self.layout_text = text;
+        for id in &removed {
+            self.items.remove(id);
+            self.rolling.remove(id);
+        }
+        for member in self.members.values_mut() {
+            member.pending_use = None;
+        }
+        self.update_seated();
+        let ids: Vec<AvatarId> = self.members.keys().copied().collect();
+        for &id in &ids {
+            self.send_snapshot(id);
+        }
+        // Spul back in a rugzak: tell its owner if they are here.
+        for (owner, item) in back {
+            let here: Vec<AvatarId> = self
+                .members
+                .iter()
+                .filter(|(_, m)| m.user.id == owner)
+                .map(|(&a, _)| a)
+                .collect();
+            for id in here {
+                self.send_to(id, ServerMsg::RugzakAdded { item: item.clone() });
+            }
+        }
+        for id in ids {
+            let text = if id != avatar {
+                Tekst::PlattegrondVeranderd.tekst().to_owned()
+            } else if removed.is_empty() {
+                Tekst::PlattegrondBewaard.tekst().to_owned()
+            } else {
+                tekst!(PlattegrondBewaardSpulTerug, n = removed.len())
+            };
+            self.send_to(id, ServerMsg::Notice { text });
+        }
+        tracing::info!(room_id = %self.info.id, removed = removed.len(), "plattegrond bewaard");
+    }
+
     async fn set_rights(&mut self, avatar: AvatarId, user: UserId, name: String, give: bool) {
         if !self.owner_of(avatar) {
             self.send_error(
@@ -1149,6 +1320,8 @@ impl RoomActor {
 
     async fn tick(&mut self) {
         self.roll_dice().await;
+        self.shut_doors().await;
+        self.finish_snacks();
         self.walk().await;
         self.play().await;
     }
@@ -1214,8 +1387,19 @@ impl RoomActor {
             let Some(user) = self.members.get(&avatar).map(|m| m.user.id) else {
                 continue;
             };
-            match self.db.reward(user, REWARD, "kleurvlak").await {
-                Ok(knopen) => self.send_to(avatar, ServerMsg::Wallet { knopen, bonus: 0 }),
+            let day = crate::knopen::today();
+            match self
+                .db
+                .reward(user, REWARD, "kleurvlak", day, REWARDS_PER_DAY)
+                .await
+            {
+                Ok(Some(knopen)) => self.send_to(avatar, ServerMsg::Wallet { knopen, bonus: 0 }),
+                Ok(None) => self.send_to(
+                    avatar,
+                    ServerMsg::Notice {
+                        text: tekst!(KleurvlakGenoegVandaag, most = REWARDS_PER_DAY),
+                    },
+                ),
                 Err(err) => tracing::error!(%err, %user, "beloning mislukt"),
             }
         }
@@ -1240,18 +1424,50 @@ impl RoomActor {
         }
     }
 
-    /// Lets dice that rolled long enough show a number.
-    async fn roll_dice(&mut self) {
+    /// Shuts fridges that were open long enough.
+    async fn shut_doors(&mut self) {
         let mut done = Vec::new();
-        for (&id, ticks) in &mut self.rolling {
+        for (&id, ticks) in &mut self.open_doors {
             *ticks = ticks.saturating_sub(1);
             if *ticks == 0 {
                 done.push(id);
             }
         }
         for id in done {
+            self.open_doors.remove(&id);
+            if self.items.contains_key(&id) {
+                self.set_state(id, 0).await;
+            }
+        }
+    }
+
+    /// Snacks held long enough are eaten up.
+    fn finish_snacks(&mut self) {
+        let now = Instant::now();
+        let mut done = Vec::new();
+        for (&id, member) in &mut self.members {
+            if member.holding.is_some_and(|(_, until)| until <= now) {
+                member.holding = None;
+                done.push(id);
+            }
+        }
+        for id in done {
+            self.broadcast(&ServerMsg::AvatarHolds { id, snack: None });
+        }
+    }
+
+    /// Lets dice that rolled long enough show a number.
+    async fn roll_dice(&mut self) {
+        let mut done = Vec::new();
+        for (&id, (ticks, before)) in &mut self.rolling {
+            *ticks = ticks.saturating_sub(1);
+            if *ticks == 0 {
+                done.push((id, *before));
+            }
+        }
+        for (id, before) in done {
             self.rolling.remove(&id);
-            self.set_state(id, roll_die()).await;
+            self.set_state(id, roll_die_except(before)).await;
         }
     }
 
@@ -1384,15 +1600,32 @@ impl RoomActor {
                 ErrorCode::CannotUse,
                 Tekst::DitSpulNietsDoen.tekst().to_owned(),
             ),
-            Interaction::Toggle => {
-                let state = u8::from(placed.state == 0);
+            Interaction::Toggle | Interaction::Cycle(_) | Interaction::Play(_) => {
+                let state = placed.interaction.next_state(placed.state);
                 self.set_state(id, state).await;
+            }
+            Interaction::Fridge => {
+                let before = self
+                    .members
+                    .get(&avatar)
+                    .and_then(|m| m.holding.map(|(s, _)| s));
+                let snack = pick_snack(before);
+                if let Some(member) = self.members.get_mut(&avatar) {
+                    member.holding = Some((snack, Instant::now() + HOLD_TIME));
+                }
+                self.broadcast(&ServerMsg::AvatarHolds {
+                    id: avatar,
+                    snack: Some(snack),
+                });
+                if self.open_doors.insert(id, DOOR_TICKS).is_none() {
+                    self.set_state(id, 1).await;
+                }
             }
             Interaction::Dice => {
                 if self.rolling.contains_key(&id) {
                     return;
                 }
-                self.rolling.insert(id, DICE_TICKS);
+                self.rolling.insert(id, (DICE_TICKS, placed.state));
                 self.set_state(id, DICE_ROLLING).await;
             }
             Interaction::Teleport | Interaction::Doormat => {
@@ -1528,6 +1761,33 @@ impl RoomActor {
 }
 
 /// A number from 1 to 6.
+/// Something from the fridge, never what the avatar held already.
+fn pick_snack(before: Option<Snack>) -> Snack {
+    let mut byte = [0u8; 1];
+    for _ in 0..16 {
+        if getrandom::fill(&mut byte).is_err() {
+            break;
+        }
+        let snack = Snack::ALL[usize::from(byte[0]) % Snack::ALL.len()];
+        if Some(snack) != before {
+            return snack;
+        }
+    }
+    // The next one along, without randomness.
+    let i = before.and_then(|b| Snack::ALL.iter().position(|&s| s == b));
+    Snack::ALL[i.map_or(0, |i| (i + 1) % Snack::ALL.len())]
+}
+
+/// A number from 1 to 6, never `before`: every throw shows another number.
+fn roll_die_except(before: u8) -> u8 {
+    loop {
+        let n = roll_die();
+        if n != before {
+            return n;
+        }
+    }
+}
+
 fn roll_die() -> u8 {
     let mut byte = [0u8; 1];
     loop {

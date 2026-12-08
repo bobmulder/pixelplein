@@ -152,6 +152,43 @@ impl RoomLayout {
         self.height(pos).is_some()
     }
 
+    /// Whether `pos` has a wall on its edge towards `x - 1` (the first tile
+    /// of its row) and on its edge towards `y - 1` (the first of its
+    /// column). That puts walls along the whole back of any room shape.
+    pub fn walls(&self, pos: TilePos) -> (bool, bool) {
+        if !self.is_tile(pos) {
+            return (false, false);
+        }
+        (
+            (0..pos.x).all(|x| !self.is_tile(TilePos::new(x, pos.y))),
+            (0..pos.y).all(|y| !self.is_tile(TilePos::new(pos.x, y))),
+        )
+    }
+
+    /// The layout in the text format of [`RoomLayout::parse`], which reads
+    /// it back as the same layout, with the same width and depth.
+    pub fn to_text(&self) -> String {
+        let mut text = String::new();
+        for y in 0..self.depth {
+            let row: String = (0..self.width)
+                .map(|x| {
+                    let pos = TilePos::new(x, y);
+                    match self.height(pos) {
+                        _ if pos == self.door => 'd',
+                        None => 'x',
+                        Some(h) => {
+                            let level = u32::try_from((h / 2).clamp(0, 9)).unwrap_or(0);
+                            char::from_digit(level, 10).unwrap_or('0')
+                        }
+                    }
+                })
+                .collect();
+            text.push_str(&row);
+            text.push('\n');
+        }
+        text
+    }
+
     /// All floor tiles, row by row.
     pub fn tiles(&self) -> impl Iterator<Item = (TilePos, Height)> + '_ {
         (0..self.depth).flat_map(move |y| {
@@ -350,6 +387,17 @@ d00111
         }
         .to_string();
         assert_eq!(msg, "tile (3, 4) cannot be reached from the door");
+    }
+
+    #[test]
+    fn to_text_reads_back_as_the_same_layout() -> Result<(), LayoutError> {
+        for text in [EXAMPLE, "xxx\nxxx\nx0d\n", "d0123\n", "x0\nd0x\n"] {
+            let layout = RoomLayout::parse(text)?;
+            let again = RoomLayout::parse(&layout.to_text())?;
+            assert_eq!(again, layout, "{text:?}");
+        }
+        assert_eq!(RoomLayout::parse("xx\nd1")?.to_text(), "xx\nd1\n");
+        Ok(())
     }
 
     #[test]

@@ -25,9 +25,9 @@ use crate::avatar::{AvatarName, AvatarView};
 use crate::chat::{ChatInput, whisper_parts, whisper_start};
 use crate::input::TileClicked;
 use crate::room::{
-    self, AvatarAppeared, AvatarGestured, AvatarGone, AvatarRestyled, AvatarStepped, BuildRequest,
-    ChatSaid, ChatTyped, CurrentRoom, GestureChosen, LookChosen, MyKnopen, MyLook, MyRugzak,
-    PlekDetails, RoomChosen, RoomSpul, StatusLine,
+    self, AvatarAppeared, AvatarGestured, AvatarGone, AvatarHeld, AvatarRestyled, AvatarStepped,
+    BuildRequest, ChatSaid, ChatTyped, CurrentRoom, GestureChosen, LookChosen, MyKnopen, MyLook,
+    MyRugzak, PlekDetails, RoomChosen, RoomSpul, StatusLine,
 };
 use pixelplein_tekst::{Tekst, tekst};
 
@@ -124,7 +124,11 @@ fn handle_incoming(
     mut stepped: MessageWriter<AvatarStepped>,
     mut gone: MessageWriter<AvatarGone>,
     mut said: MessageWriter<ChatSaid>,
-    mut changed: (MessageWriter<AvatarRestyled>, MessageWriter<AvatarGestured>),
+    mut changed: (
+        MessageWriter<AvatarRestyled>,
+        MessageWriter<AvatarGestured>,
+        MessageWriter<AvatarHeld>,
+    ),
     mut spul: ResMut<RoomSpul>,
     mut details: ResMut<PlekDetails>,
     (mut knopen, mut rugzak): (ResMut<MyKnopen>, ResMut<MyRugzak>),
@@ -228,6 +232,12 @@ fn handle_incoming(
                     kind: *kind,
                 });
             }
+            ServerMsg::AvatarHolds { id, snack } => {
+                changed.2.write(AvatarHeld {
+                    id: id.0,
+                    snack: *snack,
+                });
+            }
             ServerMsg::ItemPlaced { item } => {
                 spul.set(item);
                 // Spul from our rugzak is in the plek now.
@@ -288,7 +298,8 @@ fn handle_incoming(
             // And the Mensen panel these.
             | ServerMsg::Notice { .. }
             | ServerMsg::RoomBans { .. }
-            | ServerMsg::Reports { .. } => {}
+            | ServerMsg::Reports { .. }
+            | ServerMsg::Kaartje { .. } => {}
             ServerMsg::Error { code, message } => {
                 if *code == ErrorCode::BannedEverywhere {
                     session.banned = true;
@@ -336,6 +347,7 @@ fn appeared_from(avatar: &pixelplein_protocol::AvatarState) -> AvatarAppeared {
         z: avatar.z,
         appearance: avatar.appearance,
         gesture: avatar.gesture,
+        dir: avatar.dir,
     }
 }
 
@@ -427,6 +439,7 @@ pub fn build_message(request: &BuildRequest) -> ClientMsg {
         },
         BuildRequest::Rotate { id } => ClientMsg::RotateItem { id: ItemId(*id) },
         BuildRequest::Pickup { id } => ClientMsg::PickupItem { id: ItemId(*id) },
+        BuildRequest::PickupAll => ClientMsg::PickupAll,
         BuildRequest::PlaceOwned { id, pos, rot } => ClientMsg::PlaceOwned {
             id: ItemId(*id),
             pos: *pos,

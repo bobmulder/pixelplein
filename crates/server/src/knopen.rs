@@ -100,6 +100,30 @@ impl Db {
         Ok(())
     }
 
+    /// Gives `amount` Knopen to the account called `name` (beheer, from
+    /// the command line), with a line in the audit. Stays under
+    /// [`MAX_KNOPEN`]. Returns the new balance, or `None` if there is no
+    /// such account.
+    pub async fn grant_knopen(&self, name: &str, amount: u32) -> Result<Option<u32>, DbError> {
+        let mut tx = self.write().await?;
+        let row: Option<(i64, i64)> = sqlx::query_as("SELECT id, knopen FROM users WHERE name = ?")
+            .bind(name)
+            .fetch_optional(&mut *tx)
+            .await?;
+        let Some((id, before)) = row else {
+            return Ok(None);
+        };
+        let after = (before + i64::from(amount)).min(i64::from(MAX_KNOPEN));
+        sqlx::query("UPDATE users SET knopen = ? WHERE id = ?")
+            .bind(after)
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        audit(&mut tx, id, after - before, "beheer", None, None).await?;
+        tx.commit().await?;
+        Ok(Some(knopen(after)))
+    }
+
     /// How many Knopen `user` has.
     pub async fn knopen(&self, user: UserId) -> Result<u32, DbError> {
         let row: Option<(i64,)> = sqlx::query_as("SELECT knopen FROM users WHERE id = ?")
@@ -142,40 +166,37 @@ impl Db {
     /// [`PAYS_PER_DAY`] of those on `day` already. Returns the balance, or
     /// `None` when today's pay is used up.
     pub async fn pay(&self, user: UserId, day: i64) -> Result<Option<u32>, DbError> {
+        self.reward(user, PAY, "aanwezig", day, PAYS_PER_DAY).await
+    }
+
+    /// Gives `user` `amount` Knopen for `reason`, up to the most one
+    /// account can hold, unless they had `per_day` of those on `day`
+    /// already. Returns the balance, or `None` when today's are used up.
+    /// Without a cap a reward can be farmed: two accounts standing still
+    /// in Kleurvlak draw every game and both win.
+    pub async fn reward(
+        &self,
+        user: UserId,
+        amount: u32,
+        reason: &str,
+        day: i64,
+        per_day: u32,
+    ) -> Result<Option<u32>, DbError> {
         let mut tx = self.write().await?;
         let id = user_db_id(user);
-        let (paid,): (i64,) = sqlx::query_as(
+        let (given,): (i64,) = sqlx::query_as(
             "SELECT COUNT(*) FROM transactions \
-             WHERE user_id = ? AND reason = 'aanwezig' AND created_at >= ? AND created_at < ?",
+             WHERE user_id = ? AND reason = ? AND created_at >= ? AND created_at < ?",
         )
         .bind(id)
+        .bind(reason)
         .bind(day * DAY)
         .bind((day + 1) * DAY)
         .fetch_one(&mut *tx)
         .await?;
-        if paid >= i64::from(PAYS_PER_DAY) {
+        if given >= i64::from(per_day) {
             return Ok(None);
         }
-        sqlx::query("UPDATE users SET knopen = MIN(knopen + ?, ?) WHERE id = ?")
-            .bind(i64::from(PAY))
-            .bind(i64::from(MAX_KNOPEN))
-            .bind(id)
-            .execute(&mut *tx)
-            .await?;
-        audit(&mut tx, id, i64::from(PAY), "aanwezig", None, None).await?;
-        let (balance,): (i64,) = sqlx::query_as("SELECT knopen FROM users WHERE id = ?")
-            .bind(id)
-            .fetch_one(&mut *tx)
-            .await?;
-        tx.commit().await?;
-        Ok(Some(knopen(balance)))
-    }
-
-    /// Gives `user` `amount` Knopen for `reason`, up to the most one
-    /// account can hold. Returns the balance.
-    pub async fn reward(&self, user: UserId, amount: u32, reason: &str) -> Result<u32, DbError> {
-        let mut tx = self.write().await?;
-        let id = user_db_id(user);
         sqlx::query("UPDATE users SET knopen = MIN(knopen + ?, ?) WHERE id = ?")
             .bind(i64::from(amount))
             .bind(i64::from(MAX_KNOPEN))
@@ -188,7 +209,7 @@ impl Db {
             .fetch_one(&mut *tx)
             .await?;
         tx.commit().await?;
-        Ok(knopen(balance))
+        Ok(Some(knopen(balance)))
     }
 
     /// Buys one `def` for `price` Knopen into the rugzak of `user`, in one
@@ -378,6 +399,37 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn beheer_grants_knopen_with_an_audit_line() {
+        let db = Db::memory().await.expect("db");
+        let user = account(&db, "Rijkaard").await;
+        assert_eq!(
+            db.grant_knopen("rijkaard", 10_000).await.expect("grant"),
+            Some(START_KNOPEN + 10_000),
+            "names without regard to case"
+        );
+        assert_eq!(
+            db.knopen(user).await.expect("knopen"),
+            START_KNOPEN + 10_000
+        );
+        let (delta, reason): (i64, String) = sqlx::query_as(
+            "SELECT delta, reason FROM transactions WHERE user_id = ? ORDER BY id DESC LIMIT 1",
+        )
+        .bind(user_db_id(user))
+        .fetch_one(&db.pool)
+        .await
+        .expect("audit");
+        assert_eq!((delta, reason.as_str()), (10_000, "beheer"));
+        assert_eq!(
+            db.grant_knopen("Rijkaard", MAX_KNOPEN)
+                .await
+                .expect("grant"),
+            Some(MAX_KNOPEN),
+            "never above the maximum"
+        );
+        assert_eq!(db.grant_knopen("Niemand", 5).await.expect("grant"), None);
+    }
+
+    #[tokio::test]
     async fn time_in_a_plek_pays_a_few_times_a_day() {
         let db = Db::memory().await.expect("db");
         let user = account(&db, "Blijver").await;
@@ -401,6 +453,30 @@ mod tests {
             db.pay(user, day + 1).await.expect("pay").is_some(),
             "tomorrow again"
         );
+    }
+
+    #[tokio::test]
+    async fn kleurvlak_wins_pay_a_few_times_a_day() {
+        use pixelplein_protocol::kleurvlak::{REWARD, REWARDS_PER_DAY};
+        let db = Db::memory().await.expect("db");
+        let user = account(&db, "Winnaar").await;
+        let day = today();
+        let mut paid = 0;
+        for _ in 0..REWARDS_PER_DAY + 5 {
+            let reward = db.reward(user, REWARD, "kleurvlak", day, REWARDS_PER_DAY);
+            if reward.await.expect("reward").is_some() {
+                paid += 1;
+            }
+        }
+        assert_eq!(paid, REWARDS_PER_DAY, "endless wins were endless Knopen");
+        assert_eq!(
+            db.knopen(user).await.expect("knopen"),
+            START_KNOPEN + REWARD * REWARDS_PER_DAY
+        );
+        // Pay for being there is counted apart.
+        assert!(db.pay(user, day).await.expect("pay").is_some());
+        let tomorrow = db.reward(user, REWARD, "kleurvlak", day + 1, REWARDS_PER_DAY);
+        assert!(tomorrow.await.expect("reward").is_some(), "tomorrow again");
     }
 
     #[tokio::test]

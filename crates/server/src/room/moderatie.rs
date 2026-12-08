@@ -10,7 +10,8 @@ use pixelplein_protocol::{
 use tokio::time::Instant;
 
 use super::{RoomActor, RoomEvent};
-use crate::moderatie::NewReport;
+use crate::automod::{Mute, Reason, Strike};
+use crate::moderatie::{LogEntry, NewReport};
 use pixelplein_tekst::{Tekst, tekst};
 
 /// How long a mute lasts.
@@ -113,6 +114,24 @@ impl RoomActor {
             return;
         }
         let name = user.name.clone();
+        let by = self.members.get(&avatar).map(|m| m.user.clone());
+        let (logged, minutes) = match action {
+            ModAction::Mute => ("demp", Some(MUTE_MINUTES)),
+            ModAction::Unmute => ("ontdemp", None),
+            ModAction::Kick => ("wegsturen", None),
+            ModAction::Ban => ("ban", None),
+        };
+        self.db
+            .log_moderation(&LogEntry {
+                target: Some(user.id),
+                target_name: name.clone(),
+                action: logged,
+                reason: "",
+                minutes,
+                room_name: self.info.name.clone(),
+                by: by.map(|b| (b.id, b.name)),
+            })
+            .await;
         match action {
             ModAction::Mute => {
                 self.muted.insert(user.id, Instant::now() + MUTE);
@@ -121,6 +140,10 @@ impl RoomActor {
             }
             ModAction::Unmute => {
                 self.muted.remove(&user.id);
+                if admin {
+                    // A beheerder can lift an automatic mute as well.
+                    self.automod.unmute(user.id);
+                }
                 self.notice(target, Tekst::WeerPratenDezePlek.tekst().to_owned());
                 self.notice(avatar, tekst!(WeerPraten, name));
             }
@@ -263,6 +286,13 @@ impl RoomActor {
                     avatar,
                     tekst!(BedanktMeldingOverBeheerders, name = reported.name),
                 );
+                let strike = Strike::Report { by: reporter.id };
+                if let Some(mute) =
+                    self.automod
+                        .strike(reported.id, strike, std::time::Instant::now())
+                {
+                    self.auto_muted(target, mute).await;
+                }
             }
             Err(err) => {
                 tracing::error!(%err, "melding opslaan mislukt");
@@ -273,6 +303,54 @@ impl RoomActor {
                 );
             }
         }
+    }
+
+    /// The server muted the player of `target` by itself: tell them, keep
+    /// a report with the chat for the beheerders, and write it in the log.
+    pub(super) async fn auto_muted(&mut self, target: AvatarId, mute: Mute) {
+        let Some(user) = self.members.get(&target).map(|m| m.user.clone()) else {
+            return;
+        };
+        let minutes = mute.minutes();
+        let (text, reason) = match mute.reason {
+            Reason::Filter => (
+                tekst!(AutomatischGedemptFilter, minutes),
+                ReportReason::Language,
+            ),
+            Reason::Spam => (tekst!(AutomatischGedemptSpam, minutes), ReportReason::Spam),
+            Reason::Reports => (
+                tekst!(AutomatischGedemptMeldingen, minutes),
+                ReportReason::Other,
+            ),
+        };
+        tracing::info!(room_id = %self.info.id, target = %user.id, reason = mute.reason.key(), minutes, "automatisch gedempt");
+        let report = NewReport {
+            reporter: UserId(0),
+            reporter_name: Tekst::PixelpleinAutomatisch.tekst().to_owned(),
+            target: user.id,
+            target_name: user.name.clone(),
+            target_guest: false,
+            room: self.info.id,
+            room_name: self.info.name.clone(),
+            reason,
+            chat: self.chat_log.iter().cloned().collect(),
+        };
+        if let Err(err) = self.db.store_report(&report).await {
+            tracing::error!(%err, "automatische melding opslaan mislukt");
+        }
+        self.db
+            .log_moderation(&LogEntry {
+                target: Some(user.id),
+                target_name: user.name,
+                action: "demp",
+                reason: mute.reason.key(),
+                minutes: Some(minutes),
+                room_name: self.info.name.clone(),
+                by: None,
+            })
+            .await;
+        // Last, so whoever hears it can find it in the log already.
+        self.notice(target, text);
     }
 
     /// Closes the connection of `user` if they are here; a beheerder

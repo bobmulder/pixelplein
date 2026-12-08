@@ -148,6 +148,8 @@ impl LocalRoom {
                 Ok(SpulChange::Removed(*id))
             }
             BuildRequest::Use { id } => self.use_item(*id),
+            // Split into single pickups by the `build` system.
+            BuildRequest::PickupAll => Err(PlaceError::Unknown),
             BuildRequest::Target { .. } => Ok(SpulChange::Refused(OFFLINE_TRAVEL.tekst())),
             BuildRequest::PlaceOwned { .. } => {
                 Ok(SpulChange::Refused(Tekst::ZonderServerHebGeen.tekst()))
@@ -166,7 +168,11 @@ impl LocalRoom {
         let state = self.states.get(&id).copied().unwrap_or(0);
         let next = match def.interaction {
             Interaction::None => return Ok(SpulChange::Refused(Tekst::DitSpulNietsDoen.tekst())),
-            Interaction::Toggle => u8::from(state == 0),
+            // Without a server the fridge only opens and shuts.
+            Interaction::Fridge => u8::from(state == 0),
+            Interaction::Toggle | Interaction::Cycle(_) | Interaction::Play(_) => {
+                def.interaction.next_state(state)
+            }
             Interaction::Dice => {
                 // A fixed order that looks random enough for one player.
                 const ORDER: [u8; 6] = [4, 2, 6, 1, 5, 3];
@@ -267,6 +273,7 @@ fn show_room(
             z: avatar.z(),
             appearance: look.0,
             gesture: None,
+            dir: pixelplein_protocol::Direction::South,
         });
     }
 }
@@ -351,15 +358,43 @@ fn build(
     mut gestured: MessageWriter<AvatarGestured>,
 ) {
     for request in requests.read() {
-        match local.build(request) {
-            Ok(SpulChange::Set(item)) => spul.set(&item),
-            Ok(SpulChange::Removed(id)) => spul.remove(id),
-            Ok(SpulChange::Refused(why)) => why.clone_into(&mut status.0),
-            Err(err) => status.0 = place_error_text(err).to_owned(),
+        // Everything at once is one by one here, the top of each stack first.
+        let requests = match request {
+            BuildRequest::PickupAll => {
+                let mut items: Vec<(u64, i16)> = local
+                    .room
+                    .furniture()
+                    .iter()
+                    .map(|(id, item)| (id, item.z))
+                    .collect();
+                items.sort_by_key(|&(id, z)| (std::cmp::Reverse(z), id));
+                items
+                    .into_iter()
+                    .map(|(id, _)| BuildRequest::Pickup { id })
+                    .collect()
+            }
+            other => vec![other.clone()],
+        };
+        for request in &requests {
+            build_one(&mut local, &mut spul, &mut status, request);
         }
         if let Some(kind) = local.update_seat() {
             gestured.write(AvatarGestured { id: PLAYER, kind });
         }
+    }
+}
+
+fn build_one(
+    local: &mut LocalRoom,
+    spul: &mut RoomSpul,
+    status: &mut StatusLine,
+    request: &BuildRequest,
+) {
+    match local.build(request) {
+        Ok(SpulChange::Set(item)) => spul.set(&item),
+        Ok(SpulChange::Removed(id)) => spul.remove(id),
+        Ok(SpulChange::Refused(why)) => why.clone_into(&mut status.0),
+        Err(err) => status.0 = place_error_text(err).to_owned(),
     }
 }
 

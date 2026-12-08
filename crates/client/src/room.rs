@@ -8,7 +8,8 @@ use bevy::prelude::*;
 use std::collections::BTreeMap;
 
 use pixelplein_protocol::{
-    Appearance, GestureKind, Interaction, ItemDef, ItemState, RoomInfo, RugzakItem,
+    Appearance, Direction, GestureKind, Interaction, ItemDef, ItemState, RoomInfo, RugzakItem,
+    Snack,
 };
 use pixelplein_world::{Furniture, Height, Item, RoomLayout, TilePos};
 
@@ -114,10 +115,18 @@ impl RoomSpul {
     }
 
     /// The item on top at `tile` and what using it does, if anything.
+    /// A wall item above the tile counts when what stands there does
+    /// nothing.
     pub fn usable_at(&self, tile: TilePos) -> Option<(u64, &'static ItemDef)> {
-        let (id, _) = self.furniture.top_at(tile, None)?;
-        let def = crate::spul::catalogue().get(self.defs.get(&id)?)?;
-        (def.interaction != Interaction::None).then_some((id, def))
+        let usable = |id: u64| {
+            let def = crate::spul::catalogue().get(self.defs.get(&id)?)?;
+            (def.interaction != Interaction::None).then_some((id, def))
+        };
+        let standing = self.furniture.top_at(tile, None).map(|(id, _)| id);
+        let hanging = self.furniture.wall_at(tile, None).map(|(id, _)| id);
+        standing
+            .and_then(usable)
+            .or_else(|| hanging.and_then(usable))
     }
 
     /// The spul of a snapshot.
@@ -149,6 +158,8 @@ pub enum BuildRequest {
     Pickup {
         id: u64,
     },
+    /// Pick up all spul in the plek (the owner, or where everyone builds).
+    PickupAll,
     /// Put item `id` from the rugzak down (in a player's plek, design M10).
     PlaceOwned {
         id: u64,
@@ -195,6 +206,15 @@ impl MyRugzak {
     pub fn first(&self, def: &str) -> Option<u64> {
         self.0.iter().find(|i| i.def == def).map(|i| i.id.0)
     }
+
+    /// All items of kind `def`, oldest first.
+    pub fn all(&self, def: &str) -> Vec<u64> {
+        self.0
+            .iter()
+            .filter(|i| i.def == def)
+            .map(|i| i.id.0)
+            .collect()
+    }
 }
 
 /// The player wants to choose where a deurmat goes: the Plattegrond opens
@@ -216,11 +236,13 @@ pub struct KeyboardTaken {
     pub plekken: bool,
     /// The Buren panel.
     pub buren: bool,
+    /// The zin on your own visitekaartje.
+    pub kaartje: bool,
 }
 
 impl KeyboardTaken {
     pub fn any(&self) -> bool {
-        self.account || self.plekken || self.buren
+        self.account || self.plekken || self.buren || self.kaartje
     }
 }
 
@@ -238,6 +260,8 @@ pub struct AvatarAppeared {
     pub appearance: Appearance,
     /// A lasting gesture (sitting, dancing) it is making.
     pub gesture: Option<GestureKind>,
+    /// The way it looks.
+    pub dir: Direction,
 }
 
 /// An avatar changed how it looks.
@@ -252,6 +276,13 @@ pub struct AvatarRestyled {
 pub struct AvatarGestured {
     pub id: u32,
     pub kind: Option<GestureKind>,
+}
+
+/// An avatar took something from a fridge; `None` when it is eaten up.
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AvatarHeld {
+    pub id: u32,
+    pub snack: Option<Snack>,
 }
 
 /// How the player wants to look. Starts random (or as saved in the
@@ -323,6 +354,7 @@ pub fn register(app: &mut App) {
         .add_message::<DestinationWanted>()
         .add_message::<AvatarRestyled>()
         .add_message::<AvatarGestured>()
+        .add_message::<AvatarHeld>()
         .add_message::<LookChosen>()
         .add_message::<GestureChosen>()
         .add_message::<AvatarAppeared>()
