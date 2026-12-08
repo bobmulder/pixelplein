@@ -1,0 +1,930 @@
+//! Sound effects (design 2.2): short synth sounds made in code, with a
+//! button to turn them off.
+//!
+//! There are no sound files. Every sound is a handful of notes and noise
+//! bursts ([`recipe`]) that [`synth`] turns into samples when the game
+//! starts; [`wav`] wraps them in a WAV file in memory for Bevy's audio
+//! player. That keeps the sounds our own, as with the pictures (design
+//! 1.1, rule 5).
+//!
+//! What makes a sound: a line of chat, entering a plek, the doorbell, a
+//! private message or a Buur request, buying, placing and picking up
+//! spul, a lamp or a dice, the start and end of Kleurvlak, and a refusal
+//! from the server. [`sound_for`] maps server messages to sounds; chat
+//! comes from [`ChatSaid`], so it also sounds offline.
+//!
+//! The button **Geluid aan / Geluid uit** at the top left turns all of it
+//! off and on; the choice is remembered in the browser.
+
+use std::sync::Arc;
+
+use bevy::audio::{
+    AudioPlayer, AudioSink, AudioSinkPlayback, AudioSource, PlaybackSettings, Volume,
+};
+use bevy::platform::collections::HashMap;
+use bevy::prelude::*;
+use pixelplein_protocol::{DICE_ROLLING, ErrorCode, Interaction, KleurvlakPhase, ServerMsg};
+use pixelplein_tekst::Tekst;
+
+use crate::net::Incoming;
+use crate::palette;
+use crate::room::{self, ChatSaid, RoomSpul};
+use crate::ui_hit::{ButtonClicked, ClickButton, PointerOnUi, UiHitPlugin};
+
+/// Samples per second. Plenty for little synth sounds, and small.
+pub const SAMPLE_RATE: u32 = 22_050;
+
+/// Loudness of every sound, on top of the player's own volume.
+const VOLUME: f32 = 0.5;
+
+/// Every sound in the game.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Sound {
+    /// Someone said something.
+    Chat,
+    /// Someone shouted.
+    Roep,
+    /// Someone whispered.
+    Fluister,
+    /// We are in a (new) plek.
+    Deur,
+    /// Someone rings at the door of a plek we may open.
+    Bel,
+    /// A private message, a Buur request or a ruil request.
+    Bericht,
+    /// Bought something, finished a ruil or got the daily bonus.
+    Kopen,
+    /// Spul was put down or moved.
+    Plaatsen,
+    /// Spul was picked up.
+    Oppakken,
+    /// A lamp or other switch.
+    Klik,
+    /// A dice is rolling.
+    Dobbel,
+    /// Kleurvlak is about to start.
+    Aftellen,
+    /// Kleurvlak is over.
+    Einde,
+    /// The server said no.
+    Fout,
+}
+
+impl Sound {
+    pub const ALL: [Sound; 14] = [
+        Sound::Chat,
+        Sound::Roep,
+        Sound::Fluister,
+        Sound::Deur,
+        Sound::Bel,
+        Sound::Bericht,
+        Sound::Kopen,
+        Sound::Plaatsen,
+        Sound::Oppakken,
+        Sound::Klik,
+        Sound::Dobbel,
+        Sound::Aftellen,
+        Sound::Einde,
+        Sound::Fout,
+    ];
+
+    /// Shortest time between two of the same sound, in seconds, so a busy
+    /// plek does not turn into a buzz.
+    pub fn min_gap(self) -> f64 {
+        match self {
+            Sound::Chat | Sound::Fluister => 0.12,
+            Sound::Plaatsen | Sound::Oppakken | Sound::Klik => 0.08,
+            _ => 0.25,
+        }
+    }
+}
+
+/// The shape of a tone.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Wave {
+    Sine,
+    Triangle,
+    /// A square with its sharpest edge taken off: warmer than a pure one.
+    Square,
+    /// White noise; the frequency is ignored.
+    Noise,
+}
+
+/// One note of a sound.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Note {
+    /// When it starts, in seconds from the start of the sound.
+    pub at: f32,
+    /// How long it lasts, in seconds.
+    pub len: f32,
+    /// Pitch at the start and at the end, in Hz; it glides in between.
+    pub from_hz: f32,
+    pub to_hz: f32,
+    pub wave: Wave,
+    /// Loudness, 0 to 1.
+    pub gain: f32,
+}
+
+const fn note(at: f32, len: f32, from_hz: f32, to_hz: f32, wave: Wave, gain: f32) -> Note {
+    Note {
+        at,
+        len,
+        from_hz,
+        to_hz,
+        wave,
+        gain,
+    }
+}
+
+// A few pitches (equal temperament, A4 = 440 Hz).
+const C5: f32 = 523.25;
+const E5: f32 = 659.26;
+const G5: f32 = 783.99;
+const A5: f32 = 880.0;
+const B5: f32 = 987.77;
+const C6: f32 = 1046.5;
+const E6: f32 = 1318.5;
+const G6: f32 = 1568.0;
+
+/// The notes that make up `sound`.
+pub fn recipe(sound: Sound) -> Vec<Note> {
+    use Wave::*;
+    match sound {
+        Sound::Chat => vec![note(0.0, 0.07, A5, B5, Triangle, 0.5)],
+        Sound::Roep => vec![
+            note(0.0, 0.08, E5, A5, Square, 0.35),
+            note(0.07, 0.12, A5, A5, Square, 0.3),
+        ],
+        Sound::Fluister => vec![
+            note(0.0, 0.06, E6, E6, Sine, 0.18),
+            note(0.0, 0.05, 0.0, 0.0, Noise, 0.04),
+        ],
+        Sound::Deur => vec![
+            note(0.0, 0.16, C5, C5, Triangle, 0.5),
+            note(0.11, 0.26, G5, G5, Triangle, 0.5),
+        ],
+        Sound::Bel => vec![
+            // Ding-dong, each with a soft octave above it like a real bell.
+            note(0.0, 0.45, E5, E5, Sine, 0.55),
+            note(0.0, 0.3, E5 * 2.0, E5 * 2.0, Sine, 0.12),
+            note(0.4, 0.6, C5, C5, Sine, 0.55),
+            note(0.4, 0.4, C5 * 2.0, C5 * 2.0, Sine, 0.12),
+        ],
+        Sound::Bericht => vec![
+            note(0.0, 0.09, B5, B5, Sine, 0.45),
+            note(0.08, 0.18, E6, E6, Sine, 0.45),
+        ],
+        Sound::Kopen => vec![
+            note(0.0, 0.006, 0.0, 0.0, Noise, 0.2),
+            note(0.0, 0.07, C6, C6, Square, 0.25),
+            note(0.06, 0.24, G6, G6, Square, 0.22),
+        ],
+        Sound::Plaatsen => vec![
+            note(0.0, 0.11, 190.0, 80.0, Sine, 0.8),
+            note(0.0, 0.025, 0.0, 0.0, Noise, 0.12),
+        ],
+        Sound::Oppakken => vec![note(0.0, 0.08, 320.0, 620.0, Sine, 0.6)],
+        Sound::Klik => vec![
+            note(0.0, 0.012, 0.0, 0.0, Noise, 0.35),
+            note(0.0, 0.025, 1800.0, 1500.0, Square, 0.12),
+        ],
+        Sound::Dobbel => (0..6)
+            .flat_map(|i| {
+                let at = i as f32 * 0.055;
+                let hz = 700.0 + 130.0 * ((i * 5) % 6) as f32;
+                [
+                    note(at, 0.02, 0.0, 0.0, Noise, 0.3),
+                    note(at, 0.03, hz, hz * 0.8, Triangle, 0.25),
+                ]
+            })
+            .collect(),
+        Sound::Aftellen => vec![
+            note(0.0, 0.1, G5, G5, Triangle, 0.4),
+            note(0.18, 0.1, G5, G5, Triangle, 0.4),
+            note(0.36, 0.22, C6, C6, Triangle, 0.45),
+        ],
+        Sound::Einde => vec![
+            note(0.0, 0.1, C5, C5, Triangle, 0.45),
+            note(0.09, 0.1, E5, E5, Triangle, 0.45),
+            note(0.18, 0.1, G5, G5, Triangle, 0.45),
+            note(0.27, 0.35, C6, C6, Triangle, 0.5),
+        ],
+        Sound::Fout => vec![
+            note(0.0, 0.1, 233.0, 220.0, Square, 0.25),
+            note(0.12, 0.16, 196.0, 185.0, Square, 0.25),
+        ],
+    }
+}
+
+/// How long `notes` last together, in seconds.
+pub fn length(notes: &[Note]) -> f32 {
+    notes.iter().map(|n| n.at + n.len).fold(0.0, f32::max)
+}
+
+/// Loudness over the life of a note: a quick rise, then a fall that
+/// reaches zero exactly at the end, so a note never clicks.
+fn envelope(t: f32, len: f32) -> f32 {
+    const ATTACK: f32 = 0.004;
+    if t < 0.0 || t >= len {
+        return 0.0;
+    }
+    let attack = ATTACK.min(len / 2.0);
+    if t < attack {
+        t / attack
+    } else {
+        let fall = 1.0 - (t - attack) / (len - attack);
+        fall * fall
+    }
+}
+
+/// A small fixed noise source, so a sound is the same every time.
+struct Noise(u32);
+
+impl Noise {
+    fn next(&mut self) -> f32 {
+        // xorshift32
+        let mut x = self.0;
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+        self.0 = x;
+        (x as f32 / u32::MAX as f32) * 2.0 - 1.0
+    }
+}
+
+/// Samples of `notes` at [`SAMPLE_RATE`], between -1 and 1.
+pub fn synth(notes: &[Note]) -> Vec<f32> {
+    let rate = SAMPLE_RATE as f32;
+    // One sample of silence at the end, so the last one is zero.
+    let total = (length(notes) * rate).ceil() as usize + 1;
+    let mut out = vec![0.0f32; total];
+    let mut noise = Noise(0x9E37_79B9);
+    for n in notes {
+        let start = (n.at * rate).round() as usize;
+        let count = (n.len * rate).round() as usize;
+        let mut phase = 0.0f32;
+        for i in 0..count {
+            let Some(slot) = out.get_mut(start + i) else {
+                break;
+            };
+            let t = i as f32 / rate;
+            let hz = n.from_hz + (n.to_hz - n.from_hz) * (t / n.len);
+            phase = (phase + hz / rate).fract();
+            let value = match n.wave {
+                Wave::Sine => (phase * std::f32::consts::TAU).sin(),
+                Wave::Triangle => 1.0 - 4.0 * (phase - 0.5).abs(),
+                Wave::Square => {
+                    // A square through a soft clip: rounder edges.
+                    ((phase * std::f32::consts::TAU).sin() * 3.0).tanh() * 0.8
+                }
+                Wave::Noise => noise.next(),
+            };
+            *slot += value * n.gain * envelope(t, n.len);
+        }
+    }
+    for sample in &mut out {
+        *sample = (*sample * VOLUME).clamp(-1.0, 1.0);
+    }
+    if let Some(last) = out.last_mut() {
+        *last = 0.0;
+    }
+    out
+}
+
+/// A mono 16-bit PCM WAV file of `samples` at `rate`.
+pub fn wav(samples: &[f32], rate: u32) -> Vec<u8> {
+    let data_len = (samples.len() * 2) as u32;
+    let mut out = Vec::with_capacity(44 + samples.len() * 2);
+    out.extend_from_slice(b"RIFF");
+    out.extend_from_slice(&(36 + data_len).to_le_bytes());
+    out.extend_from_slice(b"WAVE");
+    out.extend_from_slice(b"fmt ");
+    out.extend_from_slice(&16u32.to_le_bytes()); // size of this chunk
+    out.extend_from_slice(&1u16.to_le_bytes()); // PCM
+    out.extend_from_slice(&1u16.to_le_bytes()); // mono
+    out.extend_from_slice(&rate.to_le_bytes());
+    out.extend_from_slice(&(rate * 2).to_le_bytes()); // bytes per second
+    out.extend_from_slice(&2u16.to_le_bytes()); // bytes per frame
+    out.extend_from_slice(&16u16.to_le_bytes()); // bits per sample
+    out.extend_from_slice(b"data");
+    out.extend_from_slice(&data_len.to_le_bytes());
+    for sample in samples {
+        let value = (sample.clamp(-1.0, 1.0) * f32::from(i16::MAX)).round() as i16;
+        out.extend_from_slice(&value.to_le_bytes());
+    }
+    out
+}
+
+/// What we know when choosing a sound for a server message.
+#[derive(Debug, Default, Clone)]
+pub struct Context<'a> {
+    /// The spul in the plek, to tell a lamp from a dice.
+    pub spul: Option<&'a RoomSpul>,
+    /// The Kleurvlak phase before this message.
+    pub kleurvlak: KleurvlakPhase,
+}
+
+/// The sound a server message makes, if any. Chat is left out: it comes
+/// from [`ChatSaid`] (see [`chat_sound`]).
+pub fn sound_for(msg: &ServerMsg, cx: &Context) -> Option<Sound> {
+    match msg {
+        ServerMsg::RoomSnapshot { .. } => Some(Sound::Deur),
+        ServerMsg::Doorbell { .. } => Some(Sound::Bel),
+        ServerMsg::BellAnswer { open: false, .. } => Some(Sound::Fout),
+        ServerMsg::PrivateMsg { .. }
+        | ServerMsg::BuurRequested { .. }
+        | ServerMsg::RuilAsked { .. } => Some(Sound::Bericht),
+        ServerMsg::Bought { .. } | ServerMsg::RuilDone { .. } => Some(Sound::Kopen),
+        ServerMsg::Wallet { bonus, .. } if *bonus > 0 => Some(Sound::Kopen),
+        ServerMsg::ItemPlaced { .. } | ServerMsg::ItemMoved { .. } => Some(Sound::Plaatsen),
+        ServerMsg::ItemRemoved { .. } => Some(Sound::Oppakken),
+        ServerMsg::ItemChanged { id, state } => {
+            let def = cx
+                .spul
+                .and_then(|spul| spul.defs.get(&id.0))
+                .and_then(|key| crate::spul::catalogue().get(key));
+            match def.map(|d| d.interaction) {
+                Some(Interaction::Dice) if *state == DICE_ROLLING => Some(Sound::Dobbel),
+                Some(Interaction::Dice) => None,
+                _ => Some(Sound::Klik),
+            }
+        }
+        ServerMsg::Kleurvlak { game } if game.phase != cx.kleurvlak => match game.phase {
+            KleurvlakPhase::Countdown => Some(Sound::Aftellen),
+            KleurvlakPhase::Result => Some(Sound::Einde),
+            KleurvlakPhase::Waiting | KleurvlakPhase::Playing => None,
+        },
+        ServerMsg::Error { code, .. } => match code {
+            // Part of connecting, not something the player did.
+            ErrorCode::BadToken | ErrorCode::BadName => None,
+            _ => Some(Sound::Fout),
+        },
+        _ => None,
+    }
+}
+
+/// The sound of a chat line.
+pub fn chat_sound(said: &ChatSaid) -> Sound {
+    if said.loud {
+        Sound::Roep
+    } else if said.whisper.is_some() {
+        Sound::Fluister
+    } else {
+        Sound::Chat
+    }
+}
+
+/// Play a sound (if sound is on).
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PlaySound(pub Sound);
+
+/// Whether sound is on. Starts as the player left it last time.
+#[derive(Resource, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SoundOn(pub bool);
+
+impl Default for SoundOn {
+    fn default() -> Self {
+        Self(crate::storage::load_sound_on())
+    }
+}
+
+/// The made sounds, ready to play. Empty without an audio player (in
+/// headless tests).
+#[derive(Resource, Default)]
+pub struct SoundBank(pub HashMap<Sound, Handle<AudioSource>>);
+
+/// When each sound last played, in seconds since the start.
+#[derive(Resource, Default, Debug)]
+pub struct LastPlayed(pub HashMap<Sound, f64>);
+
+impl LastPlayed {
+    /// Whether `sound` may play at `now`; remembers it if so.
+    pub fn allow(&mut self, sound: Sound, now: f64) -> bool {
+        if self
+            .0
+            .get(&sound)
+            .is_some_and(|last| now - last < sound.min_gap())
+        {
+            return false;
+        }
+        self.0.insert(sound, now);
+        true
+    }
+}
+
+/// The Kleurvlak phase we last heard, to sound only a change.
+#[derive(Resource, Default, Debug)]
+struct HeardPhase(KleurvlakPhase);
+
+/// Makes the sounds, plays them and shows the on/off button.
+pub struct GeluidPlugin;
+
+impl Plugin for GeluidPlugin {
+    fn build(&self, app: &mut App) {
+        room::register(app);
+        if !app.is_plugin_added::<UiHitPlugin>() {
+            app.add_plugins(UiHitPlugin);
+        }
+        app.add_message::<PlaySound>()
+            .init_resource::<SoundOn>()
+            .init_resource::<SoundBank>()
+            .init_resource::<LastPlayed>()
+            .init_resource::<HeardPhase>()
+            .add_systems(Startup, (make_sounds, spawn_button))
+            .add_systems(
+                Update,
+                (
+                    (
+                        server_sounds.run_if(resource_exists::<Messages<Incoming>>),
+                        chat_sounds,
+                    )
+                        .in_set(room::RoomSystems::Views),
+                    (press_button, show_button, colour_button),
+                    play.after(room::RoomSystems::Overlays),
+                ),
+            );
+    }
+}
+
+fn make_sounds(audio: Option<ResMut<Assets<AudioSource>>>, mut bank: ResMut<SoundBank>) {
+    let Some(mut audio) = audio else {
+        return;
+    };
+    for sound in Sound::ALL {
+        let bytes = wav(&synth(&recipe(sound)), SAMPLE_RATE);
+        let handle = audio.add(AudioSource {
+            bytes: Arc::from(bytes),
+        });
+        bank.0.insert(sound, handle);
+    }
+}
+
+fn server_sounds(
+    mut incoming: MessageReader<Incoming>,
+    spul: Res<RoomSpul>,
+    mut phase: ResMut<HeardPhase>,
+    mut play: MessageWriter<PlaySound>,
+) {
+    for Incoming(msg) in incoming.read() {
+        let cx = Context {
+            spul: Some(&spul),
+            kleurvlak: phase.0,
+        };
+        if let Some(sound) = sound_for(msg, &cx) {
+            play.write(PlaySound(sound));
+        }
+        match msg {
+            ServerMsg::Kleurvlak { game } => phase.0 = game.phase,
+            ServerMsg::RoomSnapshot { .. } | ServerMsg::Welcome { .. } => {
+                phase.0 = KleurvlakPhase::default();
+            }
+            _ => {}
+        }
+    }
+}
+
+fn chat_sounds(mut said: MessageReader<ChatSaid>, mut play: MessageWriter<PlaySound>) {
+    for line in said.read() {
+        play.write(PlaySound(chat_sound(line)));
+    }
+}
+
+/// A sound played: the entity despawns itself when it is done.
+#[derive(Component)]
+pub struct SoundEffect(pub Sound);
+
+fn play(
+    mut requests: MessageReader<PlaySound>,
+    on: Res<SoundOn>,
+    bank: Res<SoundBank>,
+    time: Res<Time>,
+    mut last: ResMut<LastPlayed>,
+    mut commands: Commands,
+) {
+    let now = time.elapsed_secs_f64();
+    for PlaySound(sound) in requests.read() {
+        if !on.0 || !last.allow(*sound, now) {
+            continue;
+        }
+        let Some(handle) = bank.0.get(sound) else {
+            continue;
+        };
+        commands.spawn((
+            SoundEffect(*sound),
+            AudioPlayer(handle.clone()),
+            PlaybackSettings::DESPAWN.with_volume(Volume::Linear(1.0)),
+        ));
+    }
+}
+
+#[derive(Component)]
+struct SoundButton;
+
+const BUTTON: Color = Color::srgb(0.27, 0.33, 0.45);
+const BUTTON_HOVER: Color = Color::srgb(0.36, 0.43, 0.57);
+const BUTTON_PRESSED: Color = Color::srgb(0.96, 0.55, 0.22);
+
+/// The text on the button.
+pub fn button_label(on: bool) -> &'static str {
+    if on {
+        Tekst::GeluidAan.tekst()
+    } else {
+        Tekst::GeluidUit.tekst()
+    }
+}
+
+fn spawn_button(mut commands: Commands, on: Res<SoundOn>) {
+    commands.spawn((
+        SoundButton,
+        ClickButton,
+        Node {
+            position_type: PositionType::Absolute,
+            top: Val::Px(48.0),
+            left: Val::Px(12.0),
+            width: Val::Px(104.0),
+            height: Val::Px(28.0),
+            justify_content: JustifyContent::Center,
+            align_items: AlignItems::Center,
+            border_radius: BorderRadius::all(Val::Px(8.0)),
+            ..default()
+        },
+        BackgroundColor(BUTTON),
+        children![(
+            Text::new(button_label(on.0)),
+            TextFont::from_font_size(14.0),
+            TextColor(palette::PANEL_TEXT),
+        )],
+    ));
+}
+
+fn press_button(
+    mut clicked: MessageReader<ButtonClicked>,
+    buttons: Query<(), With<SoundButton>>,
+    mut on: ResMut<SoundOn>,
+    mut playing: Query<&mut AudioSink, With<SoundEffect>>,
+) {
+    for ButtonClicked(entity) in clicked.read() {
+        if buttons.get(*entity).is_err() {
+            continue;
+        }
+        on.0 = !on.0;
+        crate::storage::save_sound_on(on.0);
+        if !on.0 {
+            // Off means off, also for what is still sounding.
+            for mut sink in &mut playing {
+                sink.mute();
+            }
+        }
+    }
+}
+
+fn show_button(
+    on: Res<SoundOn>,
+    buttons: Query<&Children, With<SoundButton>>,
+    mut texts: Query<&mut Text>,
+) {
+    if !on.is_changed() {
+        return;
+    }
+    for children in &buttons {
+        for child in children {
+            if let Ok(mut text) = texts.get_mut(*child) {
+                text.0 = button_label(on.0).to_owned();
+            }
+        }
+    }
+}
+
+fn colour_button(
+    pointer: Res<PointerOnUi>,
+    mut buttons: Query<(Entity, &mut BackgroundColor), With<SoundButton>>,
+) {
+    for (entity, mut background) in &mut buttons {
+        let colour = if pointer.pressed == Some(entity) {
+            BUTTON_PRESSED
+        } else if pointer.button == Some(entity) {
+            BUTTON_HOVER
+        } else {
+            BUTTON
+        };
+        if background.0 != colour {
+            background.0 = colour;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use pixelplein_protocol::{ItemId, RoomId, UserId};
+
+    #[test]
+    fn every_sound_is_short_and_clean() {
+        for sound in Sound::ALL {
+            let notes = recipe(sound);
+            assert!(!notes.is_empty(), "{sound:?}");
+            let len = length(&notes);
+            assert!(len > 0.0 && len <= 1.2, "{sound:?} lasts {len} s");
+            let samples = synth(&notes);
+            assert_eq!(
+                samples.len(),
+                (len * SAMPLE_RATE as f32).ceil() as usize + 1,
+                "{sound:?}"
+            );
+            let peak = samples.iter().fold(0.0f32, |m, s| m.max(s.abs()));
+            assert!(peak > 0.05, "{sound:?} is too quiet ({peak})");
+            assert!(peak <= 1.0, "{sound:?} clips");
+            // Starts and ends in silence: no click.
+            assert!(samples[0].abs() < 0.01, "{sound:?} starts with a click");
+            assert_eq!(*samples.last().expect("samples"), 0.0, "{sound:?}");
+            assert!(samples.iter().all(|s| s.is_finite()), "{sound:?}");
+        }
+    }
+
+    #[test]
+    fn sounds_are_the_same_every_time() {
+        for sound in Sound::ALL {
+            assert_eq!(synth(&recipe(sound)), synth(&recipe(sound)), "{sound:?}");
+        }
+    }
+
+    #[test]
+    fn sounds_differ_from_each_other() {
+        let all: Vec<_> = Sound::ALL.iter().map(|s| synth(&recipe(*s))).collect();
+        for (i, a) in all.iter().enumerate() {
+            for b in &all[i + 1..] {
+                assert_ne!(a, b);
+            }
+        }
+    }
+
+    #[test]
+    fn envelope_rises_and_falls_to_zero() {
+        assert_eq!(envelope(0.0, 0.1), 0.0);
+        assert!((envelope(0.004, 0.1) - 1.0).abs() < 1e-6);
+        assert!(envelope(0.05, 0.1) < envelope(0.02, 0.1));
+        assert_eq!(envelope(0.1, 0.1), 0.0);
+        assert_eq!(envelope(-0.01, 0.1), 0.0);
+    }
+
+    #[test]
+    fn wav_has_a_proper_header() {
+        let bytes = wav(&[0.0, 1.0, -1.0, 0.5], 22_050);
+        assert_eq!(bytes.len(), 44 + 8);
+        assert_eq!(&bytes[0..4], b"RIFF");
+        assert_eq!(u32::from_le_bytes(bytes[4..8].try_into().expect("4")), 44);
+        assert_eq!(&bytes[8..16], b"WAVEfmt ");
+        assert_eq!(u16::from_le_bytes([bytes[20], bytes[21]]), 1, "PCM");
+        assert_eq!(u16::from_le_bytes([bytes[22], bytes[23]]), 1, "mono");
+        assert_eq!(
+            u32::from_le_bytes(bytes[24..28].try_into().expect("4")),
+            22_050
+        );
+        assert_eq!(&bytes[36..40], b"data");
+        assert_eq!(u32::from_le_bytes(bytes[40..44].try_into().expect("4")), 8);
+        let sample = |i: usize| i16::from_le_bytes([bytes[44 + 2 * i], bytes[45 + 2 * i]]);
+        assert_eq!(
+            (sample(0), sample(1), sample(2), sample(3)),
+            (0, i16::MAX, -i16::MAX, 16_384)
+        );
+    }
+
+    #[test]
+    fn the_audio_player_can_read_every_sound() {
+        use bevy::audio::Decodable;
+        for sound in Sound::ALL {
+            let samples = synth(&recipe(sound));
+            let source = AudioSource {
+                bytes: Arc::from(wav(&samples, SAMPLE_RATE)),
+            };
+            assert_eq!(source.decoder().count(), samples.len(), "{sound:?}");
+        }
+    }
+
+    #[test]
+    fn server_messages_make_the_right_sounds() {
+        let cx = Context::default();
+        let error = |code| ServerMsg::Error {
+            code,
+            message: String::new(),
+        };
+        assert_eq!(
+            sound_for(
+                &ServerMsg::Doorbell {
+                    user: UserId(2),
+                    name: "Noor".into()
+                },
+                &cx
+            ),
+            Some(Sound::Bel)
+        );
+        assert_eq!(
+            sound_for(
+                &ServerMsg::BellAnswer {
+                    room_id: RoomId(3),
+                    open: false
+                },
+                &cx
+            ),
+            Some(Sound::Fout)
+        );
+        assert_eq!(
+            sound_for(
+                &ServerMsg::BellAnswer {
+                    room_id: RoomId(3),
+                    open: true
+                },
+                &cx
+            ),
+            None,
+            "the plek itself makes the door sound"
+        );
+        assert_eq!(
+            sound_for(&ServerMsg::ItemRemoved { id: ItemId(1) }, &cx),
+            Some(Sound::Oppakken)
+        );
+        assert_eq!(
+            sound_for(
+                &ServerMsg::Wallet {
+                    knopen: 225,
+                    bonus: 25
+                },
+                &cx
+            ),
+            Some(Sound::Kopen)
+        );
+        assert_eq!(
+            sound_for(
+                &ServerMsg::Wallet {
+                    knopen: 200,
+                    bonus: 0
+                },
+                &cx
+            ),
+            None
+        );
+        assert_eq!(
+            sound_for(&error(ErrorCode::NotEnoughKnopen), &cx),
+            Some(Sound::Fout)
+        );
+        assert_eq!(sound_for(&error(ErrorCode::BadToken), &cx), None);
+        assert_eq!(sound_for(&ServerMsg::Pong { nonce: 1 }, &cx), None);
+    }
+
+    #[test]
+    fn a_dice_rattles_and_a_lamp_clicks() {
+        let key_with = |wanted: Interaction| {
+            crate::spul::catalogue()
+                .iter()
+                .find(|def| def.interaction == wanted)
+                .map(|def| def.key.clone())
+                .expect("the catalogue has one")
+        };
+        let mut spul = RoomSpul::default();
+        spul.defs.insert(1, key_with(Interaction::Dice));
+        spul.defs.insert(2, key_with(Interaction::Toggle));
+        let cx = Context {
+            spul: Some(&spul),
+            ..Context::default()
+        };
+        let changed = |id, state| ServerMsg::ItemChanged {
+            id: ItemId(id),
+            state,
+        };
+        assert_eq!(
+            sound_for(&changed(1, DICE_ROLLING), &cx),
+            Some(Sound::Dobbel)
+        );
+        assert_eq!(sound_for(&changed(1, 4), &cx), None);
+        assert_eq!(sound_for(&changed(2, 1), &cx), Some(Sound::Klik));
+    }
+
+    #[test]
+    fn chat_sounds_follow_the_mode() {
+        let line = |loud, whisper| ChatSaid {
+            from: 1,
+            text: "hoi".into(),
+            loud,
+            whisper,
+        };
+        assert_eq!(chat_sound(&line(false, None)), Sound::Chat);
+        assert_eq!(chat_sound(&line(true, None)), Sound::Roep);
+        assert_eq!(chat_sound(&line(false, Some(2))), Sound::Fluister);
+    }
+
+    #[test]
+    fn the_same_sound_waits_a_moment() {
+        let mut last = LastPlayed::default();
+        assert!(last.allow(Sound::Chat, 1.0));
+        assert!(!last.allow(Sound::Chat, 1.05));
+        assert!(last.allow(Sound::Bericht, 1.05), "another sound may");
+        assert!(last.allow(Sound::Chat, 1.2));
+    }
+
+    #[test]
+    fn button_says_what_it_is() {
+        assert_eq!(button_label(true), "Geluid aan");
+        assert_eq!(button_label(false), "Geluid uit");
+    }
+
+    /// The plugin on minimal plugins, with an asset store for the sounds
+    /// but no audio device.
+    fn app() -> App {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default()))
+            .init_asset::<AudioSource>()
+            .init_resource::<ButtonInput<MouseButton>>()
+            .add_plugins((crate::net::NetLogicPlugin, GeluidPlugin));
+        app.insert_resource(SoundOn(true));
+        app.update();
+        app
+    }
+
+    fn playing(app: &mut App) -> Vec<Sound> {
+        let world = app.world_mut();
+        let mut query = world.query::<&SoundEffect>();
+        let mut sounds: Vec<_> = query.iter(world).map(|s| s.0).collect();
+        sounds.sort();
+        sounds
+    }
+
+    #[test]
+    fn all_sounds_are_made_at_the_start() {
+        let app = app();
+        let bank = app.world().resource::<SoundBank>();
+        assert_eq!(bank.0.len(), Sound::ALL.len());
+        let audio = app.world().resource::<Assets<AudioSource>>();
+        for handle in bank.0.values() {
+            let source = audio.get(handle).expect("made");
+            assert_eq!(&source.bytes[..4], b"RIFF");
+        }
+    }
+
+    #[test]
+    fn a_server_message_plays_its_sound_unless_sound_is_off() {
+        let mut app = app();
+        let bell = ServerMsg::Doorbell {
+            user: UserId(2),
+            name: "Noor".into(),
+        };
+        app.world_mut().write_message(Incoming(bell.clone()));
+        app.update();
+        assert_eq!(playing(&mut app), vec![Sound::Bel]);
+
+        // Press the button: sound off, and remembered as off.
+        let button = app
+            .world_mut()
+            .query_filtered::<Entity, With<SoundButton>>()
+            .single(app.world())
+            .expect("one button");
+        app.world_mut().write_message(ButtonClicked(button));
+        app.update();
+        assert!(!app.world().resource::<SoundOn>().0);
+
+        for entity in app
+            .world_mut()
+            .query_filtered::<Entity, With<SoundEffect>>()
+            .iter(app.world())
+            .collect::<Vec<_>>()
+        {
+            app.world_mut().despawn(entity);
+        }
+        app.world_mut().write_message(Incoming(bell));
+        app.world_mut().write_message(ChatSaid {
+            from: 1,
+            text: "hoi".into(),
+            loud: false,
+            whisper: None,
+        });
+        app.update();
+        assert!(playing(&mut app).is_empty(), "off means silent");
+    }
+
+    #[test]
+    fn chat_sounds_and_kleurvlak_sounds_once_per_phase() {
+        use pixelplein_protocol::KleurvlakState;
+        let mut app = app();
+        app.world_mut().write_message(ChatSaid {
+            from: 1,
+            text: "HOI".into(),
+            loud: true,
+            whisper: None,
+        });
+        app.update();
+        assert_eq!(playing(&mut app), vec![Sound::Roep]);
+
+        let game = |phase| ServerMsg::Kleurvlak {
+            game: KleurvlakState {
+                phase,
+                ..KleurvlakState::default()
+            },
+        };
+        app.world_mut()
+            .write_message(Incoming(game(KleurvlakPhase::Countdown)));
+        app.update();
+        app.world_mut()
+            .write_message(Incoming(game(KleurvlakPhase::Countdown)));
+        app.update();
+        assert_eq!(playing(&mut app), vec![Sound::Roep, Sound::Aftellen]);
+    }
+}

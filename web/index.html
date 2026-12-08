@@ -7,6 +7,30 @@
     <!-- Echte grootte van de wasm in bytes, ingevuld door
          scripts/wasm-grootte.sh (een trunk-hook) voor de voortgangsbalk. -->
     <meta name="pixelplein-wasm-bytes" content="" />
+    <script>
+      // Browsers only let a page make sound after the player clicked,
+      // tapped or typed something. The game opens its audio before that,
+      // so wake every audio context up again on the first touch.
+      (function () {
+        var Base = window.AudioContext || window.webkitAudioContext;
+        if (!Base) return;
+        var contexts = [];
+        window.AudioContext = class extends Base {
+          constructor(options) {
+            super(options);
+            contexts.push(this);
+          }
+        };
+        function wake() {
+          contexts.forEach(function (c) {
+            if (c.state === "suspended") c.resume();
+          });
+        }
+        ["pointerdown", "keydown", "touchend"].forEach(function (type) {
+          document.addEventListener(type, wake, true);
+        });
+      })();
+    </script>
     <link data-trunk rel="rust" href="../crates/client/Cargo.toml" data-bin="pixelplein-client" data-cargo-profile="wasm-release" data-wasm-opt="z" data-initializer="laden.mjs" />
     <style>
       :root {

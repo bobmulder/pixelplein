@@ -17,6 +17,7 @@
 //! | [`editor::EditorPlugin`] | The look editor and gesture buttons. |
 //! | [`spul::SpulPlugin`] | Spul, drawn from boxes and blobs in code. |
 //! | [`build::BuildPlugin`] | The rugzak: place, turn, move and pick up spul. |
+//! | [`geluid::GeluidPlugin`] | Sound effects made in code, and the button to turn them off. |
 //! | [`account::AccountPlugin`] | Log in or make an account (online only). |
 //! | [`plekken::PlekkenPlugin`] | The Plattegrond and the settings of your own plek (online only). |
 //! | [`markt::MarktPlugin`] | The Markt: buy spul with Knopen (online only). |
@@ -38,6 +39,7 @@ pub mod camera;
 pub mod chat;
 pub mod editor;
 pub mod figuur;
+pub mod geluid;
 pub mod hud;
 pub mod input;
 pub mod iso;
@@ -176,6 +178,7 @@ impl Plugin for PixelpleinPlugin {
                 editor::EditorPlugin,
                 spul::SpulPlugin,
                 build::BuildPlugin,
+                geluid::GeluidPlugin,
             ));
         match &self.mode {
             Mode::Offline => {

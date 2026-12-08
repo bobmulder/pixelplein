@@ -6,6 +6,7 @@ use bevy::prelude::*;
 use crate::avatar::AvatarView;
 use crate::palette;
 use crate::room::{self, CurrentRoom, StatusLine};
+use pixelplein_tekst::{Tekst, tekst};
 
 /// Shows [`StatusLine`] with the plek's name and the number of avatars.
 pub struct HudPlugin;
@@ -30,8 +31,8 @@ pub fn status_text(status: &str, room: &str, present: usize) -> String {
     if !room.is_empty() {
         parts.push(room.to_owned());
         parts.push(match present {
-            1 => "1 aanwezig".to_owned(),
-            n => format!("{n} aanwezig"),
+            1 => Tekst::EenAanwezig.tekst().to_owned(),
+            n => tekst!(Aanwezig, n),
         });
     }
     parts.join("  |  ")

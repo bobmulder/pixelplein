@@ -30,6 +30,7 @@ use crate::limits::{RateLimit, Repeats, clean_chat, valid_guest_name};
 use crate::plein::{BUILTIN_ROOMS, Entry as Door, builtin_room};
 use crate::room::{OUTBOX_CAPACITY, RoomCmd, RoomEvent, RoomGone, RoomHandle, markt};
 use crate::ruil::{Ruil, Swap};
+use pixelplein_tekst::{Tekst, tekst};
 
 /// Times a session tries to enter a Plek whose actor is just stopping.
 const JOIN_ATTEMPTS: usize = 3;
@@ -54,15 +55,14 @@ pub async fn run(mut socket: WebSocket, state: AppState) {
             Event::Frame(Some(Ok(Message::Text(text)))) => {
                 match decode::<ClientMsg>(text.as_str()) {
                     Ok(msg) => session.handle(msg).await,
-                    Err(err) => Reply::error(
-                        ErrorCode::BadMessage,
-                        format!("Dat bericht begrijpt de server niet ({err})."),
-                    ),
+                    Err(err) => {
+                        Reply::error(ErrorCode::BadMessage, tekst!(BerichtBegrijptServer, err))
+                    }
                 }
             }
             Event::Frame(Some(Ok(Message::Binary(_)))) => Reply::error(
                 ErrorCode::BadMessage,
-                "De server verwacht tekstberichten.".to_owned(),
+                Tekst::ServerVerwachtTekstberichten.tekst().to_owned(),
             ),
             // axum answers pings itself.
             Event::Frame(Some(Ok(Message::Ping(_) | Message::Pong(_)))) => Reply::none(),
@@ -70,7 +70,7 @@ pub async fn run(mut socket: WebSocket, state: AppState) {
             Event::HelloTimeout => Reply {
                 msgs: vec![ServerMsg::Error {
                     code: ErrorCode::NotLoggedIn,
-                    message: "Er kwam geen hello-bericht op tijd.".to_owned(),
+                    message: Tekst::KwamGeenHelloBericht.tekst().to_owned(),
                 }],
                 close: true,
             },
@@ -98,8 +98,7 @@ pub async fn run(mut socket: WebSocket, state: AppState) {
                 Reply {
                     msgs: vec![ServerMsg::Error {
                         code: ErrorCode::Internal,
-                        message: "Je verbinding kon het niet bijhouden. Probeer het opnieuw."
-                            .to_owned(),
+                        message: Tekst::VerbindingKonBijhoudenProbeer.tekst().to_owned(),
                     }],
                     close: true,
                 }
@@ -264,7 +263,7 @@ impl Session {
             ClientMsg::Ping { nonce } => Reply::send(ServerMsg::Pong { nonce }),
             _ if self.user.is_none() => Reply::error(
                 ErrorCode::NotLoggedIn,
-                "Stuur eerst een hello-bericht.".to_owned(),
+                Tekst::StuurEerstHelloBericht.tekst().to_owned(),
             ),
             ClientMsg::JoinRoom { room_id, password } => {
                 // Going somewhere else: stop waiting at a door.
@@ -396,7 +395,7 @@ impl Session {
         if self.user.is_some() {
             return Reply::error(
                 ErrorCode::NotLoggedIn,
-                "Je bent al binnen; hello mag maar één keer.".to_owned(),
+                Tekst::BentAlBinnenHello.tekst().to_owned(),
             );
         }
         if let Some(token) = token {
@@ -405,20 +404,20 @@ impl Session {
         if !self.state.config.guests {
             return Reply::error(
                 ErrorCode::NotLoggedIn,
-                "Op deze server speel je alleen met een account: klik op Inloggen.".to_owned(),
+                Tekst::DezeServerSpeelAlleen.tekst().to_owned(),
             );
         }
         let Some(name) = guest_name.filter(|n| valid_guest_name(n)) else {
             return Reply::error(
                 ErrorCode::BadName,
-                "Kies een naam van 3 tot 16 tekens: letters, cijfers, _ of -.".to_owned(),
+                Tekst::KiesNaamTotTekens.tekst().to_owned(),
             );
         };
         if self.state.filter.catches_name(&name) {
             return Reply {
                 msgs: vec![ServerMsg::Error {
                     code: ErrorCode::BadName,
-                    message: "Die naam mag niet op Pixelplein. Kies een andere.".to_owned(),
+                    message: Tekst::NaamPixelpleinKiesAndere.tekst().to_owned(),
                 }],
                 // A number behind it does not make it better: stop here.
                 close: true,
@@ -428,7 +427,7 @@ impl Session {
             return Reply {
                 msgs: vec![ServerMsg::Error {
                     code: ErrorCode::BannedEverywhere,
-                    message: "Een beheerder heeft je verbannen uit Pixelplein.".to_owned(),
+                    message: Tekst::BeheerderHeeftVerbannenPixelplein.tekst().to_owned(),
                 }],
                 close: true,
             };
@@ -436,10 +435,7 @@ impl Session {
         match self.state.db.name_taken(&name).await {
             Ok(false) => {}
             Ok(true) => {
-                return Reply::error(
-                    ErrorCode::BadName,
-                    format!("De naam {name} hoort bij een account. Kies een andere."),
-                );
+                return Reply::error(ErrorCode::BadName, tekst!(NaamHoortAccountKies, name));
             }
             Err(err) => {
                 tracing::error!(%err, "namen opzoeken mislukt");
@@ -447,10 +443,7 @@ impl Session {
             }
         }
         let Some(guard) = NameGuard::reserve(&self.state, &name) else {
-            return Reply::error(
-                ErrorCode::BadName,
-                format!("De naam {name} is al in gebruik."),
-            );
+            return Reply::error(ErrorCode::BadName, tekst!(NaamAlGebruik, name));
         };
         let info = UserInfo {
             id: UserId(self.state.next_user.fetch_add(1, Ordering::Relaxed)),
@@ -478,7 +471,7 @@ impl Session {
             Ok(None) => {
                 return Reply::error(
                     ErrorCode::BadToken,
-                    "Je sessie is verlopen. Log opnieuw in.".to_owned(),
+                    Tekst::SessieVerlopenLogOpnieuw.tekst().to_owned(),
                 );
             }
             Err(err) => {
@@ -489,7 +482,7 @@ impl Session {
         let Some(guard) = NameGuard::reserve(&self.state, &account.name) else {
             return Reply::error(
                 ErrorCode::BadName,
-                "Je bent al ergens anders ingelogd.".to_owned(),
+                Tekst::BentAlErgensAnders.tekst().to_owned(),
             );
         };
         let info = account.info();
@@ -564,7 +557,7 @@ impl Session {
                 self.state.presence.send(
                     other,
                     ServerMsg::RuilClosed {
-                        reason: format!("{name} is weg. De ruil is gestopt."),
+                        reason: tekst!(WegRuilGestopt, name),
                     },
                 );
             }
@@ -584,7 +577,7 @@ impl Session {
         if !self.buren.contains(&other) {
             return Reply::error(
                 ErrorCode::NoRuil,
-                "Je kunt alleen ruilen met een Buur.".to_owned(),
+                Tekst::KuntAlleenRuilenBuur.tekst().to_owned(),
             );
         }
         if let Some(problem) = self.not_together(other) {
@@ -610,7 +603,7 @@ impl Session {
         (!together).then(|| {
             Reply::error(
                 ErrorCode::NoRuil,
-                "Ruilen kan alleen met een Buur in dezelfde plek.".to_owned(),
+                Tekst::RuilenAlleenBuurDezelfde.tekst().to_owned(),
             )
         })
     }
@@ -623,7 +616,7 @@ impl Session {
         if !book.take_ask(other, me) {
             return Reply::error(
                 ErrorCode::NoRuil,
-                "Dat verzoek om te ruilen is er niet meer.".to_owned(),
+                Tekst::VerzoekRuilenMeer.tekst().to_owned(),
             );
         }
         let presence = &self.state.presence;
@@ -631,7 +624,7 @@ impl Session {
             presence.send(
                 other,
                 ServerMsg::RuilClosed {
-                    reason: format!("{name} wil nu niet ruilen."),
+                    reason: tekst!(WilNuRuilen, name),
                 },
             );
             return Reply::none();
@@ -673,7 +666,7 @@ impl Session {
         if wanted.len() > MAX_RUIL_ITEMS {
             return Reply::error(
                 ErrorCode::NotForSale,
-                format!("Je kunt hoogstens {MAX_RUIL_ITEMS} dingen tegelijk ruilen."),
+                tekst!(KuntHoogstensDingenTegelijk, MAX_RUIL_ITEMS),
             );
         }
         let mut book = self.state.ruilen.lock().await;
@@ -694,7 +687,7 @@ impl Session {
                 None => {
                     return Reply::error(
                         ErrorCode::NotForSale,
-                        "Dat zit niet in je rugzak.".to_owned(),
+                        Tekst::ZitRugzak.tekst().to_owned(),
                     );
                 }
             }
@@ -762,7 +755,7 @@ impl Session {
                 ]
             }
             Ok(Swap::Vanished) => {
-                let reason = "Er is spul uit de ruil verdwenen. Er is niets geruild.".to_owned();
+                let reason = Tekst::SpulRuilVerdwenenNiets.tekst().to_owned();
                 [
                     ServerMsg::RuilClosed {
                         reason: reason.clone(),
@@ -771,7 +764,7 @@ impl Session {
                 ]
             }
             Ok(Swap::Full) => {
-                let reason = "Een rugzak zou te vol worden. Er is niets geruild.".to_owned();
+                let reason = Tekst::RugzakZouVolWorden.tekst().to_owned();
                 [
                     ServerMsg::RuilClosed {
                         reason: reason.clone(),
@@ -781,7 +774,7 @@ impl Session {
             }
             Err(err) => {
                 tracing::error!(%err, "ruilen mislukt");
-                let reason = "Het ruilen is mislukt. Er is niets geruild.".to_owned();
+                let reason = Tekst::RuilenMisluktNietsGeruild.tekst().to_owned();
                 [
                     ServerMsg::RuilClosed {
                         reason: reason.clone(),
@@ -810,11 +803,11 @@ impl Session {
         self.state.presence.send(
             ruil.users[1 - ruil.side(me)],
             ServerMsg::RuilClosed {
-                reason: format!("{name} stopte de ruil."),
+                reason: tekst!(StopteRuil, name),
             },
         );
         Reply::send(ServerMsg::RuilClosed {
-            reason: "Je stopte de ruil.".to_owned(),
+            reason: Tekst::JeStopteRuil.tekst().to_owned(),
         })
     }
 
@@ -901,7 +894,7 @@ impl Session {
             Ok(None) => {
                 return Reply::error(
                     ErrorCode::UnknownPlayer,
-                    format!("Er is geen speler met een account die {name} heet."),
+                    tekst!(GeenSpelerAccountHeet, name),
                 );
             }
             Err(err) => {
@@ -912,7 +905,7 @@ impl Session {
         if other == me {
             return Reply::error(
                 ErrorCode::NotBuren,
-                "Je kunt niet je eigen Buur zijn.".to_owned(),
+                Tekst::KuntEigenBuurZijn.tekst().to_owned(),
             );
         }
         match self.state.db.ask_buur(me, other).await {
@@ -929,10 +922,9 @@ impl Session {
                 Reply::send(ServerMsg::BuurAsked { name })
             }
             Ok(Asked::Buren | Asked::AlreadyBuren) => self.became_buren(other, name),
-            Ok(Asked::TooMany) => Reply::error(
-                ErrorCode::TooManyBuren,
-                format!("Jij of {name} heeft al zoveel Buren of verzoeken als mag."),
-            ),
+            Ok(Asked::TooMany) => {
+                Reply::error(ErrorCode::TooManyBuren, tekst!(JijHeeftAlZoveel, name))
+            }
             Err(err) => {
                 tracing::error!(%err, "burenverzoek mislukt");
                 internal()
@@ -955,10 +947,7 @@ impl Session {
             }
         };
         match answered {
-            None => Reply::error(
-                ErrorCode::NotBuren,
-                "Dat verzoek is er niet meer.".to_owned(),
-            ),
+            None => Reply::error(ErrorCode::NotBuren, Tekst::VerzoekMeer.tekst().to_owned()),
             Some(true) => {
                 let name = match self.state.db.name_of(other).await {
                     Ok(Some(name)) => name,
@@ -972,7 +961,7 @@ impl Session {
             }
             Some(false) if accept => Reply::error(
                 ErrorCode::TooManyBuren,
-                "Jij of de ander heeft al zoveel Buren als mag.".to_owned(),
+                Tekst::JijAnderHeeftAl.tekst().to_owned(),
             ),
             Some(false) => Reply::none(),
         }
@@ -1006,10 +995,7 @@ impl Session {
             return not_buren();
         }
         let Some(place) = self.state.presence.place(other) else {
-            return Reply::error(
-                ErrorCode::BuurAway,
-                "Je Buur is nu niet in een plek.".to_owned(),
-            );
+            return Reply::error(ErrorCode::BuurAway, Tekst::BuurNuPlek.tekst().to_owned());
         };
         let Some(me) = self.account() else {
             return needs_account();
@@ -1036,7 +1022,7 @@ impl Session {
         let Some(text) = clean_private(text) else {
             return Reply::error(
                 ErrorCode::BadChat,
-                format!("Een bericht is 1 tot {MAX_PRIVATE_CHARS} tekens lang."),
+                tekst!(BerichtTotTekensLang, MAX_PRIVATE_CHARS),
             );
         };
         if !self.chat_limit.allow(Instant::now()) {
@@ -1045,7 +1031,7 @@ impl Session {
         if !self.repeats.allow(Instant::now(), &text) {
             return Reply::error(
                 ErrorCode::RateLimited,
-                "Dat zei je net al. Zeg eens iets anders.".to_owned(),
+                Tekst::ZeiNetAlZeg.tekst().to_owned(),
             );
         }
         let text = self.state.filter.censor(&text);
@@ -1063,8 +1049,7 @@ impl Session {
             Ok(true) => Reply::send(ServerMsg::PrivateMsg { msg }),
             Ok(false) => Reply::error(
                 ErrorCode::BuurAway,
-                "Er wachten al te veel berichten op je Buur. Probeer het later nog eens."
-                    .to_owned(),
+                Tekst::WachtenAlVeelBerichten.tekst().to_owned(),
             ),
             Err(err) => {
                 tracing::error!(%err, "bericht bewaren mislukt");
@@ -1090,10 +1075,7 @@ impl Session {
             return needs_account();
         };
         let Some(price) = markt().price(def) else {
-            return Reply::error(
-                ErrorCode::NotForSale,
-                "Dat is niet te koop in de Markt.".to_owned(),
-            );
+            return Reply::error(ErrorCode::NotForSale, Tekst::KoopMarkt.tekst().to_owned());
         };
         if !self.build_limit.allow(Instant::now()) {
             return too_fast();
@@ -1114,11 +1096,11 @@ impl Session {
             },
             Err(BuyError::NotEnoughKnopen) => Reply::error(
                 ErrorCode::NotEnoughKnopen,
-                "Daarvoor heb je niet genoeg Knopen.".to_owned(),
+                Tekst::DaarvoorHebGenoegKnopen.tekst().to_owned(),
             ),
             Err(BuyError::RugzakFull) => Reply::error(
                 ErrorCode::NotForSale,
-                "Je rugzak is vol. Zet eerst wat spul neer.".to_owned(),
+                Tekst::RugzakVolZetEerst.tekst().to_owned(),
             ),
             Err(BuyError::Db(err)) => {
                 tracing::error!(%err, "kopen mislukt");
@@ -1155,7 +1137,7 @@ impl Session {
             Some(&ServerMsg::Error {
                 code: code @ (ErrorCode::RoomLocked | ErrorCode::PasswordNeeded),
                 ..
-            }) => Reply::error(code, "De deur aan de andere kant is op slot.".to_owned()),
+            }) => Reply::error(code, Tekst::DeurAndereKantSlot.tekst().to_owned()),
             _ => reply,
         }
     }
@@ -1185,7 +1167,7 @@ impl Session {
             Door::Banned => {
                 return Reply::error(
                     ErrorCode::Banned,
-                    "De eigenaar heeft je uit deze plek verbannen.".to_owned(),
+                    Tekst::EigenaarHeeftDezePlek.tekst().to_owned(),
                 );
             }
             Door::Locked => {
@@ -1198,7 +1180,7 @@ impl Session {
                 let Some(given) = password else {
                     return Reply::error(
                         ErrorCode::PasswordNeeded,
-                        "Deze plek heeft een wachtwoord.".to_owned(),
+                        Tekst::DezePlekHeeftWachtwoord.tekst().to_owned(),
                     );
                 };
                 if !self.slow_limit.allow(Instant::now()) {
@@ -1213,7 +1195,7 @@ impl Session {
                 if !right {
                     return Reply::error(
                         ErrorCode::PasswordNeeded,
-                        "Dat wachtwoord klopt niet.".to_owned(),
+                        Tekst::WachtwoordKlopt.tekst().to_owned(),
                     );
                 }
             }
@@ -1313,14 +1295,14 @@ impl Session {
         else {
             return Reply::error(
                 ErrorCode::NotLoggedIn,
-                "Maak eerst een account om een eigen plek te hebben.".to_owned(),
+                Tekst::MaakEerstAccountEigen.tekst().to_owned(),
             );
         };
         let name = name.trim().to_owned();
         if !valid_room_name(&name) {
             return Reply::error(
                 ErrorCode::BadSettings,
-                "Een plek heet 3 tot 30 tekens.".to_owned(),
+                Tekst::PlekHeetTotTekens.tekst().to_owned(),
             );
         }
         if self.state.filter.catches_name(&name) {
@@ -1329,7 +1311,7 @@ impl Session {
         if layout(layout_key).is_none() {
             return Reply::error(
                 ErrorCode::BadSettings,
-                "Die plattegrond bestaat niet.".to_owned(),
+                Tekst::PlattegrondBestaat.tekst().to_owned(),
             );
         }
         if !self.slow_limit.allow(Instant::now()) {
@@ -1340,7 +1322,7 @@ impl Session {
             Ok(count) if count >= MAX_OWN_ROOMS => {
                 return Reply::error(
                     ErrorCode::TooManyRooms,
-                    format!("Je hebt al {MAX_OWN_ROOMS} plekken. Meer kan niet."),
+                    tekst!(HebtAlPlekkenMeer, MAX_OWN_ROOMS),
                 );
             }
             Ok(_) => {}
@@ -1416,10 +1398,7 @@ impl Session {
             Ok(None) => {
                 return Reply::error(
                     ErrorCode::UnknownPlayer,
-                    format!(
-                        "Er is geen speler met een account die {} heet.",
-                        name.trim()
-                    ),
+                    tekst!(GeenSpelerAccountHeet, name = name.trim()),
                 );
             }
             Err(err) => {
@@ -1487,9 +1466,9 @@ impl Session {
         let Some(text) = clean_chat(text) else {
             return Reply::error(
                 ErrorCode::BadChat,
-                format!(
-                    "Een chatbericht heeft 1 tot {} tekens.",
-                    pixelplein_protocol::MAX_CHAT_CHARS
+                tekst!(
+                    ChatberichtHeeftTotTekens,
+                    max = pixelplein_protocol::MAX_CHAT_CHARS
                 ),
             );
         };
@@ -1499,7 +1478,7 @@ impl Session {
         if !self.repeats.allow(Instant::now(), &text) {
             return Reply::error(
                 ErrorCode::RateLimited,
-                "Dat zei je net al. Zeg eens iets anders.".to_owned(),
+                Tekst::ZeiNetAlZeg.tekst().to_owned(),
             );
         }
         let text = self.state.filter.censor(&text);
@@ -1516,7 +1495,7 @@ impl Session {
         if !appearance.is_valid() {
             return Reply::error(
                 ErrorCode::BadAppearance,
-                "Dat uiterlijk bestaat niet.".to_owned(),
+                Tekst::UiterlijkBestaat.tekst().to_owned(),
             );
         }
         if !self.look_limit.allow(Instant::now()) {
@@ -1558,57 +1537,54 @@ impl Session {
 fn internal() -> Reply {
     Reply::error(
         ErrorCode::Internal,
-        "Er ging iets mis op de server. Probeer het later opnieuw.".to_owned(),
+        Tekst::GingIetsMisProbeerLater.tekst().to_owned(),
     )
 }
 
 fn needs_account() -> Reply {
     Reply::error(
         ErrorCode::NotLoggedIn,
-        "Daarvoor heb je een account nodig: klik op Inloggen.".to_owned(),
+        Tekst::DaarvoorHebAccountNodig.tekst().to_owned(),
     )
 }
 
 fn no_ruil() -> Reply {
-    Reply::error(ErrorCode::NoRuil, "Je bent niet aan het ruilen.".to_owned())
+    Reply::error(ErrorCode::NoRuil, Tekst::BentRuilen.tekst().to_owned())
 }
 
 fn ruil_busy() -> Reply {
-    Reply::error(
-        ErrorCode::NoRuil,
-        "Een van jullie is al aan het ruilen.".to_owned(),
-    )
+    Reply::error(ErrorCode::NoRuil, Tekst::JullieAlRuilen.tekst().to_owned())
 }
 
 fn not_buren() -> Reply {
-    Reply::error(ErrorCode::NotBuren, "Dat is niet je Buur.".to_owned())
+    Reply::error(ErrorCode::NotBuren, Tekst::NietJeBuur.tekst().to_owned())
 }
 
 fn not_in_room() -> Reply {
-    Reply::error(ErrorCode::NotInRoom, "Je bent niet in een plek.".to_owned())
+    Reply::error(ErrorCode::NotInRoom, Tekst::BentPlek.tekst().to_owned())
 }
 
 fn bad_room_name() -> Reply {
     Reply::error(
         ErrorCode::BadSettings,
-        "Die naam mag niet op Pixelplein. Kies een andere.".to_owned(),
+        Tekst::NaamPixelpleinKiesAndere.tekst().to_owned(),
     )
 }
 
 fn too_fast() -> Reply {
     Reply::error(
         ErrorCode::RateLimited,
-        "Rustig aan! Wacht even voor je opnieuw iets doet.".to_owned(),
+        Tekst::RustigWachtEvenOpnieuw.tekst().to_owned(),
     )
 }
 
 fn room_error_text(code: ErrorCode) -> String {
     match code {
-        ErrorCode::RoomNotFound => "Die plek bestaat niet.",
-        ErrorCode::RoomFull => "Deze plek is vol.",
-        ErrorCode::RoomLocked => "Deze plek is op slot.",
-        ErrorCode::PasswordNeeded => "Deze plek heeft een wachtwoord.",
-        _ => "Er ging iets mis op de server.",
+        ErrorCode::RoomNotFound => Tekst::PlekBestaat.tekst(),
+        ErrorCode::RoomFull => Tekst::DezePlekVol.tekst(),
+        ErrorCode::RoomLocked => Tekst::DezePlekSlot.tekst(),
+        ErrorCode::PasswordNeeded => Tekst::DezePlekHeeftWachtwoord.tekst(),
+        _ => Tekst::GingIetsMisServer.tekst(),
     }
     .to_owned()
 }

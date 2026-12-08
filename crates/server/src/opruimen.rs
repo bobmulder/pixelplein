@@ -13,6 +13,7 @@ use pixelplein_protocol::{ErrorCode, RoomId, RugzakItem, ServerMsg, UserId};
 use crate::AppState;
 use crate::db::DeletedAccount;
 use crate::room::RoomCmd;
+use pixelplein_tekst::{Tekst, tekst};
 
 /// Why a Plek could not be thrown away; the text is for the player.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -40,25 +41,25 @@ pub async fn delete_room(
 ) -> Result<String, Refused> {
     let internal = |err| {
         tracing::error!(%room_id, %err, "plek weggooien mislukt");
-        Refused::new(ErrorCode::Internal, "Er ging iets mis op de server.")
+        Refused::new(ErrorCode::Internal, Tekst::GingIetsMisServer.tekst())
     };
     let Some(room) = state.db.room(room_id).await.map_err(internal)? else {
         return Err(Refused::new(
             ErrorCode::RoomNotFound,
-            "Die plek bestaat niet (meer).",
+            Tekst::PlekBestaatMeer.tekst(),
         ));
     };
     if room.owner != by && !admin {
         return Err(Refused::new(
             ErrorCode::NoRights,
-            "Alleen de eigenaar kan een plek weggooien.",
+            Tekst::AlleenEigenaarPlekWeggooien.tekst(),
         ));
     }
     let back = state.db.delete_room(room_id).await.map_err(internal)?;
     close(
         state,
         room_id,
-        format!("{} is weggegooid door de eigenaar.", room.name),
+        tekst!(WeggegooidDoorEigenaar, room = room.name),
     )
     .await;
     give_back(state, back);
@@ -86,7 +87,12 @@ fn give_back(state: &AppState, back: Vec<(UserId, RugzakItem)>) {
 /// its own connection closes.
 pub async fn account_deleted(state: &AppState, gone: DeletedAccount) {
     for room_id in gone.rooms {
-        close(state, room_id, "Deze plek bestaat niet meer.".to_owned()).await;
+        close(
+            state,
+            room_id,
+            Tekst::DezePlekBestaatMeer.tekst().to_owned(),
+        )
+        .await;
     }
     let mut elsewhere: BTreeMap<RoomId, Vec<u64>> = BTreeMap::new();
     for (room_id, item) in gone.elsewhere {
@@ -107,7 +113,7 @@ pub async fn account_deleted(state: &AppState, gone: DeletedAccount) {
         gone.id,
         ServerMsg::Error {
             code: ErrorCode::AccountDeleted,
-            message: "Je account is verwijderd.".to_owned(),
+            message: Tekst::AccountVerwijderd.tekst().to_owned(),
         },
     );
     tracing::info!(user = %gone.id, "account verwijderd");

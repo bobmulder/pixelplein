@@ -195,6 +195,12 @@ impl Db {
                 let Some((def,)) = moved else {
                     return Ok(Swap::Vanished);
                 };
+                // A teleport plate's pair stays with its old owner: in the
+                // new rugzak it waits for a plate of its own.
+                sqlx::query("UPDATE items SET link_id = NULL WHERE id = ?1 OR link_id = ?1")
+                    .bind(item_db_id(item.0))
+                    .execute(&mut *tx)
+                    .await?;
                 got[side].push(RugzakItem {
                     id: item_id(item_db_id(item.0)),
                     def,
@@ -318,5 +324,57 @@ mod tests {
             .await
             .expect("db");
         assert_eq!(swap, Swap::Vanished);
+    }
+
+    #[tokio::test]
+    async fn a_ruiled_teleport_plate_loses_its_old_pair() {
+        use pixelplein_protocol::TilePos;
+
+        let db = Db::memory().await.expect("database");
+        let mira = account(&db, "Mira").await;
+        let noor = account(&db, "Noor").await;
+        let kamer = db
+            .create_room(mira, "Kamer", "kamertje", 25)
+            .await
+            .expect("room");
+        let gang = db
+            .create_room(noor, "Gang", "gang", 25)
+            .await
+            .expect("room");
+        let plaat = |key| db.buy(mira, "teleportplaat", 30, key);
+        let (blijft, weg) = (
+            plaat(1).await.expect("buy").item,
+            plaat(2).await.expect("buy").item,
+        );
+        for (item, x) in [(&blijft, 2), (&weg, 4)] {
+            assert!(
+                db.place_owned(item.id.0, mira, kamer.id, TilePos::new(x, 2), 0, 0)
+                    .await
+                    .expect("place")
+            );
+            db.pair_teleport(item.id.0, mira, "teleportplaat")
+                .await
+                .expect("pair");
+        }
+        assert_eq!(
+            db.teleport_target(blijft.id.0).await.expect("target"),
+            Some((kamer.id, weg.id.0))
+        );
+        // Mira picks one plate up and gives it to Noor.
+        db.pick_up(weg.id.0).await.expect("pick up");
+        let swap = db.ruil_swap(mira, &[weg.id], noor, &[]).await.expect("db");
+        assert!(matches!(swap, Swap::Done { .. }));
+        // In Noor's Plek it waits for a plate of Noor's, and Mira's plate
+        // no longer leads to Noor.
+        assert!(
+            db.place_owned(weg.id.0, noor, gang.id, TilePos::new(2, 2), 0, 0)
+                .await
+                .expect("place")
+        );
+        db.pair_teleport(weg.id.0, noor, "teleportplaat")
+            .await
+            .expect("pair");
+        assert_eq!(db.teleport_target(weg.id.0).await.expect("target"), None);
+        assert_eq!(db.teleport_target(blijft.id.0).await.expect("target"), None);
     }
 }
