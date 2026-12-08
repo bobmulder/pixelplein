@@ -71,6 +71,12 @@ impl Session {
                     Tekst::AanbellenNietBijWachtwoord.tekst().to_owned(),
                 );
             }
+            Door::Private => {
+                return Reply::error(
+                    ErrorCode::RoomPrivate,
+                    Tekst::PriveAanbellenKanNiet.tekst().to_owned(),
+                );
+            }
             Door::Locked => {}
         }
         self.stop_ringing().await;

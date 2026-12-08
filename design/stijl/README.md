@@ -21,3 +21,9 @@ python3 ds_render2.py
 
 - `ds_obj2.py`: de 26 objecten van ronde 2.
 - `ds_render2.py`: hun vellen en het buitenplein.
+
+Logo (woordmerk, liggend, staand en app-icoon), uitvoer naar `logo/`:
+
+```
+python3 logo.py
+```

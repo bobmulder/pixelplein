@@ -459,3 +459,23 @@ async fn states_and_destinations_survive_a_restart() -> TestResult {
     }
     Ok(())
 }
+
+#[tokio::test]
+async fn two_plates_in_one_plek_hop_you_across() -> TestResult {
+    let addr = server().await;
+    let mut owner = player(&addr, "Hopper", REGISTER_PATH).await?;
+    let room = create(&mut owner, "Hopkamer", "kamertje").await?;
+    owner.join(room.id).await?;
+    let a = place(&mut owner, "teleportplaat", TilePos::new(2, 2)).await?;
+    let b = place(&mut owner, "teleportplaat", TilePos::new(5, 5)).await?;
+    let me = owner.avatar().expect("avatar");
+    use_item(&mut owner, a.id).await?;
+    let pos = owner
+        .expect(WAIT, |msg| match msg {
+            ServerMsg::AvatarJoined { avatar } if avatar.id == me => Some(avatar.pos),
+            _ => None,
+        })
+        .await?;
+    assert_eq!(pos, b.pos);
+    Ok(())
+}
