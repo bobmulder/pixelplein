@@ -2,20 +2,22 @@
 //!
 //! - `GET /health` answers `ok`, for monitoring.
 //! - `GET /ws` upgrades to a WebSocket that speaks `pixelplein-protocol`.
-//! - `POST /api/register`, `/api/login`, `/api/logout`, `/api/password`
-//!   and `/api/account/delete` handle accounts (see
+//! - `POST /api/register`, `/api/login`, `/api/logout`, `/api/account`,
+//!   `/api/email`, `/api/password` and `/api/account/delete` handle
+//!   accounts (see
 //!   [`pixelplein_protocol::auth`] and [`api`]).
 //! - Every other path serves the browser client from the web folder
 //!   (`dist/` from `trunk build`, or `PIXELPLEIN_WEB_DIR`).
 //!
 //! Each connection runs a session task (see [`session`]) and each active
-//! Plek runs an actor (see [`room`]) that owns the Plek's state. Players
-//! enter as guests or with an account ([`db`]).
+//! Plek runs an actor (see [`room`]) that owns the Plek's state. Only
+//! players with an account ([`db`]) come in; there are no guests.
 
 pub mod api;
 pub mod buren;
 pub mod db;
 pub mod filter;
+pub mod ip;
 pub mod kleurvlak;
 pub mod knopen;
 pub mod limits;
@@ -30,7 +32,6 @@ pub mod store;
 
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -66,8 +67,9 @@ pub const WEB_DIR_ENV: &str = "PIXELPLEIN_WEB_DIR";
 const NO_CLIENT: &str = "Pixelplein-server draait, maar de browserclient is nog niet gebouwd.\n\
 Bouw hem met `trunk build --release` in de map van het project en ververs deze pagina.\n";
 
-/// Environment variable that turns guests away when set to `uit`.
-pub const GUESTS_ENV: &str = "PIXELPLEIN_GASTEN";
+/// Environment variable with the number of new accounts the whole server
+/// allows per [`limits::REGISTER_WINDOW`]; for load tests with many bots.
+pub const NEW_ACCOUNTS_ENV: &str = "PIXELPLEIN_NIEUWE_ACCOUNTS";
 
 /// How long a new connection may take to say hello.
 pub const HELLO_TIMEOUT: Duration = Duration::from_secs(10);
@@ -76,8 +78,6 @@ pub const HELLO_TIMEOUT: Duration = Duration::from_secs(10);
 #[derive(Debug, Clone, Copy)]
 pub struct ServerConfig {
     pub timing: RoomTiming,
-    /// Whether players may come in without an account.
-    pub guests: bool,
     /// A connection that has not said hello after this long is closed.
     pub hello_timeout: Duration,
     /// New accounts allowed on the whole server per
@@ -89,7 +89,6 @@ impl Default for ServerConfig {
     fn default() -> Self {
         Self {
             timing: RoomTiming::default(),
-            guests: true,
             hello_timeout: HELLO_TIMEOUT,
             new_accounts: limits::REGISTER_LIMIT,
         }
@@ -97,23 +96,20 @@ impl Default for ServerConfig {
 }
 
 impl ServerConfig {
-    /// The defaults, with guests turned away if [`GUESTS_ENV`] says `uit`.
+    /// The defaults, with the number of new accounts from
+    /// [`NEW_ACCOUNTS_ENV`] if it is set to a number.
     pub fn from_env() -> Self {
-        let guests = std::env::var(GUESTS_ENV).map_or(true, |v| {
-            !matches!(
-                v.trim().to_lowercase().as_str(),
-                "uit" | "nee" | "0" | "false"
-            )
-        });
+        let defaults = Self::default();
+        let new_accounts = std::env::var(NEW_ACCOUNTS_ENV)
+            .ok()
+            .and_then(|v| v.trim().parse().ok())
+            .unwrap_or(defaults.new_accounts);
         Self {
-            guests,
-            ..Self::default()
+            new_accounts,
+            ..defaults
         }
     }
 }
-
-/// Guests get user ids from here up, far above any account's id.
-pub const GUEST_ID_BASE: u64 = 1 << 40;
 
 /// State shared by all connections.
 #[derive(Debug, Clone)]
@@ -124,17 +120,18 @@ pub struct AppState {
     pub presence: buren::Presence,
     /// Ruilen underway and requests to ruil.
     pub ruilen: ruil::Ruilen,
-    /// Names of everyone logged in, guests and accounts, lowercased.
+    /// Names of every account logged in, lowercased.
     names: Arc<DashMap<String, ()>>,
-    next_user: Arc<AtomicU64>,
     /// Register and login tries per lowercased name.
-    auth_limits: Arc<DashMap<String, limits::RateLimit>>,
+    auth_limits: Arc<limits::KeyedLimits<String>>,
+    /// Tries on the account endpoints per address.
+    auth_ip_limits: Arc<limits::KeyedLimits<std::net::IpAddr>>,
+    /// New accounts per address.
+    register_ip_limits: Arc<limits::KeyedLimits<std::net::IpAddr>>,
     /// New accounts on the whole server.
     register_limit: Arc<Mutex<limits::RateLimit>>,
     /// Words players may not use.
     pub filter: Arc<filter::WordFilter>,
-    /// Guest names a beheerder sent away, until when (unix seconds).
-    guest_bans: Arc<DashMap<String, i64>>,
     pub config: ServerConfig,
 }
 
@@ -146,14 +143,26 @@ impl AppState {
             presence: buren::Presence::default(),
             ruilen: ruil::Ruilen::default(),
             names: Arc::new(DashMap::new()),
-            next_user: Arc::new(AtomicU64::new(GUEST_ID_BASE)),
-            auth_limits: Arc::new(DashMap::new()),
+            auth_limits: Arc::new(limits::KeyedLimits::new(
+                limits::AUTH_LIMIT,
+                limits::AUTH_WINDOW,
+                limits::MAX_LIMITED_KEYS,
+            )),
+            auth_ip_limits: Arc::new(limits::KeyedLimits::new(
+                limits::AUTH_IP_LIMIT,
+                limits::AUTH_IP_WINDOW,
+                limits::MAX_LIMITED_KEYS,
+            )),
+            register_ip_limits: Arc::new(limits::KeyedLimits::new(
+                limits::REGISTER_IP_LIMIT,
+                limits::REGISTER_IP_WINDOW,
+                limits::MAX_LIMITED_KEYS,
+            )),
             register_limit: Arc::new(Mutex::new(limits::RateLimit::new(
                 config.new_accounts,
                 limits::REGISTER_WINDOW,
             ))),
             filter: Arc::new(filter::WordFilter::builtin()),
-            guest_bans: Arc::new(DashMap::new()),
             config,
         }
     }
@@ -162,18 +171,6 @@ impl AppState {
     pub fn with_filter(mut self, filter: filter::WordFilter) -> Self {
         self.filter = Arc::new(filter);
         self
-    }
-
-    /// Keeps a guest name out until `until` (unix seconds).
-    pub(crate) fn ban_guest_name(&self, name: &str, until: i64) {
-        self.guest_bans.insert(name.to_lowercase(), until);
-    }
-
-    /// Whether a beheerder sent a guest with this name away lately.
-    pub(crate) fn guest_name_banned(&self, name: &str) -> bool {
-        let now = db::unix_now();
-        self.guest_bans.retain(|_, until| *until > now);
-        self.guest_bans.contains_key(&name.to_lowercase())
     }
 
     /// Starts a server state with a fresh database in memory; for tests.
@@ -190,7 +187,8 @@ impl AppState {
 /// Builds the HTTP router around the server state.
 pub fn app_with_state(state: AppState) -> Router {
     use pixelplein_protocol::auth::{
-        DELETE_ACCOUNT_PATH, LOGIN_PATH, LOGOUT_PATH, PASSWORD_PATH, REGISTER_PATH,
+        ACCOUNT_PATH, DELETE_ACCOUNT_PATH, EMAIL_PATH, LOGIN_PATH, LOGOUT_PATH, PASSWORD_PATH,
+        REGISTER_PATH,
     };
     Router::new()
         .route("/health", get(health))
@@ -198,6 +196,8 @@ pub fn app_with_state(state: AppState) -> Router {
         .route(REGISTER_PATH, post(api::register))
         .route(LOGIN_PATH, post(api::login))
         .route(LOGOUT_PATH, post(api::logout))
+        .route(ACCOUNT_PATH, post(api::account))
+        .route(EMAIL_PATH, post(api::change_email))
         .route(PASSWORD_PATH, post(api::change_password))
         .route(DELETE_ACCOUNT_PATH, post(api::delete_account))
         .with_state(state)
@@ -267,11 +267,15 @@ pub fn db_url() -> String {
 
 /// Serves `router` on `listener` until ctrl-c is pressed or the process is
 /// asked to stop (SIGTERM, as `docker stop` does). For tests that build
-/// their own router.
+/// their own router. Handlers learn the address of each connection, for
+/// the limits per visitor (see [`ip`]).
 pub async fn serve_router(listener: TcpListener, router: Router) -> std::io::Result<()> {
-    axum::serve(listener, router)
-        .with_graceful_shutdown(stop_signal())
-        .await
+    axum::serve(
+        listener,
+        router.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown(stop_signal())
+    .await
 }
 
 /// Waits for ctrl-c or SIGTERM. If a signal handler cannot be installed,

@@ -7,8 +7,8 @@ use std::time::Duration;
 
 use pixelplein_bot::{Bot, BotError, post_json};
 use pixelplein_protocol::auth::{
-    AuthError, AuthErrorCode, ChangePassword, Credentials, DELETE_ACCOUNT_PATH, DeleteAccount,
-    LOGIN_PATH, LoggedIn, PASSWORD_PATH, REGISTER_PATH,
+    AuthError, AuthErrorCode, ChangePassword, DELETE_ACCOUNT_PATH, DeleteAccount, LOGIN_PATH,
+    LoggedIn, PASSWORD_PATH, REGISTER_PATH, Registration,
 };
 use pixelplein_protocol::rooms::DEFAULT_ROOM_USERS;
 use pixelplein_protocol::{
@@ -44,9 +44,11 @@ fn ws(addr: &str) -> String {
 }
 
 async fn register(addr: &str, name: &str) -> LoggedIn {
-    let creds = Credentials {
+    let creds = Registration {
         name: name.to_owned(),
+        email: format!("{}@example.nl", name).to_lowercase(),
         password: PASSWORD.to_owned(),
+        age_confirmed: true,
     };
     let (status, body) = post_json(addr, REGISTER_PATH, &creds)
         .await
@@ -149,7 +151,7 @@ async fn a_thrown_away_plek_sends_everyone_out_and_gives_spul_back() -> TestResu
     let addr = server().await;
     let (mut owner, _) = player(&addr, "Eigenaar").await?;
     let (mut helper, _) = player(&addr, "Helper").await?;
-    let mut guest = Bot::login(&ws(&addr), "Gastje").await?;
+    let mut guest = Bot::login(&ws(&addr), "Bezoeker").await?;
     let room = create(&mut owner, "Kelderbar").await?;
     owner.join(room.id).await?;
     owner
@@ -170,7 +172,7 @@ async fn a_thrown_away_plek_sends_everyone_out_and_gives_spul_back() -> TestResu
     guest
         .send(&ClientMsg::DeleteRoom { room_id: room.id })
         .await?;
-    guest.expect_error(ErrorCode::NotLoggedIn).await?;
+    guest.expect_error(ErrorCode::NoRights).await?;
 
     owner
         .send(&ClientMsg::DeleteRoom { room_id: room.id })
@@ -242,9 +244,11 @@ async fn a_thrown_away_plek_sends_everyone_out_and_gives_spul_back() -> TestResu
 async fn a_new_password_needs_the_old_one_and_ends_other_sessions() -> TestResult {
     let addr = server().await;
     let first = register(&addr, "Wisselaar").await;
-    let creds = |password: &str| Credentials {
+    let creds = |password: &str| Registration {
         name: "Wisselaar".to_owned(),
+        email: "wisselaar@example.nl".to_owned(),
         password: password.to_owned(),
+        age_confirmed: true,
     };
     let (_, body) = post_json(&addr, LOGIN_PATH, &creds(PASSWORD)).await?;
     let second: LoggedIn = serde_json::from_str(&body).expect("logged in");
@@ -297,7 +301,6 @@ async fn a_new_password_needs_the_old_one_and_ends_other_sessions() -> TestResul
         .send(&ClientMsg::Hello {
             version: pixelplein_bot::protocol_version(),
             token: Some(second.token),
-            guest_name: None,
         })
         .await?;
     other.expect_error(ErrorCode::BadToken).await?;
@@ -393,9 +396,11 @@ async fn a_deleted_account_leaves_nothing_behind() -> TestResult {
         refusal(
             &addr,
             LOGIN_PATH,
-            &Credentials {
+            &Registration {
                 name: "Vertrekker".into(),
+                email: "vertrekker@example.nl".into(),
                 password: PASSWORD.into(),
+                age_confirmed: true,
             }
         )
         .await,
