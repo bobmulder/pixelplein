@@ -18,6 +18,7 @@ use crate::room::{
     ChatTyped, CurrentRoom, GestureChosen, LookChosen, MyLook, RoomSpul, StatusLine,
 };
 use crate::spul::catalogue;
+use pixelplein_tekst::Tekst;
 
 pub use crate::room::TICK_SECONDS;
 
@@ -147,10 +148,10 @@ impl LocalRoom {
                 Ok(SpulChange::Removed(*id))
             }
             BuildRequest::Use { id } => self.use_item(*id),
-            BuildRequest::Target { .. } => Ok(SpulChange::Refused(OFFLINE_TRAVEL)),
-            BuildRequest::PlaceOwned { .. } => Ok(SpulChange::Refused(
-                "Zonder server heb je geen rugzak met eigen spul.",
-            )),
+            BuildRequest::Target { .. } => Ok(SpulChange::Refused(OFFLINE_TRAVEL.tekst())),
+            BuildRequest::PlaceOwned { .. } => {
+                Ok(SpulChange::Refused(Tekst::ZonderServerHebGeen.tekst()))
+            }
         }
     }
 
@@ -164,7 +165,7 @@ impl LocalRoom {
             .ok_or(PlaceError::Unknown)?;
         let state = self.states.get(&id).copied().unwrap_or(0);
         let next = match def.interaction {
-            Interaction::None => return Ok(SpulChange::Refused("Met dit spul kun je niets doen.")),
+            Interaction::None => return Ok(SpulChange::Refused(Tekst::DitSpulNietsDoen.tekst())),
             Interaction::Toggle => u8::from(state == 0),
             Interaction::Dice => {
                 // A fixed order that looks random enough for one player.
@@ -173,7 +174,7 @@ impl LocalRoom {
                 ORDER[self.throws as usize % ORDER.len()]
             }
             Interaction::Teleport | Interaction::Doormat => {
-                return Ok(SpulChange::Refused(OFFLINE_TRAVEL));
+                return Ok(SpulChange::Refused(OFFLINE_TRAVEL.tekst()));
             }
         };
         self.states.insert(id, next);
@@ -210,10 +211,10 @@ pub enum SpulChange {
 }
 
 /// Why teleports and deurmatten do nothing offline.
-pub const OFFLINE_TRAVEL: &str = "Zonder server kun je niet naar een andere plek.";
+pub const OFFLINE_TRAVEL: Tekst = Tekst::ZonderServerAnderePlek;
 
 /// Name of the player in the offline room.
-pub const PLAYER_NAME: &str = "Jij";
+pub const PLAYER_NAME: Tekst = Tekst::Jij;
 
 #[derive(Resource)]
 struct RoomTick(Timer);
@@ -254,14 +255,14 @@ fn show_room(
     mut spul: ResMut<RoomSpul>,
     mut appeared: MessageWriter<AvatarAppeared>,
 ) {
-    *current = CurrentRoom::new("Proefplek", local.room.layout().clone());
+    *current = CurrentRoom::new(Tekst::Proefplek.tekst(), local.room.layout().clone());
     current.own = Some(PLAYER);
     current.may_build = true;
     *spul = local.spul();
     for (id, avatar) in local.room.avatars() {
         appeared.write(AvatarAppeared {
             id,
-            name: PLAYER_NAME.to_owned(),
+            name: PLAYER_NAME.tekst().to_owned(),
             pos: avatar.pos(),
             z: avatar.z(),
             appearance: look.0,
@@ -452,7 +453,7 @@ mod tests {
         ));
         assert_eq!(
             local.build(&BuildRequest::Target { id: plant, room: 1 }),
-            Ok(SpulChange::Refused(OFFLINE_TRAVEL))
+            Ok(SpulChange::Refused(OFFLINE_TRAVEL.tekst()))
         );
     }
 

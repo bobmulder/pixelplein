@@ -5024,6 +5024,7 @@ dependencies = [
  "pixelplein-bot",
  "pixelplein-protocol",
  "pixelplein-server",
+ "pixelplein-tekst",
  "pixelplein-world",
  "serde_json",
  "tokio",
@@ -5035,6 +5036,7 @@ name = "pixelplein-protocol"
 version = "0.1.0"
 dependencies = [
  "insta",
+ "pixelplein-tekst",
  "pixelplein-world",
  "ron",
  "serde",
@@ -5051,6 +5053,7 @@ dependencies = [
  "getrandom 0.4.4",
  "pixelplein-bot",
  "pixelplein-protocol",
+ "pixelplein-tekst",
  "pixelplein-world",
  "serde",
  "serde_json",
@@ -5060,6 +5063,10 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
 ]
+
+[[package]]
+name = "pixelplein-tekst"
+version = "0.1.0"
 
 [[package]]
 name = "pixelplein-world"

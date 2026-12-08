@@ -27,6 +27,7 @@ use crate::db::Db;
 use crate::kleurvlak::Kleurvlak;
 use crate::plein::{Access, Entry, RoomDef};
 use crate::registry::RoomRegistry;
+use pixelplein_tekst::{Tekst, tekst};
 
 /// Messages one member's outbox can hold. A client that falls this far
 /// behind is dropped from the Plek, so one slow connection never slows the
@@ -626,7 +627,7 @@ impl RoomActor {
             self.send_error(
                 avatar,
                 ErrorCode::NoRights,
-                "Je mag in deze plek geen spul neerzetten.".to_owned(),
+                Tekst::DezePlekGeenSpul.tekst().to_owned(),
             );
             return false;
         }
@@ -639,7 +640,7 @@ impl RoomActor {
             self.send_error(
                 avatar,
                 ErrorCode::BadPlacement,
-                format!("Er kan niet meer dan {MAX_ITEMS} spullen in een plek."),
+                tekst!(MeerDanSpullenPlek, MAX_ITEMS),
             );
             return false;
         }
@@ -656,7 +657,7 @@ impl RoomActor {
             self.send_error(
                 avatar,
                 ErrorCode::NotForSale,
-                "Koop spul in de Markt en zet het neer vanuit je rugzak.".to_owned(),
+                Tekst::KoopSpulMarktZet.tekst().to_owned(),
             );
             return;
         }
@@ -689,7 +690,7 @@ impl RoomActor {
             self.send_error(
                 avatar,
                 ErrorCode::NotForSale,
-                "Hier zet je spul uit je rugzak niet neer.".to_owned(),
+                Tekst::HierZetSpulRugzak.tekst().to_owned(),
             );
             return;
         };
@@ -702,7 +703,7 @@ impl RoomActor {
                 self.send_error(
                     avatar,
                     ErrorCode::NotForSale,
-                    "Dat zit niet in je rugzak.".to_owned(),
+                    Tekst::ZitRugzak.tekst().to_owned(),
                 );
                 return;
             }
@@ -735,7 +736,7 @@ impl RoomActor {
                 self.send_error(
                     avatar,
                     ErrorCode::NotForSale,
-                    "Dat zit niet meer in je rugzak.".to_owned(),
+                    Tekst::ZitMeerRugzak.tekst().to_owned(),
                 );
                 return;
             }
@@ -953,7 +954,7 @@ impl RoomActor {
             self.send_error(
                 id,
                 ErrorCode::BadTile,
-                "Daar kun je niet naartoe lopen.".to_owned(),
+                Tekst::DaarNaartoeLopen.tekst().to_owned(),
             );
             return;
         }
@@ -1000,7 +1001,7 @@ impl RoomActor {
             self.send_error(
                 avatar,
                 ErrorCode::NoRights,
-                "Alleen de eigenaar kan deze plek aanpassen.".to_owned(),
+                Tekst::AlleenEigenaarDezePlek.tekst().to_owned(),
             );
             return;
         }
@@ -1009,7 +1010,7 @@ impl RoomActor {
             self.send_error(
                 avatar,
                 ErrorCode::BadSettings,
-                "Kies een wachtwoord voor de deur.".to_owned(),
+                Tekst::KiesWachtwoordDeur.tekst().to_owned(),
             );
             return;
         }
@@ -1024,7 +1025,7 @@ impl RoomActor {
             self.send_error(
                 avatar,
                 ErrorCode::Internal,
-                "De instellingen konden niet bewaard worden.".to_owned(),
+                Tekst::InstellingenKondenBewaardWorden.tekst().to_owned(),
             );
             return;
         }
@@ -1048,7 +1049,7 @@ impl RoomActor {
             self.send_error(
                 avatar,
                 ErrorCode::NoRights,
-                "Alleen de eigenaar geeft rechten in deze plek.".to_owned(),
+                Tekst::AlleenEigenaarGeeftRechten.tekst().to_owned(),
             );
             return;
         }
@@ -1056,7 +1057,7 @@ impl RoomActor {
             self.send_error(
                 avatar,
                 ErrorCode::BadSettings,
-                "Je hebt zelf al alle rechten.".to_owned(),
+                Tekst::HebtZelfAlAlle.tekst().to_owned(),
             );
             return;
         }
@@ -1073,7 +1074,7 @@ impl RoomActor {
             self.send_error(
                 avatar,
                 ErrorCode::Internal,
-                "De rechten konden niet bewaard worden.".to_owned(),
+                Tekst::RechtenKondenBewaardWorden.tekst().to_owned(),
             );
             return;
         }
@@ -1094,11 +1095,7 @@ impl RoomActor {
             return;
         };
         if let Some(minutes) = self.muted_minutes(member.user.id) {
-            self.send_error(
-                from,
-                ErrorCode::Muted,
-                format!("Je bent gedempt in deze plek. Over {minutes} min mag je weer praten."),
-            );
+            self.send_error(from, ErrorCode::Muted, tekst!(BentGedemptDezePlek, minutes));
             return;
         }
         self.remember_chat(from, &text, mode);
@@ -1110,7 +1107,7 @@ impl RoomActor {
                     self.send_error(
                         from,
                         ErrorCode::BadTarget,
-                        "Die speler is niet in deze plek.".to_owned(),
+                        Tekst::SpelerDezePlek.tekst().to_owned(),
                     );
                     return;
                 }
@@ -1236,7 +1233,7 @@ impl RoomActor {
             self.send_error(
                 avatar,
                 ErrorCode::CannotUse,
-                "Hier is geen spel.".to_owned(),
+                Tekst::HierGeenSpel.tekst().to_owned(),
             );
             return;
         };
@@ -1335,7 +1332,7 @@ impl RoomActor {
             self.send_error(
                 avatar,
                 ErrorCode::CannotUse,
-                "Deze teleportplaat heeft nog geen tweede plaat. Zet er nog een neer.".to_owned(),
+                Tekst::DezeTeleportplaatHeeftGeen.tekst().to_owned(),
             );
             return;
         };
@@ -1351,7 +1348,7 @@ impl RoomActor {
             self.send_error(
                 avatar,
                 ErrorCode::CannotUse,
-                "De andere plaat is bezet.".to_owned(),
+                Tekst::AnderePlaatBezet.tekst().to_owned(),
             );
             return;
         }
@@ -1391,7 +1388,7 @@ impl RoomActor {
             Interaction::None => self.send_error(
                 avatar,
                 ErrorCode::CannotUse,
-                "Met dit spul kun je niets doen.".to_owned(),
+                Tekst::DitSpulNietsDoen.tekst().to_owned(),
             ),
             Interaction::Toggle => {
                 let state = u8::from(placed.state == 0);
@@ -1444,7 +1441,7 @@ impl RoomActor {
             self.send_error(
                 avatar,
                 ErrorCode::CannotUse,
-                "Alleen een deurmat kan naar een plek wijzen.".to_owned(),
+                Tekst::AlleenDeurmatPlekWijzen.tekst().to_owned(),
             );
             return;
         }
@@ -1452,7 +1449,7 @@ impl RoomActor {
             self.send_error(
                 avatar,
                 ErrorCode::BadSettings,
-                "Kies een andere plek dan deze.".to_owned(),
+                Tekst::KiesAnderePlekDan.tekst().to_owned(),
             );
             return;
         }
@@ -1463,7 +1460,7 @@ impl RoomActor {
             self.send_error(
                 avatar,
                 ErrorCode::Internal,
-                "De bestemming kon niet bewaard worden.".to_owned(),
+                Tekst::BestemmingKonBewaardWorden.tekst().to_owned(),
             );
             return;
         }

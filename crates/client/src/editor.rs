@@ -13,6 +13,7 @@ use pixelplein_protocol::{Appearance, BODY_COLOURS, Eyes, GestureKind, Hat, Patt
 use crate::palette;
 use crate::room::{self, CurrentRoom, GestureChosen, LookChosen, MyLook};
 use crate::ui_hit::{ButtonClicked, ClickButton, PointerOnUi, Solid, UiHitPlugin};
+use pixelplein_tekst::{Tekst, tekst};
 
 /// Seconds without clicks before a new look is sent.
 pub const SEND_DELAY: f32 = 0.35;
@@ -33,11 +34,11 @@ impl Field {
     /// The label in the editor.
     pub fn label(self) -> &'static str {
         match self {
-            Self::Skin => "Huid",
-            Self::Body => "Lijf",
-            Self::Pattern => "Patroon",
-            Self::Hat => "Hoofd",
-            Self::Eyes => "Ogen",
+            Self::Skin => Tekst::Huid.tekst(),
+            Self::Body => Tekst::Lijf.tekst(),
+            Self::Pattern => Tekst::Patroon.tekst(),
+            Self::Hat => Tekst::Hoofd.tekst(),
+            Self::Eyes => Tekst::Ogen.tekst(),
         }
     }
 }
@@ -78,31 +79,30 @@ pub fn step(appearance: Appearance, field: Field, delta: i32) -> Appearance {
 /// What the editor shows as the current choice for `field`.
 pub fn value_name(appearance: &Appearance, field: Field) -> String {
     match field {
-        Field::Skin => format!("Tint {}", appearance.skin + 1),
+        Field::Skin => tekst!(Tint, n = appearance.skin + 1),
         Field::Body => palette::BODY_NAMES
             .get(usize::from(appearance.body))
-            .copied()
-            .unwrap_or("?")
+            .map_or("?", |name| name.tekst())
             .to_owned(),
         Field::Pattern => match appearance.pattern {
-            Pattern::Plain => "Effen",
-            Pattern::Stripes => "Strepen",
-            Pattern::Dots => "Stippen",
+            Pattern::Plain => Tekst::Effen.tekst(),
+            Pattern::Stripes => Tekst::Strepen.tekst(),
+            Pattern::Dots => Tekst::Stippen.tekst(),
         }
         .to_owned(),
         Field::Hat => match appearance.hat {
-            Hat::None => "Niets",
-            Hat::Cap => "Pet",
-            Hat::Beanie => "Muts",
-            Hat::Crown => "Kroontje",
-            Hat::Headphones => "Koptelefoon",
+            Hat::None => Tekst::Niets.tekst(),
+            Hat::Cap => Tekst::Pet.tekst(),
+            Hat::Beanie => Tekst::Muts.tekst(),
+            Hat::Crown => Tekst::Kroontje.tekst(),
+            Hat::Headphones => Tekst::Koptelefoon.tekst(),
         }
         .to_owned(),
         Field::Eyes => match appearance.eyes {
-            Eyes::Dots => "Stipjes",
-            Eyes::Round => "Rond",
-            Eyes::Sleepy => "Slaperig",
-            Eyes::Happy => "Blij",
+            Eyes::Dots => Tekst::Stipjes.tekst(),
+            Eyes::Round => Tekst::Rond.tekst(),
+            Eyes::Sleepy => Tekst::Slaperig.tekst(),
+            Eyes::Happy => Tekst::Blij.tekst(),
         }
         .to_owned(),
     }
@@ -246,15 +246,19 @@ fn spawn_editor(mut commands: Commands, look: Res<MyLook>) {
                         })
                         .with_children(|row| {
                             for (label, kind) in [
-                                ("Zwaai", GestureKind::Wave),
-                                ("Dans", GestureKind::Dance),
-                                ("Zit", GestureKind::Sit),
+                                (Tekst::Zwaai.tekst(), GestureKind::Wave),
+                                (Tekst::Dans.tekst(), GestureKind::Dance),
+                                (Tekst::Zit.tekst(), GestureKind::Sit),
                             ] {
                                 row.spawn(button(label, EditorButton::Gesture(kind), 80.0));
                             }
                         });
                 });
-            column.spawn(button("Uiterlijk", EditorButton::Toggle, 104.0));
+            column.spawn(button(
+                Tekst::Uiterlijk.tekst(),
+                EditorButton::Toggle,
+                104.0,
+            ));
         });
 }
 

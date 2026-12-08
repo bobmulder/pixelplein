@@ -880,7 +880,10 @@ fn spul_states_follow_the_server_and_use_becomes_messages() {
         },
     );
     app.update();
-    assert_eq!(app.world().resource::<Plekken>().map_message, PICK_TEXT);
+    assert_eq!(
+        app.world().resource::<Plekken>().map_message,
+        PICK_TEXT.tekst()
+    );
     click(&mut app, PlekButton::Row(0));
     let out = sent(&mut app);
     assert!(out.contains(&ClientMsg::SetItemTarget {

@@ -24,6 +24,7 @@ use crate::room::{
     ChatSaid, ChatTyped, CurrentRoom, GestureChosen, LookChosen, MyKnopen, MyLook, MyRugzak,
     PlekDetails, RoomChosen, RoomSpul, StatusLine,
 };
+use pixelplein_tekst::{Tekst, tekst};
 
 /// Names tried after the first one was refused, before giving up.
 const MAX_NAME_TRIES: u32 = 5;
@@ -129,7 +130,7 @@ fn handle_incoming(
     for Incoming(msg) in incoming.read() {
         match msg {
             ServerMsg::Welcome { user, .. } => {
-                status.0 = format!("Je bent binnen als {}", user.name);
+                status.0 = tekst!(BentBinnen, name = user.name);
                 session.user = Some(user.clone());
                 // An account hears its Knopen and rugzak next.
                 knopen.0 = None;
@@ -155,7 +156,7 @@ fn handle_incoming(
                 let layout = match RoomLayout::parse(layout) {
                     Ok(layout) => layout,
                     Err(err) => {
-                        status.0 = format!("Deze plek kan niet getekend worden ({err}).");
+                        status.0 = tekst!(DezePlekGetekendWorden, err);
                         continue;
                     }
                 };
@@ -178,7 +179,7 @@ fn handle_incoming(
                 session.room = Some(room.id);
                 // Inside: an old refusal no longer matters.
                 if let Some(user) = &session.user {
-                    status.0 = format!("Je bent binnen als {}", user.name);
+                    status.0 = tekst!(BentBinnen, name = user.name);
                 }
                 *spul = RoomSpul::from_items(items);
                 appeared.write_batch(avatars.iter().map(appeared_from));
@@ -227,7 +228,7 @@ fn handle_incoming(
             ServerMsg::Wallet { knopen: k, bonus } => {
                 knopen.0 = Some(*k);
                 if *bonus > 0 {
-                    status.0 = format!("Dagbonus: {bonus} Knopen erbij! Je hebt er nu {k}.");
+                    status.0 = tekst!(DagbonusKnopenErbijHebt, bonus, k);
                 }
             }
             ServerMsg::Bought { item, .. } | ServerMsg::RugzakAdded { item } => {
@@ -446,7 +447,11 @@ pub fn clean_name(wanted: &str, fallback: &str) -> String {
 /// server's 16 characters.
 pub fn numbered_name(name: &str, try_no: u32) -> String {
     let base = name.trim_end_matches(|c: char| c.is_ascii_digit() || c == '_');
-    let base = if base.len() < 3 { "Gast" } else { base };
+    let base = if base.len() < 3 {
+        Tekst::Gast.tekst()
+    } else {
+        base
+    };
     let suffix = format!("_{try_no}");
     let keep = 16usize.saturating_sub(suffix.len()).min(base.len());
     format!("{}{suffix}", &base[..keep])
@@ -507,18 +512,18 @@ fn pump_socket(
         current.own = None;
     }
     if link.socket.is_none() && session.banned {
-        status.0 = "Een beheerder heeft je verbannen uit Pixelplein.".to_owned();
+        status.0 = Tekst::BeheerderHeeftVerbannenPixelplein.tekst().to_owned();
         return;
     }
     if link.socket.is_none() {
         if now < link.retry_at {
             let wait = (link.retry_at - now).ceil();
-            status.0 = format!("Geen verbinding. Opnieuw proberen over {wait} s...");
+            status.0 = tekst!(GeenVerbindingOpnieuwProberen, wait);
             return;
         }
         match ewebsock::connect(config.url.clone(), Options::default()) {
             Ok((sender, receiver)) => {
-                status.0 = "Verbinden met de server...".to_owned();
+                status.0 = Tekst::VerbindenServer.tekst().to_owned();
                 link.socket = Some(Socket {
                     sender,
                     receiver,

@@ -91,6 +91,7 @@ Maat van een idee: **S** is een middag, **M** is een mijlpaal van gewone grootte
 | ✅ | Testbot en loadtest (`pixelplein-bot --users 50 --seconds 60`) | M3 |
 | ✅ | Controles in `scripts/check.sh`: fmt, clippy, tests, wasm-build, trunk | M0 |
 | ✅ | Snapshot- en roundtriptests voor elk protocolbericht | M2 |
+| ✅ | Alle teksten voor spelers in één tabel (`crates/tekst`): Nederlands nu, Engels per regel erbij; een test bewaakt dat er geen losse teksten in de code komen en dat elke `{naam}` wordt ingevuld | PR #TEKST |
 
 ---
 
@@ -102,7 +103,7 @@ Dingen die het ontwerp noemt of die bij een gebouwde feature horen, maar die nog
 |---|---|---|---|
 | 🟡 | Nieuwe beeldstijl "Zondagmiddag" | Pixelweergave, palet, kamers, spul en avatars staan in PR #19 (draft). De UI-panelen in die stijl (pixelpanelen, lettertype, iconen) nog niet. Loopt in een aparte thread. | M |
 | 🟡 | Fluisteren | Server en protocol kunnen het (`ChatMode::Whisper`) en de client toont het, maar je kunt het in de client nog niet sturen. Bijvoorbeeld met `@naam tekst` of een knop in **Mensen**. | S |
-| ⬜ | Teksten in één tabel, Engels | Het ontwerp (2.1) wil alle teksten in één tabel zodat Engels kan. Nu staan ze verspreid in de code. | M |
+| ⬜ | Engels | Alle teksten staan in één tabel (`crates/tekst/src/tabel.rs`), klaar voor Engels. Nog te doen: de Engelse tekst per regel invullen, een taalkeuze in de client (of de taal van de browser), en de taal meesturen naar de server zodat die zijn meldingen per speler in de juiste taal stuurt. Namen van spul in `spul.ron` en `markt.ron` en van de Pleinplekken zijn nog alleen Nederlands. | M |
 | ⬜ | Geluid | Ontwerp 2.2 noemt zelfgemaakte synthgeluiden als optie. Er is nog geen geluid. | M |
 | ⬜ | Bediening op telefoon en tablet | Niet gebouwd en niet getest: tikken, knijpen om te zoomen, toetsenbord op het scherm, panelen op een klein scherm. | M |
 | ⬜ | Knopengeschiedenis in beeld | De server houdt elke mutatie bij (`transactions`), de speler ziet die niet. | S |
