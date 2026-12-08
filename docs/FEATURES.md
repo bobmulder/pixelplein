@@ -1,6 +1,6 @@
 # Pixelplein — featurelijst
 
-*Bijgewerkt 8 december 2026 · gecontroleerd tegen `main` op commit `4d6d33c`*
+*Bijgewerkt 8 december 2026 · gecontroleerd tegen `main` op commit `d6b1cfd`*
 
 Wat je kunt testen, wat in aanbouw is en wat gewenst is, staat ook op de [overzichtspagina](https://claude.ai/artifact/C4a7VYvW59DFqw68AmPjum), die bij elke merge wordt bijgewerkt.
 
@@ -31,7 +31,7 @@ Maat van een idee: **S** is een middag, **M** is een mijlpaal van gewone grootte
 | ✅ | Browserclient (Bevy naar WebAssembly) en native client, offline-modus zonder server | M4, M5 |
 | ✅ | Camera slepen en zoomen, avatars bewegen vloeiend tussen tegels | M4, M5 |
 | ✅ | Verbindingsstatus en zelf opnieuw verbinden (1, 2, 4 … tot 10 s) | M5 |
-| ✅ | Bediening op telefoon en tablet: tikken om te lopen en op knoppen, slepen om te schuiven, knijpen om te zoomen; het toetsenbord van de telefoon opent met een tik op de chatbalk, of in een open formulier (inloggen, Plattegrond, Buren) met een tik in dat formulier. Op een smal scherm staan de status en de chatbalk onderin, past de plek op het scherm en passen de panelen; de chatbalk wijkt voor **Uiterlijk** en de rugzak | PR #XX, `crates/client/src/touch.rs`, `toetsenbord.rs`, `mobiel.rs` |
+| ✅ | Bediening op telefoon en tablet: tikken om te lopen en op knoppen, slepen om te schuiven, knijpen om te zoomen; het toetsenbord van de telefoon opent met een tik op de chatbalk, of in een open formulier (inloggen, Plattegrond, Buren) met een tik in dat formulier. Op een smal scherm staan de status en de chatbalk onderin, past de plek op het scherm en passen de panelen; de chatbalk wijkt voor **Uiterlijk** en de rugzak | PR #35, `crates/client/src/touch.rs`, `toetsenbord.rs`, `mobiel.rs` |
 | ✅ | Geluid: veertien korte synthgeluiden die in de code worden gemaakt (chat, roepen, fluisteren, deur, bel, bericht, kopen, spul neerzetten en oppakken, lamp, dobbelsteen, Kleurvlak, fout); knop **Geluid aan/uit** linksboven, de keuze wordt onthouden | PR #28, `crates/client/src/geluid.rs` |
 
 ### Praten en avatars
@@ -223,5 +223,5 @@ Een volgorde die eerst de gaten dicht en daarna spelers langer laat blijven:
 2. **Kleine gaten**: klaar. Fluisteren in de client (PR #21); plek verwijderen, wachtwoord wijzigen, account verwijderen en aanbellen (PR #22).
 3. **Visitekaartje, uitnodigen en meer gebaren**: maakt het samen zijn rijker zonder nieuwe systemen.
 4. **Dagopdrachten en een spulreeks**: een reden om terug te komen en iets om Knopen aan uit te geven.
-5. ~~**Telefoon en tablet**~~: klaar (PR #XX). Getest in een nagebootste telefoon (Chromium), nog niet op een echt toestel.
+5. ~~**Telefoon en tablet**~~: klaar (PR #35). Getest in een nagebootste telefoon (Chromium), nog niet op een echt toestel.
 6. **Eigen plattegrond tekenen en Schakelaars**: spelers bouwen zelf spellen; de grootste stap, en wat het spel lang leuk houdt.
