@@ -2,4 +2,4 @@
 source: crates/protocol/tests/messages.rs
 expression: encode(&msg)
 ---
-{"t":"hello","version":4,"guest_name":"Tegelfan"}
+{"t":"hello","version":5,"guest_name":"Tegelfan"}

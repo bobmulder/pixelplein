@@ -170,6 +170,12 @@ impl Bot {
             password: password.map(str::to_owned),
         })
         .await?;
+        self.arrival().await
+    }
+
+    /// Waits for the snapshot of the Plek the bot arrives in, also when a
+    /// teleport or deurmat took it there.
+    pub async fn arrival(&mut self) -> Result<JoinedRoom, BotError> {
         let (room, layout, avatars, items) = self
             .expect(DEFAULT_TIMEOUT, |msg| match msg {
                 ServerMsg::RoomSnapshot {

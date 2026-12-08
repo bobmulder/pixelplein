@@ -10,7 +10,7 @@
 use std::sync::OnceLock;
 
 use bevy::prelude::*;
-use pixelplein_protocol::{Catalogue, ItemDef};
+use pixelplein_protocol::{Catalogue, DICE_ROLLING, ItemDef};
 use pixelplein_world::{HALF_STEP_PIXELS, Item, TILE_HEIGHT, TILE_WIDTH, TilePos, footprint};
 
 use crate::iso::{layer, tile_depth, tile_translation};
@@ -55,6 +55,8 @@ enum Form {
     },
     /// A round blob around `(u, v)` at height `h`, `r` tiles wide.
     Ball { u: f32, v: f32, h: f32, r: f32 },
+    /// A flat round spot lying at height `h`, such as a pip on a dice.
+    Dot { u: f32, v: f32, h: f32, r: f32 },
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -75,6 +77,14 @@ fn block(u: (f32, f32), v: (f32, f32), h: (f32, f32), color: Color) -> Piece {
 fn ball(u: f32, v: f32, h: f32, r: f32, color: Color) -> Piece {
     Piece {
         form: Form::Ball { u, v, h, r },
+        color,
+        side: Side::Body,
+    }
+}
+
+fn dot(u: f32, v: f32, h: f32, r: f32, color: Color) -> Piece {
+    Piece {
+        form: Form::Dot { u, v, h, r },
         color,
         side: Side::Body,
     }
@@ -105,6 +115,15 @@ const TILE: Color = Color::srgb(0.95, 0.88, 0.70);
 const LINEN: Color = Color::srgb(0.97, 0.96, 0.93);
 const SCREEN: Color = Color::srgb(0.70, 0.80, 0.93);
 const BOARD: Color = Color::srgb(0.99, 0.97, 0.90);
+const SHADE_OFF: Color = Color::srgb(0.78, 0.76, 0.72);
+const BULB: Color = Color::srgb(1.0, 0.97, 0.78);
+const LAMP_ON: Color = Color::srgb(1.0, 0.84, 0.30);
+const DICE: Color = Color::srgb(0.98, 0.97, 0.95);
+const PIP: Color = Color::srgb(0.25, 0.27, 0.35);
+const SHADOW: Color = Color::srgb(0.55, 0.55, 0.60);
+const PLATE: Color = Color::srgb(0.36, 0.40, 0.52);
+const GLOW: Color = Color::srgb(0.45, 0.86, 0.96);
+const MAT: Color = Color::srgb(0.66, 0.47, 0.33);
 
 /// Four legs under a top of `w` by `l` tiles, each `t` thick, `h` high.
 fn legs(w: f32, l: f32, inset: f32, t: f32, h: f32, color: Color) -> Vec<Piece> {
@@ -122,12 +141,31 @@ fn legs(w: f32, l: f32, inset: f32, t: f32, h: f32, color: Color) -> Vec<Piece> 
 fn depth(piece: &Piece) -> f32 {
     match piece.form {
         Form::Block { u, v, .. } => u.0 + u.1 + v.0 + v.1,
-        Form::Ball { u, v, .. } => 2.0 * (u + v),
+        Form::Ball { u, v, .. } | Form::Dot { u, v, .. } => 2.0 * (u + v),
     }
 }
 
-/// The pieces of an item, facing `+v` (rotation 0), in drawing order.
-fn pieces(key: &str) -> Vec<Piece> {
+/// Where the pips of a dice showing `number` are, from its centre.
+fn pips(number: u8) -> &'static [(f32, f32)] {
+    const C: (f32, f32) = (0.0, 0.0);
+    const A: (f32, f32) = (-1.0, -1.0);
+    const B: (f32, f32) = (1.0, 1.0);
+    const D: (f32, f32) = (-1.0, 1.0);
+    const E: (f32, f32) = (1.0, -1.0);
+    match number {
+        1 => &[C],
+        2 => &[A, B],
+        3 => &[A, C, B],
+        4 => &[A, D, E, B],
+        5 => &[A, D, C, E, B],
+        6 => &[A, D, (-1.0, 0.0), (1.0, 0.0), E, B],
+        _ => &[],
+    }
+}
+
+/// The pieces of an item showing `state`, facing `+v` (rotation 0), in
+/// drawing order.
+fn pieces(key: &str, state: u8) -> Vec<Piece> {
     match key {
         "stoel" => {
             let mut p = legs(1.0, 1.0, 0.18, 0.1, 0.55, darker(WOOD, 0.2));
@@ -166,11 +204,32 @@ fn pieces(key: &str) -> Vec<Piece> {
             ball(0.4, 0.6, 3.0, 0.26, LEAF_LIGHT),
             ball(0.6, 0.45, 3.5, 0.2, LEAF),
         ],
-        "lamp" => vec![
+        "lamp" if state == 0 => vec![
             block((0.3, 0.7), (0.3, 0.7), (0.0, 0.3), DARK),
             block((0.46, 0.54), (0.46, 0.54), (0.3, 4.5), DARK),
-            block((0.25, 0.75), (0.25, 0.75), (4.4, 6.0), SHADE),
+            block((0.25, 0.75), (0.25, 0.75), (4.4, 6.0), SHADE_OFF),
         ],
+        "lamp" => vec![
+            // A pool of light on the floor, then the lamp and its bulb.
+            dot(0.5, 0.5, 0.05, 0.8, lighter(SHADE, 0.3)),
+            dot(0.5, 0.5, 0.06, 0.5, lighter(SHADE, 0.6)),
+            block((0.3, 0.7), (0.3, 0.7), (0.0, 0.3), DARK),
+            block((0.46, 0.54), (0.46, 0.54), (0.3, 4.5), DARK),
+            block((0.25, 0.75), (0.25, 0.75), (4.4, 6.0), LAMP_ON),
+            ball(0.5, 0.5, 4.15, 0.2, BULB),
+        ],
+        "dobbelsteen" if state == DICE_ROLLING => vec![
+            dot(0.5, 0.5, 0.05, 0.26, SHADOW),
+            block((0.3, 0.7), (0.3, 0.7), (1.0, 1.8), DICE),
+        ],
+        "dobbelsteen" => {
+            let mut p = vec![block((0.25, 0.75), (0.25, 0.75), (0.0, 1.0), DICE)];
+            let number = if (1..=6).contains(&state) { state } else { 1 };
+            for &(du, dv) in pips(number) {
+                p.push(dot(0.5 + du * 0.14, 0.5 + dv * 0.14, 1.0, 0.065, PIP));
+            }
+            p
+        }
         "bed" => vec![
             block((0.05, 0.95), (0.05, 1.95), (0.0, 1.4), WOOD),
             block((0.1, 0.9), (0.2, 1.9), (1.4, 2.0), LINEN),
@@ -233,11 +292,11 @@ fn iso_box(shape: &mut ShapeBuilder, x: (f32, f32), y: (f32, f32), h: (f32, f32)
     );
 }
 
-/// The mesh of an item of kind `def` turned to `rot`, around the centre of
-/// its first tile at the height it stands on.
-pub fn item_shape(def: &ItemDef, rot: u8) -> ShapeBuilder {
+/// The mesh of an item of kind `def` showing `state`, turned to `rot`,
+/// around the centre of its first tile at the height it stands on.
+pub fn item_shape(def: &ItemDef, rot: u8, state: u8) -> ShapeBuilder {
     let (w, l) = (f32::from(def.width), f32::from(def.length));
-    let mut list = pieces(&def.key);
+    let mut list = pieces(&def.key, state);
     if list.is_empty() {
         let top = f32::from(def.height.max(1));
         list.push(block((0.1, w - 0.1), (0.1, l - 0.1), (0.0, top), WOOD));
@@ -274,6 +333,11 @@ pub fn item_shape(def: &ItemDef, rot: u8) -> ShapeBuilder {
                         radius * 0.35,
                         lighter(piece.color, 0.25),
                     );
+                }
+                Form::Dot { u, v, h, r } => {
+                    let (x, y) = turn(u, v, w, l, rot);
+                    let radius = r * HALF_W;
+                    shape.ellipse(point(x, y, h * STEP), radius, radius * 0.5, piece.color);
                 }
             }
         }
@@ -316,6 +380,26 @@ pub fn flat_tile_shape(def: &ItemDef, w: i16, l: i16, dx: i16, dy: i16) -> Shape
                 );
             }
         }
+    } else if def.key == "teleportplaat" {
+        let centre = point(0.0, 0.0, up);
+        shape.polygon(&corners(0.04), PLATE);
+        shape.ellipse(centre, HALF_W * 0.8, HALF_H * 0.8, darker(GLOW, 0.3));
+        shape.ellipse(centre, HALF_W * 0.6, HALF_H * 0.6, GLOW);
+        shape.ellipse(centre, HALF_W * 0.3, HALF_H * 0.3, lighter(GLOW, 0.6));
+    } else if def.key == "deurmat" {
+        shape.polygon(&corners(0.06), darker(MAT, 0.2));
+        shape.polygon(&corners(0.12), MAT);
+        // Bristle stripes across the mat.
+        for i in 0..3 {
+            let y = -0.28 + 0.22 * i as f32;
+            shape.quad(
+                point(-0.3, y, up),
+                point(0.3, y, up),
+                point(0.3, y + 0.1, up),
+                point(-0.3, y + 0.1, up),
+                lighter(MAT, 0.3),
+            );
+        }
     } else {
         shape.polygon(&corners(0.02), darker(TILE, 0.15));
         shape.polygon(&corners(0.08), TILE);
@@ -345,12 +429,14 @@ pub fn item_translation(item: &Item) -> Vec3 {
 
 /// Spawns the entities that draw `item` of kind `def`, `lift` further to
 /// the front than it belongs.
+#[allow(clippy::too_many_arguments)]
 pub fn spawn_item(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
     material: &Handle<ColorMaterial>,
     def: &ItemDef,
     item: &Item,
+    state: u8,
     lift: f32,
     extra: impl Bundle + Clone,
 ) {
@@ -374,7 +460,7 @@ pub fn spawn_item(
             ));
         }
     } else {
-        let mesh = meshes.add(item_shape(def, item.rot).build());
+        let mesh = meshes.add(item_shape(def, item.rot, state).build());
         commands.spawn((
             Mesh2d(mesh),
             MeshMaterial2d(material.clone()),
@@ -435,6 +521,7 @@ fn redraw_spul(
             &material.0,
             def,
             item,
+            spul.state(id),
             0.0,
             SpulPiece,
         );
@@ -452,9 +539,19 @@ mod tests {
                 let shape = flat_tile_shape(def, 2, 2, 0, 0);
                 assert!(shape.triangle_count() >= 2, "{}", def.key);
             } else {
-                assert!(!pieces(&def.key).is_empty(), "{} has no drawing", def.key);
+                assert!(
+                    !pieces(&def.key, 0).is_empty(),
+                    "{} has no drawing",
+                    def.key
+                );
                 for rot in [0, 2, 4, 6] {
-                    assert!(item_shape(def, rot).triangle_count() >= 6, "{}", def.key);
+                    for state in [0, 1, 6, DICE_ROLLING] {
+                        assert!(
+                            item_shape(def, rot, state).triangle_count() >= 6,
+                            "{}",
+                            def.key
+                        );
+                    }
                 }
             }
         }
@@ -467,7 +564,7 @@ mod tests {
             let (w, l) = (f32::from(def.width), f32::from(def.length));
             for rot in [0u8, 2, 4, 6] {
                 let (fw, fl) = if rot % 4 == 2 { (l, w) } else { (w, l) };
-                for piece in pieces(&def.key) {
+                for piece in pieces(&def.key, 0) {
                     if let Form::Block { u, v, .. } = piece.form {
                         for (pu, pv) in [(u.0, v.0), (u.1, v.1)] {
                             let (x, y) = turn(pu, pv, w, l, rot);
@@ -480,6 +577,27 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    #[test]
+    fn the_lamp_and_the_dice_show_their_state() {
+        let lamp = catalogue().get("lamp").expect("lamp");
+        assert_ne!(
+            item_shape(lamp, 0, 0).triangle_count(),
+            item_shape(lamp, 0, 1).triangle_count(),
+            "on looks different from off"
+        );
+        let dice = catalogue().get("dobbelsteen").expect("dice");
+        let counts: Vec<usize> = (1..=6)
+            .map(|n| item_shape(dice, 0, n).triangle_count())
+            .collect();
+        assert!(
+            counts.windows(2).all(|w| w[0] < w[1]),
+            "more pips: {counts:?}"
+        );
+        for n in 1..=6 {
+            assert_eq!(pips(n).len(), usize::from(n));
         }
     }
 

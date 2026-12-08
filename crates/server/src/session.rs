@@ -11,16 +11,16 @@ use pixelplein_protocol::rooms::{
     settings_problem, valid_room_name,
 };
 use pixelplein_protocol::{
-    Appearance, AvatarId, ChatMode, ClientMsg, DoorMode, ErrorCode, GestureKind, PROTOCOL_VERSION,
-    RoomId, RoomSettings, RoomSummary, RoomTab, ServerMsg, TilePos, UserId, UserInfo,
-    check_version, decode, encode,
+    Appearance, AvatarId, ChatMode, ClientMsg, DoorMode, ErrorCode, GestureKind, ItemId,
+    PROTOCOL_VERSION, RoomId, RoomSettings, RoomSummary, RoomTab, ServerMsg, TilePos, UserId,
+    UserInfo, check_version, decode, encode,
 };
 use tokio::sync::mpsc;
 
 use crate::AppState;
 use crate::limits::{RateLimit, clean_chat, valid_guest_name};
 use crate::plein::{BUILTIN_ROOMS, Entry as Door, builtin_room};
-use crate::room::{OUTBOX_CAPACITY, RoomCmd, RoomGone, RoomHandle};
+use crate::room::{OUTBOX_CAPACITY, RoomCmd, RoomEvent, RoomGone, RoomHandle};
 
 /// Times a session tries to enter a Plek whose actor is just stopping.
 const JOIN_ATTEMPTS: usize = 3;
@@ -51,7 +51,10 @@ pub async fn run(mut socket: WebSocket, state: AppState) {
             // axum answers pings itself.
             Event::Frame(Some(Ok(Message::Ping(_) | Message::Pong(_)))) => Reply::none(),
             Event::Frame(Some(Ok(Message::Close(_)) | Err(_)) | None) => break,
-            Event::Room(Some(msg)) => Reply::send(msg),
+            Event::Room(Some(RoomEvent::Msg(msg))) => Reply::send(msg),
+            Event::Room(Some(RoomEvent::MoveTo { room, arrive })) => {
+                session.move_to(room, arrive).await
+            }
             Event::Room(None) => {
                 // The Plek dropped us because we could not keep up.
                 session.room = None;
@@ -83,10 +86,10 @@ pub async fn run(mut socket: WebSocket, state: AppState) {
 
 enum Event {
     Frame(Option<Result<Message, axum::Error>>),
-    Room(Option<ServerMsg>),
+    Room(Option<RoomEvent>),
 }
 
-async fn recv_from_room(room: &mut Option<InRoom>) -> Option<ServerMsg> {
+async fn recv_from_room(room: &mut Option<InRoom>) -> Option<RoomEvent> {
     match room {
         Some(room) => room.inbox.recv().await,
         None => std::future::pending().await,
@@ -140,7 +143,7 @@ struct LoggedIn {
 struct InRoom {
     handle: RoomHandle,
     avatar: AvatarId,
-    inbox: mpsc::Receiver<ServerMsg>,
+    inbox: mpsc::Receiver<RoomEvent>,
 }
 
 impl Session {
@@ -210,6 +213,17 @@ impl Session {
             ClientMsg::UpdateRoom { settings } => self.update_room(settings).await,
             ClientMsg::GiveRights { name } => self.set_rights(&name, true).await,
             ClientMsg::TakeRights { name } => self.set_rights(&name, false).await,
+            ClientMsg::UseItem { id } => {
+                if self.room.is_none() {
+                    return not_in_room();
+                }
+                if !self.build_limit.allow(Instant::now()) {
+                    return too_fast();
+                }
+                self.send_to_room(|avatar| RoomCmd::UseItem { avatar, id })
+                    .await
+            }
+            ClientMsg::SetItemTarget { id, room_id } => self.set_item_target(id, room_id).await,
         }
     }
 
@@ -325,6 +339,28 @@ impl Session {
     }
 
     async fn join_room(&mut self, room_id: RoomId, password: Option<String>) -> Reply {
+        self.enter(room_id, password, None).await
+    }
+
+    /// Follows a teleport or deurmat to `room_id`. A closed door on the
+    /// other side keeps the player where they are.
+    async fn move_to(&mut self, room_id: RoomId, arrive: Option<u64>) -> Reply {
+        let reply = self.enter(room_id, None, arrive).await;
+        match reply.msg {
+            Some(ServerMsg::Error {
+                code: code @ (ErrorCode::RoomLocked | ErrorCode::PasswordNeeded),
+                ..
+            }) => Reply::error(code, "De deur aan de andere kant is op slot.".to_owned()),
+            _ => reply,
+        }
+    }
+
+    async fn enter(
+        &mut self,
+        room_id: RoomId,
+        password: Option<String>,
+        arrive: Option<u64>,
+    ) -> Reply {
         let Some((user, appearance)) = self.user.as_ref().map(|u| (u.info.clone(), u.appearance))
         else {
             return Reply::none();
@@ -383,7 +419,7 @@ impl Session {
                 Err(code) => return Reply::error(code, room_error_text(code)),
             };
             let (out, inbox) = mpsc::channel(OUTBOX_CAPACITY);
-            match handle.join(user.clone(), appearance, out).await {
+            match handle.join(user.clone(), appearance, arrive, out).await {
                 Ok(Ok(avatar)) => {
                     self.room = Some(InRoom {
                         handle,
@@ -580,6 +616,31 @@ impl Session {
             give,
         })
         .await
+    }
+
+    async fn set_item_target(&mut self, id: ItemId, target: RoomId) -> Reply {
+        if self.room.is_none() {
+            return not_in_room();
+        }
+        if !self.build_limit.allow(Instant::now()) {
+            return too_fast();
+        }
+        let exists = builtin_room(target).is_some()
+            || match self.state.db.room(target).await {
+                Ok(room) => room.is_some(),
+                Err(err) => {
+                    tracing::error!(%err, "plek opzoeken mislukt");
+                    return internal();
+                }
+            };
+        if !exists {
+            return Reply::error(
+                ErrorCode::RoomNotFound,
+                room_error_text(ErrorCode::RoomNotFound),
+            );
+        }
+        self.send_to_room(|avatar| RoomCmd::SetItemTarget { avatar, id, target })
+            .await
     }
 
     async fn leave_room(&mut self) {

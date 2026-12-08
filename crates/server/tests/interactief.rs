@@ -1,0 +1,335 @@
+//! Integration tests for spul you can use (M13): the lamp, the dice,
+//! teleport plates between Plekken and the deurmat, and that their state
+//! is still there after a restart.
+
+use std::net::SocketAddr;
+use std::time::Duration;
+
+use pixelplein_bot::{Bot, BotError, JoinedRoom, post_json};
+use pixelplein_protocol::auth::{Credentials, LoggedIn, REGISTER_PATH};
+use pixelplein_protocol::rooms::DEFAULT_ROOM_USERS;
+use pixelplein_protocol::{
+    ClientMsg, DICE_ROLLING, DoorMode, ErrorCode, ItemId, ItemState, RoomId, RoomSettings,
+    RoomSummary, ServerMsg, TilePos,
+};
+use pixelplein_server::plein::{
+    BUILTIN_TELEPORT, PLEIN_ID, PLEIN_TELEPORT_AT, PROEFPLEK_ID, PROEFPLEK_TELEPORT_AT,
+};
+use pixelplein_server::{AppState, Db, RoomTiming, ServerConfig, app_with_state};
+use tokio::net::TcpListener;
+
+type TestResult = Result<(), BotError>;
+
+const WAIT: Duration = Duration::from_secs(5);
+
+fn config() -> ServerConfig {
+    ServerConfig {
+        timing: RoomTiming {
+            tick: Duration::from_millis(50),
+            idle_timeout: Duration::from_millis(300),
+        },
+    }
+}
+
+async fn start(db: Db) -> String {
+    let state = AppState::new(config(), db);
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let addr: SocketAddr = listener.local_addr().expect("local addr");
+    tokio::spawn(axum::serve(listener, app_with_state(state)).into_future());
+    addr.to_string()
+}
+
+async fn server() -> String {
+    start(Db::memory().await.expect("database")).await
+}
+
+async fn guest(addr: &str, name: &str) -> Result<Bot, BotError> {
+    Bot::login(&format!("ws://{addr}/ws"), name).await
+}
+
+/// Registers an account (or logs in to it) and connects a bot.
+async fn player(addr: &str, name: &str, path: &str) -> Result<Bot, BotError> {
+    let creds = Credentials {
+        name: name.to_owned(),
+        password: "geheimpje".to_owned(),
+    };
+    let (status, body) = post_json(addr, path, &creds).await?;
+    assert_eq!(status, 200, "{body}");
+    let session: LoggedIn = serde_json::from_str(&body).expect("logged in");
+    Bot::login_token(&format!("ws://{addr}/ws"), &session.token).await
+}
+
+async fn create(bot: &mut Bot, name: &str, layout: &str) -> Result<RoomSummary, BotError> {
+    bot.send(&ClientMsg::CreateRoom {
+        name: name.to_owned(),
+        layout: layout.to_owned(),
+    })
+    .await?;
+    bot.expect(WAIT, |msg| match msg {
+        ServerMsg::RoomCreated { room } => Some(room.clone()),
+        _ => None,
+    })
+    .await
+}
+
+async fn place(bot: &mut Bot, def: &str, pos: TilePos) -> Result<ItemState, BotError> {
+    bot.send(&ClientMsg::PlaceItem {
+        def: def.to_owned(),
+        pos,
+        rot: 0,
+    })
+    .await?;
+    bot.expect(WAIT, |msg| match msg {
+        ServerMsg::ItemPlaced { item } if item.pos == pos => Some(item.clone()),
+        _ => None,
+    })
+    .await
+}
+
+async fn changed(bot: &mut Bot, id: ItemId) -> Result<u8, BotError> {
+    bot.expect(WAIT, |msg| match msg {
+        ServerMsg::ItemChanged { id: i, state } if *i == id => Some(*state),
+        _ => None,
+    })
+    .await
+}
+
+async fn use_item(bot: &mut Bot, id: ItemId) -> TestResult {
+    bot.send(&ClientMsg::UseItem { id }).await
+}
+
+/// Where the bot's own avatar stands in the Plek it just entered.
+fn own_pos(bot: &Bot, joined: &JoinedRoom) -> Option<TilePos> {
+    let me = bot.avatar()?;
+    joined.avatars.iter().find(|a| a.id == me).map(|a| a.pos)
+}
+
+fn find(joined: &JoinedRoom, def: &str) -> ItemState {
+    joined
+        .items
+        .iter()
+        .find(|i| i.def == def)
+        .cloned()
+        .unwrap_or_else(|| panic!("no {def} in {:?}", joined.id))
+}
+
+#[tokio::test]
+async fn the_lamp_switches_and_the_dice_rolls_for_everyone() -> TestResult {
+    let addr = server().await;
+    let mut a = guest(&addr, "Lampje").await?;
+    let joined = a.join(PROEFPLEK_ID).await?;
+    let mut b = guest(&addr, "Kijker").await?;
+    b.join(PROEFPLEK_ID).await?;
+    let lamp = find(&joined, "lamp");
+    assert_eq!(lamp.state, 0, "the lamp starts off");
+
+    use_item(&mut a, lamp.id).await?;
+    assert_eq!(changed(&mut b, lamp.id).await?, 1);
+    assert_eq!(changed(&mut a, lamp.id).await?, 1);
+    use_item(&mut b, lamp.id).await?;
+    assert_eq!(changed(&mut a, lamp.id).await?, 0);
+
+    let dice = find(&joined, "dobbelsteen");
+    use_item(&mut a, dice.id).await?;
+    assert_eq!(changed(&mut b, dice.id).await?, DICE_ROLLING);
+    let rolled = changed(&mut b, dice.id).await?;
+    assert!((1..=6).contains(&rolled), "rolled {rolled}");
+
+    // A plant does nothing; an unknown id is refused too.
+    let plant = find(&joined, "plant");
+    use_item(&mut a, plant.id).await?;
+    a.expect_error(ErrorCode::CannotUse).await?;
+    use_item(&mut a, ItemId(999_999)).await?;
+    a.expect_error(ErrorCode::BadPlacement).await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn the_plein_and_the_proefplek_are_joined_by_a_teleport() -> TestResult {
+    let addr = server().await;
+    let mut bot = guest(&addr, "Reiziger").await?;
+    let mut watcher = guest(&addr, "Wachter").await?;
+    watcher.join(PROEFPLEK_ID).await?;
+    bot.join(PLEIN_ID).await?;
+
+    // Not on the plate yet: the avatar walks there first.
+    use_item(&mut bot, ItemId(BUILTIN_TELEPORT)).await?;
+    let there = bot.arrival().await?;
+    assert_eq!(there.id, PROEFPLEK_ID);
+    assert_eq!(own_pos(&bot, &there), Some(PROEFPLEK_TELEPORT_AT));
+    watcher
+        .expect(WAIT, |msg| match msg {
+            ServerMsg::AvatarJoined { avatar } if avatar.name == "Reiziger" => Some(avatar.pos),
+            _ => None,
+        })
+        .await
+        .map(|pos| assert_eq!(pos, PROEFPLEK_TELEPORT_AT))?;
+
+    // Standing on it: straight back.
+    use_item(&mut bot, ItemId(BUILTIN_TELEPORT)).await?;
+    let back = bot.arrival().await?;
+    assert_eq!(back.id, PLEIN_ID);
+    assert_eq!(own_pos(&bot, &back), Some(PLEIN_TELEPORT_AT));
+    Ok(())
+}
+
+#[tokio::test]
+async fn plates_of_one_owner_pair_up_and_a_closed_door_keeps_you_home() -> TestResult {
+    let addr = server().await;
+    let mut owner = player(&addr, "Eigenaar", REGISTER_PATH).await?;
+    let a = create(&mut owner, "Kamer A", "kamertje").await?;
+    let b = create(&mut owner, "Kamer B", "gang").await?;
+    owner.join(a.id).await?;
+    let plate_a = place(&mut owner, "teleportplaat", TilePos::new(3, 3)).await?;
+    // Alone, a plate goes nowhere.
+    use_item(&mut owner, plate_a.id).await?;
+    owner.expect_error(ErrorCode::CannotUse).await?;
+    owner.join(b.id).await?;
+    let plate_b = place(&mut owner, "teleportplaat", TilePos::new(5, 2)).await?;
+
+    let mut visitor = guest(&addr, "Bezoeker").await?;
+    visitor.join(a.id).await?;
+    use_item(&mut visitor, plate_a.id).await?;
+    let joined = visitor.arrival().await?;
+    assert_eq!(joined.id, b.id);
+    assert_eq!(own_pos(&visitor, &joined), Some(plate_b.pos));
+
+    // The owner locks B; the visitor goes back to A and tries again.
+    owner
+        .send(&ClientMsg::UpdateRoom {
+            settings: RoomSettings {
+                name: "Kamer B".into(),
+                description: String::new(),
+                door: DoorMode::Locked,
+                password: None,
+                max_users: DEFAULT_ROOM_USERS,
+                wall: 0,
+                floor: 0,
+            },
+        })
+        .await?;
+    owner
+        .expect(WAIT, |msg| match msg {
+            ServerMsg::RoomUpdated { room } if room.door == DoorMode::Locked => Some(()),
+            _ => None,
+        })
+        .await?;
+    use_item(&mut visitor, plate_b.id).await?;
+    let joined = visitor.arrival().await?;
+    assert_eq!(joined.id, a.id, "A is still open");
+    use_item(&mut visitor, plate_a.id).await?;
+    let text = visitor.expect_error(ErrorCode::RoomLocked).await?;
+    assert_eq!(text, "De deur aan de andere kant is op slot.");
+    // Still in A: chatting there works.
+    visitor
+        .send(&ClientMsg::Chat {
+            text: "nog hier".into(),
+            mode: pixelplein_protocol::ChatMode::Say,
+        })
+        .await?;
+    visitor
+        .expect(WAIT, |msg| match msg {
+            ServerMsg::ChatMessage { text, .. } if text == "nog hier" => Some(()),
+            _ => None,
+        })
+        .await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_deurmat_takes_you_where_it_points() -> TestResult {
+    let addr = server().await;
+    let mut owner = player(&addr, "Matman", REGISTER_PATH).await?;
+    let room = create(&mut owner, "Halletje", "kamertje").await?;
+    owner.join(room.id).await?;
+    let mat = place(&mut owner, "deurmat", TilePos::new(2, 2)).await?;
+    let lamp = place(&mut owner, "lamp", TilePos::new(5, 5)).await?;
+
+    let mut visitor = guest(&addr, "Stapper").await?;
+    visitor.join(room.id).await?;
+    visitor
+        .send(&ClientMsg::SetItemTarget {
+            id: mat.id,
+            room_id: PLEIN_ID,
+        })
+        .await?;
+    visitor.expect_error(ErrorCode::NoRights).await?;
+    for (id, target, code) in [
+        (mat.id, RoomId(424_242), ErrorCode::RoomNotFound),
+        (lamp.id, PLEIN_ID, ErrorCode::CannotUse),
+        (mat.id, room.id, ErrorCode::BadSettings),
+    ] {
+        owner
+            .send(&ClientMsg::SetItemTarget {
+                id,
+                room_id: target,
+            })
+            .await?;
+        owner.expect_error(code).await?;
+    }
+    owner
+        .send(&ClientMsg::SetItemTarget {
+            id: mat.id,
+            room_id: PLEIN_ID,
+        })
+        .await?;
+    let moved = visitor
+        .expect(WAIT, |msg| match msg {
+            ServerMsg::ItemMoved { item } if item.id == mat.id => Some(item.clone()),
+            _ => None,
+        })
+        .await?;
+    assert_eq!(moved.target, Some(PLEIN_ID));
+
+    // Stepping on it is enough.
+    visitor.send(&ClientMsg::WalkTo { pos: mat.pos }).await?;
+    let joined = visitor.arrival().await?;
+    assert_eq!(joined.id, PLEIN_ID);
+    Ok(())
+}
+
+#[tokio::test]
+async fn states_and_destinations_survive_a_restart() -> TestResult {
+    let path =
+        std::env::temp_dir().join(format!("pixelplein-interactief-{}.db", std::process::id()));
+    for suffix in ["", "-wal", "-shm"] {
+        let _ = std::fs::remove_file(format!("{}{suffix}", path.display()));
+    }
+    let url = format!("sqlite://{}", path.display());
+
+    let db = Db::open(&url).await.expect("open");
+    let addr = start(db.clone()).await;
+    let mut owner = player(&addr, "Bewaarder", REGISTER_PATH).await?;
+    let room = create(&mut owner, "Lichtplek", "kamertje").await?;
+    owner.join(room.id).await?;
+    let lamp = place(&mut owner, "lamp", TilePos::new(4, 4)).await?;
+    let mat = place(&mut owner, "deurmat", TilePos::new(2, 2)).await?;
+    use_item(&mut owner, lamp.id).await?;
+    assert_eq!(changed(&mut owner, lamp.id).await?, 1);
+    owner
+        .send(&ClientMsg::SetItemTarget {
+            id: mat.id,
+            room_id: PROEFPLEK_ID,
+        })
+        .await?;
+    owner
+        .expect(WAIT, |msg| match msg {
+            ServerMsg::ItemMoved { item } if item.id == mat.id => Some(()),
+            _ => None,
+        })
+        .await?;
+    owner.close().await;
+    db.close().await;
+
+    let addr = start(Db::open(&url).await.expect("open again")).await;
+    let mut owner = player(&addr, "Bewaarder", pixelplein_protocol::auth::LOGIN_PATH).await?;
+    let joined = owner.join(room.id).await?;
+    let lamp = joined.items.iter().find(|i| i.id == lamp.id).expect("lamp");
+    assert_eq!(lamp.state, 1, "the lamp is still on");
+    let mat = joined.items.iter().find(|i| i.id == mat.id).expect("mat");
+    assert_eq!(mat.target, Some(PROEFPLEK_ID));
+    for suffix in ["", "-wal", "-shm"] {
+        let _ = std::fs::remove_file(format!("{}{suffix}", path.display()));
+    }
+    Ok(())
+}

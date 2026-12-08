@@ -91,6 +91,8 @@ pub enum ErrorCode {
     TooManyRooms,
     /// No account with that name.
     UnknownPlayer,
+    /// The item cannot be used, or not like this.
+    CannotUse,
     /// The target tile cannot be walked to.
     BadTile,
     /// The chat message is empty or too long.
@@ -276,7 +278,7 @@ pub struct AvatarStep {
 
 /// A piece of Spul placed in a Plek.
 ///
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ItemState {
     pub id: ItemId,
     /// Key of the item definition in `assets/data/spul.ron`.
@@ -286,4 +288,10 @@ pub struct ItemState {
     pub z: i16,
     /// Rotation: 0, 2, 4 or 6.
     pub rot: u8,
+    /// What it shows: on or off, the number on a dice (design M13).
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub state: u8,
+    /// Where a deurmat sends you, once chosen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<RoomId>,
 }

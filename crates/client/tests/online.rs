@@ -503,6 +503,7 @@ fn spul_arrives_moves_and_goes_and_building_becomes_messages() {
         pos: TilePos::new(2, 1),
         z: 0,
         rot: 0,
+        ..ItemState::default()
     };
     receive(
         &mut app,
@@ -545,6 +546,7 @@ fn spul_arrives_moves_and_goes_and_building_becomes_messages() {
                 pos: TilePos::new(3, 1),
                 z: 3,
                 rot: 0,
+                ..ItemState::default()
             },
         },
     );
@@ -801,4 +803,91 @@ fn the_plattegrond_and_the_plek_settings_become_messages() {
     assert!(sent(&mut app).contains(&ClientMsg::TakeRights {
         name: "Noor".to_owned()
     }));
+}
+
+#[test]
+fn spul_states_follow_the_server_and_use_becomes_messages() {
+    use pixelplein_client::plekken::{PICK_TEXT, PlekButton, Plekken, PlekkenPlugin};
+    use pixelplein_client::room::DestinationWanted;
+    use pixelplein_protocol::{DoorMode, RoomId, RoomSummary, RoomTab};
+
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(
+            TICK_SECONDS / 4.0,
+        )))
+        .add_plugins((NetLogicPlugin, AvatarPlugin, ChatPlugin, PlekkenPlugin));
+    app.update();
+    enter_room(&mut app);
+    let lamp = ItemState {
+        id: ItemId(5),
+        def: "lamp".into(),
+        pos: TilePos::new(4, 1),
+        state: 1,
+        ..ItemState::default()
+    };
+    let mat = ItemState {
+        id: ItemId(6),
+        def: "deurmat".into(),
+        pos: TilePos::new(1, 1),
+        target: Some(RoomId(120)),
+        ..ItemState::default()
+    };
+    receive(&mut app, ServerMsg::ItemPlaced { item: lamp });
+    receive(&mut app, ServerMsg::ItemPlaced { item: mat });
+    app.update();
+    {
+        let spul = app.world().resource::<RoomSpul>();
+        assert_eq!(spul.state(5), 1, "the lamp arrives on");
+        assert_eq!(spul.targets.get(&6), Some(&120));
+    }
+    receive(
+        &mut app,
+        ServerMsg::ItemChanged {
+            id: ItemId(5),
+            state: 0,
+        },
+    );
+    app.update();
+    assert_eq!(app.world().resource::<RoomSpul>().state(5), 0);
+
+    // Using becomes a message.
+    app.world_mut().write_message(BuildRequest::Use { id: 5 });
+    app.update();
+    assert!(sent(&mut app).contains(&ClientMsg::UseItem { id: ItemId(5) }));
+
+    // Choosing a destination opens the Plattegrond; a plek there points
+    // the mat at it instead of going there.
+    app.world_mut().write_message(DestinationWanted(6));
+    app.update();
+    assert!(app.world().resource::<Plekken>().map_open);
+    let hal = RoomSummary {
+        id: RoomId(130),
+        name: "De hal".to_owned(),
+        owner: Some("Mira".to_owned()),
+        users: 0,
+        max_users: 25,
+        door: DoorMode::Open,
+    };
+    receive(
+        &mut app,
+        ServerMsg::RoomList {
+            tab: RoomTab::Plein,
+            rooms: vec![hal],
+        },
+    );
+    app.update();
+    assert_eq!(app.world().resource::<Plekken>().map_message, PICK_TEXT);
+    click(&mut app, PlekButton::Row(0));
+    let out = sent(&mut app);
+    assert!(out.contains(&ClientMsg::SetItemTarget {
+        id: ItemId(6),
+        room_id: RoomId(130),
+    }));
+    assert!(
+        !out.iter()
+            .any(|m| matches!(m, ClientMsg::JoinRoom { room_id, .. } if *room_id == RoomId(130)))
+    );
+    let plekken = app.world().resource::<Plekken>();
+    assert!(!plekken.map_open && plekken.picking.is_none());
 }

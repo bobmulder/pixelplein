@@ -18,7 +18,7 @@ use crate::input::{BuildClicked, HoveredTile};
 use crate::iso::{layer, tile_translation};
 use crate::palette;
 use crate::render::marker_mesh;
-use crate::room::{self, BuildRequest, CurrentRoom, PlekDetails, RoomSpul};
+use crate::room::{self, BuildRequest, CurrentRoom, DestinationWanted, PlekDetails, RoomSpul};
 use crate::spul::{catalogue, spawn_item};
 use crate::ui_hit::{ButtonClicked, ClickButton, PointerOnUi, Solid, UiHitPlugin};
 
@@ -87,6 +87,8 @@ pub enum BuildButton {
     Rotate,
     Move,
     Pickup,
+    /// Choose where the selected deurmat goes.
+    Destination,
 }
 
 #[derive(Component)]
@@ -100,6 +102,9 @@ struct SelectionRow;
 
 #[derive(Component)]
 struct SelectionName;
+
+#[derive(Component)]
+struct DestinationRow;
 
 #[derive(Component)]
 struct ToolHint;
@@ -252,6 +257,20 @@ fn spawn_panel(mut commands: Commands) {
                                 buttons.spawn(button("Verplaats", BuildButton::Move, 84.0));
                                 buttons.spawn(button("Pak op", BuildButton::Pickup, 74.0));
                             });
+                            row.spawn((
+                                DestinationRow,
+                                Node {
+                                    display: Display::None,
+                                    ..default()
+                                },
+                            ))
+                            .with_children(|buttons| {
+                                buttons.spawn(button(
+                                    "Kies bestemming",
+                                    BuildButton::Destination,
+                                    244.0,
+                                ));
+                            });
                         });
                     panel.spawn((
                         ToolHint,
@@ -302,6 +321,7 @@ fn press_buttons(
     current: Res<CurrentRoom>,
     mut building: ResMut<Building>,
     mut requests: MessageWriter<BuildRequest>,
+    mut destinations: MessageWriter<DestinationWanted>,
 ) {
     for ButtonClicked(entity) in clicked.read() {
         let Ok(action) = buttons.get(*entity) else {
@@ -335,6 +355,11 @@ fn press_buttons(
                 if let Tool::Selected(id) = building.tool {
                     requests.write(BuildRequest::Pickup { id });
                     building.tool = Tool::None;
+                }
+            }
+            BuildButton::Destination => {
+                if let Tool::Selected(id) = building.tool {
+                    destinations.write(DestinationWanted(id));
                 }
             }
         }
@@ -393,10 +418,23 @@ fn forget_gone_items(spul: Res<RoomSpul>, mut building: ResMut<Building>) {
 }
 
 fn item_name(spul: &RoomSpul, id: u64) -> String {
+    let name = spul
+        .defs
+        .get(&id)
+        .and_then(|key| catalogue().get(key))
+        .map_or_else(|| "Spul".to_owned(), |def| def.name.clone());
+    match spul.targets.get(&id) {
+        Some(room) => format!("{name}, gaat naar plek {room}"),
+        None => name,
+    }
+}
+
+/// Whether item `id` is a deurmat, which can point at a plek.
+fn is_doormat(spul: &RoomSpul, id: u64) -> bool {
     spul.defs
         .get(&id)
         .and_then(|key| catalogue().get(key))
-        .map_or_else(|| "Spul".to_owned(), |def| def.name.clone())
+        .is_some_and(|def| def.interaction == pixelplein_protocol::Interaction::Doormat)
 }
 
 /// The hint under the rugzak.
@@ -425,6 +463,7 @@ fn show_panel(
         Query<&mut Node, With<BuildRoot>>,
         Query<&mut Node, With<BuildPanel>>,
         Query<&mut Node, With<SelectionRow>>,
+        Query<&mut Node, With<DestinationRow>>,
     )>,
     mut texts: ParamSet<(
         Query<&mut Text, With<SelectionName>>,
@@ -452,6 +491,9 @@ fn show_panel(
     };
     for mut node in &mut nodes.p2() {
         node.display = show(selected.is_some());
+    }
+    for mut node in &mut nodes.p3() {
+        node.display = show(selected.is_some_and(|id| is_doormat(&spul, id)));
     }
     if let Some(id) = selected {
         for mut text in &mut texts.p0() {
@@ -565,6 +607,7 @@ fn draw_ghost(
         material,
         def,
         &item,
+        0,
         GHOST_LIFT,
         Ghost,
     );
@@ -582,6 +625,7 @@ mod tests {
             pos: TilePos::new(2, 2),
             z: 0,
             rot: 0,
+            ..ItemState::default()
         }])
     }
 

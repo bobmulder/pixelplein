@@ -248,6 +248,23 @@ impl<K: Copy + Ord> Room<K> {
         Ok(self.avatars.entry(id).or_insert(avatar))
     }
 
+    /// Puts a standing avatar straight onto `pos`, as when it arrives
+    /// through a teleport. The tile must be floor an avatar can stand on.
+    pub fn place_avatar(&mut self, id: K, pos: TilePos) -> Result<(), RoomError> {
+        let floor = Floor {
+            layout: &self.layout,
+            furniture: &self.furniture,
+        };
+        let z = floor.height(pos).ok_or(RoomError::NoRoute)?;
+        let avatar = self.avatars.get_mut(&id).ok_or(RoomError::UnknownAvatar)?;
+        avatar.pos = pos;
+        avatar.z = z;
+        avatar.goal = None;
+        avatar.route.clear();
+        avatar.waited = 0;
+        Ok(())
+    }
+
     pub fn remove_avatar(&mut self, id: K) -> Option<Avatar> {
         self.avatars.remove(&id)
     }
@@ -638,5 +655,33 @@ mod tests {
             r.furniture().get(100).map(|i| i.pos),
             Some(TilePos::new(2, 0))
         );
+    }
+
+    #[test]
+    fn avatars_can_be_put_on_walkable_tiles() -> Result<(), RoomError> {
+        let mut r = room("00000\n00000\nd0000\n00000\n");
+        r.add_avatar(1)?;
+        r.walk_to(1, TilePos::new(4, 3))?;
+        r.place_avatar(1, TilePos::new(3, 0))?;
+        let avatar = r.avatar(1).expect("avatar");
+        assert_eq!(
+            (avatar.pos(), avatar.is_walking()),
+            (TilePos::new(3, 0), false)
+        );
+        r.place_item(10, table(), TilePos::new(1, 0), 0)
+            .expect("table fits");
+        assert_eq!(
+            r.place_avatar(1, TilePos::new(1, 1)),
+            Err(RoomError::NoRoute)
+        );
+        assert_eq!(
+            r.place_avatar(1, TilePos::new(9, 9)),
+            Err(RoomError::NoRoute)
+        );
+        assert_eq!(
+            r.place_avatar(2, TilePos::new(0, 0)),
+            Err(RoomError::UnknownAvatar)
+        );
+        Ok(())
     }
 }
