@@ -412,7 +412,7 @@ pub fn sound_for(msg: &ServerMsg, cx: &Context) -> Option<Sound> {
 pub fn switch_on_sound(key: &str) -> Sound {
     match key {
         "koffiemachine" => Sound::Koffie,
-        "fornuis" => Sound::Sissen,
+        "fornuis" | "openhaard" => Sound::Sissen,
         "douche" => Sound::Douche,
         "fontein" => Sound::Klater,
         _ => Sound::Klik,
