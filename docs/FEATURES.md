@@ -77,6 +77,7 @@ Maat van een idee: **S** is een middag, **M** is een mijlpaal van gewone grootte
 | ✅ | Knopen: 200 bij de start, 25 per dag dat je langskomt, auditregel per mutatie | M10 |
 | ✅ | De Markt met vier pagina's (`assets/data/markt.ron`), kopen is één keer per klik, saldo nooit onder nul | M10 |
 | ✅ | Rugzak: gekocht en opgepakt spul, plaatsen vanuit de rugzak | M10 |
+| ✅ | Plaatjes van het spul zelf in de Markt (kaartjes met naam, prijs en hoeveel je er al hebt), de rugzak (scrollt als hij vol is) en het ruilpaneel (wat jij en de ander geven). Getekend met dezelfde code als in de plek | PR #33 |
 | ✅ | Buren: verzoek, ja/nee, online-status en plek, volgen | M11 |
 | ✅ | Privéberichten, ook aan Buren die offline zijn; teller op de knop | M11 |
 | ✅ | Ruilen met een Buur in dezelfde plek: akkoord en bevestigen door beiden, alles of niets | M12 |
@@ -129,7 +130,7 @@ Verzoeken die Bob zelf deed, met hun stand. Een wens die gebouwd is, gaat naar *
 | ✅ | Eigen visuele stijl | Gebouwd: stijl Grote koppen (PR #19) |
 | ✅ | Featurelijst met bouwstatus | Gebouwd: dit document (PR #20) |
 | ✅ | Online testen op een kleine DigitalOcean-server, met automatische uitrol | Gebouwd: https://pixelplein.madebybob.dev, main rolt vanzelf uit (PR #23) |
-| 🟡 | Markt mooier, met plaatjes van het spul zelf | Wordt gebouwd |
+| ✅ | Markt, rugzak en ruilen mooier, met plaatjes van het spul zelf | Gebouwd: kaartjes en tegels met plaatjes (PR #33) |
 | ✅ | Meer meubels | Gebouwd: alle 55 objecten uit de stijlgids staan in het spel en op de Markt (PR #25) |
 | ✅ | Standaard ingerichte publieke kamers | Gebouwd: de vijf Pleinplekken (PR #25) |
 | ✅ | Geen gasten: alleen ingelogd, registreren met e-mailadres, 16+ | Gebouwd (PR #32) |

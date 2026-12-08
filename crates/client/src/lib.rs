@@ -44,6 +44,7 @@ pub mod editor;
 pub mod figuur;
 pub mod geluid;
 pub mod hud;
+pub mod icoon;
 pub mod input;
 pub mod iso;
 pub mod kleurvlak;

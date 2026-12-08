@@ -11,6 +11,7 @@ use std::sync::OnceLock;
 use bevy::prelude::*;
 use pixelplein_protocol::{ClientMsg, ErrorCode, Markt, ServerMsg};
 
+use crate::icoon::{IconPlugin, ItemIcon};
 use crate::net::{Incoming, Outgoing, Session};
 use crate::palette;
 use crate::room::{self, MyKnopen, MyRugzak};
@@ -88,7 +89,19 @@ pub enum MarktButton {
 struct MarktPanel;
 
 #[derive(Component)]
-struct OfferLabel(usize);
+struct OfferIcon(usize);
+
+#[derive(Component)]
+struct OfferName(usize);
+
+#[derive(Component)]
+struct OfferPrice(usize);
+
+#[derive(Component)]
+struct OwnedBadge(usize);
+
+#[derive(Component)]
+struct OwnedLabel(usize);
 
 #[derive(Component)]
 struct Balance;
@@ -114,6 +127,9 @@ impl Plugin for MarktPlugin {
         room::register(app);
         if !app.is_plugin_added::<UiHitPlugin>() {
             app.add_plugins(UiHitPlugin);
+        }
+        if !app.is_plugin_added::<IconPlugin>() {
+            app.add_plugins(IconPlugin);
         }
         app.add_message::<Incoming>()
             .add_message::<Outgoing>()
@@ -157,6 +173,84 @@ fn button(label: &str, action: MarktButton, width: f32) -> impl Bundle {
     )
 }
 
+/// Width of the panel.
+const PANEL_WIDTH: f32 = 468.0;
+/// Width of an offer card: four in a row.
+const CARD_WIDTH: f32 = 103.0;
+/// Size of the picture on a card.
+const ICON: u32 = 80;
+/// The light square behind a picture, like a bit of floor.
+const ICON_BACK: Color = Color::srgb(0.965, 0.922, 0.847);
+
+fn spawn_card(grid: &mut ChildSpawnerCommands, i: usize) {
+    grid.spawn((
+        ClickButton,
+        MarktButton::Offer(i),
+        Node {
+            width: Val::Px(CARD_WIDTH),
+            flex_direction: FlexDirection::Column,
+            align_items: AlignItems::Center,
+            row_gap: Val::Px(4.0),
+            padding: UiRect::all(Val::Px(6.0)),
+            overflow: Overflow::clip(),
+            border_radius: BorderRadius::all(Val::Px(10.0)),
+            ..default()
+        },
+        BackgroundColor(BUTTON),
+    ))
+    .with_children(|card| {
+        card.spawn((
+            Node {
+                width: Val::Px(ICON as f32 + 6.0),
+                height: Val::Px(ICON as f32 + 6.0),
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                border_radius: BorderRadius::all(Val::Px(8.0)),
+                ..default()
+            },
+            BackgroundColor(ICON_BACK),
+        ))
+        .with_children(|frame| {
+            frame.spawn((
+                OfferIcon(i),
+                ItemIcon::new(None, ICON),
+                Node {
+                    width: Val::Px(ICON as f32),
+                    height: Val::Px(ICON as f32),
+                    ..default()
+                },
+            ));
+            frame
+                .spawn((
+                    OwnedBadge(i),
+                    Node {
+                        display: Display::None,
+                        position_type: PositionType::Absolute,
+                        top: Val::Px(3.0),
+                        right: Val::Px(3.0),
+                        padding: UiRect::axes(Val::Px(5.0), Val::Px(1.0)),
+                        border_radius: BorderRadius::all(Val::Px(6.0)),
+                        ..default()
+                    },
+                    BackgroundColor(BUTTON_ACTIVE),
+                ))
+                .with_children(|badge| {
+                    badge.spawn((OwnedLabel(i), text("", 11.0, palette::PANEL_TEXT)));
+                });
+        });
+        card.spawn((
+            OfferName(i),
+            text("", 12.0, palette::PANEL_TEXT),
+            TextLayout::no_wrap(),
+        ));
+        card.spawn((
+            OfferPrice(i),
+            text("", 12.0, palette::GOLD),
+            TextLayout::no_wrap(),
+        ));
+    });
+}
+
 fn spawn_panel(mut commands: Commands) {
     // The button, left of the account button in the top right corner.
     commands
@@ -186,21 +280,30 @@ fn spawn_panel(mut commands: Commands) {
                     Solid,
                     Node {
                         display: Display::None,
-                        width: Val::Px(440.0),
+                        width: Val::Px(PANEL_WIDTH),
                         flex_direction: FlexDirection::Column,
-                        row_gap: Val::Px(8.0),
-                        padding: UiRect::all(Val::Px(14.0)),
+                        row_gap: Val::Px(10.0),
+                        padding: UiRect::all(Val::Px(16.0)),
                         border_radius: BorderRadius::all(Val::Px(14.0)),
                         ..default()
                     },
                     BackgroundColor(palette::PANEL),
                 ))
                 .with_children(|panel| {
-                    panel.spawn(text(Tekst::Markt.tekst(), 16.0, palette::PANEL_TEXT));
-                    panel.spawn((Balance, text("", 14.0, palette::PANEL_TEXT)));
                     panel
                         .spawn(Node {
-                            width: Val::Px(412.0),
+                            justify_content: JustifyContent::SpaceBetween,
+                            align_items: AlignItems::Baseline,
+                            ..default()
+                        })
+                        .with_children(|top| {
+                            top.spawn(text(Tekst::Markt.tekst(), 18.0, palette::PANEL_TEXT));
+                            top.spawn((Balance, text("", 14.0, palette::GOLD)));
+                        });
+                    // Tabs fill the row and wrap onto a next row when
+                    // there are many pages.
+                    panel
+                        .spawn(Node {
                             flex_wrap: FlexWrap::Wrap,
                             column_gap: Val::Px(6.0),
                             row_gap: Val::Px(6.0),
@@ -208,37 +311,43 @@ fn spawn_panel(mut commands: Commands) {
                         })
                         .with_children(|tabs| {
                             for (i, page) in markt().pages().iter().enumerate() {
-                                tabs.spawn(button(&page.name, MarktButton::Page(i), 98.0));
+                                tabs.spawn((
+                                    ClickButton,
+                                    MarktButton::Page(i),
+                                    Node {
+                                        flex_grow: 1.0,
+                                        height: Val::Px(28.0),
+                                        padding: UiRect::horizontal(Val::Px(8.0)),
+                                        justify_content: JustifyContent::Center,
+                                        align_items: AlignItems::Center,
+                                        border_radius: BorderRadius::all(Val::Px(8.0)),
+                                        ..default()
+                                    },
+                                    BackgroundColor(BUTTON),
+                                    children![(
+                                        text(&page.name, 13.0, palette::PANEL_TEXT),
+                                        TextLayout::no_wrap(),
+                                    )],
+                                ));
                             }
                         });
-                    for i in 0..MAX_OFFERS {
-                        panel
-                            .spawn((
-                                ClickButton,
-                                MarktButton::Offer(i),
-                                Node {
-                                    width: Val::Px(412.0),
-                                    height: Val::Px(28.0),
-                                    padding: UiRect::horizontal(Val::Px(10.0)),
-                                    align_items: AlignItems::Center,
-                                    border_radius: BorderRadius::all(Val::Px(8.0)),
-                                    ..default()
-                                },
-                                BackgroundColor(BUTTON),
-                            ))
-                            .with_children(|row| {
-                                row.spawn((
-                                    OfferLabel(i),
-                                    text("", 13.0, palette::PANEL_TEXT),
-                                    TextLayout::no_wrap(),
-                                ));
-                            });
-                    }
+                    panel
+                        .spawn(Node {
+                            flex_wrap: FlexWrap::Wrap,
+                            column_gap: Val::Px(8.0),
+                            row_gap: Val::Px(8.0),
+                            ..default()
+                        })
+                        .with_children(|grid| {
+                            for i in 0..MAX_OFFERS {
+                                spawn_card(grid, i);
+                            }
+                        });
                     panel.spawn((
                         MarktMessage,
                         text("", 13.0, palette::PANEL_HINT),
                         Node {
-                            max_width: Val::Px(410.0),
+                            max_width: Val::Px(PANEL_WIDTH - 32.0),
                             ..default()
                         },
                     ));
@@ -247,14 +356,14 @@ fn spawn_panel(mut commands: Commands) {
         });
 }
 
-/// The label of an offer: its name, its price and how many the player has.
-pub fn offer_text(def: &str, price: u32, owned: usize) -> String {
-    let name = catalogue().get(def).map_or(def, |d| d.name.as_str());
-    if owned > 0 {
-        tekst!(KnopenRugzak, name, price, owned)
-    } else {
-        tekst!(PrijsKnopen, name, price)
-    }
+/// The price on a card.
+pub fn price_text(price: u32) -> String {
+    tekst!(PrijsKnopen, price)
+}
+
+/// The badge on a card: how many the player has already, if any.
+pub fn owned_text(owned: usize) -> Option<String> {
+    (owned > 0).then(|| tekst!(AantalKeer, n = owned))
 }
 
 fn is_member(session: Option<&Session>) -> bool {
@@ -352,10 +461,16 @@ fn show_panel(
     knopen: Res<MyKnopen>,
     rugzak: Res<MyRugzak>,
     session: Option<Res<Session>>,
-    mut panels: Query<&mut Node, With<MarktPanel>>,
-    mut offers: Query<(&mut Node, &MarktButton), Without<MarktPanel>>,
+    mut nodes: ParamSet<(
+        Query<&mut Node, With<MarktPanel>>,
+        Query<(&mut Node, &MarktButton)>,
+        Query<(&mut Node, &OwnedBadge)>,
+    )>,
+    mut icons: Query<(&mut ItemIcon, &OfferIcon)>,
     mut texts: ParamSet<(
-        Query<(&mut Text, &OfferLabel)>,
+        Query<(&mut Text, &OfferName)>,
+        Query<(&mut Text, &mut TextColor, &OfferPrice)>,
+        Query<(&mut Text, &OwnedLabel)>,
         Query<&mut Text, With<Balance>>,
         Query<&mut Text, With<MarktMessage>>,
     )>,
@@ -364,37 +479,58 @@ fn show_panel(
     if !ui.is_changed() && !knopen.is_changed() && !rugzak.is_changed() && !session_changed {
         return;
     }
-    for mut node in &mut panels {
-        node.display = if ui.open {
-            Display::Flex
-        } else {
-            Display::None
-        };
+    let show = |on: bool| if on { Display::Flex } else { Display::None };
+    for mut node in &mut nodes.p0() {
+        node.display = show(ui.open);
     }
     let page = markt().pages().get(ui.page);
-    let count = page.map_or(0, |p| p.offers.len());
-    for (mut node, action) in &mut offers {
+    let offer = |i: usize| page.and_then(|p| p.offers.get(i));
+    for (mut node, action) in &mut nodes.p1() {
         if let MarktButton::Offer(i) = action {
-            node.display = if *i < count {
-                Display::Flex
+            node.display = show(offer(*i).is_some());
+        }
+    }
+    let owned = |i: usize| offer(i).map_or(0, |o| rugzak.count(&o.def));
+    for (mut node, OwnedBadge(i)) in &mut nodes.p2() {
+        node.display = show(owned(*i) > 0);
+    }
+    for (mut icon, OfferIcon(i)) in &mut icons {
+        let def = offer(*i).map(|o| o.def.clone());
+        if icon.def != def {
+            icon.def = def;
+        }
+    }
+    for (mut text, OfferName(i)) in &mut texts.p0() {
+        if let Some(o) = offer(*i) {
+            let name = catalogue()
+                .get(&o.def)
+                .map_or(o.def.as_str(), |d| d.name.as_str());
+            name.clone_into(&mut text.0);
+        }
+    }
+    let member = is_member(session.as_deref());
+    for (mut text, mut colour, OfferPrice(i)) in &mut texts.p1() {
+        if let Some(o) = offer(*i) {
+            text.0 = price_text(o.price);
+            let affordable = !member || knopen.0.is_some_and(|k| k >= o.price);
+            colour.0 = if affordable {
+                palette::GOLD
             } else {
-                Display::None
+                palette::PANEL_HINT
             };
         }
     }
-    for (mut text, OfferLabel(i)) in &mut texts.p0() {
-        if let Some(offer) = page.and_then(|p| p.offers.get(*i)) {
-            text.0 = offer_text(&offer.def, offer.price, rugzak.count(&offer.def));
-        }
+    for (mut text, OwnedLabel(i)) in &mut texts.p2() {
+        text.0 = owned_text(owned(*i)).unwrap_or_default();
     }
     let balance = match knopen.0 {
-        Some(k) if is_member(session.as_deref()) => tekst!(HebtKnopen, k),
-        _ => Tekst::AccountKrijgKnopenSpul.tekst().to_owned(),
+        Some(k) if member => tekst!(HebtKnopen, k),
+        _ => Tekst::LogInVoorKnopen.tekst().to_owned(),
     };
-    for mut text in &mut texts.p1() {
+    for mut text in &mut texts.p3() {
         text.0.clone_from(&balance);
     }
-    for mut text in &mut texts.p2() {
+    for mut text in &mut texts.p4() {
         text.0.clone_from(&ui.message);
     }
 }
@@ -443,12 +579,10 @@ mod tests {
     }
 
     #[test]
-    fn offers_show_name_price_and_how_many_you_have() {
-        assert_eq!(offer_text("stoel", 10, 0), "Stoel | 10 Knopen");
-        assert_eq!(
-            offer_text("lamp", 12, 2),
-            "Lamp | 12 Knopen | 2 in je rugzak"
-        );
+    fn cards_show_the_price_and_how_many_you_have() {
+        assert_eq!(price_text(10), "10 Knopen");
+        assert_eq!(owned_text(0), None);
+        assert_eq!(owned_text(2).as_deref(), Some("2x"));
         assert!(markt().pages().iter().all(|p| p.offers.len() <= MAX_OFFERS));
     }
 }
