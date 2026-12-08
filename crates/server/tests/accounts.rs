@@ -190,19 +190,19 @@ async fn nobody_comes_in_without_an_account_and_accounts_play_once() -> TestResu
     assert!(matches!(stranger.recv().await, Err(BotError::Closed)));
     // An old client that still sends a guest name gets the same answer.
     let mut old = Bot::connect(&ws(&addr)).await?;
-    old.send_raw(r#"{"t":"hello","version":12,"guest_name":"Gastje"}"#)
-        .await?;
+    old.send_raw(&format!(
+        r#"{{"t":"hello","version":{},"guest_name":"Gastje"}}"#,
+        pixelplein_protocol::PROTOCOL_VERSION
+    ))
+    .await?;
     old.expect_error(ErrorCode::NotLoggedIn).await?;
 
-    let _first = Bot::login_token(&ws(&addr), &session.token).await?;
-    let mut second = Bot::connect(&ws(&addr)).await?;
-    second
-        .send(&ClientMsg::Hello {
-            version: pixelplein_protocol::PROTOCOL_VERSION,
-            token: Some(session.token),
-        })
-        .await?;
-    second.expect_error(ErrorCode::BadName).await?;
+    // Logging in again sends the old connection away (a reloaded page or a
+    // second tab): the newest login wins.
+    let mut first = Bot::login_token(&ws(&addr), &session.token).await?;
+    let _second = Bot::login_token(&ws(&addr), &session.token).await?;
+    first.expect_error(ErrorCode::BadName).await?;
+    assert!(matches!(first.recv().await, Err(BotError::Closed)));
     Ok(())
 }
 

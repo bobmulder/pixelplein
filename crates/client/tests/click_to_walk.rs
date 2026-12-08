@@ -185,6 +185,7 @@ fn while_building_a_click_places_spul_instead_of_walking() {
             def: "kruk".to_owned(),
             rot: 0,
         },
+        ..Building::default()
     };
     let tile = TilePos::new(7, 6);
     let cursor = cursor_over(&mut app, tile, camera_at, 1.0);

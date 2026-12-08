@@ -150,12 +150,23 @@ pub enum RoomCmd {
         avatar: AvatarId,
         id: ItemId,
     },
+    /// Pick up all spul in the Plek at once: the owner, or anyone where
+    /// everyone builds.
+    PickupAll {
+        avatar: AvatarId,
+    },
     /// New settings from the owner, checked by the session already.
     /// `password_hash` is the hash of a new password, if one came.
     UpdateSettings {
         avatar: AvatarId,
         settings: RoomSettings,
         password_hash: Option<String>,
+    },
+    /// The owner gives the Plek a floor plan they drew, checked by the
+    /// session already.
+    SaveLayout {
+        avatar: AvatarId,
+        layout: RoomLayout,
     },
     /// The owner gives (`give`) or takes building rights.
     SetRights {
@@ -507,11 +518,13 @@ impl RoomActor {
             } => self.move_item(avatar, id, Some((pos, rot))).await,
             RoomCmd::RotateItem { avatar, id } => self.move_item(avatar, id, None).await,
             RoomCmd::PickupItem { avatar, id } => self.pickup_item(avatar, id).await,
+            RoomCmd::PickupAll { avatar } => self.pickup_all(avatar).await,
             RoomCmd::UpdateSettings {
                 avatar,
                 settings,
                 password_hash,
             } => self.update_settings(avatar, settings, password_hash).await,
+            RoomCmd::SaveLayout { avatar, layout } => self.save_layout(avatar, layout).await,
             RoomCmd::SetRights {
                 avatar,
                 user,
@@ -778,6 +791,43 @@ impl RoomActor {
         if !self.may_build(avatar) {
             return;
         }
+        if let Err(err) = self.take_item(id).await {
+            self.placement_error(avatar, err);
+        }
+    }
+
+    /// Picks up every item in the Plek, the top of each stack first. Only
+    /// the owner may (those with building rights pick up one by one), or
+    /// anyone where everyone builds.
+    async fn pickup_all(&mut self, avatar: AvatarId) {
+        let Some(member) = self.members.get(&avatar) else {
+            return;
+        };
+        let access = self.access();
+        if !access.is_owner(member.user.id) && !access.everyone_builds {
+            self.send_error(
+                avatar,
+                ErrorCode::NoRights,
+                Tekst::AllesOppakkenEigenaar.tekst().to_owned(),
+            );
+            return;
+        }
+        let mut items: Vec<(u64, i16)> = self
+            .room
+            .furniture()
+            .iter()
+            .map(|(id, item)| (id, item.z))
+            .collect();
+        items.sort_by_key(|&(id, z)| (std::cmp::Reverse(z), id));
+        for (id, _) in items {
+            if let Err(err) = self.take_item(ItemId(id)).await {
+                tracing::warn!(room_id = %self.info.id, id, ?err, "alles oppakken: item bleef staan");
+            }
+        }
+    }
+
+    /// Takes item `id` out of the Plek, back to its owner's rugzak.
+    async fn take_item(&mut self, id: ItemId) -> Result<(), PlaceError> {
         match self.room.remove_item(id.0) {
             Ok(_) => {
                 self.items.remove(&id.0);
@@ -819,8 +869,9 @@ impl RoomActor {
                 }
                 self.update_seated();
             }
-            Err(err) => self.placement_error(avatar, err),
+            Err(err) => return Err(err),
         }
+        Ok(())
     }
 
     fn placement_error(&mut self, avatar: AvatarId, err: PlaceError) {
@@ -895,12 +946,35 @@ impl RoomActor {
             },
         );
 
+        let user_id = self.members.get(&id).map(|m| m.user.id).unwrap_or_default();
+        self.send_snapshot(id);
+        if let Some(game) = &self.game {
+            let (state, tiles) = (game.state(), game.tiles());
+            self.send_to(id, ServerMsg::Kleurvlak { game: state });
+            if !tiles.is_empty() {
+                self.send_to(id, ServerMsg::TilesColoured { tiles });
+            }
+        }
+        if let Some(avatar) = self.avatar_state(id) {
+            self.broadcast_except(id, &ServerMsg::AvatarJoined { avatar });
+        }
+        self.bells_on_join(id, user_id);
+        self.count_users();
+        tracing::debug!(room_id = %self.info.id, avatar = %id, "binnengekomen");
+        Ok(id)
+    }
+
+    /// Sends member `id` the whole Plek as it is now, and its owner who
+    /// may build and who is banned.
+    fn send_snapshot(&mut self, id: AvatarId) {
+        let Some(user_id) = self.members.get(&id).map(|m| m.user.id) else {
+            return;
+        };
         let avatars = self
             .members
             .keys()
             .filter_map(|&a| self.avatar_state(a))
             .collect();
-        let user_id = self.members.get(&id).map(|m| m.user.id).unwrap_or_default();
         let snapshot = ServerMsg::RoomSnapshot {
             room: self.info_for(user_id),
             layout: self.layout_text.clone(),
@@ -918,20 +992,6 @@ impl RoomActor {
             let names = self.ban_names();
             self.send_to(id, ServerMsg::RoomBans { names });
         }
-        if let Some(game) = &self.game {
-            let (state, tiles) = (game.state(), game.tiles());
-            self.send_to(id, ServerMsg::Kleurvlak { game: state });
-            if !tiles.is_empty() {
-                self.send_to(id, ServerMsg::TilesColoured { tiles });
-            }
-        }
-        if let Some(avatar) = self.avatar_state(id) {
-            self.broadcast_except(id, &ServerMsg::AvatarJoined { avatar });
-        }
-        self.bells_on_join(id, user_id);
-        self.count_users();
-        tracing::debug!(room_id = %self.info.id, avatar = %id, "binnengekomen");
-        Ok(id)
     }
 
     fn leave(&mut self, id: AvatarId) {
@@ -1041,6 +1101,81 @@ impl RoomActor {
             }
         });
         self.send_room_updates(None);
+    }
+
+    /// Puts the Plek on a new floor plan: spul that no longer fits goes
+    /// back into its owner's rugzak, whoever stood on a tile that is gone
+    /// goes to the door, and everyone gets the Plek anew.
+    async fn save_layout(&mut self, avatar: AvatarId, layout: RoomLayout) {
+        let Some(db) = self.store.clone().filter(|_| self.owner_of(avatar)) else {
+            self.send_error(
+                avatar,
+                ErrorCode::NoRights,
+                Tekst::AlleenEigenaarTekent.tekst().to_owned(),
+            );
+            return;
+        };
+        let text = layout.to_text();
+        let (room, removed) = self.room.with_layout(layout);
+        let old = self.room.furniture();
+        let heights: Vec<(u64, i16)> = room
+            .furniture()
+            .iter()
+            .filter(|&(id, item)| old.get(id).is_some_and(|o| o.z != item.z))
+            .map(|(id, item)| (id, item.z))
+            .collect();
+        let back = match db
+            .save_room_layout(self.info.id, &text, &removed, &heights)
+            .await
+        {
+            Ok(back) => back,
+            Err(err) => {
+                tracing::error!(room_id = %self.info.id, %err, "plattegrond opslaan mislukt");
+                self.send_error(
+                    avatar,
+                    ErrorCode::Internal,
+                    Tekst::PlattegrondNietBewaard.tekst().to_owned(),
+                );
+                return;
+            }
+        };
+        self.room = room;
+        self.layout_text = text;
+        for id in &removed {
+            self.items.remove(id);
+            self.rolling.remove(id);
+        }
+        for member in self.members.values_mut() {
+            member.pending_use = None;
+        }
+        self.update_seated();
+        let ids: Vec<AvatarId> = self.members.keys().copied().collect();
+        for &id in &ids {
+            self.send_snapshot(id);
+        }
+        // Spul back in a rugzak: tell its owner if they are here.
+        for (owner, item) in back {
+            let here: Vec<AvatarId> = self
+                .members
+                .iter()
+                .filter(|(_, m)| m.user.id == owner)
+                .map(|(&a, _)| a)
+                .collect();
+            for id in here {
+                self.send_to(id, ServerMsg::RugzakAdded { item: item.clone() });
+            }
+        }
+        for id in ids {
+            let text = if id != avatar {
+                Tekst::PlattegrondVeranderd.tekst().to_owned()
+            } else if removed.is_empty() {
+                Tekst::PlattegrondBewaard.tekst().to_owned()
+            } else {
+                tekst!(PlattegrondBewaardSpulTerug, n = removed.len())
+            };
+            self.send_to(id, ServerMsg::Notice { text });
+        }
+        tracing::info!(room_id = %self.info.id, removed = removed.len(), "plattegrond bewaard");
     }
 
     async fn set_rights(&mut self, avatar: AvatarId, user: UserId, name: String, give: bool) {

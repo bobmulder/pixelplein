@@ -14,6 +14,7 @@ use pixelplein_protocol::{
 };
 use pixelplein_server::plein::{PLEIN_ID, PROEFPLEK_ID};
 use pixelplein_server::{AppState, Db, RoomTiming, ServerConfig, app_with_state};
+use pixelplein_tekst::{Tekst, tekst};
 use tokio::net::TcpListener;
 
 type TestResult = Result<(), BotError>;
@@ -530,5 +531,176 @@ async fn plekken_and_their_spul_survive_a_restart() -> TestResult {
     for suffix in ["", "-wal", "-shm"] {
         let _ = std::fs::remove_file(format!("{}{suffix}", path.display()));
     }
+    Ok(())
+}
+
+#[tokio::test]
+async fn the_owner_picks_everything_up_at_once() -> TestResult {
+    let addr = server().await;
+    let mut owner = player(&addr, "Opruimer").await?;
+    let mut helper = player(&addr, "Helper").await?;
+    let room = create(&mut owner, "Rommelplek", "woonkamer").await?;
+    owner.join(room.id).await?;
+    assert!(rights(&mut owner).await?.is_empty());
+    helper.join(room.id).await?;
+    owner
+        .send(&ClientMsg::GiveRights {
+            name: "Helper".into(),
+        })
+        .await?;
+    assert_eq!(rights(&mut owner).await?, ["Helper"]);
+    let table = place(&mut owner, "tafel", TilePos::new(2, 2)).await?;
+    let plant = place(&mut owner, "plant", TilePos::new(2, 2)).await?;
+    assert!(plant.z > 0, "the plant stands on the table");
+    assert!(updated(&mut helper).await?.may_build);
+    let chair = place(&mut helper, "stoel", TilePos::new(5, 5)).await?;
+
+    // Helpers pick up one by one, not all at once.
+    helper.send(&ClientMsg::PickupAll).await?;
+    helper.expect_error(ErrorCode::NoRights).await?;
+
+    owner.send(&ClientMsg::PickupAll).await?;
+    let mut gone = Vec::new();
+    while gone.len() < 3 {
+        let id = owner
+            .expect(WAIT, |msg| match msg {
+                ServerMsg::ItemRemoved { id } => Some(*id),
+                _ => None,
+            })
+            .await?;
+        gone.push(id);
+    }
+    // The top of the stack first.
+    assert_eq!(gone.iter().position(|&id| id == plant.id), Some(0));
+    gone.sort();
+    let mut all = vec![table.id, plant.id, chair.id];
+    all.sort();
+    assert_eq!(gone, all);
+    // The chair goes back to the helper who put it there.
+    helper
+        .expect(WAIT, |msg| match msg {
+            ServerMsg::RugzakAdded { item } if item.id == chair.id => Some(()),
+            _ => None,
+        })
+        .await?;
+    let joined = owner.join(room.id).await?;
+    assert!(joined.items.is_empty());
+    Ok(())
+}
+
+#[tokio::test]
+async fn the_owner_draws_the_floor_plan() -> TestResult {
+    let addr = server().await;
+    let mut owner = player(&addr, "Tekenaar").await?;
+    let mut visitor = player(&addr, "Kijker").await?;
+    let room = create(&mut owner, "Tekenhok", "tekenvel").await?;
+    let joined = owner.join(room.id).await?;
+    assert_eq!(joined.layout.door(), TilePos::new(0, 2));
+    let table = place(&mut owner, "tafel", TilePos::new(2, 1)).await?;
+    let chair = place(&mut owner, "stoel", TilePos::new(4, 1)).await?;
+    visitor.join(room.id).await?;
+    let me = visitor.avatar().expect("visitor's avatar");
+    let corner = TilePos::new(4, 3);
+    visitor.send(&ClientMsg::WalkTo { pos: corner }).await?;
+    visitor
+        .expect(WAIT, |msg| match msg {
+            ServerMsg::AvatarMoves { moves } => moves
+                .iter()
+                .any(|s| s.id == me && s.pos == corner)
+                .then_some(()),
+            _ => None,
+        })
+        .await?;
+
+    // Only the owner draws, and only a plan that works.
+    visitor
+        .send(&ClientMsg::SaveLayout {
+            layout: "d000\n0000".into(),
+        })
+        .await?;
+    visitor.expect_error(ErrorCode::NoRights).await?;
+    owner
+        .send(&ClientMsg::SaveLayout {
+            layout: "d020\n0000".into(),
+        })
+        .await?;
+    let why = owner.expect_error(ErrorCode::BadSettings).await?;
+    assert_eq!(why, Tekst::PlattegrondOnbereikbaar.tekst());
+
+    // Column 4 goes and the table's tiles go up one level.
+    let plan = "xxxx\nx011\nd011\nx000\n";
+    owner
+        .send(&ClientMsg::SaveLayout {
+            layout: plan.into(),
+        })
+        .await?;
+    let seen = owner.arrival().await?;
+    assert_eq!(seen.layout.to_text(), plan);
+    assert_eq!(seen.avatars.len(), 2);
+    let items: Vec<(ItemId, i16)> = seen.items.iter().map(|i| (i.id, i.z)).collect();
+    assert_eq!(
+        items,
+        [(table.id, 2)],
+        "the table stands higher, the chair is gone"
+    );
+    let back = owner
+        .expect(WAIT, |msg| match msg {
+            ServerMsg::RugzakAdded { item } => Some(item.clone()),
+            _ => None,
+        })
+        .await?;
+    assert_eq!((back.id, back.def.as_str()), (chair.id, "stoel"));
+    let notice = owner
+        .expect(WAIT, |msg| match msg {
+            ServerMsg::Notice { text } => Some(text.clone()),
+            _ => None,
+        })
+        .await?;
+    assert_eq!(notice, tekst!(PlattegrondBewaardSpulTerug, n = 1));
+
+    let seen = visitor.arrival().await?;
+    let mine = seen
+        .avatars
+        .iter()
+        .find(|a| a.id == me)
+        .expect("still here");
+    assert_eq!(
+        mine.pos,
+        TilePos::new(0, 2),
+        "its tile is gone: to the door"
+    );
+    let notice = visitor
+        .expect(WAIT, |msg| match msg {
+            ServerMsg::Notice { text } => Some(text.clone()),
+            _ => None,
+        })
+        .await?;
+    assert_eq!(notice, Tekst::PlattegrondVeranderd.tekst());
+
+    // The plan and the new height of the table stay after the plek stops.
+    owner.join(PLEIN_ID).await?;
+    visitor.join(PLEIN_ID).await?;
+    tokio::time::sleep(Duration::from_millis(800)).await;
+    let again = owner.join(room.id).await?;
+    assert_eq!(again.layout.to_text(), plan);
+    let items: Vec<(ItemId, i16)> = again.items.iter().map(|i| (i.id, i.z)).collect();
+    assert_eq!(items, [(table.id, 2)]);
+    owner.send(&ClientMsg::ListRugzak).await?;
+    let rugzak = owner
+        .expect(WAIT, |msg| match msg {
+            ServerMsg::Rugzak { items } => Some(items.clone()),
+            _ => None,
+        })
+        .await?;
+    assert!(rugzak.iter().any(|i| i.id == chair.id));
+
+    // Pixelplein's own Plekken cannot be redrawn.
+    owner.join(PLEIN_ID).await?;
+    owner
+        .send(&ClientMsg::SaveLayout {
+            layout: plan.into(),
+        })
+        .await?;
+    owner.expect_error(ErrorCode::NoRights).await?;
     Ok(())
 }

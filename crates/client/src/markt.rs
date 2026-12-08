@@ -9,6 +9,7 @@
 use std::sync::OnceLock;
 
 use bevy::prelude::*;
+use pixelplein_protocol::markt::{DAY_BONUS, PAY, PAY_INTERVAL_SECS, PAYS_PER_DAY};
 use pixelplein_protocol::{ClientMsg, ErrorCode, Markt, ServerMsg};
 
 use crate::icoon::{IconPlugin, ItemIcon};
@@ -105,6 +106,9 @@ struct OwnedLabel(usize);
 
 #[derive(Component)]
 struct Balance;
+
+#[derive(Component)]
+struct EarnHint;
 
 #[derive(Component)]
 struct MarktMessage;
@@ -300,6 +304,7 @@ fn spawn_panel(mut commands: Commands) {
                             top.spawn(text(Tekst::Markt.tekst(), 18.0, palette::PANEL_TEXT));
                             top.spawn((Balance, text("", 14.0, palette::GOLD)));
                         });
+                    panel.spawn((EarnHint, text(&earn_hint(), 12.0, palette::PANEL_HINT)));
                     // Tabs fill the row and wrap onto a next row when
                     // there are many pages.
                     panel
@@ -356,6 +361,21 @@ fn spawn_panel(mut commands: Commands) {
         });
 }
 
+/// How many Knopen the player still needs for `price`; `None` if they can
+/// pay it, or if we do not know their balance (guests).
+pub fn shortfall(price: u32, knopen: Option<u32>) -> Option<u32> {
+    knopen.and_then(|k| price.checked_sub(k)).filter(|&n| n > 0)
+}
+
+/// How to earn Knopen, under the balance in the Markt.
+pub fn earn_hint() -> String {
+    let minutes = PAY_INTERVAL_SECS / 60;
+    let day = DAY_BONUS;
+    let most = PAY * PAYS_PER_DAY;
+    let win = pixelplein_protocol::kleurvlak::REWARD;
+    tekst!(MeerKnopenVerdienen, day, pay = PAY, minutes, most, win)
+}
+
 /// The price on a card.
 pub fn price_text(price: u32) -> String {
     tekst!(PrijsKnopen, price)
@@ -378,7 +398,10 @@ fn receive(mut incoming: MessageReader<Incoming>, mut ui: ResMut<MarktUi>) {
                 let name = catalogue()
                     .get(&item.def)
                     .map_or(item.def.as_str(), |d| d.name.as_str());
-                ui.message = tekst!(GekochtZitRugzak, name);
+                ui.message = match markt().price(&item.def) {
+                    Some(price) => tekst!(GekochtVoorZitRugzak, name, price),
+                    None => tekst!(GekochtZitRugzak, name),
+                };
             }
             ServerMsg::Error { code, message }
                 if ui.pending.is_some()
@@ -406,6 +429,7 @@ fn press_buttons(
     buttons: Query<&MarktButton>,
     mut ui: ResMut<MarktUi>,
     session: Option<Res<Session>>,
+    knopen: Res<MyKnopen>,
     time: Res<Time>,
     mut outgoing: MessageWriter<Outgoing>,
 ) {
@@ -434,6 +458,10 @@ fn press_buttons(
                 };
                 if !is_member(session.as_deref()) {
                     ui.message = Tekst::LogKnopInloggenKnopen.tekst().to_owned();
+                    continue;
+                }
+                if let Some(missing) = shortfall(offer.price, knopen.0) {
+                    ui.message = tekst!(NogKnopenTeWeinig, missing);
                     continue;
                 }
                 if let Some(msg) = ui.buy(&offer.def) {
@@ -583,6 +611,16 @@ mod tests {
         assert_eq!(price_text(10), "10 Knopen");
         assert_eq!(owned_text(0), None);
         assert_eq!(owned_text(2).as_deref(), Some("2x"));
+        assert_eq!(shortfall(10, Some(200)), None);
+        assert_eq!(shortfall(10, Some(10)), None, "exactly enough");
+        assert_eq!(shortfall(30, Some(12)), Some(18));
+        assert_eq!(
+            shortfall(30, None),
+            None,
+            "guests are told to log in instead"
+        );
+        assert!(earn_hint().contains("25 per dag"), "{}", earn_hint());
+        assert!(earn_hint().contains("5 per 10 minuten"), "{}", earn_hint());
         assert!(markt().pages().iter().all(|p| p.offers.len() <= MAX_OFFERS));
     }
 }

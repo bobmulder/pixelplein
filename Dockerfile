@@ -21,6 +21,10 @@ RUN --mount=type=secret,id=extra_ca,required=false \
         cp /run/secrets/extra_ca /usr/local/share/ca-certificates/extra_ca.crt \
         && update-ca-certificates; \
     fi
+# brotli comprimeert de wasm (scripts/comprimeer.sh).
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends brotli \
+    && rm -rf /var/lib/apt/lists/*
 ENV SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt \
     CARGO_HTTP_CAINFO=/etc/ssl/certs/ca-certificates.crt
 
@@ -43,6 +47,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/root/.cache/trunk \
     cargo build --release --locked -p pixelplein-server \
     && trunk build --release \
+    && scripts/comprimeer.sh dist \
     && mkdir -p /out \
     && cp target/release/pixelplein-server /out/ \
     && cp -r dist /out/dist

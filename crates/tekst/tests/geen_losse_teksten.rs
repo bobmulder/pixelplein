@@ -50,7 +50,11 @@ const MAG_LOS: &[&str] = &[
     "gebruik: pixelplein-server beheerder NAAM [weg]",
     "{name} is nu beheerder.",
     "{name} is geen beheerder meer.",
+    "gebruik: pixelplein-server knopen NAAM AANTAL",
+    "{name} heeft nu {balance} Knopen.",
     "Er is geen account dat {name} heet.",
+    "gebruik: pixelplein-server knopen NAAM AANTAL",
+    "{name} heeft nu {balance} Knopen.",
     // Namen en omschrijvingen van de Pleinplekken: die staan als gewone
     // plekken in de database, zoals de plekken van spelers.
     "Het Plein",

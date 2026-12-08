@@ -23,6 +23,7 @@
 //! | [`geluid::GeluidPlugin`] | Sound effects made in code, and the button to turn them off. |
 //! | [`account::AccountPlugin`] | Log in or make an account (online only). |
 //! | [`plekken::PlekkenPlugin`] | The Plattegrond and the settings of your own plek (online only). |
+//! | [`tekenen::TekenenPlugin`] | Draw the floor plan of your own plek (online only). |
 //! | [`markt::MarktPlugin`] | The Markt: buy spul with Knopen (online only). |
 //! | [`buren::BurenPlugin`] | Buren, following them and private messages (online only). |
 //! | [`ruil::RuilPlugin`] | Ruilen spul with a Buur in the same plek (online only). |
@@ -64,6 +65,7 @@ pub mod shape;
 pub mod spul;
 pub mod spul_ds;
 pub mod storage;
+pub mod tekenen;
 pub mod toetsenbord;
 pub mod touch;
 pub mod ui_hit;
@@ -190,6 +192,7 @@ impl Plugin for PixelpleinPlugin {
                     net::NetPlugin,
                     account::AccountPlugin,
                     plekken::PlekkenPlugin,
+                    tekenen::TekenenPlugin,
                     markt::MarktPlugin,
                     buren::BurenPlugin,
                     ruil::RuilPlugin,
@@ -217,7 +220,31 @@ pub fn app(mode: Mode) -> App {
         ..default()
     }))
     .add_plugins(PixelpleinPlugin { mode });
+    #[cfg(target_arch = "wasm32")]
+    app.add_systems(Last, tell_page_ready);
     app
+}
+
+/// Frames the game draws before the page hears that it is ready: by then
+/// the first frame is on the canvas, so the loading screen can go.
+#[cfg(target_arch = "wasm32")]
+const READY_AFTER_FRAMES: u32 = 2;
+
+/// Name of the event that tells `web/index.html` the game is running.
+#[cfg(target_arch = "wasm32")]
+const READY_EVENT: &str = "pixelplein-klaar";
+
+/// Sends [`READY_EVENT`] to the page once, after [`READY_AFTER_FRAMES`]
+/// frames, so it takes its loading screen away.
+#[cfg(target_arch = "wasm32")]
+fn tell_page_ready(mut frames: Local<u32>) {
+    *frames = frames.saturating_add(1);
+    if *frames != READY_AFTER_FRAMES {
+        return;
+    }
+    if let (Some(window), Ok(event)) = (web_sys::window(), web_sys::Event::new(READY_EVENT)) {
+        let _ = window.dispatch_event(&event);
+    }
 }
 
 #[cfg(test)]
