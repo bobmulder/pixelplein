@@ -589,3 +589,80 @@ async fn the_pedals_turn_while_someone_sits_on_the_hometrainer() -> TestResult {
     }
     Ok(())
 }
+
+/// Uses `def` (placed at (4, 4), facing `y + 1`) from wherever the avatar
+/// came in: it walks up to the tile in front first, and only there does
+/// the spul change.
+async fn walk_up_and_use(def: &str, name: &str) -> Result<(), BotError> {
+    let addr = server().await;
+    let mut owner = player(&addr, name, REGISTER_PATH).await?;
+    let room = create(&mut owner, "Loopkamer", "woonkamer").await?;
+    let joined = owner.join(room.id).await?;
+    let me = owner.avatar().expect("an avatar");
+    let start = own_pos(&owner, &joined).expect("a place");
+    let target = TilePos::new(4, 4);
+    assert!(
+        (start.x - target.x).abs() > 1 || (start.y - target.y).abs() > 1,
+        "the avatar starts away from it"
+    );
+    let item = place(&mut owner, def, target).await?;
+    tokio::time::sleep(Duration::from_millis(250)).await;
+    use_item(&mut owner, item.id).await?;
+    let mut at = start;
+    owner
+        .expect(WAIT, |msg| match msg {
+            ServerMsg::AvatarMoves { moves } => {
+                for step in moves.iter().filter(|s| s.id == me) {
+                    at = step.pos;
+                }
+                None
+            }
+            ServerMsg::ItemChanged { id, .. } if *id == item.id => Some(()),
+            ServerMsg::AvatarHolds { id, .. } if *id == me => Some(()),
+            _ => None,
+        })
+        .await?;
+    assert_eq!(
+        at,
+        TilePos::new(4, 5),
+        "the {def} is used only from right in front of it"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn the_fridge_is_only_opened_from_in_front_of_it() -> TestResult {
+    walk_up_and_use("koelkast", "Loper1").await
+}
+
+#[tokio::test]
+async fn a_lamp_is_switched_by_walking_up_to_it() -> TestResult {
+    walk_up_and_use("lamp", "Loper2").await
+}
+
+#[tokio::test]
+async fn the_jukebox_plays_once_you_stand_at_it() -> TestResult {
+    walk_up_and_use("jukebox", "Loper3").await
+}
+
+#[tokio::test]
+async fn a_lamp_does_not_switch_while_you_walk_away() -> TestResult {
+    let addr = server().await;
+    let mut owner = player(&addr, "Wegloper", REGISTER_PATH).await?;
+    let room = create(&mut owner, "Wegkamer", "woonkamer").await?;
+    let joined = owner.join(room.id).await?;
+    let start = own_pos(&owner, &joined).expect("a place");
+    let lamp = place(&mut owner, "lamp", TilePos::new(4, 4)).await?;
+    tokio::time::sleep(Duration::from_millis(250)).await;
+    use_item(&mut owner, lamp.id).await?;
+    // Changing your mind on the way: the lamp stays off.
+    owner.send(&ClientMsg::WalkTo { pos: start }).await?;
+    let early = owner
+        .expect(Duration::from_secs(2), |msg| match msg {
+            ServerMsg::ItemChanged { id, state } if *id == lamp.id => Some(*state),
+            _ => None,
+        })
+        .await;
+    assert!(early.is_err(), "the lamp switched from afar: {early:?}");
+    Ok(())
+}
