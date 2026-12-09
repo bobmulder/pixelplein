@@ -5,6 +5,7 @@
 use pixelplein_protocol::dier::niveau as niveau_van;
 use pixelplein_protocol::dier::{
     Commando, DierLook, GEEN_HONGER, Huisdier, MAX_DIEREN, MAX_DIEREN_IN_PLEK, Soort, TE_WEINIG,
+    Voer,
 };
 use pixelplein_protocol::{RoomId, TilePos, UserId};
 use sqlx::FromRow;
@@ -92,6 +93,23 @@ impl Toestand {
     /// Voert het dier op tijdstip `now`: daarna is het helemaal vol.
     pub fn voer(&mut self, now: i64) {
         self.gevoerd = now;
+    }
+
+    /// Geeft het dier op tijdstip `now` een portie `voer`: de buik loopt
+    /// zoveel procent voller (tot vol) en het krijgt de ervaring erbij.
+    pub fn eet(&mut self, now: i64, voer: Voer) {
+        let vol = (i64::from(self.vol(now)) + i64::from(voer.vult())).min(100);
+        self.gevoerd = now - (100 - vol) * HONGER_PER;
+        self.ervaring = self.ervaring.saturating_add(voer.ervaring());
+    }
+
+    /// Of het `voer` wil: brokjes alleen met honger, een lekkernij zolang
+    /// het niet helemaal vol is.
+    pub fn wil(&self, now: i64, voer: Voer) -> bool {
+        match voer {
+            Voer::Brokjes => self.wil_eten(now),
+            Voer::Lekkernij => self.vol(now) < 100,
+        }
     }
 
     /// Of het dier `commando` uitvoert op tijdstip `now`, met `worp` een
@@ -355,6 +373,13 @@ impl Db {
         .bind(now)
         .fetch_one(&mut *tx)
         .await?;
+        crate::voer::geef_voer(
+            &mut tx,
+            id,
+            pixelplein_protocol::dier::Voer::Brokjes,
+            pixelplein_protocol::dier::START_VOER,
+        )
+        .await?;
         audit(
             &mut tx,
             id,
@@ -553,6 +578,26 @@ mod tests {
         t.verbruik(later, 97);
         assert_eq!(t.hoor(Commando::Spring, later, 0), Gehoor::Moe);
         assert_eq!(t.hoor(Commando::Slaap, later, 0), Gehoor::Doet);
+    }
+
+    #[test]
+    fn een_lekkernij_vult_een_beetje_en_leert() {
+        let mut t = Toestand::nieuw(0);
+        assert!(!t.wil(0, Voer::Brokjes));
+        assert!(!t.wil(0, Voer::Lekkernij), "helemaal vol");
+        let later = HONGER_PER * 10;
+        assert_eq!(t.vol(later), 90);
+        assert!(!t.wil(later, Voer::Brokjes));
+        assert!(t.wil(later, Voer::Lekkernij));
+        t.eet(later, Voer::Lekkernij);
+        assert_eq!(t.vol(later), 100);
+        assert_eq!(t.ervaring, Voer::Lekkernij.ervaring());
+        let honger = later + HONGER_PER * 50;
+        assert!(t.wil(honger, Voer::Brokjes));
+        t.eet(honger, Voer::Lekkernij);
+        assert_eq!(t.vol(honger), 75);
+        t.eet(honger, Voer::Brokjes);
+        assert_eq!(t.vol(honger), 100);
     }
 
     async fn account(db: &Db, name: &str) -> UserId {

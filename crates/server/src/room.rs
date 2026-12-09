@@ -357,9 +357,13 @@ pub enum RoomCmd {
         avatar: AvatarId,
         id: u64,
     },
+    /// `avatar` voert het eigen dier `id` met `voer`; met `betalen` gaat
+    /// er een portie uit de voerbak.
     DierVoeren {
         avatar: AvatarId,
         id: u64,
+        voer: pixelplein_protocol::Voer,
+        betalen: bool,
     },
     /// `avatar` laat het eigen dier `id` hier wonen. Het antwoord is de
     /// plek waar het eerst woonde, of `None` als het niet lukte (dan
@@ -832,7 +836,12 @@ impl RoomActor {
                 commando,
             } => self.dier_commando(avatar, id, commando).await,
             RoomCmd::DierAaien { avatar, id } => self.dier_aaien(avatar, id),
-            RoomCmd::DierVoeren { avatar, id } => self.dier_voeren(avatar, id).await,
+            RoomCmd::DierVoeren {
+                avatar,
+                id,
+                voer,
+                betalen,
+            } => self.dier_voeren(avatar, id, voer, betalen).await,
             RoomCmd::DierZetten { avatar, id, reply } => {
                 let _ = reply.send(self.dier_zetten(avatar, id).await);
             }

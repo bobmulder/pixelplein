@@ -79,13 +79,15 @@ pub enum Flag {
     Patronen,
     /// Het Spaarpad en de seizoenspaden.
     Spaarpad,
+    /// Dierenvoer kopen; voeren kost dan een portie. Uit is voeren gratis.
+    Dierenvoer,
     /// Bots met een laadpaal die rondlopen, praten en groeten.
     Bots,
 }
 
 impl Flag {
     /// Alle flags, in de volgorde van het beheerpaneel.
-    pub const ALLE: [Flag; 22] = [
+    pub const ALLE: [Flag; 23] = [
         Flag::Registreren,
         Flag::Markt,
         Flag::Ruilen,
@@ -107,6 +109,7 @@ impl Flag {
         Flag::WatIsNieuw,
         Flag::Patronen,
         Flag::Spaarpad,
+        Flag::Dierenvoer,
         Flag::Bots,
     ];
 
@@ -134,6 +137,7 @@ impl Flag {
             Flag::WatIsNieuw => "wat_is_nieuw",
             Flag::Patronen => "patronen",
             Flag::Spaarpad => "spaarpad",
+            Flag::Dierenvoer => "dierenvoer",
             Flag::Bots => "bots",
         }
     }
@@ -171,6 +175,7 @@ impl Flag {
             Flag::WatIsNieuw => Tekst::WatIsNieuw,
             Flag::Patronen => Tekst::FlagPatronen,
             Flag::Spaarpad => Tekst::Spaarpad,
+            Flag::Dierenvoer => Tekst::Dierenvoer,
             Flag::Bots => Tekst::FlagBots,
         }
         .tekst()
@@ -200,6 +205,7 @@ impl Flag {
             Flag::WatIsNieuw => Tekst::FlagUitlegWatIsNieuw,
             Flag::Patronen => Tekst::FlagUitlegPatronen,
             Flag::Spaarpad => Tekst::FlagUitlegSpaarpad,
+            Flag::Dierenvoer => Tekst::FlagUitlegDierenvoer,
             Flag::Bots => Tekst::FlagUitlegBots,
         }
         .tekst()
