@@ -247,7 +247,9 @@ crate::teksten! {
     EenKnoop: "1 Knoop",
     // ── Wat je verdiende
     WatJeVerdiende: "Wat je verdiende",
-    WatJeVerdiendeUitleg: "Knopen komen er vanzelf bij. Elke nacht begint een nieuwe dag; het totaal telt vanaf je eerste dag.",
+    JeKnopen: "Je Knopen",
+    Verdienen: "Verdienen",
+    ZoVerdienJeKnopen: "Zo verdien je Knopen",
     BronAanwezig: "In een plek zijn",
     BronSpellen: "Spellen winnen",
     BronPluimen: "Pluimen gekregen",
