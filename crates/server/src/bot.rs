@@ -3,7 +3,9 @@
 
 use pixelplein_protocol::BotInstellingen;
 
-use crate::db::{Db, DbError};
+use pixelplein_protocol::UserId;
+
+use crate::db::{Db, DbError, user_db_id, user_id};
 
 impl Db {
     /// De instellingen van de bot bij laadpaal `item`, als de eigenaar ze
@@ -24,21 +26,46 @@ impl Db {
         )
     }
 
-    /// Bewaart de instellingen van de bot bij laadpaal `item`.
-    pub async fn bewaar_bot(&self, item: u64, inst: &BotInstellingen) -> Result<(), DbError> {
+    /// Bewaart de instellingen van de bot bij laadpaal `item`, met `door`
+    /// als wie de naam en zinnen gaf.
+    pub async fn bewaar_bot(
+        &self,
+        item: u64,
+        inst: &BotInstellingen,
+        door: UserId,
+    ) -> Result<(), DbError> {
         let zinnen = serde_json::to_string(&inst.zinnen).unwrap_or_else(|_| "[]".to_owned());
         sqlx::query(
-            "INSERT INTO bots (item_id, naam, zinnen, rondlopen, groeten) VALUES (?, ?, ?, ?, ?) \
+            "INSERT INTO bots (item_id, naam, zinnen, rondlopen, groeten, gezet_door) \
+             VALUES (?, ?, ?, ?, ?, ?) \
              ON CONFLICT(item_id) DO UPDATE SET naam = excluded.naam, zinnen = excluded.zinnen, \
-             rondlopen = excluded.rondlopen, groeten = excluded.groeten",
+             rondlopen = excluded.rondlopen, groeten = excluded.groeten, \
+             gezet_door = excluded.gezet_door",
         )
         .bind(item as i64)
         .bind(&inst.naam)
         .bind(zinnen)
         .bind(inst.rondlopen)
         .bind(inst.groeten)
+        .bind(user_db_id(door))
         .execute(&self.pool)
         .await?;
         Ok(())
+    }
+
+    /// Wie verantwoordelijk is voor wat de bot bij laadpaal `item` zegt:
+    /// wie de zinnen gaf, en anders de eigenaar van de laadpaal. `None`
+    /// voor een laadpaal zonder eigenaar (een Pleinplek).
+    pub async fn bot_gever(&self, item: u64) -> Result<Option<(UserId, String)>, DbError> {
+        let rij: Option<(i64, String)> = sqlx::query_as(
+            "SELECT users.id, users.name FROM items \
+             LEFT JOIN bots ON bots.item_id = items.id \
+             JOIN users ON users.id = COALESCE(bots.gezet_door, items.owner_id) \
+             WHERE items.id = ?",
+        )
+        .bind(item as i64)
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(rij.map(|(id, naam)| (user_id(id), naam)))
     }
 }
