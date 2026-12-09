@@ -39,6 +39,7 @@ pub mod kleurvlak;
 pub mod markt;
 mod messages;
 pub mod moderatie;
+pub mod patroon;
 pub mod quiz;
 pub mod rooms;
 pub mod ruil;
