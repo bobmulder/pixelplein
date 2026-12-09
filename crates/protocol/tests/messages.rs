@@ -351,6 +351,21 @@ fn client_samples() -> Vec<(&'static str, ClientMsg)> {
                 zin: "Altijd in voor Kleurvlak".into(),
             },
         ),
+        ("gastenboek", ClientMsg::Gastenboek),
+        (
+            "write_gastenboek",
+            ClientMsg::WriteGastenboek {
+                text: "Wat een gezellige plek!".into(),
+            },
+        ),
+        ("wipe_gastenboek", ClientMsg::WipeGastenboek { id: 7 }),
+        (
+            "report_gastenboek",
+            ClientMsg::ReportGastenboek {
+                id: 7,
+                reason: ReportReason::Language,
+            },
+        ),
     ]
 }
 
@@ -1054,6 +1069,19 @@ fn server_samples() -> Vec<(&'static str, ServerMsg)> {
             },
         ),
         (
+            "gastenboek",
+            ServerMsg::Gastenboek {
+                room: RoomId(101),
+                entries: vec![GastenboekEntry {
+                    id: 7,
+                    user: UserId(12),
+                    name: "Mira".into(),
+                    text: "Wat een gezellige plek!".into(),
+                    at: 1_700_000_000,
+                }],
+            },
+        ),
+        (
             "ruil_done",
             ServerMsg::RuilDone {
                 gave: vec![ItemId(40)],
@@ -1132,6 +1160,10 @@ fn client_kind(msg: &ClientMsg) -> &'static str {
         ClientMsg::HandleReport { .. } => "handle_report",
         ClientMsg::Kaartje { .. } => "kaartje",
         ClientMsg::SetZin { .. } => "set_zin",
+        ClientMsg::Gastenboek => "gastenboek",
+        ClientMsg::WriteGastenboek { .. } => "write_gastenboek",
+        ClientMsg::WipeGastenboek { .. } => "wipe_gastenboek",
+        ClientMsg::ReportGastenboek { .. } => "report_gastenboek",
         ClientMsg::Ping { .. } => "ping",
     }
 }
@@ -1192,6 +1224,10 @@ const CLIENT_KINDS: &[&str] = &[
     "handle_report",
     "kaartje",
     "set_zin",
+    "gastenboek",
+    "write_gastenboek",
+    "wipe_gastenboek",
+    "report_gastenboek",
     "ping",
 ];
 
@@ -1251,6 +1287,7 @@ fn server_kind(msg: &ServerMsg) -> &'static str {
         ServerMsg::RoomBans { .. } => "room_bans",
         ServerMsg::Reports { .. } => "reports",
         ServerMsg::Kaartje { .. } => "kaartje",
+        ServerMsg::Gastenboek { .. } => "gastenboek",
         ServerMsg::Error { .. } => "error",
         ServerMsg::Pong { .. } => "pong",
     }
@@ -1306,6 +1343,7 @@ const SERVER_KINDS: &[&str] = &[
     "room_bans",
     "reports",
     "kaartje",
+    "gastenboek",
     "error",
     "pong",
 ];

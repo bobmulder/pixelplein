@@ -157,7 +157,13 @@ impl Session {
         match self.state.db.store_report(&report).await {
             Ok(id) => {
                 tracing::info!(report = id, target = %with, "melding over privéchat");
-                self.chat_report_strike(me, with, target_name.clone()).await;
+                self.report_strike(
+                    me,
+                    with,
+                    target_name.clone(),
+                    Tekst::Privechat.tekst().to_owned(),
+                )
+                .await;
                 Reply::send(ServerMsg::Notice {
                     text: tekst!(BedanktMeldingOverBeheerders, name = target_name),
                 })
@@ -172,10 +178,17 @@ impl Session {
         }
     }
 
-    /// A report about a private chat counts towards the automatic mute,
-    /// like one in a Plek. The mute holds wherever they are; it is logged
-    /// and they hear it at once if they are online.
-    async fn chat_report_strike(&self, me: UserId, with: UserId, name: String) {
+    /// A report about a private chat (or a boodschap in a gastenboek)
+    /// counts towards the automatic mute, like one in a Plek. The mute
+    /// holds wherever they are; it is logged and they hear it at once if
+    /// they are online.
+    pub(super) async fn report_strike(
+        &self,
+        me: UserId,
+        with: UserId,
+        name: String,
+        room_name: String,
+    ) {
         let strike = Strike::Report { by: me };
         let Some(mute) =
             self.state
@@ -186,7 +199,7 @@ impl Session {
             return;
         };
         let minutes = mute.minutes();
-        tracing::info!(target = %with, minutes, "automatisch gedempt na meldingen over privéchat");
+        tracing::info!(target = %with, minutes, "automatisch gedempt na meldingen buiten een plek");
         self.state
             .db
             .log_moderation(&LogEntry {
@@ -195,7 +208,7 @@ impl Session {
                 action: "demp",
                 reason: mute.reason.key(),
                 minutes: Some(minutes),
-                room_name: Tekst::Privechat.tekst().to_owned(),
+                room_name,
                 by: None,
             })
             .await;
