@@ -5,7 +5,7 @@
 //! and in the browser, without the picking pipeline.
 
 use bevy::prelude::*;
-use bevy::ui::{CalculatedClip, ComputedNode, UiGlobalTransform};
+use bevy::ui::{CalculatedClip, ComputedNode, ComputedStackIndex, UiGlobalTransform};
 use bevy::window::PrimaryWindow;
 
 /// A panel or button that catches the pointer: clicks on it do not reach
@@ -57,6 +57,7 @@ type Nodes<'w, 's> = Query<
         &'static InheritedVisibility,
         Has<ClickButton>,
         Option<&'static CalculatedClip>,
+        Option<&'static ComputedStackIndex>,
     ),
     With<Solid>,
 >;
@@ -74,9 +75,12 @@ pub fn hit_test(
         .ok()
         .and_then(|w| crate::touch::physical_pointer(w, touch.as_deref()));
     let mut any = false;
-    let mut button = None;
+    // The topmost solid node under the pointer, and whether it is a
+    // button: a button under a window (or under the title bar of a
+    // scrolled window) is covered, so it does not get the click.
+    let mut top: Option<(u32, Entity, bool)> = None;
     if let Some(cursor) = cursor {
-        for (entity, node, transform, visible, is_button, clip) in &nodes {
+        for (entity, node, transform, visible, is_button, clip, stack) in &nodes {
             if !visible.get() || node.size() == Vec2::ZERO {
                 continue;
             }
@@ -86,12 +90,14 @@ pub fn hit_test(
             }
             if node.contains_point(*transform, cursor) {
                 any = true;
-                if is_button {
-                    button = Some(entity);
+                let depth = stack.map_or(0, |s| s.0);
+                if top.is_none_or(|(d, ..)| depth >= d) {
+                    top = Some((depth, entity, is_button));
                 }
             }
         }
     }
+    let button = top.and_then(|(_, entity, is_button)| is_button.then_some(entity));
     state.any = any;
     state.button = button;
     let Some(buttons) = buttons else {
