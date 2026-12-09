@@ -13,6 +13,10 @@
 //!   until it closes, so taps reach the panel ([`ChatBarAside`]);
 //! - on very narrow screens the whole UI shrinks a little ([`ui_scale`]).
 //!
+//! On every screen the chat bar keeps clear of the werkbalk at the bottom
+//! left ([`chat_spot`]): in the middle where it fits, otherwise moved to
+//! the right of the werkbalk, and on a screen too narrow for that above it.
+//!
 //! Parts that move carry a [`Verschuif`] with their compact place. And on
 //! every screen a node of a fixed width is never wider than the node it
 //! sits in, so panels fit on a phone and their text wraps.
@@ -30,7 +34,8 @@ const SHRINK_BELOW: f32 = 380.0;
 /// …but never below this factor.
 const MIN_UI_SCALE: f32 = 0.8;
 /// Where the chat bar sits on a compact screen, from the bottom: above the
-/// corner buttons. `web/index.html` puts the phone's text field there too.
+/// corner buttons. The phone's text field in `web/index.html` follows the
+/// bar wherever it goes (`toetsenbord.rs`).
 pub const CHAT_BOTTOM_COMPACT: f32 = 60.0;
 /// Where the status line sits on a compact screen, from the bottom: above
 /// the chat bar, whose hint takes two lines on a phone.
@@ -38,6 +43,20 @@ pub const STATUS_BOTTOM_COMPACT: f32 = 124.0;
 /// Where notices sit on a compact screen, from the bottom: above the
 /// status line, which may take two lines.
 pub const NOTICE_BOTTOM_COMPACT: f32 = 176.0;
+
+/// Where the chat bar sits on a wide screen, from the bottom.
+pub const CHAT_BOTTOM: f32 = 16.0;
+/// The chat bar is at most this wide…
+pub const CHAT_WIDTH: f32 = 520.0;
+/// …and at most this part of the screen, in the middle.
+pub const CHAT_SHARE: f32 = 0.92;
+/// Space between the chat bar and the werkbalk.
+const CHAT_GAP: f32 = 12.0;
+/// Distance of the chat bar from the right edge when it moves aside.
+const CHAT_EDGE: f32 = 14.0;
+/// The chat bar goes next to the werkbalk only if this much room is left
+/// there; with less it goes above the werkbalk.
+const CHAT_MIN_ROOM: f32 = 340.0;
 
 /// Whether the screen is compact.
 #[derive(Resource, Default, Debug, Clone, Copy, PartialEq, Eq)]
@@ -88,6 +107,73 @@ impl Verschuif {
 #[derive(Component, Debug, Clone, Copy, Default)]
 pub struct ChatBar;
 
+/// The row the chat bar sits in: [`keep_chat_clear`] places it.
+#[derive(Component, Debug, Clone, Copy, Default)]
+pub struct ChatRow;
+
+/// The place of the chat bar's row (in pixels of the UI): its distance
+/// from the left, right and bottom edge. The bar sits in the middle of it.
+#[derive(Resource, Debug, Clone, Copy, PartialEq)]
+pub struct ChatSpot {
+    pub left: f32,
+    pub right: f32,
+    pub bottom: f32,
+    /// Above the werkbalk, where the panels that grow up from the bottom
+    /// left lie too.
+    pub lifted: bool,
+}
+
+impl Default for ChatSpot {
+    fn default() -> Self {
+        Self {
+            left: 0.0,
+            right: 0.0,
+            bottom: CHAT_BOTTOM,
+            lifted: false,
+        }
+    }
+}
+
+/// Where the chat bar goes on a screen `width` wide, with the werkbalk
+/// reaching `tools_right` from the left and `tools_top` from the bottom
+/// (zero when it is empty), all in pixels of the UI.
+///
+/// In the middle at its usual height if it does not touch the werkbalk
+/// there; else to the right of the werkbalk if there is room; else in the
+/// middle above it.
+pub fn chat_spot(width: f32, tools_right: f32, tools_top: f32, compact: bool) -> ChatSpot {
+    let bottom = if compact {
+        CHAT_BOTTOM_COMPACT
+    } else {
+        CHAT_BOTTOM
+    };
+    let middle = ChatSpot {
+        bottom,
+        ..default()
+    };
+    if tools_right <= 0.0 || tools_top <= 0.0 || tools_top <= bottom {
+        return middle;
+    }
+    let bar = CHAT_WIDTH.min(width * CHAT_SHARE);
+    let clear = tools_right + CHAT_GAP;
+    if (width - bar) / 2.0 >= clear {
+        return middle;
+    }
+    if width - CHAT_EDGE - clear >= CHAT_MIN_ROOM {
+        return ChatSpot {
+            left: clear,
+            right: CHAT_EDGE,
+            bottom,
+            lifted: false,
+        };
+    }
+    ChatSpot {
+        bottom: tools_top + CHAT_GAP,
+        lifted: true,
+        ..middle
+    }
+}
+
 /// Hidden while the chat bar is aside: the bar's row, and the status line
 /// above it, which the same panels cover.
 #[derive(Component, Debug, Clone, Copy, Default)]
@@ -133,9 +219,16 @@ impl Plugin for MobielPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Compact>()
             .init_resource::<ChatBarAside>()
+            .init_resource::<ChatSpot>()
             .add_systems(
                 PostUpdate,
-                (follow_window, fit_in_parent, place, chat_bar_aside)
+                (
+                    follow_window,
+                    fit_in_parent,
+                    place,
+                    keep_chat_clear,
+                    chat_bar_aside,
+                )
                     .chain()
                     .before(bevy::ui::UiSystems::Prepare),
             );
@@ -213,6 +306,49 @@ fn place(
     }
 }
 
+/// Puts the chat bar's row where it does not touch the werkbalk, using
+/// last frame's layout of the werkbalk.
+fn keep_chat_clear(
+    compact: Res<Compact>,
+    bars: Option<Res<crate::uikit::Toolbars>>,
+    windows: Query<&Window, With<PrimaryWindow>>,
+    tools: Query<(&ComputedNode, &UiGlobalTransform, &InheritedVisibility)>,
+    mut rows: Query<&mut Node, With<ChatRow>>,
+    mut spot: ResMut<ChatSpot>,
+    scale: Option<Res<UiScale>>,
+) {
+    let Ok(window) = windows.single() else {
+        return;
+    };
+    let (mut right, mut top) = (0.0, 0.0);
+    // From the window's pixels to the UI's; the werkbalk's layout knows
+    // it exactly once it has one.
+    let mut to_ui = 1.0 / (window.scale_factor() * scale.map_or(1.0, |s| s.0)).max(0.01);
+    if let Some((node, at, visible)) = bars.and_then(|b| tools.get(b.bottom).ok())
+        && node.inverse_scale_factor() > 0.0
+    {
+        to_ui = node.inverse_scale_factor();
+        if visible.get() && node.size() != Vec2::ZERO {
+            let rect = Rect::from_center_size(at.translation, node.size());
+            right = rect.max.x * to_ui;
+            top = (window.physical_height() as f32 - rect.min.y) * to_ui;
+        }
+    }
+    let width = window.physical_width() as f32 * to_ui;
+    let wanted = chat_spot(width, right, top, compact.0);
+    spot.set_if_neq(wanted);
+    for mut node in &mut rows {
+        let place = (
+            Val::Px(wanted.left),
+            Val::Px(wanted.right),
+            Val::Px(wanted.bottom),
+        );
+        if (node.left, node.right, node.bottom) != place {
+            (node.left, node.right, node.bottom) = place;
+        }
+    }
+}
+
 type Panels<'w, 's> = Query<
     'w,
     's,
@@ -224,10 +360,11 @@ type Panels<'w, 's> = Query<
     (With<Solid>, Without<ChatBar>),
 >;
 
-/// Hides the chat bar while a panel lies over it (on a compact screen),
-/// using last frame's layout.
+/// Hides the chat bar while a panel lies over it (on a compact screen, or
+/// when the bar sits above the werkbalk), using last frame's layout.
 fn chat_bar_aside(
     compact: Res<Compact>,
+    spot: Res<ChatSpot>,
     bars: Query<(&ComputedNode, &UiGlobalTransform), With<ChatBar>>,
     panels: Panels,
     mut rows: Query<&mut Visibility, With<StepsAside>>,
@@ -236,7 +373,7 @@ fn chat_bar_aside(
     let rect = |node: &ComputedNode, at: &UiGlobalTransform| {
         Rect::from_center_size(at.translation, node.size())
     };
-    let covered = compact.0
+    let covered = (compact.0 || spot.lifted)
         && bars.iter().any(|(bar, at)| {
             let bar = rect(bar, at);
             panels.iter().any(|(node, at, visible)| {
@@ -265,6 +402,65 @@ mod tests {
         // Touching edges, or far away, is not covering.
         assert!(!overlaps(bar, Rect::new(0.0, 60.0, 300.0, 100.0)));
         assert!(!overlaps(bar, Rect::new(400.0, 0.0, 500.0, 500.0)));
+    }
+
+    /// The werkbalk of PR #85 with all nine tools: 9 × 52 + 8 × 8 wide,
+    /// 14 from the edges.
+    const WIDE_TOOLS_RIGHT: f32 = 14.0 + 9.0 * 52.0 + 8.0 * 8.0;
+    const WIDE_TOOLS_TOP: f32 = 14.0 + 52.0;
+
+    /// The left edge of the chat bar for a spot.
+    fn bar_left(width: f32, spot: ChatSpot) -> f32 {
+        let row = width - spot.left - spot.right;
+        let bar = CHAT_WIDTH.min(row * CHAT_SHARE);
+        spot.left + (row - bar) / 2.0
+    }
+
+    #[test]
+    fn the_chat_bar_never_lies_on_the_werkbalk() {
+        for width in (320..=2560).step_by(10) {
+            let width = width as f32;
+            let compact = is_compact(width);
+            let (right, top) = if compact {
+                // One row of the smallest tools under the chat bar.
+                (width - 14.0, 14.0 + 36.0)
+            } else {
+                (WIDE_TOOLS_RIGHT, WIDE_TOOLS_TOP)
+            };
+            let spot = chat_spot(width, right, top, compact);
+            let beside = bar_left(width, spot) >= right;
+            let above = spot.bottom >= top;
+            assert!(beside || above, "{width}: {spot:?}");
+            // And it stays on the screen, wide enough to type in.
+            let row = width - spot.left - spot.right;
+            assert!(row * CHAT_SHARE >= 290.0, "{width}: {spot:?}");
+        }
+    }
+
+    #[test]
+    fn the_chat_bar_moves_only_as_far_as_it_must() {
+        // A very wide screen: in the middle, as always.
+        assert_eq!(
+            chat_spot(1920.0, WIDE_TOOLS_RIGHT, WIDE_TOOLS_TOP, false),
+            ChatSpot::default()
+        );
+        // A laptop: to the right of the werkbalk, at the same height.
+        let laptop = chat_spot(1280.0, WIDE_TOOLS_RIGHT, WIDE_TOOLS_TOP, false);
+        assert_eq!(laptop.bottom, CHAT_BOTTOM);
+        assert!(laptop.left > WIDE_TOOLS_RIGHT && !laptop.lifted);
+        // A small window: above the werkbalk, where panels may cover it.
+        let small = chat_spot(800.0, WIDE_TOOLS_RIGHT, WIDE_TOOLS_TOP, false);
+        assert!(small.lifted && small.bottom > WIDE_TOOLS_TOP);
+        // A phone whose werkbalk fits under the bar: where it always was.
+        assert_eq!(
+            chat_spot(390.0, 376.0, 50.0, true),
+            ChatSpot {
+                bottom: CHAT_BOTTOM_COMPACT,
+                ..default()
+            }
+        );
+        // Before the werkbalk has a layout: in the middle.
+        assert_eq!(chat_spot(1280.0, 0.0, 0.0, false), ChatSpot::default());
     }
 
     #[test]
@@ -314,14 +510,13 @@ mod tests {
                     bottom: Val::Px(16.0),
                     ..default()
                 },
-                Verschuif::bottom(CHAT_BOTTOM_COMPACT),
+                ChatRow,
             ))
             .id();
         app.update();
         let node = |app: &App, e| app.world().get::<Node>(e).expect("node").clone();
         assert_eq!(node(&app, status).top, Val::Px(84.0));
         assert_eq!(node(&app, chat).bottom, Val::Px(CHAT_BOTTOM_COMPACT));
-        assert_eq!(node(&app, chat).top, Val::Auto);
         assert!(app.world().resource::<Compact>().0);
 
         // The window becomes wide: everything goes back.
