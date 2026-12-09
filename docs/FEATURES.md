@@ -147,6 +147,7 @@ Maat van een idee: **S** is een middag, **M** is een mijlpaal van gewone grootte
 | ✅ | Beheerdersrol: overal modereren, ban van 7 dagen uit heel Pixelplein, meldingen afhandelen | M15 |
 | ✅ | Limieten op chat, lopen, bouwen, inloggen, registreren, melden en herhalen | M3, M15 |
 | ✅ | **Blokkeren**: op het visitekaartje (**Blokkeer**, met "Zeker?") of in het menu van een chatvenster. Daarna zie je de chat, het gefluister en de berichten van die speler niet meer, en die kan je geen vriendverzoek, ruilvraag of aanbelverzoek meer sturen; jullie zijn ook geen Vrienden meer. De ander merkt niets: wat die stuurt, komt gewoon niet aan. Wie je blokkeerde, staat in de Vrienden-lade onder Verzoeken, met **Deblokkeer**. Hoogstens 500 per account | PR #93, `crates/server/src/blokkeren.rs` |
+| ✅ | **Feature flags**: beheerders zetten functies aan, uit of alleen voor beheerders, zonder nieuwe uitrol. Vijftien flags: nieuwe accounts, Markt, ruilen, privéberichten, gastenboek, whiteboard, rolpad, Kleurvlak, Stoelendans, Quiz, springplank, dagopdrachten, plek maken, plattegrond tekenen en favorieten. De server bewaart de stand in de database (tabel `flags`), dwingt hem af ("De Markt staat even uit.") en vertelt elke client bij inloggen en bij elke wijziging welke flags aan staan; de Markt en het gastenboek verdwijnen dan uit de werkbalk. Opruimen en melden blijft altijd kunnen. Schakelen: `/flag naam aan\|uit\|beheerders` in de chat (`/flag` toont alles), `pixelplein-server flag naam stand` op de server (binnen 15 s door) of de API `POST /api/beheer/flags` en `/api/beheer/flags/zet` voor het beheerpaneel; elke wijziging staat in het moderatielogboek. Nieuwe functies komen voortaan achter een eigen flag (AGENTS.md). Protocol 29 | `crates/protocol/src/flags.rs`, `crates/server/src/flags.rs` |
 | 🟡 | Automatische moderatie: zelf dempen bij herhaald filtergebruik, spam en meldingen van drie spelers (ook over privéchats), met een melding voor de beheerders en een moderatielogboek (`pixelplein-server logboek`); zie [SECURITY.md](SECURITY.md) | security |
 
 ### Techniek en uitrol
@@ -203,6 +204,7 @@ Verzoeken die Bob zelf deed, met hun stand. Een wens die gebouwd is, gaat naar *
 | ✅ | Kleding in de Markt (hoeden, accessoires, shirts, jasjes, broeken, rokken, jurken, schoenen) | Gebouwd: Kleding in de Markt met paspoppen en kledingkast |
 | 🟡 | Haarkleur en huidskleur los van de kledingkleur, en verschillende soorten kleding kiezen | Protocol en server klaar (haar is een eigen keuze); de kledingkast en de rij Haar in het Uiterlijk-venster volgen |
 | ✅ | Eén plek om te lezen wat er wanneer is uitgebracht | Gebouwd: `docs/CHANGELOG.md` per dag, vult zichzelf bij elke uitrol; in het spel de knop **Wat is nieuw** (cadeautje rechtsboven) |
+| ✅ | Functies makkelijk aan en uit zetten met feature flags | Gebouwd: Feature flags, zie *Moderatie en beheer* |
 
 ---
 
