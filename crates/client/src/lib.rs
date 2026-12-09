@@ -9,6 +9,7 @@
 //! | Plugin | Task |
 //! |---|---|
 //! | [`render::IsoRenderPlugin`] | Floor, walls, door and hover marker as meshes. |
+//! | [`bekleding::UitzichtPlugin`] | The view through every window of the plek. |
 //! | [`avatar::AvatarPlugin`] | Avatars with name labels, gliding from tile to tile. |
 //! | [`camera::CameraPlugin`] | Drag to pan, scroll to zoom. |
 //! | [`input::InputPlugin`] | Cursor to tile, clicks on tiles. |
@@ -42,6 +43,7 @@ use bevy::prelude::*;
 
 pub mod account;
 pub mod avatar;
+pub mod bekleding;
 pub mod blok;
 pub mod build;
 pub mod buren;
@@ -190,6 +192,7 @@ impl Plugin for PixelpleinPlugin {
                 toetsenbord::ToetsenbordPlugin,
                 camera::CameraPlugin,
                 render::IsoRenderPlugin,
+                bekleding::UitzichtPlugin,
                 avatar::AvatarPlugin,
                 chat::ChatPlugin,
                 chat::ChatBarPlugin,

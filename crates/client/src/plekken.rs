@@ -25,6 +25,7 @@ use pixelplein_protocol::rooms::{
     DEFAULT_ROOM_USERS, MAX_DESCRIPTION_CHARS, MAX_LISTED_ROOMS, MAX_ROOM_NAME_CHARS,
     MAX_ROOM_PASSWORD_CHARS, MAX_ROOM_USERS, MAX_SEARCH_CHARS, settings_problem,
 };
+use pixelplein_protocol::patroon;
 use pixelplein_protocol::{
     ClientMsg, DoorMode, ErrorCode, ItemId, LAYOUTS, ROOM_COLOURS, RoomId, RoomInfo, RoomSettings,
     RoomSummary, RoomTab, ServerMsg, UserId,
@@ -32,7 +33,9 @@ use pixelplein_protocol::{
 
 use crate::net::{Incoming, Outgoing, Session};
 use crate::palette;
-use crate::room::{self, CurrentRoom, DestinationWanted, KeyboardTaken, Person, PlekDetails};
+use crate::room::{
+    self, CurrentRoom, DestinationWanted, KeyboardTaken, MijnPatronen, Person, PlekDetails,
+};
 use crate::tekenen::OpenTekenen;
 use crate::ui_hit::{ButtonClicked, ClickButton, Solid, UiHitPlugin};
 use pixelplein_tekst::{Tekst, tekst};
@@ -146,6 +149,10 @@ pub struct Draft {
     pub max_users: u16,
     pub wall: u8,
     pub floor: u8,
+    /// Behang, vloerpatroon en uitzicht (zie `pixelplein_protocol::patroon`).
+    pub wall_pattern: u8,
+    pub floor_pattern: u8,
+    pub view: u8,
 }
 
 impl Default for Draft {
@@ -158,6 +165,9 @@ impl Default for Draft {
             max_users: DEFAULT_ROOM_USERS,
             wall: 0,
             floor: 0,
+            wall_pattern: 0,
+            floor_pattern: 0,
+            view: 0,
         }
     }
 }
@@ -173,6 +183,9 @@ impl Draft {
             max_users: info.max_users,
             wall: info.wall,
             floor: info.floor,
+            wall_pattern: info.wall_pattern,
+            floor_pattern: info.floor_pattern,
+            view: info.view,
         }
     }
 
@@ -186,12 +199,30 @@ impl Draft {
             max_users: self.max_users,
             wall: self.wall,
             floor: self.floor,
+            wall_pattern: self.wall_pattern,
+            floor_pattern: self.floor_pattern,
+            view: self.view,
         };
         match settings_problem(&settings) {
             Some(problem) => Err(problem.to_owned()),
             None => Ok(settings),
         }
     }
+}
+
+/// Het volgende patroon van `soort` na `nu` dat de speler mag kiezen
+/// (gratis of gekocht); na het laatste weer het gratis eerste.
+pub fn volgend_patroon(soort: patroon::Soort, nu: u8, eigen: &MijnPatronen) -> u8 {
+    let aantal = soort.aantal();
+    (1..=aantal)
+        .map(|stap| (nu + stap) % aantal)
+        .find(|&nr| patroon::patroon(soort, nr).is_some_and(|p| eigen.heeft(p)))
+        .unwrap_or(0)
+}
+
+/// De naam van patroon `nr` van `soort`, zoals op de knop.
+pub fn patroon_naam(soort: patroon::Soort, nr: u8) -> &'static str {
+    patroon::patroon(soort, nr).map_or("", |p| p.naam.tekst())
 }
 
 /// The label of a door choice in the settings.
@@ -398,6 +429,12 @@ pub enum PlekButton {
     MoreUsers,
     Wall,
     Floor,
+    /// Het volgende behang dat je hebt.
+    WallPattern,
+    /// Het volgende vloerpatroon dat je hebt.
+    FloorPattern,
+    /// Het volgende uitzicht dat je hebt.
+    View,
     Save,
     GiveRights,
     /// Put the typed name on the guest list.
@@ -853,9 +890,15 @@ fn spawn_settings(panel: &mut ChildSpawnerCommands) {
             ));
             button(r, "+", PlekButton::MoreUsers, 34.0);
         });
+        // Wat bij de muur hoort boven, wat bij de vloer eronder.
         part.spawn(segment_row()).with_children(|r| {
             button(r, "", PlekButton::Wall, 160.0);
+            button(r, "", PlekButton::WallPattern, 160.0);
+            button(r, "", PlekButton::View, 160.0);
+        });
+        part.spawn(segment_row()).with_children(|r| {
             button(r, "", PlekButton::Floor, 160.0);
+            button(r, "", PlekButton::FloorPattern, 160.0);
             button(
                 r,
                 Tekst::PlattegrondTekenen.tekst(),
@@ -863,6 +906,11 @@ fn spawn_settings(panel: &mut ChildSpawnerCommands) {
                 160.0,
             );
         });
+        part.spawn(text(
+            Tekst::PatronenOpDeMarkt.tekst(),
+            13.0,
+            palette::PANEL_HINT,
+        ));
     });
     // Who may always come in or build.
     panel.spawn(section()).with_children(|part| {
@@ -1252,6 +1300,7 @@ fn press_buttons(
     session: Option<Res<Session>>,
     mut outgoing: MessageWriter<Outgoing>,
     mut draw: MessageWriter<OpenTekenen>,
+    eigen: Res<MijnPatronen>,
 ) {
     for ButtonClicked(entity) in clicked.read() {
         let Ok(action) = buttons.get(*entity) else {
@@ -1344,6 +1393,17 @@ fn press_buttons(
             }
             PlekButton::Wall => p.draft.wall = (p.draft.wall + 1) % ROOM_COLOURS,
             PlekButton::Floor => p.draft.floor = (p.draft.floor + 1) % ROOM_COLOURS,
+            PlekButton::WallPattern => {
+                p.draft.wall_pattern =
+                    volgend_patroon(patroon::Soort::Behang, p.draft.wall_pattern, &eigen);
+            }
+            PlekButton::FloorPattern => {
+                p.draft.floor_pattern =
+                    volgend_patroon(patroon::Soort::Vloer, p.draft.floor_pattern, &eigen);
+            }
+            PlekButton::View => {
+                p.draft.view = volgend_patroon(patroon::Soort::Uitzicht, p.draft.view, &eigen);
+            }
             PlekButton::Save => save(p, &mut outgoing),
             PlekButton::GiveRights => name_person(p, false, &mut outgoing),
             PlekButton::AddGuest => name_person(p, true, &mut outgoing),
@@ -1513,6 +1573,18 @@ fn show_texts(
             PlekButton::Floor => Some(tekst!(
                 Vloer,
                 kleur = palette::FLOOR_NAMES[usize::from(draft.floor) % palette::FLOOR_NAMES.len()]
+            )),
+            PlekButton::WallPattern => Some(tekst!(
+                BehangKnop,
+                patroon = patroon_naam(patroon::Soort::Behang, draft.wall_pattern)
+            )),
+            PlekButton::FloorPattern => Some(tekst!(
+                VloerpatroonKnop,
+                patroon = patroon_naam(patroon::Soort::Vloer, draft.floor_pattern)
+            )),
+            PlekButton::View => Some(tekst!(
+                UitzichtKnop,
+                patroon = patroon_naam(patroon::Soort::Uitzicht, draft.view)
             )),
             _ => None,
         };
@@ -1709,6 +1781,20 @@ mod tests {
         assert_eq!(more_people_text(3), "");
         assert_eq!(more_people_text(PEOPLE_ROWS), "");
         assert_eq!(more_people_text(PEOPLE_ROWS + 2), "En nog 2 meer.");
+    }
+
+    #[test]
+    fn patronen_kiezen_gaat_langs_wat_je_hebt() {
+        use pixelplein_protocol::patroon::Soort;
+        let niets = MijnPatronen::default();
+        assert_eq!(volgend_patroon(Soort::Behang, 0, &niets), 0);
+        let eigen = MijnPatronen(vec!["behang:planken".into(), "behang:ruiten".into()]);
+        assert_eq!(volgend_patroon(Soort::Behang, 0, &eigen), 3);
+        assert_eq!(volgend_patroon(Soort::Behang, 3, &eigen), 6);
+        assert_eq!(volgend_patroon(Soort::Behang, 6, &eigen), 0, "rond");
+        assert_eq!(volgend_patroon(Soort::Vloer, 0, &eigen), 0);
+        assert_eq!(patroon_naam(Soort::Behang, 3), "planken");
+        assert_eq!(patroon_naam(Soort::Uitzicht, 0), "lucht");
     }
 
     #[test]
