@@ -1989,6 +1989,7 @@ impl RoomActor {
                 pos,
                 z,
                 dir,
+                rolled: false,
             }],
         });
         self.gesture(avatar, kind);
