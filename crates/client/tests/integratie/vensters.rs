@@ -83,7 +83,7 @@ fn de_titelbalk_blijft_bovenaan_als_de_inhoud_krimpt() {
     // Ver naar beneden gescrold: de balk blijft bovenaan.
     app.world_mut()
         .get_mut::<ScrollPosition>(venster)
-        .unwrap()
+        .expect("scrollt")
         .y = 350.0;
     app.update();
     app.update();
