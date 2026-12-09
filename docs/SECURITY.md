@@ -22,6 +22,7 @@ Een doorlopende sessie zoekt en repareert beveiligingsproblemen: elk probleem wo
 | ✅ | **Eindeloos Knopen met Kleurvlak.** Twee accounts die stilstaan spelen elk spel gelijk, en gelijkspel is winst voor allebei: 15 Knopen per ~100 s, zo'n 500 per uur per account, zonder iets te doen. | Middel | Hoogstens 8 gewonnen spellen per account per dag leveren Knopen op (120 per dag); daarna een melding. De Markt noemt het. | #52 |
 | ✅ | **Meldingen over privéchats telden niet mee voor automatisch dempen.** Wie drie spelers in privéchats pestte, werd niet gedempt; alleen meldingen in een plek telden. En „gelezen tot hier” was een schrijfactie zonder limiet. | Middel | Een melding over een privéchat telt mee zoals in een plek: drie spelers melden binnen 30 minuten, dan automatisch gedempt, met een regel in het logboek en een bericht als ze online zijn. Gelezen-markeringen hoogstens 10 per 2 s. | #78 |
 | ✅ | **GitHub Actions op een beweeglijke tag** (`@v4`, `@v2`) en trunk zonder controle gedownload, in een uitrol-workflow met schrijfrechten. Wie zo'n tag of download overneemt, bouwt mee aan wat er op de testserver komt. | Laag | Elke action staat vast op een commit-SHA (met de tag erachter als commentaar); trunk wordt gecontroleerd met zijn SHA-256; `actions/checkout` bewaart het token niet in `.git`. | #86 |
+| ✅ | **AI-sleutel bleef geldig na het intrekken van de beheerdersrol.** Een sleutel voor de AI-moderator (`/mcp`) hoorde bij de beheerder die hem maakte, maar bleef werken als die geen beheerder meer was of het account weg was: een oud-beheerder hield zo een AI die mag dempen, bannen en privéchats rond meldingen lezen. | Middel | Een sleutel geldt alleen zolang wie hem maakte beheerder is (en het account bestaat). | #PR |
 
 ## Automatische moderatie
 
@@ -44,6 +45,8 @@ Bij elke automatische demping komt er een melding van **Pixelplein (automatisch)
 
 ## Rondes
 
+- 9 dec, 19:20 UTC: AI-moderator en MCP-endpoint nagelopen: grenzen in de server (dempen ≤ 1 dag, ban ≤ 7 dagen, 30 acties per uur, nooit beheerders), sleutels als SHA-256. Gevonden: sleutel van een oud-beheerder bleef geldig (opgelost). Let op: wat spelers schrijven komt bij de AI terecht (prompt-injectie); de grenzen hierboven houden de schade klein.
+- 9 dec, 18:20 UTC: beheerpaneel nagelopen: rol per route, strikte CSP, spelerstekst als tekst. Kleinigheid: de paneellimiet telt per token, dus verzonnen tokens worden niet afgeremd (raden kan niet).
 - 9 dec, 02:20 UTC: `cargo audit`: serde 1.0.229 was teruggetrokken (yanked), bijgewerkt naar 1.0.230. Alleen `ttf-parser` (client, unmaintained) blijft over.
 - 9 dec, 01:20 UTC: account-API nagelopen (e-mail, wachtwoord, verwijderen): vraagt het wachtwoord en is begrensd. Geen problemen.
 - 9 dec, 00:20 UTC: geen nieuwe servercode; workflows vastgepind.

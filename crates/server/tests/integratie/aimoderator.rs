@@ -307,3 +307,25 @@ async fn spelers_maken_geen_sleutel() {
     let (status, _) = paneel(&addr, "ai/pauze", json!({ "token": kiki, "pauze": true })).await;
     assert_eq!(status, 403);
 }
+
+/// Een sleutel hoort bij de beheerder die hem maakte: is die geen beheerder
+/// meer, of is het account weg, dan komt de AI er niet meer mee in.
+#[tokio::test]
+async fn een_sleutel_vervalt_met_de_beheerder_die_hem_maakte() {
+    let (addr, db) = server().await;
+    let (bob, _) = register(&addr, "Bob").await;
+    db.set_admin("Bob", true).await.expect("rol");
+    let (_, sleutel) = paneel(&addr, "ai/sleutel", json!({ "token": bob })).await;
+    let sleutel = sleutel["sleutel"].as_str().expect("sleutel").to_owned();
+    let lijst = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" });
+    assert_eq!(mcp(&addr, &sleutel, &lijst).await.0, 200);
+
+    db.set_admin("Bob", false).await.expect("rol");
+    assert_eq!(
+        mcp(&addr, &sleutel, &lijst).await.0,
+        401,
+        "geen beheerder meer: de sleutel geldt niet meer"
+    );
+    db.set_admin("Bob", true).await.expect("rol");
+    assert_eq!(mcp(&addr, &sleutel, &lijst).await.0, 200);
+}
