@@ -1035,11 +1035,12 @@ fn spawn_lade(commands: &mut Commands) {
                 s.spawn(text(Tekst::Vrienden.tekst(), 18.0, palette::INK));
                 s.spawn(small("x", BurenButton::Close, Look::Close));
             });
+            // Veel vrienden: de lijst scrolt (wiel of vinger).
             lade.spawn(Node {
                 flex_direction: FlexDirection::Column,
                 row_gap: Val::Px(7.0),
                 padding: UiRect::all(Val::Px(10.0)),
-                overflow: Overflow::clip(),
+                overflow: Overflow::scroll_y(),
                 flex_grow: 1.0,
                 ..default()
             })

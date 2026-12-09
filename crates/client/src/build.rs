@@ -27,7 +27,7 @@ use crate::room::{
     self, BuildRequest, CurrentRoom, DestinationWanted, MyRugzak, PlekDetails, RoomSpul,
 };
 use crate::spul::{catalogue, spawn_item};
-use crate::ui_hit::{ButtonClicked, ClickButton, PointerOnUi, ScrollList, Solid, UiHitPlugin};
+use crate::ui_hit::{ButtonClicked, ClickButton, PointerOnUi, Solid, UiHitPlugin};
 use pixelplein_tekst::{Tekst, tekst};
 
 /// What the player is doing with the spul.
@@ -474,17 +474,14 @@ fn spawn_panel(mut commands: Commands, bars: Option<Res<crate::uikit::Toolbars>>
                         label(Tekst::Rugzak.tekst(), 15.0, palette::PANEL_TEXT),
                     ));
                     panel
-                        .spawn((
-                            ScrollList,
-                            Node {
-                                flex_wrap: FlexWrap::Wrap,
-                                column_gap: Val::Px(6.0),
-                                row_gap: Val::Px(6.0),
-                                max_height: Val::Vh(55.0),
-                                overflow: Overflow::scroll_y(),
-                                ..default()
-                            },
-                        ))
+                        .spawn((Node {
+                            flex_wrap: FlexWrap::Wrap,
+                            column_gap: Val::Px(6.0),
+                            row_gap: Val::Px(6.0),
+                            max_height: Val::Vh(55.0),
+                            overflow: Overflow::scroll_y(),
+                            ..default()
+                        },))
                         .with_children(|grid| {
                             for def in catalogue().iter_all().filter(|d| !d.pool_only) {
                                 spawn_pick(grid, &def.key, &def.name);

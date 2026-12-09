@@ -64,6 +64,7 @@ pub mod plekken;
 pub mod render;
 pub mod room;
 pub mod ruil;
+pub mod scrollen;
 pub mod shape;
 pub mod spul;
 pub mod spul_ds;
