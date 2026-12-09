@@ -110,7 +110,12 @@ const MAPPEN: &[&str] = &["client/src", "server/src", "protocol/src"];
 /// Bestanden van het beheerpaneel en de AI-moderator: alleen beheerders (en
 /// de AI) lezen die teksten, in het Nederlands, net als de pagina's in
 /// `crates/server/beheer/`. Spelers zien ze nooit.
-const ALLEEN_BEHEER: &[&str] = &["server/src/beheer.rs", "server/src/filterbeheer.rs"];
+const ALLEEN_BEHEER: &[&str] = &[
+    "server/src/beheer.rs",
+    "server/src/filterbeheer.rs",
+    "server/src/aimod.rs",
+    "server/src/mcp.rs",
+];
 
 const SQL: &[&str] = &[
     "SELECT ", "INSERT ", "UPDATE ", "DELETE ", "BEGIN ", "WHERE ", "CREATE ", "VACUUM ", "PRAGMA ",
