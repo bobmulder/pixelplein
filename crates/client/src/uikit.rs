@@ -924,6 +924,7 @@ pub mod slot {
     pub const NIEUWS: u8 = 5;
     pub const GELUID: u8 = 10;
     pub const HOEKEN: u8 = 20;
+    pub const FLAGS: u8 = 25;
     pub const ACCOUNT: u8 = 30;
 }
 

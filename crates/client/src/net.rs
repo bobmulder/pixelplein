@@ -313,6 +313,8 @@ fn handle_incoming(
             ServerMsg::Pong { .. } => {}
             // Volgt follow_flags.
             ServerMsg::Flags { .. } => {}
+            // Volgt het venster van beheerders (flagvenster).
+            ServerMsg::FlagStanden { .. } => {}
             ServerMsg::RoomUpdated { room } if room.id.0 == current.id => {
                 // The same plek with new settings: keep the avatars.
                 let plain = current.bypass_change_detection();

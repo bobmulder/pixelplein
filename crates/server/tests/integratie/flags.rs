@@ -101,7 +101,7 @@ async fn een_flag_uit_zetten_weigert_de_functie_en_vertelt_het_iedereen() -> Tes
         .await?;
     beheer
         .expect(WAIT, |msg| match msg {
-            ServerMsg::Notice { text } if text.contains("gastenboek") => Some(()),
+            ServerMsg::Notice { text } if text.contains("Alleen beheerders") => Some(()),
             _ => None,
         })
         .await?;
@@ -131,11 +131,14 @@ async fn een_flag_uit_zetten_weigert_de_functie_en_vertelt_het_iedereen() -> Tes
         .await?;
     let lijst = beheer
         .expect(WAIT, |msg| match msg {
-            ServerMsg::Notice { text } if text.starts_with("Flags:") => Some(text.clone()),
+            ServerMsg::FlagStanden { flags } => Some(flags.clone()),
             _ => None,
         })
         .await?;
-    assert!(lijst.contains("gastenboek beheerders"), "{lijst}");
+    assert_eq!(lijst.len(), Flag::ALLE.len());
+    let gastenboek = lijst.iter().find(|f| f.flag == "gastenboek");
+    assert_eq!(gastenboek.map(|f| f.stand), Some(FlagStand::Beheerders));
+    assert_eq!(gastenboek.and_then(|f| f.door.as_deref()), Some("Beheer"));
 
     // Wie nu binnenkomt, hoort meteen dat hij uit staat; en de stand is
     // bewaard.
