@@ -417,6 +417,7 @@ mod tests {
     use super::*;
 
     #[test]
+    #[allow(clippy::type_complexity)]
     fn de_statusregel_is_geen_paneel_over_de_chatbalk() {
         let mut world = World::new();
         let rij = world.spawn(StepsAside).id();
