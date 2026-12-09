@@ -463,7 +463,6 @@ crate::teksten! {
     RandGeen: "Geen",
     RandDun: "Dun",
     Aan: "Aan",
-    Uit: "Uit",
     RegelBouwersModereren: "Bouwers mogen dempen, wegsturen en bannen",
     RegelStilte: "Stilte: alleen jij en je bouwers praten",
     RegelRuilen: "Ruilen",
