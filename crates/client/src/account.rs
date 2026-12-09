@@ -1334,7 +1334,8 @@ mod tests {
             outcome(401, refused, Request::LogIn { new: false }),
             AuthOutcome::Refused("Klopt niet.".to_owned())
         );
-        assert!(matches!(outcome(502, b"", login), AuthOutcome::Refused(m) if m.contains("502")));
+        // No codes for the player: just that it did not work now.
+        assert!(matches!(outcome(502, b"", login), AuthOutcome::Refused(m) if !m.contains("502")));
         assert_eq!(
             outcome(204, b"", Request::Password),
             AuthOutcome::PasswordChanged
