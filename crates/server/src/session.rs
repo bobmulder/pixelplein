@@ -568,6 +568,7 @@ impl Session {
             ClientMsg::CommandDier { id, commando } => self.command_dier(id, commando).await,
             ClientMsg::StrokeDier { id } => self.stroke_dier(id).await,
             ClientMsg::FeedDier { id } => self.feed_dier(id).await,
+            ClientMsg::ZetDier { id } => self.zet_dier(id).await,
             ClientMsg::KleurvlakStart => {
                 if self.room.is_none() {
                     return not_in_room();

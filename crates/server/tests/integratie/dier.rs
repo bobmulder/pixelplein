@@ -289,3 +289,84 @@ async fn met_de_flag_uit_komen_er_geen_dieren() -> TestResult {
     assert!(dieren.iter().all(|d| !d.mee));
     Ok(())
 }
+
+#[tokio::test]
+async fn een_dier_woont_in_je_eigen_plek() -> TestResult {
+    let addr = server().await;
+    let (mut anna, _) = player(&addr, "Anna").await?;
+    let (mut bram, _) = player(&addr, "Bram").await?;
+    let bello = koop(&mut anna, Soort::Hond, "Bello", 1).await?;
+
+    // Alleen in een eigen plek.
+    anna.join(PLEIN_ID).await?;
+    anna.send(&ClientMsg::ZetDier { id: bello.id }).await?;
+    anna.expect_error(ErrorCode::NoRights).await?;
+
+    anna.send(&ClientMsg::CreateRoom {
+        name: "Hondenhok".to_owned(),
+        layout: "tekenvel".to_owned(),
+    })
+    .await?;
+    let hok = anna
+        .expect(WAIT, |msg| match msg {
+            ServerMsg::RoomCreated { room } => Some(room.id),
+            _ => None,
+        })
+        .await?;
+    anna.join(hok).await?;
+    anna.send(&ClientMsg::TakeDier { id: Some(bello.id) })
+        .await?;
+    komt(&mut anna).await?;
+    anna.send(&ClientMsg::ZetDier { id: bello.id }).await?;
+    let dieren = anna
+        .expect(WAIT, |msg| match msg {
+            ServerMsg::Dieren { dieren } => Some(dieren.clone()),
+            _ => None,
+        })
+        .await?;
+    let woont = dieren.iter().find(|d| d.id == bello.id).expect("Bello");
+    assert_eq!(woont.plek, Some(hok));
+    assert_eq!(woont.plek_naam.as_deref(), Some("Hondenhok"));
+    assert!(!woont.mee);
+
+    // Anna gaat weg; Bello blijft, en Bram ziet hem als hij langskomt.
+    anna.join(PLEIN_ID).await?;
+    let mee = anna
+        .expect(Duration::from_secs(1), |msg| match msg {
+            ServerMsg::DierJoined { dier } => Some(dier.id),
+            _ => None,
+        })
+        .await;
+    assert!(matches!(mee, Err(BotError::Timeout)), "{mee:?}");
+    bram.join(hok).await?;
+    let dier = komt(&mut bram).await?;
+    assert_eq!(dier.id, bello.id);
+    assert_eq!(dier.baas_naam, "Anna");
+    bram.send(&ClientMsg::StrokeDier { id: bello.id }).await?;
+    bram.expect(WAIT, |msg| match msg {
+        ServerMsg::DierDoes {
+            id,
+            actie: Some(DierActie::Blij),
+        } if *id == bello.id => Some(()),
+        _ => None,
+    })
+    .await?;
+    // Commando's geeft alleen de baas.
+    bram.send(&ClientMsg::CommandDier {
+        id: bello.id,
+        commando: pixelplein_protocol::Commando::Zit,
+    })
+    .await?;
+    bram.expect_error(ErrorCode::CannotUse).await?;
+
+    // Anna haalt hem op vanaf het plein: weg uit het hok, mee met Anna.
+    anna.send(&ClientMsg::TakeDier { id: Some(bello.id) })
+        .await?;
+    bram.expect(WAIT, |msg| match msg {
+        ServerMsg::DierLeft { id } if *id == bello.id => Some(()),
+        _ => None,
+    })
+    .await?;
+    assert_eq!(komt(&mut anna).await?.id, bello.id);
+    Ok(())
+}
