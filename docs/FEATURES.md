@@ -71,7 +71,8 @@ Maat van een idee: **S** is een middag, **M** is een mijlpaal van gewone grootte
 | ✅ | Plekinstellingen: naam, omschrijving, deur (open, op slot, wachtwoord, privé), max. bezoekers, muur- en vloerkleur | M9, PR #56 |
 | ✅ | Bouwrechten geven en afnemen | M9 |
 | ✅ | **Privé en vaste gasten**: de deur kies je in **Plek aanpassen** met vier knoppen (Open, Op slot, Wachtwoord, Privé) en een regel uitleg. Een privéplek staat niet bij Populair of Zoeken en alleen de eigenaar, bouwers en vaste gasten komen binnen; aanbellen kan daar niet. **Vaste gasten** (naam typen, **Altijd binnen**) komen door elke deur zonder bellen of wachtwoord, maar bouwen niet; hoogstens 50 per plek. Onder *Mijn plekken* staan ook de plekken waar je vaste gast bent of mag bouwen. Na het maken van een plek gaan de instellingen meteen open | PR #56 |
-| ✅ | Plattegrond: Pleinplekken, populair, mijn plekken, zoeken | M9 |
+| ✅ | Plattegrond: Pleinplekken, populair, mijn plekken, favorieten, zoeken | M9 |
+| ✅ | **Favoriete plekken**: een ster achter elke plek in de Plattegrond, ook bij Het Plein en de andere plekken van Pixelplein zelf. De tab *Favorieten* toont ze, laatst gekozen bovenaan; hoogstens 30 per account. Een plek die privé wordt, valt eruit voor wie er niet welkom is; een weggegooide plek verdwijnt | PR #98 |
 | ✅ | **Pleinplekken**: vijf publieke plekken die Pixelplein zelf inricht en die er altijd zijn: Koffiehuis Het Kopje, Het Stadspark, De Lounge, De Speelhal (met de matten naar Kleurvlak, Stoelendans en de Quiz) en De Leeszaal. Ze staan in de Plattegrond onder *Het Plein*; op het terras van Het Plein ligt een deurmat naar elk van hen, en in elke plek een mat terug | PR #25 |
 | ✅ | Plek weggooien (met een tweede klik): iedereen gaat naar Het Plein, spul gaat terug naar de rugzak van wie het neerzette | PR #22 |
 | ✅ | Aanbellen bij een deur op slot: wie binnen is en mag bouwen, doet open (één keer naar binnen) of niet; is er niemand, dan hoor je dat meteen | PR #22 |
@@ -211,7 +212,7 @@ Gegroepeerd per thema. Elk idee heeft een maat en de mijlpalen waar het op leunt
 | | Idee | Wat | Maat | Leunt op |
 |---|---|---|---|---|
 | ⬜ | **Duimpje voor een plek** | Bezoekers geven een plek één duimpje. Plattegrond krijgt een tab **Gewaardeerd**. | S | M9 |
-| ⬜ | **Favoriete plekken** | Een ster bij een plek; een tab **Favorieten** in de Plattegrond. | S | M9 |
+| ✅ | **Favoriete plekken** | Gebouwd: zie *Favoriete plekken* bij Spul en plekken. | S | M9 |
 | ⬜ | **Soorten plekken** | Eigenaar kiest een soort (chatten, spel, feest, rust, bouwen); de Plattegrond filtert erop. | S | M9 |
 | ✅ | **Gastenboek** | Gebouwd: zie *Gastenboek* bij Spul en plekken. | S | M9, M15 |
 | ⬜ | **Plekfoto** | Een plaatje van je plek maken als voorbeeld in de Plattegrond of om te delen. | M | M9 |

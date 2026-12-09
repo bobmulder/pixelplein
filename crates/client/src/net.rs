@@ -281,6 +281,7 @@ fn handle_incoming(
             ServerMsg::RoomGuests { names } => details.guests.clone_from(names),
             ServerMsg::RoomUpdated { .. }
             | ServerMsg::RoomList { .. }
+            | ServerMsg::Favorite { .. }
             | ServerMsg::RoomCreated { .. }
             | ServerMsg::RoomDeleted { .. }
             | ServerMsg::Doorbell { .. }
