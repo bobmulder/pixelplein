@@ -44,6 +44,8 @@ fn huisdier() -> Huisdier {
         vol: 80,
         energie: 95,
         mee: true,
+        plek: None,
+        plek_naam: None,
     }
 }
 
@@ -484,6 +486,7 @@ fn client_samples() -> Vec<(&'static str, ClientMsg)> {
         ),
         ("stroke_dier", ClientMsg::StrokeDier { id: 4 }),
         ("feed_dier", ClientMsg::FeedDier { id: 4 }),
+        ("zet_dier", ClientMsg::ZetDier { id: 4 }),
     ]
 }
 
@@ -1419,6 +1422,7 @@ fn client_kind(msg: &ClientMsg) -> &'static str {
         ClientMsg::CommandDier { .. } => "command_dier",
         ClientMsg::StrokeDier { .. } => "stroke_dier",
         ClientMsg::FeedDier { .. } => "feed_dier",
+        ClientMsg::ZetDier { .. } => "zet_dier",
         ClientMsg::Ping { .. } => "ping",
         ClientMsg::Flag { .. } => "flag",
     }

@@ -353,6 +353,18 @@ pub enum RoomCmd {
         avatar: AvatarId,
         id: u64,
     },
+    /// `avatar` laat het eigen dier `id` hier wonen. Het antwoord is de
+    /// plek waar het eerst woonde, of `None` als het niet lukte (dan
+    /// hoorde `avatar` al waarom).
+    DierZetten {
+        avatar: AvatarId,
+        id: u64,
+        reply: oneshot::Sender<Option<Option<RoomId>>>,
+    },
+    /// Dier `id` woont hier niet meer.
+    DierWeg {
+        id: u64,
+    },
 }
 
 /// The Plek actor stopped; look it up in the registry again.
@@ -615,6 +627,7 @@ impl RoomActor {
         ticker.set_missed_tick_behavior(MissedTickBehavior::Skip);
         let mut empty_since = Some(Instant::now());
         self.load_boards().await;
+        self.load_dieren().await;
 
         loop {
             tokio::select! {
@@ -785,6 +798,10 @@ impl RoomActor {
             } => self.dier_commando(avatar, id, commando).await,
             RoomCmd::DierAaien { avatar, id } => self.dier_aaien(avatar, id),
             RoomCmd::DierVoeren { avatar, id } => self.dier_voeren(avatar, id).await,
+            RoomCmd::DierZetten { avatar, id, reply } => {
+                let _ = reply.send(self.dier_zetten(avatar, id).await);
+            }
+            RoomCmd::DierWeg { id } => self.dier_weg(id),
         }
     }
 
