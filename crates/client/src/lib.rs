@@ -62,6 +62,7 @@ pub mod net;
 pub mod offline;
 pub mod palette;
 pub mod plekken;
+pub mod portret;
 pub mod render;
 pub mod room;
 pub mod ruil;

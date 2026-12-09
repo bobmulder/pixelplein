@@ -1267,10 +1267,13 @@ pub enum PixelIcon {
     GeluidUit,
     Rond,
     Hoek,
+    DraaiLinks,
+    DraaiRechts,
+    Dobbel,
 }
 
 impl PixelIcon {
-    pub const ALL: [PixelIcon; 19] = [
+    pub const ALL: [PixelIcon; 22] = [
         Self::Markt,
         Self::Rugzak,
         Self::Ruil,
@@ -1290,6 +1293,9 @@ impl PixelIcon {
         Self::GeluidUit,
         Self::Rond,
         Self::Hoek,
+        Self::DraaiLinks,
+        Self::DraaiRechts,
+        Self::Dobbel,
     ];
 
     /// The grid: `#` ink, `a` accent, `l` light accent, `w` white.
@@ -1561,6 +1567,48 @@ impl PixelIcon {
                 ".##########.",
                 "............",
             ],
+            Self::DraaiLinks => [
+                "............",
+                ".##.####....",
+                ".#a#aaaa#...",
+                ".#aaa##aa#..",
+                ".#aa#...#a#.",
+                ".#aaa#..#a#.",
+                ".#####...#a#",
+                ".........#a#",
+                ".#a#.....#a#",
+                "..#a#...#a#.",
+                "...#aaaaa#..",
+                "....#####...",
+            ],
+            Self::DraaiRechts => [
+                "............",
+                "....####.##.",
+                "...#aaaa#a#.",
+                "..#aa##aaa#.",
+                ".#a#...#aa#.",
+                ".#a#..#aaa#.",
+                "#a#...#####.",
+                "#a#.........",
+                "#a#.....#a#.",
+                ".#a#...#a#..",
+                "..#aaaaa#...",
+                "...#####....",
+            ],
+            Self::Dobbel => [
+                "............",
+                ".##########.",
+                "#wwwwwwwwww#",
+                "#w##wwwwwww#",
+                "#w##wwwwwww#",
+                "#wwww##wwww#",
+                "#wwww##wwww#",
+                "#wwwwwww##w#",
+                "#wwwwwww##w#",
+                "#aaaaaaaaaa#",
+                ".##########.",
+                "............",
+            ],
         }
     }
 
@@ -1587,6 +1635,8 @@ impl PixelIcon {
             Self::GeluidUit => (TERRA, hex("E08D74")),
             Self::Rond => (hex("8A6AF0"), hex("C192F2")),
             Self::Hoek => (hex("8A6AF0"), hex("C192F2")),
+            Self::DraaiLinks | Self::DraaiRechts => (hex("3A6AB0"), hex("68ABCB")),
+            Self::Dobbel => (hex("B3A7A3"), hex("F6F2EA")),
         }
     }
 
