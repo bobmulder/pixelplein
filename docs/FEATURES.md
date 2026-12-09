@@ -113,6 +113,7 @@ Maat van een idee: **S** is een middag, **M** is een mijlpaal van gewone grootte
 | ✅ | Chatvenster: elk gesprek een eigen venster rechtsonder in de kleur van de vriend, klein te maken tot een tegeltje; knop **Chats** met alle gesprekken en ongelezen tellers. De server bewaart gesprekken (500 berichten per vriend), ook aan wie offline is; **Oudere berichten** laadt verder terug; gelezen blijft gelezen; gesprek **melden** stuurt de laatste berichten mee naar de beheerders | M11, PR #62 |
 | ✅ | Ruilen met iedereen met een account in dezelfde plek (vanaf het visitekaartje of de vriendenlade): akkoord en bevestigen door beiden, alles of niets | M12, PR #39 |
 | ✅ | Minispel Kleurvlak: 2–4 teams, 90 s, scorebord, 15 Knopen voor het winnende team | M14 |
+| ✅ | Dagopdrachten: elke dag drie uit negen kleine opdrachten (plek van een ander bezoeken, zwaaien, praten, dansen, Kleurvlak, springplank, spul neerzetten, kopen, visitekaartje), 15 Knopen per stuk en 15 extra voor alle drie; lijst in de Markt, auditregels `dagopdracht:*` | PR #91 |
 | ✅ | **Buitenbad De Plons**: een Pleinplek met een zwembad (mat op het Plein). Water is een eigen soort tegel (`w`) en wie zwemkleding aanheeft, zwemt erin; omkleden doe je in een kleedhokje. De springplank heeft een rij die de server bijhoudt (niemand kan de ingang blokkeren, hoogstens 10 s op de plank, anders een bommetje). Je kiest tot drie bewegingen (bommetje, salto, schroef, spreidsprong) en springt; iedereen in het bad geeft een cijfer van 1 tot 10 en vanaf vier cijfers tellen het hoogste en laagste niet. Met paneel, cijferkaartjes boven de hoofden, plons en applaus. Nieuw spul: kleedhokje, springplank, ligbed, reddingsboei (alleen voor het bad) | PR #80, `crates/server/src/zwembad.rs`, `crates/client/src/zwembad.rs` |
 
 ### Moderatie en beheer
@@ -217,7 +218,6 @@ Gegroepeerd per thema. Elk idee heeft een maat en de mijlpalen waar het op leunt
 
 | | Idee | Wat | Maat | Leunt op |
 |---|---|---|---|---|
-| ⬜ | **Dagopdrachten** | Drie kleine opdrachten per dag (bezoek een plek van een ander, zwaai naar iemand, speel een potje Kleurvlak) die Knopen geven. | M | M10, M14 |
 | ⬜ | **Knopen geven** | Een vriend Knopen geven, met een maximum per dag tegen misbruik. | S | M10, M11 |
 | ⬜ | **Terugverkopen** | Spul terug aan de Markt verkopen voor de helft. | S | M10 |
 | ⬜ | **Markt zoeken en voorbeeld** | Zoekveld en een draaiend voorbeeld van het spul voor je koopt. | S | M10 |
@@ -263,6 +263,6 @@ Een volgorde die eerst de gaten dicht en daarna spelers langer laat blijven:
 1. **Beeldstijl afmaken**: Grote koppen staat (PR #19), alle meubels staan in het spel en de UI-panelen gebruiken de UI-kit. Hoekig is de standaard, rond blijft als keuze. Nog te doen: titelbalken met icoon voor de overige vensters (nu alleen de Markt), en de tekstballonnen in dezelfde stijl.
 2. **Kleine gaten**: klaar. Fluisteren in de client (PR #21); plek verwijderen, wachtwoord wijzigen, account verwijderen en aanbellen (PR #22).
 3. **Uitnodigen**: maakt het samen zijn rijker zonder nieuwe systemen. Het visitekaartje (PR #39) en de acties staan.
-4. **Dagopdrachten en een spulreeks**: een reden om terug te komen en iets om Knopen aan uit te geven.
+4. **Dagopdrachten en een spulreeks**: een reden om terug te komen en iets om Knopen aan uit te geven. Dagopdrachten zijn klaar (PR #91).
 5. ~~**Telefoon en tablet**~~: klaar (PR #35). Getest in een nagebootste telefoon (Chromium), nog niet op een echt toestel.
 6. **Schakelaars**: spelers bouwen zelf spellen; de grootste stap, en wat het spel lang leuk houdt. Eigen plattegrond tekenen staat al (PR #37).
