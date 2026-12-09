@@ -26,7 +26,8 @@ use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 
 use crate::avatar::{AvatarName, AvatarView, HEAD_TOP, Look, body_colour};
 use crate::camera::WorldCamera;
-use crate::room::{self, ChatSaid, ChatTyped, GestureChosen, SaidKind, StatusLine};
+use crate::melding::Melding;
+use crate::room::{self, ChatSaid, ChatTyped, GestureChosen, SaidKind};
 use crate::{palette, uikit};
 use pixelplein_protocol::{ChatMode, GestureKind};
 use pixelplein_tekst::{Tekst, tekst};
@@ -130,6 +131,8 @@ pub fn command_of(kind: GestureKind) -> &'static str {
         GestureKind::Sad => "/huil",
         GestureKind::Angry => "/boos",
         GestureKind::Sleep => "/slaap",
+        GestureKind::Throw => "/gooi",
+        GestureKind::Punch => "/stoot",
     }
 }
 
@@ -155,6 +158,8 @@ pub fn gesture_command(line: &str) -> Option<Option<GestureKind>> {
         "huil" | "huilen" | "verdrietig" | "sad" | "cry" => GestureKind::Sad,
         "boos" | "angry" | "grr" => GestureKind::Angry,
         "slaap" | "slapen" | "zzz" | "sleep" => GestureKind::Sleep,
+        "gooi" | "gooien" | "throw" => GestureKind::Throw,
+        "stoot" | "stoten" | "boks" | "punch" => GestureKind::Punch,
         _ => return Some(None),
     };
     Some(Some(kind))
@@ -238,7 +243,7 @@ fn type_chat(
     mut input: ResMut<ChatInput>,
     mut typed: MessageWriter<ChatTyped>,
     mut gestures: MessageWriter<GestureChosen>,
-    mut status: ResMut<StatusLine>,
+    mut meldingen: MessageWriter<Melding>,
 ) {
     if taken.any() {
         keys.clear();
@@ -253,7 +258,12 @@ fn type_chat(
                 Some(Some(kind)) => {
                     gestures.write(GestureChosen(kind));
                 }
-                Some(None) => status.0 = tekst!(OnbekendGebaar, list = all_commands()),
+                Some(None) => {
+                    meldingen.write(Melding::let_op(tekst!(
+                        OnbekendGebaar,
+                        list = all_commands()
+                    )));
+                }
                 None => {
                     typed.write(ChatTyped(line));
                 }
@@ -626,12 +636,19 @@ fn spawn_balloons(
 /// shouted, thought, announced, or whispered to the player named `to`.
 pub fn balloon_parts(name: &str, text: &str, kind: SaidKind, to: Option<&str>) -> (String, String) {
     match (kind, to) {
-        (SaidKind::Whisper(_), Some(to)) if !to.is_empty() => {
-            (format!("{name} » {to}: "), text.to_owned())
-        }
-        (SaidKind::Whisper(_), _) => (tekst!(BallonFluistertNaam, name), text.to_owned()),
+        (SaidKind::Whisper(_), Some(to)) if !to.is_empty() => (
+            format!("{} ", tekst!(BallonFluistertNaarNaam, name, to)),
+            text.to_owned(),
+        ),
+        (SaidKind::Whisper(_), _) => (
+            format!("{} ", tekst!(BallonFluistertNaam, name)),
+            text.to_owned(),
+        ),
         (SaidKind::Shout, _) => (format!("{name}: "), text.to_uppercase()),
-        (SaidKind::Think, _) => (tekst!(BallonDenktNaam, name), text.to_owned()),
+        (SaidKind::Think, _) => (
+            format!("{} ", tekst!(BallonDenktNaam, name)),
+            text.to_owned(),
+        ),
         _ => (format!("{name}: "), text.to_owned()),
     }
 }
@@ -814,12 +831,12 @@ fn place_balloons(
 fn spawn_chat_bar(mut commands: Commands) {
     commands
         .spawn((
-            // On a phone: above the buttons in the corners.
-            crate::mobiel::Verschuif::bottom(crate::mobiel::CHAT_BOTTOM_COMPACT),
+            // Never on the werkbalk: `mobiel` places the row.
+            crate::mobiel::ChatRow,
             crate::mobiel::StepsAside,
             Node {
                 position_type: PositionType::Absolute,
-                bottom: Val::Px(16.0),
+                bottom: Val::Px(crate::mobiel::CHAT_BOTTOM),
                 left: Val::Px(0.0),
                 right: Val::Px(0.0),
                 justify_content: JustifyContent::Center,
@@ -832,8 +849,8 @@ fn spawn_chat_bar(mut commands: Commands) {
                 crate::mobiel::ChatBar,
                 crate::uikit::Look::Field,
                 Node {
-                    width: Val::Px(520.0),
-                    max_width: Val::Percent(92.0),
+                    width: Val::Px(crate::mobiel::CHAT_WIDTH),
+                    max_width: Val::Percent(crate::mobiel::CHAT_SHARE * 100.0),
                     padding: UiRect::axes(Val::Px(18.0), Val::Px(10.0)),
                     column_gap: Val::Px(10.0),
                     align_items: AlignItems::Center,

@@ -1,5 +1,6 @@
-//! The status line at the top of the screen: the connection, the plek and
-//! how many are there. Next to it, for an account, how many Knopen you
+//! The status bar at the top of the screen: only the plek and how many are
+//! there, or, without a plek, how the connection is. Tips and what just
+//! happened are meldingen ([`crate::melding`]), never in this bar. Next to it, for an account, how many Knopen you
 //! have; for a few seconds after a change it also shows what came in or
 //! went out ("+5", "-10").
 
@@ -24,6 +25,9 @@ impl Plugin for HudPlugin {
 
 #[derive(Component)]
 struct StatusText;
+
+#[derive(Component)]
+struct StatusPill;
 
 /// The row at the top with the status line and the Knopen. It grows when
 /// its line wraps, and what sits under it moves along (see
@@ -63,21 +67,42 @@ pub fn knopen_text(knopen: u32, delta: i64) -> String {
     }
 }
 
-/// The text of the status line.
-pub fn status_text(status: &str, room: &str, present: usize) -> String {
-    let mut parts = Vec::new();
-    if !status.is_empty() {
-        parts.push(status.to_owned());
+/// What the status bar says.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Statusbalk {
+    /// In a plek: its name and how many are there.
+    Plek { naam: String, aanwezig: String },
+    /// No plek (yet): how the connection is.
+    Verbinding(String),
+    /// Nothing to say.
+    Leeg,
+}
+
+/// What the status bar says, from the connection's line, the plek's name
+/// and the number of avatars. A problem with the connection goes first:
+/// the plek on screen is then no longer live.
+pub fn statusbalk(verbinding: &str, plek: &str, present: usize) -> Statusbalk {
+    if !verbinding.is_empty() {
+        return Statusbalk::Verbinding(verbinding.to_owned());
     }
-    if !room.is_empty() {
-        parts.push(room.to_owned());
-        parts.push(match present {
+    if plek.is_empty() {
+        return Statusbalk::Leeg;
+    }
+    Statusbalk::Plek {
+        naam: plek.to_owned(),
+        aanwezig: match present {
             1 => Tekst::EenAanwezig.tekst().to_owned(),
             n => tekst!(Aanwezig, n),
-        });
+        },
     }
-    parts.join("  |  ")
 }
+
+/// A part of the status bar that only shows in a plek.
+#[derive(Component)]
+struct InPlek;
+
+#[derive(Component)]
+struct AanwezigText;
 
 fn pill() -> Node {
     Node {
@@ -112,9 +137,23 @@ fn spawn_status(mut commands: Commands) {
             },
         ))
         .with_children(|row| {
-            row.spawn((pill(), Look::Pill)).with_children(|panel| {
-                panel.spawn((StatusText, uikit::bold("", 14.0, uikit::INK)));
-            });
+            row.spawn((StatusPill, pill(), Look::Pill))
+                .with_children(|panel| {
+                    panel.spawn((InPlek, uikit::icon_node(PixelIcon::Kaart, 2.0)));
+                    panel.spawn((StatusText, uikit::bold("", 14.0, uikit::INK)));
+                    panel.spawn((
+                        InPlek,
+                        Node {
+                            width: Val::Px(3.0),
+                            height: Val::Px(18.0),
+                            margin: UiRect::horizontal(Val::Px(4.0)),
+                            ..default()
+                        },
+                        BackgroundColor(Color::srgb(0.898, 0.863, 0.796)),
+                    ));
+                    panel.spawn((InPlek, uikit::icon_node(PixelIcon::Mensen, 2.0)));
+                    panel.spawn((InPlek, AanwezigText, uikit::bold("", 14.0, uikit::INK)));
+                });
             row.spawn((
                 KnopenPill,
                 Look::Saldo,
@@ -178,16 +217,47 @@ fn show_knopen(
     }
 }
 
+#[allow(clippy::type_complexity)]
 fn show_status(
     status: Res<StatusLine>,
     current: Res<CurrentRoom>,
     avatars: Query<(), With<AvatarView>>,
-    mut texts: Query<&mut Text, With<StatusText>>,
+    mut texts: ParamSet<(
+        Query<&mut Text, With<StatusText>>,
+        Query<&mut Text, With<AanwezigText>>,
+    )>,
+    mut nodes: ParamSet<(
+        Query<&mut Node, With<InPlek>>,
+        Query<&mut Node, With<StatusPill>>,
+    )>,
 ) {
-    let line = status_text(&status.0, &current.name, avatars.iter().count());
-    for mut text in &mut texts {
+    let balk = statusbalk(&status.0, &current.name, avatars.iter().count());
+    let (line, count) = match &balk {
+        Statusbalk::Plek { naam, aanwezig } => (naam.as_str(), aanwezig.as_str()),
+        Statusbalk::Verbinding(text) => (text.as_str(), ""),
+        Statusbalk::Leeg => ("", ""),
+    };
+    for mut text in &mut texts.p0() {
         if text.0 != line {
-            text.0.clone_from(&line);
+            text.0 = line.to_owned();
+        }
+    }
+    for mut text in &mut texts.p1() {
+        if text.0 != count {
+            text.0 = count.to_owned();
+        }
+    }
+    let shown = |on: bool| if on { Display::Flex } else { Display::None };
+    let in_plek = shown(matches!(balk, Statusbalk::Plek { .. }));
+    for mut node in &mut nodes.p0() {
+        if node.display != in_plek {
+            node.display = in_plek;
+        }
+    }
+    let any = shown(balk != Statusbalk::Leeg);
+    for mut node in &mut nodes.p1() {
+        if node.display != any {
+            node.display = any;
         }
     }
 }
@@ -197,13 +267,31 @@ mod tests {
     use super::*;
 
     #[test]
-    fn status_line_reads_well() {
-        assert_eq!(status_text("Verbinden...", "", 0), "Verbinden...");
+    fn the_status_bar_only_says_where_you_are() {
         assert_eq!(
-            status_text("Je bent binnen als Mira", "Het Plein", 3),
-            "Je bent binnen als Mira  |  Het Plein  |  3 aanwezig"
+            statusbalk("Verbinden...", "", 0),
+            Statusbalk::Verbinding("Verbinden...".to_owned())
         );
-        assert_eq!(status_text("", "Proefplek", 1), "Proefplek  |  1 aanwezig");
+        assert_eq!(
+            statusbalk("", "Het Plein", 3),
+            Statusbalk::Plek {
+                naam: "Het Plein".to_owned(),
+                aanwezig: "3 aanwezig".to_owned()
+            }
+        );
+        assert_eq!(
+            statusbalk("", "Proefplek", 1),
+            Statusbalk::Plek {
+                naam: "Proefplek".to_owned(),
+                aanwezig: "1 aanwezig".to_owned()
+            }
+        );
+        // The connection is gone: the plek on screen is not live.
+        assert_eq!(
+            statusbalk("Geen verbinding.", "Het Plein", 3),
+            Statusbalk::Verbinding("Geen verbinding.".to_owned())
+        );
+        assert_eq!(statusbalk("", "", 0), Statusbalk::Leeg);
     }
 
     #[test]

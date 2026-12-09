@@ -16,7 +16,7 @@ use pixelplein_client::input::TileClicked;
 use pixelplein_client::net::{Incoming, NetConfig, NetLogicPlugin, NetPlugin, Outgoing};
 use pixelplein_client::room::{
     BuildRequest, ChatTyped, CurrentRoom, GestureChosen, LookChosen, RoomChosen, RoomSpul,
-    StatusLine, TICK_SECONDS,
+    TICK_SECONDS,
 };
 use pixelplein_protocol::{
     Appearance, AvatarId, AvatarState, AvatarStep, ChatMode, ClientMsg, Direction, Eyes,
@@ -306,7 +306,7 @@ fn an_at_name_whispers_and_the_balloon_says_to_whom() {
         }
     }));
 
-    // Nobody by that name: nothing goes, and the status line says so.
+    // Nobody by that name: nothing goes, and a melding says so.
     *app.world_mut().resource_mut::<ChatInput>() = ChatInput("@Pim ".to_owned());
     app.world_mut()
         .write_message(ChatTyped("@Pim hoi".to_owned()));
@@ -316,10 +316,19 @@ fn an_at_name_whispers_and_the_balloon_says_to_whom() {
             .iter()
             .any(|m| matches!(m, ClientMsg::Chat { text, .. } if text == "hoi"))
     );
-    assert_eq!(
-        app.world().resource::<StatusLine>().0,
-        "Er is niemand die Pim heet in deze plek."
-    );
+    {
+        use pixelplein_client::melding::{Melding, Soort};
+        let messages = app.world().resource::<Messages<Melding>>();
+        let said: Vec<_> = messages
+            .get_cursor()
+            .read(messages)
+            .map(|m| (m.soort, m.tekst.clone()))
+            .collect();
+        assert!(said.contains(&(
+            Soort::LetOp,
+            "Er is niemand die Pim heet in deze plek.".to_owned()
+        )));
+    }
     assert!(app.world().resource::<ChatInput>().0.is_empty());
 
     receive(

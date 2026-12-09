@@ -1,0 +1,5 @@
+---
+source: crates/protocol/tests/messages.rs
+expression: encode(&msg)
+---
+{"t":"quiz","game":{"phase":"reveal","ticks_left":6,"number":2,"total":6,"question":"Hoeveel poten heeft een spin?","answers":["Zes","Acht","Tien"],"correct":1,"right":[1],"scores":[{"avatar":1,"score":2},{"avatar":3,"score":1}]}}

@@ -78,6 +78,10 @@ pub enum GestureKind {
     Clap,
     Point,
     Sleep,
+    /// Throwing a ball, at a basketball hoop. Not in the actions menu.
+    Throw,
+    /// Punching, at a punching bag. Not in the actions menu.
+    Punch,
 }
 
 impl GestureKind {

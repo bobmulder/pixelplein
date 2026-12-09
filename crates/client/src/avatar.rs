@@ -16,8 +16,8 @@ use bevy::prelude::*;
 use pixelplein_protocol::{Appearance, Direction, DiveMove, GestureKind, Snack};
 use pixelplein_world::{Height, TilePos};
 
-use crate::figuur::{self, Emote, Expression, Frame, Outfit, Posture, View};
-use crate::iso::{layer, tile_translation};
+use crate::figuur::{self, Bed, Emote, Expression, Frame, Outfit, Posture, View};
+use crate::iso::{layer, row_depth, tile_translation};
 use crate::palette;
 use crate::render::WATER_SINK;
 use crate::room::{
@@ -75,6 +75,8 @@ pub fn brief_seconds(kind: GestureKind) -> f32 {
         GestureKind::Clap | GestureKind::Point | GestureKind::Surprised => 2.0,
         GestureKind::Laugh | GestureKind::Angry => 2.5,
         GestureKind::Sad => 3.0,
+        GestureKind::Throw => 1.0,
+        GestureKind::Punch => 0.8,
         GestureKind::Dance | GestureKind::Sit | GestureKind::Sleep => 0.0,
     }
 }
@@ -298,6 +300,28 @@ impl Pose {
                 emote: Some((Emote::Anger, ((time * 12.0).sin() * 1.0).round())),
                 ..base
             },
+            GestureKind::Throw => {
+                // Bend the knees with the ball low, then jump and throw it
+                // up with both arms.
+                let up = (time - 0.3).max(0.0);
+                let hop = (up / 0.6 * std::f32::consts::PI).sin().max(0.0);
+                Self {
+                    lift: base.lift + (hop * 10.0).round() - if time < 0.3 { 1.0 } else { 0.0 },
+                    arms_up: (0.3..0.8).contains(&time),
+                    face: Some(Expression::Happy),
+                    ..base
+                }
+            }
+            GestureKind::Punch => {
+                // Two quick jabs with a step forward.
+                let jab = (time * 5.0 * std::f32::consts::PI).sin() > 0.0 && time < 0.6;
+                Self {
+                    point: jab,
+                    step: if jab { 1 } else { 0 },
+                    face: Some(Expression::Angry),
+                    ..base
+                }
+            }
             GestureKind::Dance | GestureKind::Sit | GestureKind::Sleep => self,
         }
     }
@@ -469,9 +493,10 @@ pub fn swim_frame(facing: Facing, moving: bool, time: f32) -> Frame {
 pub struct AvatarTile(pub TilePos);
 
 /// How the avatar holds its body: standing, or sitting or lying on the
-/// spul it sits on.
+/// spul it sits on, and how many rows that spul's front tile lies in
+/// front of the avatar's own tile (see [`seat_depth`]).
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct Seated(pub Posture);
+pub struct Seated(pub Posture, pub u8);
 
 /// How an avatar sits on the item `key` of `height` half steps, turned
 /// `rot`, standing on the tile `offset` from the item's first tile, and
@@ -479,9 +504,23 @@ pub struct Seated(pub Posture);
 /// the drawings in `spul.rs` and `spul_ds.rs`.
 pub fn seat_posture(key: &str, height: Height, rot: u8, offset: (i8, i8)) -> (Posture, Direction) {
     let facing = Direction::from_rotation(rot);
-    if key == "bed" {
+    let bed = match key {
+        "bed" => Some(Bed::Bed),
+        "ligbed" => Some(Bed::Ligbed),
+        "ligstoel" => Some(Bed::Ligstoel),
+        "hangmat" => Some(Bed::Hangmat),
+        _ => None,
+    };
+    if let Some(bed) = bed {
         let (dx, dy) = offset;
-        return (Posture::Lie { rot, dx, dy }, facing);
+        // A hangmat is two tiles wide and one long: lying across it is
+        // lying on a bed of one by two turned a quarter further.
+        let rot = if bed == Bed::Hangmat {
+            (rot + 2) % 8
+        } else {
+            rot
+        };
+        return (Posture::Lie { bed, rot, dx, dy }, facing);
     }
     // The top of the seat and how far the backrest pushes the hips
     // forward (negative) or lets them back (positive), in pixels.
@@ -493,8 +532,8 @@ pub fn seat_posture(key: &str, height: Height, rot: u8, offset: (i8, i8)) -> (Po
         "wc" => (18, 2),
         "parkbank" => (16, 2),
         "zitzak" => (13, 3),
-        "hangmat" => (17, 0),
         "klapstoel" => (16, 3),
+        "hometrainer" => (37, 2),
         _ => (16, 0),
     };
     let base = i32::from(height) * HALF_STEP;
@@ -507,6 +546,26 @@ pub fn seat_posture(key: &str, height: Height, rot: u8, offset: (i8, i8)) -> (Po
         },
         facing,
     )
+}
+
+/// How much further to the front someone sitting or lying is drawn than
+/// the tile they are on. Spul is drawn at the depth of its front tile, so
+/// whoever sits on another of its tiles goes in that row too: over the
+/// spul, under its near side ([`layer::NEAR_SPUL`]) and under the rows in
+/// front of it.
+pub fn seat_depth(seated: Seated) -> f32 {
+    if seated.0 == Posture::Stand {
+        return 0.0;
+    }
+    row_depth(i32::from(seated.1)) + layer::SITTER - layer::AVATAR
+}
+
+/// How many rows the front tile of an item at `pos`, `size` tiles big,
+/// lies in front of `tile`.
+fn rows_to_front(tile: TilePos, pos: TilePos, size: (i16, i16)) -> u8 {
+    let front = (pos.x + size.0 - 1, pos.y + size.1 - 1);
+    let rows = (front.0 - tile.x).max(0) + (front.1 - tile.y).max(0);
+    u8::try_from(rows).unwrap_or(u8::MAX)
 }
 
 /// Sitting on the floor, or on something the client does not know.
@@ -784,6 +843,7 @@ fn seat_avatars(
 ) {
     for (tile, motion, gesture, mut facing, mut seated) in &mut avatars {
         let sitting = gesture.kind == Some(GestureKind::Sit) && motion.progress >= 1.0;
+        let mut rows = 0;
         let posture = if !sitting {
             Posture::Stand
         } else {
@@ -797,6 +857,7 @@ fn seat_avatars(
                     i8::try_from(tile.0.x - item.pos.x).unwrap_or(0),
                     i8::try_from(tile.0.y - item.pos.y).unwrap_or(0),
                 );
+                rows = rows_to_front(tile.0, item.pos, item.shape.size(item.rot));
                 Some(seat_posture(key, item.shape.height, item.rot, offset))
             });
             match seat {
@@ -807,7 +868,7 @@ fn seat_avatars(
                 None => FLOOR_SIT,
             }
         };
-        seated.set_if_neq(Seated(posture));
+        seated.set_if_neq(Seated(posture, rows));
     }
 }
 
@@ -929,7 +990,8 @@ fn animate(
         // Whole pixels only, so the pixel grid does not shimmer while
         // walking.
         let at = motion.translation();
-        transform.translation = Vec3::new(at.x.round(), at.y.round(), at.z);
+        let over_seat = seat_depth(*seated);
+        transform.translation = Vec3::new(at.x.round(), at.y.round(), at.z + over_seat);
         let pose = Pose::of_gesture(&gesture);
         let walking = motion.progress < 1.0 && motion.from != motion.to;
         let mut frame = frame_held(
@@ -1189,6 +1251,29 @@ mod tests {
         assert!(
             (0..20).any(|i| Pose::of(Some(GestureKind::Clap), i as f32 * 0.05).clap == Some(true))
         );
+
+        // Throwing: knees bent first, then up in the air with both arms.
+        let throw = |t: f32| Pose::STANDING.with_brief(GestureKind::Throw, t);
+        assert!(throw(0.1).lift < 0.0 && !throw(0.1).arms_up);
+        assert!(
+            throw(0.6).arms_up && throw(0.6).lift >= 8.0,
+            "{:?}",
+            throw(0.6)
+        );
+        assert_eq!(
+            throw(1.0),
+            Pose::STANDING.with_brief(GestureKind::Throw, 0.95)
+        );
+        // Punching: the arm shoots out and back, twice.
+        let jabs: Vec<bool> = (0..16)
+            .map(|i| {
+                Pose::STANDING
+                    .with_brief(GestureKind::Punch, i as f32 * 0.04)
+                    .point
+            })
+            .collect();
+        let outs = jabs.windows(2).filter(|w| !w[0] && w[1]).count() + usize::from(jabs[0]);
+        assert_eq!(outs, 2, "{jabs:?}");
     }
 
     #[test]
@@ -1225,11 +1310,50 @@ mod tests {
         assert_eq!(
             seat_posture("bed", 1, 2, (1, 0)).0,
             Posture::Lie {
+                bed: Bed::Bed,
                 rot: 2,
                 dx: 1,
                 dy: 0
             }
         );
+    }
+
+    #[test]
+    fn sitting_and_lying_is_drawn_over_the_seat() {
+        use crate::spul::{catalogue, item_translation};
+        use pixelplein_world::Item;
+        let sittable = catalogue().iter().filter(|def| def.sittable && !def.wall);
+        for def in sittable {
+            for rot in [0, 2, 4, 6] {
+                let item = Item {
+                    shape: def.shape(),
+                    pos: TilePos::new(3, 3),
+                    rot,
+                    z: 0,
+                };
+                let spul = item_translation(&item).z;
+                let near = spul - layer::ITEM + layer::NEAR_SPUL;
+                let (w, l) = item.shape.size(rot);
+                for dx in 0..w {
+                    for dy in 0..l {
+                        let tile = TilePos::new(3 + dx, 3 + dy);
+                        let (posture, _) =
+                            seat_posture(&def.key, def.height, rot, (dx as i8, dy as i8));
+                        let rows = rows_to_front(tile, item.pos, (w, l));
+                        let z = tile_translation(tile, 1, layer::AVATAR).z
+                            + seat_depth(Seated(posture, rows));
+                        let what = format!("{} rot {rot} on {tile:?}", def.key);
+                        assert!(z > spul, "{what}: {z} under {spul}");
+                        assert!(z < near, "{what}: {z} over {near}");
+                        // Still under someone on the row in front of it.
+                        let next =
+                            tile_translation(TilePos::new(3 + w, 3 + l - 1), 0, layer::AVATAR);
+                        assert!(z < next.z, "{what}");
+                    }
+                }
+            }
+        }
+        assert_eq!(seat_depth(Seated(Posture::Stand, 3)), 0.0);
     }
 
     #[test]

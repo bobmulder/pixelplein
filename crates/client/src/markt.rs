@@ -19,11 +19,12 @@ use pixelplein_protocol::{
 };
 
 use crate::icoon::{IconPlugin, ItemIcon};
+use crate::melding::Melding;
 use crate::net::{Incoming, Outgoing, Session};
 use crate::room::{self, MyKnopen, MyRugzak};
 use crate::spul::{catalogue, colour_swatch};
 use crate::ui_hit::{ButtonClicked, ClickButton, UiHitPlugin};
-use crate::uikit::{self, Accent, Look, Off, On, PixelIcon, Toast};
+use crate::uikit::{self, Accent, Look, Off, On, PixelIcon};
 use pixelplein_tekst::{Tekst, tekst};
 
 /// The built-in Markt, read once.
@@ -174,7 +175,6 @@ impl Plugin for MarktPlugin {
         }
         app.add_message::<Incoming>()
             .add_message::<Outgoing>()
-            .add_message::<Toast>()
             .init_resource::<MarktUi>()
             .init_resource::<MijnOpdrachten>()
             .add_systems(Startup, spawn_panel)
@@ -523,7 +523,7 @@ fn receive(
     mut incoming: MessageReader<Incoming>,
     mut ui: ResMut<MarktUi>,
     mut opdrachten: ResMut<MijnOpdrachten>,
-    mut toasts: MessageWriter<Toast>,
+    mut meldingen: MessageWriter<Melding>,
 ) {
     for Incoming(msg) in incoming.read() {
         match msg {
@@ -539,7 +539,7 @@ fn receive(
                     Some(price) => tekst!(GekochtVoorZitRugzak, name, price),
                     None => tekst!(GekochtZitRugzak, name),
                 };
-                toasts.write(Toast::good(ui.message.clone()));
+                meldingen.write(Melding::gelukt(ui.message.clone()));
             }
             ServerMsg::Error { code, message }
                 if ui.pending.is_some()
@@ -554,7 +554,7 @@ fn receive(
             {
                 ui.pending = None;
                 ui.message.clone_from(message);
-                toasts.write(Toast::bad(message.clone()));
+                meldingen.write(Melding::fout(message.clone()));
             }
             // A new connection: nothing is underway any more.
             ServerMsg::Welcome { .. } => ui.pending = None,
