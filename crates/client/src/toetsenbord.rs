@@ -114,6 +114,7 @@ impl Plugin for ToetsenbordPlugin {
             app.init_resource::<crate::mobiel::ChatBarAside>()
                 .add_message::<KeyboardInput>()
                 .add_message::<TouchInput>()
+                .add_message::<crate::suggesties::VeldLeeg>()
                 .init_resource::<web::LastValue>()
                 .add_systems(PreUpdate, web::read_field.after(bevy::input::InputSystems));
         }
@@ -163,6 +164,7 @@ mod web {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn read_field(
         mut last: ResMut<LastValue>,
         taken: Res<KeyboardTaken>,
@@ -174,10 +176,17 @@ mod web {
         >,
         mut keys: MessageWriter<bevy::input::keyboard::KeyboardInput>,
         mut touches: MessageWriter<bevy::input::touch::TouchInput>,
+        mut leeg: MessageReader<crate::suggesties::VeldLeeg>,
     ) {
         let Some(bridge) = bridge() else {
             return;
         };
+        // Een gebaar uit de suggesties is getikt: de balk is leeg, het
+        // veld dus ook.
+        if leeg.read().count() > 0 {
+            call(&bridge, "leeg", None);
+            last.value.clear();
+        }
         // A form with text fields is open: the next tap opens the keyboard.
         // Closed: the keyboard goes away.
         let wanted = taken.any();
