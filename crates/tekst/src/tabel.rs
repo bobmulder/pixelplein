@@ -162,6 +162,8 @@ crate::teksten! {
     Verdrietig: "Verdrietig" / "Sad",
     Boos: "Boos" / "Angry",
     Slaap: "Slaap" / "Sleep",
+    Gooi: "Gooi" / "Throw",
+    Stoot: "Stoot" / "Punch",
     Uiterlijk: "Uiterlijk",
     Acties: "Acties" / "Actions",
     ActiesHint: "Of typ in de chat, zoals /zwaai of /lach." / "Or type in the chat, like /wave or /laugh.",
@@ -204,6 +206,20 @@ crate::teksten! {
     StoelendansJeZit: "Je zit! Door naar de volgende ronde.",
     StoelendansWint: "{name} wint de stoelendans!",
     StoelendansGeenWinnaar: "Niemand vond een stoel: geen winnaar.",
+
+    // ── Quiz
+    QuizUitleg: "Quiz: loop naar het vak met het goede antwoord. Wie de meeste goed heeft, wint.",
+    QuizLoopNaarVak: "Sta in het vak van je antwoord als de tijd om is.",
+    QuizVraag: "Vraag {number}/{total}: {question}",
+    QuizAntwoord: "{kleur}: {antwoord}",
+    QuizAntwoorden: "{answers}  ({seconds})",
+    QuizGoedeAntwoord: "Het goede antwoord: {answer}",
+    QuizJijGoed: "Goed! Je score is nu {score}.",
+    QuizJijFout: "Helaas, fout. Je score is {score}.",
+    QuizAantalGoed: "Goed: {right} van de {players} spelers.",
+    QuizWint: "{names} wint de quiz met {score} goed!",
+    QuizWinnen: "{names} winnen de quiz met {score} goed!",
+    QuizGeenWinnaar: "Niemand had een vraag goed: geen winnaar.",
 
     // ── Markt
     Markt: "Markt",
@@ -479,6 +495,9 @@ crate::teksten! {
     StoelendansKijkMee: "Het spel is bezig: kijk mee vanaf de tribune en doe het volgende spel mee.",
     StoelendansJukebox: "Deze jukebox is van het spel: hij speelt als de stoelendans begint.",
 
+    // ── Quiz (server)
+    QuizGenoegVandaag: "Gewonnen! Je kreeg vandaag al {most} keer Knopen voor de Quiz; morgen weer.",
+
     // ── Weggooien (server)
     PlekBestaatMeer: "Die plek bestaat niet (meer).",
     AlleenEigenaarPlekWeggooien: "Alleen de eigenaar kan een plek weggooien.",
@@ -650,7 +669,7 @@ crate::teksten! {
     TekenDeur: "Deur",
     TekenUitleg: "Kies wat je doet en klik of sleep over de tegels. Spul op een tegel die weggaat, gaat terug naar de rugzak.",
     TekenTegels: "{n} tegels, {w} bij {d}.",
-    TekenOnbereikbaar: "De rode tegels zijn vanaf de deur niet te bereiken. Een stap omhoog is hoogstens 1 hoogte.",
+    TekenOnbereikbaar: "De paarse tegels zijn een los deel: lopend kom je er niet vanaf de deur (een stap omhoog is hoogstens 1 hoogte). Zet een teleportplaat in het losse deel en een bij de deur, dan koppelen ze vanzelf.",
     TekenGeenDeur: "Zet een deur op de rand van je plek.",
     AlleenEigenaarTekent: "Alleen de eigenaar kan de plattegrond tekenen.",
     PlattegrondZonderDeur: "Zet een deur in je plattegrond.",

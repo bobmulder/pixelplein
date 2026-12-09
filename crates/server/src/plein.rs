@@ -10,7 +10,7 @@ use pixelplein_protocol::{DoorMode, RoomId, RoomInfo, TilePos, UserId};
 use crate::store::LoadedRoom;
 
 /// Id of the Plein, the big public Plek.
-pub use pixelplein_protocol::{KLEURVLAK_ID, PLEIN_ID, PROEFPLEK_ID, STOELENDANS_ID};
+pub use pixelplein_protocol::{KLEURVLAK_ID, PLEIN_ID, PROEFPLEK_ID, QUIZ_ID, STOELENDANS_ID};
 
 /// Most players in the Plein at once.
 pub const PLEIN_MAX_USERS: u16 = 100;
@@ -114,6 +114,32 @@ pub const STOELENDANS_SPUL: &[(&str, TilePos, u8)] = &[
 pub fn stoelendans_veld(layout: &pixelplein_world::RoomLayout, pos: TilePos) -> bool {
     layout.height(pos) == Some(0) && pos != layout.door()
 }
+
+/// Meeste spelers tegelijk in de Quiz.
+pub const QUIZ_MAX_USERS: u16 = 24;
+
+/// Plattegrond van de Quiz: links een verhoogde tribune met de deur,
+/// rechts het veld met de drie vakken (zie
+/// [`pixelplein_protocol::quiz::VAK_COLUMNS`]).
+pub const QUIZ_LAYOUT: &str = "\
+xxxxxxxxxxxxxxx
+x1100000000000x
+x1100000000000x
+x1100000000000x
+x1100000000000x
+d1100000000000x
+x1100000000000x
+x1100000000000x
+x1100000000000x
+xxxxxxxxxxxxxxx
+";
+
+/// Spul in de Quiz: een bord en planten op de tribune.
+pub const QUIZ_SPUL: &[(&str, TilePos, u8)] = &[
+    ("bord", TilePos::new(1, 1), 2),
+    ("grote-plant", TilePos::new(2, 1), 0),
+    ("grote-plant", TilePos::new(2, 8), 0),
+];
 
 /// Spul the Proefplek starts with: catalogue key, tile and rotation.
 pub const PROEFPLEK_SPUL: &[(&str, TilePos, u8)] = &[
@@ -361,7 +387,7 @@ xxxxxxxxxxxx
     PublicPlek {
         id: SPEELHAL_ID,
         name: "De Speelhal",
-        description: "Kasten vol spelletjes, muziek, en de ingangen van Kleurvlak en Stoelendans.",
+        description: "Kasten vol spelletjes, muziek, en de ingangen van Kleurvlak, Stoelendans en de Quiz.",
         max_users: 40,
         layout: "\
 xxxxxxxxxxxx
@@ -397,6 +423,7 @@ xxxxxxxxxxxx
             (TilePos::new(1, 6), PLEIN_ID),
             (TilePos::new(10, 8), KLEURVLAK_ID),
             (TilePos::new(10, 6), STOELENDANS_ID),
+            (TilePos::new(10, 5), QUIZ_ID),
         ],
     },
     PublicPlek {
@@ -653,6 +680,8 @@ pub struct RoomDef {
     pub game: bool,
     /// De plek van Stoelendans.
     pub stoelendans: bool,
+    /// De plek van de Quiz.
+    pub quiz: bool,
 }
 
 /// Looks up one of Pixelplein's own Plekken by id.
@@ -675,6 +704,7 @@ pub fn builtin_room(id: RoomId) -> Option<RoomDef> {
             stored: false,
             game: false,
             stoelendans: false,
+            quiz: false,
         }),
         PROEFPLEK_ID => Some(RoomDef {
             info: RoomInfo {
@@ -696,6 +726,7 @@ pub fn builtin_room(id: RoomId) -> Option<RoomDef> {
             stored: false,
             game: false,
             stoelendans: false,
+            quiz: false,
         }),
         KLEURVLAK_ID => Some(RoomDef {
             info: RoomInfo {
@@ -711,6 +742,7 @@ pub fn builtin_room(id: RoomId) -> Option<RoomDef> {
             stored: false,
             game: true,
             stoelendans: false,
+            quiz: false,
         }),
         STOELENDANS_ID => Some(RoomDef {
             info: RoomInfo {
@@ -731,6 +763,29 @@ pub fn builtin_room(id: RoomId) -> Option<RoomDef> {
             stored: false,
             game: false,
             stoelendans: true,
+            quiz: false,
+        }),
+        QUIZ_ID => Some(RoomDef {
+            info: RoomInfo {
+                id: QUIZ_ID,
+                name: "De Quiz".to_owned(),
+                description:
+                    "Loop naar het vak met het goede antwoord. Wie de meeste goed heeft, wint."
+                        .to_owned(),
+                max_users: QUIZ_MAX_USERS,
+                wall: 2,
+                floor: 5,
+                ..RoomInfo::default()
+            },
+            layout: QUIZ_LAYOUT.to_owned(),
+            access: Access::default(),
+            spul: start_spul(QUIZ_SPUL)
+                .chain([mat(TilePos::new(1, 8), SPEELHAL_ID)])
+                .collect(),
+            stored: false,
+            game: false,
+            stoelendans: false,
+            quiz: true,
         }),
         _ => public_plek(id).map(|plek| RoomDef {
             info: RoomInfo {
@@ -750,13 +805,14 @@ pub fn builtin_room(id: RoomId) -> Option<RoomDef> {
             stored: false,
             game: false,
             stoelendans: false,
+            quiz: false,
         }),
     }
 }
 
 /// Pixelplein's own Plekken, in the order of the Plattegrond: the Plein,
-/// the Pleinplekken, Kleurvlak, Stoelendans and the Proefplek.
-pub const BUILTIN_ROOMS: [RoomId; 10] = [
+/// the Pleinplekken, Kleurvlak, Stoelendans, de Quiz and the Proefplek.
+pub const BUILTIN_ROOMS: [RoomId; 11] = [
     PLEIN_ID,
     CAFE_ID,
     PARK_ID,
@@ -766,6 +822,7 @@ pub const BUILTIN_ROOMS: [RoomId; 10] = [
     ZWEMBAD_ID,
     KLEURVLAK_ID,
     STOELENDANS_ID,
+    QUIZ_ID,
     PROEFPLEK_ID,
 ];
 
@@ -824,6 +881,7 @@ pub fn stored_room(loaded: LoadedRoom) -> Option<RoomDef> {
         stored: true,
         game: false,
         stoelendans: false,
+        quiz: false,
     })
 }
 
@@ -894,6 +952,27 @@ mod tests {
     }
 
     #[test]
+    fn de_quiz_heeft_een_tribune_en_drie_vakken() {
+        use pixelplein_protocol::quiz::{ANSWERS, vak, vak_tiles};
+        let layout = RoomLayout::parse(QUIZ_LAYOUT).expect("valid layout");
+        for v in 0..ANSWERS {
+            for pos in vak_tiles(u8::try_from(v).expect("klein")) {
+                assert_eq!(layout.height(pos), Some(0), "{pos:?} ligt op het veld");
+            }
+        }
+        // Op de tribune en bij de deur is geen vak.
+        for (pos, _) in layout.tiles() {
+            if layout.height(pos) != Some(0) || pos == layout.door() {
+                assert_eq!(vak(pos), None, "{pos:?}");
+            }
+        }
+        let def = builtin_room(QUIZ_ID).expect("de Quiz bestaat");
+        assert!(def.quiz && !def.game && !def.stoelendans && !def.info.may_build);
+        // Het spul staat niet in een vak.
+        assert!(def.spul.iter().all(|item| vak(item.pos).is_none()));
+    }
+
+    #[test]
     fn kleurvlak_is_one_flat_field() {
         let layout = RoomLayout::parse(KLEURVLAK_LAYOUT).expect("valid layout");
         assert_eq!(layout.tiles().count(), 81, "80 field tiles and the door");
@@ -938,7 +1017,7 @@ mod tests {
         assert!(builtin_room(PLEIN_ID).is_some_and(|d| !d.info.may_build));
         assert!(builtin_room(PROEFPLEK_ID).is_some_and(|d| d.info.may_build));
         assert!(builtin_room(KLEURVLAK_ID).is_some_and(|d| d.game && !d.info.may_build));
-        assert!(builtin_room(RoomId(11)).is_none());
+        assert!(builtin_room(RoomId(12)).is_none());
     }
 
     /// Builds the world of one of Pixelplein's own Plekken with all its

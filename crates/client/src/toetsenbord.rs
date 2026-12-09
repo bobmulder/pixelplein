@@ -139,6 +139,7 @@ mod web {
         value: String,
         wanted: Option<bool>,
         bar: Option<bool>,
+        spot: Option<[i32; 4]>,
         next_tap: u64,
     }
 
@@ -166,7 +167,11 @@ mod web {
         mut last: ResMut<LastValue>,
         taken: Res<KeyboardTaken>,
         aside: Res<crate::mobiel::ChatBarAside>,
-        windows: Query<Entity, With<PrimaryWindow>>,
+        windows: Query<(Entity, &Window), With<PrimaryWindow>>,
+        chat_bars: Query<
+            (&bevy::ui::ComputedNode, &bevy::ui::UiGlobalTransform),
+            With<crate::mobiel::ChatBar>,
+        >,
         mut keys: MessageWriter<bevy::input::keyboard::KeyboardInput>,
         mut touches: MessageWriter<bevy::input::touch::TouchInput>,
     ) {
@@ -187,6 +192,28 @@ mod web {
             last.bar = Some(bar);
             call(&bridge, "balk", Some(&JsValue::from_bool(bar)));
         }
+        // The field lies exactly over the chat bar, wherever that went.
+        if let (Ok((_, window)), Ok((node, at))) = (windows.single(), chat_bars.single())
+            && node.size() != Vec2::ZERO
+            && window.scale_factor() > 0.0
+        {
+            let rect = Rect::from_center_size(at.translation, node.size());
+            let css = |px: f32| (px / window.scale_factor()).round() as i32;
+            let spot = [
+                css(rect.min.x),
+                css(rect.min.y),
+                css(rect.width()),
+                css(rect.height()),
+            ];
+            if last.spot != Some(spot) {
+                last.spot = Some(spot);
+                let array = Array::new();
+                for v in spot {
+                    array.push(&JsValue::from(v));
+                }
+                call(&bridge, "plaats", Some(&array.into()));
+            }
+        }
         // Taps on the field while it covers the screen: pass them on.
         let taps: Vec<Vec2> = call(&bridge, "neemTikken", None)
             .and_then(|v| v.dyn_into::<Array>().ok())
@@ -203,7 +230,7 @@ mod web {
             })
             .unwrap_or_default();
         if !taps.is_empty()
-            && let Ok(window) = windows.single()
+            && let Ok((window, _)) = windows.single()
         {
             if last.next_tap == 0 {
                 last.next_tap = super::FIRST_TAP_ID;
@@ -224,7 +251,7 @@ mod web {
         if value == last.value && special.is_empty() {
             return;
         }
-        let Ok(window) = windows.single() else {
+        let Ok((window, _)) = windows.single() else {
             return;
         };
         let change = field_change(&last.value, &value);

@@ -22,7 +22,7 @@ use bevy::asset::RenderAssetUsages;
 use bevy::image::ImageSampler;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
-use bevy::ui::{ComputedNode, UiGlobalTransform, UiSystems, Val2};
+use bevy::ui::{ComputedNode, UiGlobalTransform, UiSystems};
 
 use crate::ui_hit::{PointerOnUi, Solid};
 use pixelplein_tekst::Tekst;
@@ -594,6 +594,7 @@ impl Plugin for UiKitPlugin {
                     show_toasts,
                     age_toasts,
                     show_tip,
+                    place_tip,
                     press_corners_button,
                     order_tools,
                     tool_tips,
@@ -1003,50 +1004,95 @@ fn tool_tips(
     }
 }
 
+/// The smallest a tool in the werkbalk gets on a phone.
+const MIN_TOOL_SIZE: f32 = 26.0;
+
+/// Width and height of a tool in the werkbalk on a phone with `room`
+/// pixels (of the UI) for `tools` tools: as large as fits in one row, so
+/// the werkbalk stays under the chat bar.
+pub fn compact_tool_size(room: f32, tools: usize) -> f32 {
+    if tools == 0 {
+        return COMPACT_TOOL_SIZE;
+    }
+    let n = tools as f32;
+    ((room - (n - 1.0) * COMPACT_TOOL_GAP) / n)
+        .floor()
+        .clamp(MIN_TOOL_SIZE, COMPACT_TOOL_SIZE)
+}
+
 /// On a phone the werkbalk gets smaller tools, so that it stays in one
-/// row under the chat bar; on a very narrow screen it may still wrap.
+/// row under the chat bar; only on a very narrow screen with many tools
+/// may it still wrap (and the chat bar then goes above it).
 #[allow(clippy::type_complexity)]
 fn fit_toolbars(
-    windows: Query<&Window, Changed<Window>>,
+    windows: Query<&Window>,
     compact: Option<Res<crate::mobiel::Compact>>,
-    added: Query<(), Added<InBar>>,
     mut rows: Query<(&ToolRow, &mut Node), Without<InBar>>,
     mut tools: Query<(&InBar, &mut Node, &Children), Without<ToolRow>>,
     mut icons: Query<&mut Node, (With<PixelIcon>, Without<InBar>, Without<ToolRow>)>,
 ) {
     let small = compact.as_ref().is_some_and(|c| c.0);
+    let mut room = None;
     if let Some(window) = windows.iter().next() {
         let scale = crate::mobiel::ui_scale(window.width());
+        let max = window.width() / scale - 2.0 * TOOLBAR_MARGIN;
+        room = Some(max);
         for (row, mut node) in &mut rows {
-            if row.0 == Bar::Bottom {
-                node.max_width = Val::Px(window.width() / scale - 2.0 * TOOLBAR_MARGIN);
+            if row.0 == Bar::Bottom && node.max_width != Val::Px(max) {
+                node.max_width = Val::Px(max);
             }
         }
     }
-    if !compact.is_some_and(|c| c.is_changed()) && added.is_empty() {
-        return;
-    }
+    let shown = tools
+        .iter()
+        .filter(|(bar, node, _)| bar.0 == Bar::Bottom && node.display != Display::None)
+        .count();
     let (size, gap, icon) = if small {
-        (COMPACT_TOOL_SIZE, COMPACT_TOOL_GAP, 2.5)
+        let size = compact_tool_size(room.unwrap_or(f32::MAX), shown);
+        (
+            size,
+            COMPACT_TOOL_GAP,
+            (size / 36.0 * 2.5 * 2.0).floor() / 2.0,
+        )
     } else {
         (TOOL_SIZE, TOOL_GAP, 3.0)
     };
+    // On a phone the row is exactly as wide as its tools (and a pixel):
+    // made to fit by itself, with a UiScale below 1 the rounding of the
+    // layout can push the last tool onto a second row.
+    let width = if small && shown > 0 {
+        let n = shown as f32;
+        Val::Px(n * size + (n - 1.0) * gap + 1.0)
+    } else {
+        Val::Auto
+    };
     for (row, mut node) in &mut rows {
-        if row.0 == Bar::Bottom {
+        if row.0 != Bar::Bottom {
+            continue;
+        }
+        if node.column_gap != Val::Px(gap) {
             node.column_gap = Val::Px(gap);
             node.row_gap = Val::Px(gap);
+        }
+        if node.width != width {
+            node.width = width;
         }
     }
     for (bar, mut node, children) in &mut tools {
         if bar.0 != Bar::Bottom {
             continue;
         }
-        node.width = Val::Px(size);
-        node.height = Val::Px(size);
+        if node.width != Val::Px(size) {
+            node.width = Val::Px(size);
+            node.height = Val::Px(size);
+        }
         for child in children {
             if let Ok(mut icon_node) = icons.get_mut(*child) {
-                icon_node.width = Val::Px(ICON_SIZE as f32 * icon);
-                icon_node.height = Val::Px(ICON_SIZE as f32 * icon);
+                let px = Val::Px(ICON_SIZE as f32 * icon);
+                if icon_node.width != px {
+                    icon_node.width = px;
+                    icon_node.height = px;
+                }
             }
         }
     }
@@ -1758,17 +1804,40 @@ struct TipState {
     shown: Option<Entity>,
 }
 
+/// The tooltip on screen. It is spawned hidden; [`place_tip`] puts it
+/// in place once its size is known, and only then shows it.
 #[derive(Component)]
-struct TipNode;
+struct TipNode {
+    /// The node it belongs to: centre and upper and lower edge, in
+    /// physical pixels.
+    centre_x: f32,
+    top: f32,
+    bottom: f32,
+}
 
-/// Where a tooltip goes: centred above a node at `centre` (logical
-/// pixels) with `top` its upper edge, kept on screen.
-pub fn tip_position(centre_x: f32, top: f32, screen_width: f32) -> Vec2 {
-    let margin = 8.0;
-    Vec2::new(
-        centre_x.clamp(margin, (screen_width - margin).max(margin)),
-        (top - 6.0).max(0.0),
-    )
+/// How far a tooltip stays from the edge of the screen.
+const TIP_MARGIN: f32 = 8.0;
+/// The gap between a tooltip and its node.
+const TIP_GAP: f32 = 6.0;
+
+/// Where the upper left corner of a tooltip of `size` goes, for a node
+/// with its centre at `centre_x` and `top` and `bottom` its upper and
+/// lower edge, on a screen of `screen` (all in the same pixels).
+///
+/// It sits centred above the node, but never past an edge of the
+/// screen: at the side it slides inward, and with no room above it goes
+/// below the node. Wider or higher than the screen, it starts at the
+/// margin.
+pub fn tip_position(centre_x: f32, top: f32, bottom: f32, size: Vec2, screen: Vec2) -> Vec2 {
+    let m = TIP_MARGIN;
+    let x = (centre_x - size.x / 2.0).min(screen.x - m - size.x).max(m);
+    let above = top - TIP_GAP - size.y;
+    let y = if above >= m {
+        above
+    } else {
+        (bottom + TIP_GAP).min(screen.y - m - size.y).max(m)
+    };
+    Vec2::new(x, y)
 }
 
 #[allow(clippy::type_complexity)]
@@ -1807,33 +1876,63 @@ fn show_tip(
     if !visible.get() {
         return;
     }
-    let scale = node.inverse_scale_factor();
-    let centre = transform.translation * scale;
-    let top = centre.y - node.size().y * scale / 2.0;
-    let width = windows.iter().next().map_or(1280.0, Window::width);
-    let at = tip_position(centre.x, top, width);
+    // In physical pixels, like the screen below.
+    let centre = transform.translation;
+    let half = node.size().y / 2.0;
+    // A long tip wraps rather than running off a narrow screen.
+    let max_width = windows.iter().next().map_or(Val::Auto, |w| {
+        Val::Px(
+            (w.physical_width() as f32 * node.inverse_scale_factor() - 2.0 * TIP_MARGIN).max(40.0),
+        )
+    });
     let id = commands
         .spawn((
-            TipNode,
+            TipNode {
+                centre_x: centre.x,
+                top: centre.y - half,
+                bottom: centre.y + half,
+            },
             Look::Tip,
             GlobalZIndex(60),
+            Visibility::Hidden,
             Node {
                 position_type: PositionType::Absolute,
-                left: Val::Px(at.x),
-                top: Val::Px(at.y),
+                left: Val::Px(0.0),
+                top: Val::Px(0.0),
+                max_width,
                 padding: UiRect::axes(Val::Px(10.0), Val::Px(5.0)),
                 ..default()
             },
-            // Centred on `at`, above it.
-            UiTransform::from_translation(Val2::new(Val::Percent(-50.0), Val::Percent(-100.0))),
-            children![(
-                Label,
-                bold(tip.0.clone(), 14.0, LIGHT_TEXT),
-                TextLayout::no_wrap()
-            )],
+            children![(Label, bold(tip.0.clone(), 14.0, LIGHT_TEXT))],
         ))
         .id();
     state.shown = Some(id);
+}
+
+/// Puts a tooltip in place once the layout knows how big it is, and
+/// shows it.
+fn place_tip(
+    windows: Query<&Window>,
+    mut tips: Query<(&TipNode, &ComputedNode, &mut Node, &mut Visibility)>,
+) {
+    let Some(window) = windows.iter().next() else {
+        return;
+    };
+    let screen = Vec2::new(
+        window.physical_width() as f32,
+        window.physical_height() as f32,
+    );
+    for (tip, computed, mut node, mut visibility) in &mut tips {
+        let size = computed.size();
+        if *visibility != Visibility::Hidden || size.x <= 0.0 {
+            continue;
+        }
+        let scale = computed.inverse_scale_factor();
+        let at = tip_position(tip.centre_x, tip.top, tip.bottom, size, screen);
+        node.left = Val::Px(at.x * scale);
+        node.top = Val::Px(at.y * scale);
+        *visibility = Visibility::Inherited;
+    }
 }
 
 #[cfg(test)]
@@ -1952,8 +2051,27 @@ mod tests {
 
     #[test]
     fn tips_stay_on_screen() {
-        assert_eq!(tip_position(2.0, 100.0, 800.0), Vec2::new(8.0, 94.0));
-        assert_eq!(tip_position(900.0, 3.0, 800.0), Vec2::new(792.0, 0.0));
+        let screen = Vec2::new(800.0, 600.0);
+        let size = Vec2::new(100.0, 20.0);
+        // Room enough: centred above the node.
+        assert_eq!(
+            tip_position(400.0, 300.0, 340.0, size, screen),
+            Vec2::new(350.0, 274.0)
+        );
+        // At the left and right edge it slides inward.
+        assert_eq!(tip_position(2.0, 100.0, 140.0, size, screen).x, TIP_MARGIN);
+        assert_eq!(
+            tip_position(790.0, 100.0, 140.0, size, screen).x,
+            800.0 - TIP_MARGIN - 100.0
+        );
+        // No room above (a button at the top): below the node.
+        assert_eq!(
+            tip_position(790.0, 3.0, 50.0, size, screen),
+            Vec2::new(692.0, 56.0)
+        );
+        // Wider than the screen: it starts at the margin.
+        let wide = tip_position(50.0, 300.0, 340.0, Vec2::new(900.0, 20.0), screen);
+        assert_eq!(wide.x, TIP_MARGIN);
     }
 
     #[test]
@@ -2008,6 +2126,20 @@ mod tests {
         let node = app.world().get::<Node>(button).expect("there");
         assert_eq!(node.border.bottom, Val::Px(RIM), "pushed in: only the rim");
         assert_eq!(node.border_radius, BorderRadius::ZERO, "square corners");
+    }
+
+    #[test]
+    fn on_a_phone_the_werkbalk_fits_in_one_row() {
+        // 390 wide, 14 from both edges: nine tools fit at full size.
+        let room = 390.0 - 2.0 * TOOLBAR_MARGIN;
+        assert_eq!(compact_tool_size(room, 9), COMPACT_TOOL_SIZE);
+        // 320 wide (and the UI at 0.84): the tools shrink until they fit.
+        let room = 320.0 / crate::mobiel::ui_scale(320.0) - 2.0 * TOOLBAR_MARGIN;
+        let size = compact_tool_size(room, 11);
+        assert!(size < COMPACT_TOOL_SIZE);
+        assert!(11.0 * size + 10.0 * COMPACT_TOOL_GAP <= room);
+        // No tools yet: the usual size.
+        assert_eq!(compact_tool_size(room, 0), COMPACT_TOOL_SIZE);
     }
 
     #[test]

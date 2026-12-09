@@ -60,6 +60,13 @@ pub enum Interaction {
     /// Opens a drawing that everyone in the Plek can draw on, like a
     /// whiteboard (see [`crate::tekening`]).
     Draw,
+    /// A basketball hoop: whoever uses it walks up and throws, and the ball
+    /// flies up (state 1), through the ring (2), bounces away (3) and lies
+    /// still again (0).
+    Throw,
+    /// A punching bag: whoever uses it walks up and punches, and the bag
+    /// swings away (state 1), back (2), a little (1) and hangs still (0).
+    Punch,
     /// A rolpad: whoever stands still on it, and spul standing on it,
     /// goes one tile further every tick, the way it points (see
     /// `pixelplein_world::roll_offset`). A row of them is a lopende band.
@@ -74,6 +81,9 @@ impl Interaction {
             Interaction::Toggle => u8::from(state == 0),
             Interaction::Cycle(n) => (state.saturating_add(1)) % n.max(1),
             Interaction::Play(n) => state % n.max(1) + 1,
+            // Offline, without anyone walking up: one step of the flight.
+            Interaction::Throw => (state + 1) % 4,
+            Interaction::Punch => (state + 1) % 3,
             _ => state,
         }
     }

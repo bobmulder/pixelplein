@@ -163,7 +163,7 @@ fn handle_incoming(
                 avatars,
                 items,
             } => {
-                let layout = match RoomLayout::parse(layout) {
+                let layout = match RoomLayout::parse_with_islands(layout) {
                     Ok(layout) => layout,
                     Err(err) => {
                         status.0 = tekst!(DezePlekGetekendWorden, err);
@@ -304,6 +304,8 @@ fn handle_incoming(
             | ServerMsg::TilesColoured { .. }
             // En Stoelendans deze.
             | ServerMsg::Stoelendans { .. }
+            // En de Quiz deze.
+            | ServerMsg::Quiz { .. }
             // And the Mensen panel these.
             | ServerMsg::Notice { .. }
             | ServerMsg::RoomBans { .. }
