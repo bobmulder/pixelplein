@@ -2058,10 +2058,22 @@ impl Session {
         for zin in &mut instellingen.zinnen {
             *zin = self.state.filter.censor(zin);
         }
+        // Een trefwoord dat het filter tegenhoudt, valt weg: een bot
+        // reageert niet op scheldwoorden.
+        let filter = &self.state.filter;
+        instellingen
+            .antwoorden
+            .retain(|a| filter.censor(&a.woord) == a.woord);
+        for a in &mut instellingen.antwoorden {
+            a.antwoord = filter.censor(&a.antwoord);
+        }
+        // Met de flag uit blijven de trefwoorden die er al waren.
+        let trefwoorden = self.flag_aan(pixelplein_protocol::Flag::BotTrefwoorden);
         self.send_to_room(|avatar| RoomCmd::BotBewaar {
             avatar,
             item,
             instellingen,
+            trefwoorden,
         })
         .await
     }

@@ -1,16 +1,20 @@
 //! Het venster om een bot in te stellen: dubbelklik op de laadpaal (als je
 //! er mag bouwen) en de server stuurt wat de bot nu weet. Je geeft hem een
 //! naam en tot vijf zinnen, en kiest of hij rondloopt en of hij groet.
+//! Met de flag `bot_trefwoorden` leer je hem ook wat hij antwoordt op een
+//! woord.
 //! Bewaar stuurt het terug; de server schoont het op en haalt het door het
 //! woordfilter.
 
 use bevy::input::ButtonState;
 use bevy::input::keyboard::{Key, KeyboardInput};
 use bevy::prelude::*;
-use pixelplein_protocol::bot::{BOT_NAAM_LENGTE, BOT_ZIN_LENGTE, BOT_ZINNEN};
-use pixelplein_protocol::{BotInstellingen, ClientMsg, ServerMsg};
+use pixelplein_protocol::bot::{
+    BOT_ANTWOORDEN, BOT_NAAM_LENGTE, BOT_WOORD_LENGTE, BOT_ZIN_LENGTE, BOT_ZINNEN,
+};
+use pixelplein_protocol::{BotAntwoord, BotInstellingen, ClientMsg, Flag, ServerMsg};
 
-use crate::net::{Incoming, Outgoing};
+use crate::net::{FlagKnop, Incoming, Outgoing};
 use crate::palette;
 use crate::room::{self, KeyboardTaken};
 use crate::ui_hit::{ButtonClicked, ClickButton, Solid, UiHitPlugin};
@@ -25,6 +29,8 @@ pub enum Veld {
     Naam,
     #[default]
     NieuweZin,
+    Woord,
+    Antwoord,
 }
 
 /// Het venster en wat het weet.
@@ -37,6 +43,9 @@ pub struct BotUi {
     pub veld: Veld,
     /// De zin die we typen, voor Voeg toe.
     pub nieuw: String,
+    /// Het trefwoord en antwoord die we typen.
+    pub woord: String,
+    pub antwoord: String,
 }
 
 impl BotUi {
@@ -48,6 +57,8 @@ impl BotUi {
                 self.inst = instellingen.clone();
                 if ander {
                     self.nieuw.clear();
+                    self.woord.clear();
+                    self.antwoord.clear();
                     self.veld = Veld::NieuweZin;
                 }
                 self.open = true;
@@ -60,6 +71,21 @@ impl BotUi {
     /// Of er nog een zin bij kan.
     pub fn plek_voor_zin(&self) -> bool {
         self.inst.zinnen.len() < BOT_ZINNEN
+    }
+
+    /// Of er nog een trefwoord bij kan.
+    pub fn plek_voor_antwoord(&self) -> bool {
+        self.inst.antwoorden.len() < BOT_ANTWOORDEN
+    }
+
+    fn voeg_antwoord_toe(&mut self) {
+        let woord = self.woord.trim().to_owned();
+        let antwoord = self.antwoord.trim().to_owned();
+        if !woord.is_empty() && !antwoord.is_empty() && self.plek_voor_antwoord() {
+            self.inst.antwoorden.push(BotAntwoord { woord, antwoord });
+            self.woord.clear();
+            self.antwoord.clear();
+        }
     }
 
     fn voeg_toe(&mut self) {
@@ -81,11 +107,20 @@ impl BotUi {
                     self.inst.zinnen.remove(i);
                 }
             }
+            BotKnop::WoordVeld => self.veld = Veld::Woord,
+            BotKnop::AntwoordVeld => self.veld = Veld::Antwoord,
+            BotKnop::VoegAntwoordToe => self.voeg_antwoord_toe(),
+            BotKnop::WisAntwoord(i) => {
+                if i < self.inst.antwoorden.len() {
+                    self.inst.antwoorden.remove(i);
+                }
+            }
             BotKnop::Rondlopen => self.inst.rondlopen = !self.inst.rondlopen,
             BotKnop::Groeten => self.inst.groeten = !self.inst.groeten,
             BotKnop::Bewaar => {
                 // Een half getypte zin telt ook mee.
                 self.voeg_toe();
+                self.voeg_antwoord_toe();
                 self.open = false;
                 return Some(ClientMsg::BotBewaar {
                     item: self.item,
@@ -100,16 +135,25 @@ impl BotUi {
         let (veld, max) = match self.veld {
             Veld::Naam => (&mut self.inst.naam, BOT_NAAM_LENGTE),
             Veld::NieuweZin => (&mut self.nieuw, BOT_ZIN_LENGTE),
+            Veld::Woord => (&mut self.woord, BOT_WOORD_LENGTE),
+            Veld::Antwoord => (&mut self.antwoord, BOT_ZIN_LENGTE),
         };
         match key {
             Key::Enter => match self.veld {
                 Veld::Naam => self.veld = Veld::NieuweZin,
                 Veld::NieuweZin => self.voeg_toe(),
+                Veld::Woord => self.veld = Veld::Antwoord,
+                Veld::Antwoord => {
+                    self.voeg_antwoord_toe();
+                    self.veld = Veld::Woord;
+                }
             },
             Key::Tab => {
                 self.veld = match self.veld {
                     Veld::Naam => Veld::NieuweZin,
-                    Veld::NieuweZin => Veld::Naam,
+                    Veld::NieuweZin => Veld::Woord,
+                    Veld::Woord => Veld::Antwoord,
+                    Veld::Antwoord => Veld::Naam,
                 }
             }
             Key::Escape => self.open = false,
@@ -138,6 +182,8 @@ impl BotUi {
         let (tekst, leeg) = match veld {
             Veld::Naam => (&self.inst.naam, Tekst::BotNaamTyp),
             Veld::NieuweZin => (&self.nieuw, Tekst::BotZinTyp),
+            Veld::Woord => (&self.woord, Tekst::BotWoordTyp),
+            Veld::Antwoord => (&self.antwoord, Tekst::BotAntwoordTyp),
         };
         if self.veld == veld {
             format!("{tekst}|")
@@ -157,6 +203,10 @@ pub enum BotKnop {
     ZinVeld,
     VoegToe,
     Wis(usize),
+    WoordVeld,
+    AntwoordVeld,
+    VoegAntwoordToe,
+    WisAntwoord(usize),
     Rondlopen,
     Groeten,
     Bewaar,
@@ -167,6 +217,8 @@ enum Deel {
     Paneel,
     Zin(usize),
     NieuweRij,
+    Antwoord(usize),
+    NieuwAntwoord,
 }
 
 /// Teksten die veranderen.
@@ -175,6 +227,9 @@ enum Label {
     Naam,
     Zin(usize),
     Nieuw,
+    Antwoord(usize),
+    Woord,
+    NieuwAntwoord,
     Rondlopen,
     Groeten,
 }
@@ -340,6 +395,70 @@ fn spawn_panel(mut commands: Commands) {
                 r.spawn(veld(Label::Nieuw, BotKnop::ZinVeld));
                 r.spawn(knop(Tekst::BotVoegToe.tekst(), BotKnop::VoegToe, 84.0));
             });
+            // Trefwoorden: alleen met de flag aan.
+            p.spawn((
+                FlagKnop(Flag::BotTrefwoorden),
+                Node {
+                    flex_direction: FlexDirection::Column,
+                    row_gap: Val::Px(6.0),
+                    width: Val::Percent(100.0),
+                    ..default()
+                },
+            ))
+            .with_children(|a| {
+                a.spawn(text(
+                    Tekst::BotAntwoordenKop.tekst(),
+                    13.0,
+                    palette::PANEL_TEXT,
+                ));
+                a.spawn((
+                    text(
+                        Tekst::BotAntwoordenUitleg.tekst(),
+                        12.0,
+                        palette::PANEL_HINT,
+                    ),
+                    Node {
+                        max_width: Val::Px(INNER),
+                        ..default()
+                    },
+                ));
+                for i in 0..BOT_ANTWOORDEN {
+                    a.spawn((Deel::Antwoord(i), rij())).with_children(|r| {
+                        r.spawn((
+                            Label::Antwoord(i),
+                            text("", 13.0, palette::PANEL_TEXT),
+                            Node {
+                                flex_grow: 1.0,
+                                max_width: Val::Px(INNER - 70.0),
+                                ..default()
+                            },
+                        ));
+                        r.spawn(knop(Tekst::Wis.tekst(), BotKnop::WisAntwoord(i), 56.0));
+                    });
+                }
+                a.spawn((Deel::NieuwAntwoord, rij())).with_children(|r| {
+                    r.spawn((
+                        ClickButton,
+                        BotKnop::WoordVeld,
+                        Node {
+                            width: Val::Px(96.0),
+                            min_height: Val::Px(30.0),
+                            padding: UiRect::axes(Val::Px(8.0), Val::Px(4.0)),
+                            align_items: AlignItems::Center,
+                            overflow: Overflow::clip(),
+                            ..default()
+                        },
+                        crate::uikit::Look::Field,
+                        children![(Label::Woord, text("", 13.0, palette::INK))],
+                    ));
+                    r.spawn(veld(Label::NieuwAntwoord, BotKnop::AntwoordVeld));
+                    r.spawn(knop(
+                        Tekst::BotVoegToe.tekst(),
+                        BotKnop::VoegAntwoordToe,
+                        84.0,
+                    ));
+                });
+            });
             p.spawn(rij()).with_children(|r| {
                 r.spawn(knop_met_label(Label::Rondlopen, BotKnop::Rondlopen, 150.0));
                 r.spawn(knop_met_label(Label::Groeten, BotKnop::Groeten, 150.0));
@@ -424,6 +543,8 @@ fn show_panel(
             Deel::Paneel => ui.open,
             Deel::Zin(i) => *i < ui.inst.zinnen.len(),
             Deel::NieuweRij => ui.plek_voor_zin(),
+            Deel::Antwoord(i) => *i < ui.inst.antwoorden.len(),
+            Deel::NieuwAntwoord => ui.plek_voor_antwoord(),
         });
         if node.display != display {
             node.display = display;
@@ -434,6 +555,14 @@ fn show_panel(
             Label::Naam => ui.veld_tekst(Veld::Naam),
             Label::Nieuw => ui.veld_tekst(Veld::NieuweZin),
             Label::Zin(i) => ui.inst.zinnen.get(i).cloned().unwrap_or_default(),
+            Label::Woord => ui.veld_tekst(Veld::Woord),
+            Label::NieuwAntwoord => ui.veld_tekst(Veld::Antwoord),
+            Label::Antwoord(i) => ui
+                .inst
+                .antwoorden
+                .get(i)
+                .map(|a| format!("{} → {}", a.woord, a.antwoord))
+                .unwrap_or_default(),
             Label::Rondlopen => if ui.inst.rondlopen {
                 Tekst::BotRondlopen
             } else {
@@ -468,6 +597,7 @@ mod tests {
                 zinnen: vec!["Hoi".into()],
                 rondlopen: true,
                 groeten: true,
+                antwoorden: Vec::new(),
             },
         });
         ui
@@ -502,6 +632,7 @@ mod tests {
                     zinnen: vec!["Welkom!".into(), "Half getypt".into()],
                     rondlopen: true,
                     groeten: false,
+                    antwoorden: Vec::new(),
                 },
             })
         );
@@ -520,5 +651,51 @@ mod tests {
         ui.press(BotKnop::NaamVeld);
         typ(&mut ui, &"a".repeat(40));
         assert_eq!(ui.inst.naam.chars().count(), BOT_NAAM_LENGTE);
+    }
+
+    #[test]
+    fn een_trefwoord_met_antwoord_toevoegen() {
+        let mut ui = open();
+        ui.press(BotKnop::WoordVeld);
+        typ(&mut ui, "wc");
+        ui.key(&Key::Enter, None);
+        assert_eq!(ui.veld, Veld::Antwoord, "Enter gaat naar het antwoord");
+        typ(&mut ui, "Links achter.");
+        ui.key(&Key::Enter, None);
+        assert_eq!(ui.veld, Veld::Woord, "en dan naar het volgende woord");
+        typ(&mut ui, "koffie");
+        ui.press(BotKnop::AntwoordVeld);
+        typ(&mut ui, "Staat klaar!");
+        let Some(ClientMsg::BotBewaar { instellingen, .. }) = ui.press(BotKnop::Bewaar) else {
+            panic!("bewaren stuurt de instellingen");
+        };
+        assert_eq!(
+            instellingen.antwoorden,
+            [
+                BotAntwoord {
+                    woord: "wc".into(),
+                    antwoord: "Links achter.".into()
+                },
+                BotAntwoord {
+                    woord: "koffie".into(),
+                    antwoord: "Staat klaar!".into()
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn hoogstens_zes_trefwoorden() {
+        let mut ui = open();
+        for n in 0..9 {
+            ui.press(BotKnop::WoordVeld);
+            typ(&mut ui, &format!("w{n}"));
+            ui.press(BotKnop::AntwoordVeld);
+            typ(&mut ui, "ja");
+            ui.press(BotKnop::VoegAntwoordToe);
+        }
+        assert_eq!(ui.inst.antwoorden.len(), BOT_ANTWOORDEN);
+        ui.press(BotKnop::WisAntwoord(0));
+        assert_eq!(ui.inst.antwoorden[0].woord, "w1");
     }
 }

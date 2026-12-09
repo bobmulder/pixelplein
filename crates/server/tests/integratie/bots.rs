@@ -9,8 +9,8 @@ use std::time::Duration;
 use pixelplein_bot::{Bot, BotError, post_json};
 use pixelplein_protocol::auth::{LoggedIn, REGISTER_PATH, Registration};
 use pixelplein_protocol::{
-    AvatarId, BotInstellingen, ChatMode, ClientMsg, ErrorCode, Flag, FlagStand, ItemId, ItemState,
-    RoomSummary, ServerMsg, TilePos,
+    AvatarId, BotAntwoord, BotInstellingen, ChatMode, ClientMsg, ErrorCode, Flag, FlagStand,
+    ItemId, ItemState, RoomSummary, ServerMsg, TilePos,
 };
 use pixelplein_server::{AppState, Db, RoomTiming, ServerConfig, app_with_state};
 use tokio::net::TcpListener;
@@ -139,6 +139,7 @@ async fn een_bot_groet_antwoordt_en_krijgt_een_eigen_naam() -> TestResult {
                 zinnen: vec!["Hallo daar".into(), "   ".into()],
                 rondlopen: false,
                 groeten: true,
+                antwoorden: Vec::new(),
             },
         })
         .await?;
@@ -266,6 +267,7 @@ async fn gedempt_geen_nieuwe_zinnen_voor_je_bot() -> TestResult {
                 zinnen: vec!["Ik zeg het wel voor hem".into()],
                 rondlopen: false,
                 groeten: true,
+                antwoorden: Vec::new(),
             },
         })
         .await?;
@@ -306,6 +308,7 @@ async fn een_bot_melden_komt_bij_wie_de_zinnen_gaf() -> TestResult {
                 zinnen: vec!["Iets lelijks".into()],
                 rondlopen: false,
                 groeten: false,
+                antwoorden: Vec::new(),
             },
         })
         .await?;
@@ -374,5 +377,129 @@ async fn een_bot_melden_komt_bij_wie_de_zinnen_gaf() -> TestResult {
         ),
         "{fout:?}"
     );
+    Ok(())
+}
+
+/// Zet de flag `bot_trefwoorden` op `stand`.
+async fn trefwoorden(state: &AppState, stand: FlagStand) {
+    state
+        .flags
+        .zet(&state.db, Flag::BotTrefwoorden, stand, None)
+        .await
+        .expect("flag");
+}
+
+/// Een bot met trefwoorden antwoordt op het woord, met de naam van wie het
+/// vroeg erin; een trefwoord dat het filter tegenhoudt, bewaart hij niet.
+#[tokio::test]
+async fn een_bot_antwoordt_op_een_trefwoord() -> TestResult {
+    let (addr, state) = server_met_state().await;
+    trefwoorden(&state, FlagStand::Aan).await;
+    let mut owner = player(&addr, "Woordbaas", REGISTER_PATH).await?;
+    let room = create(&mut owner, "Woordkamer").await?;
+    owner.join(room.id).await?;
+    let paal = place(&mut owner, "butlerbot", TilePos::new(3, 3), 0).await?;
+    bot_komt(&mut owner, paal.id).await?;
+    owner
+        .send(&ClientMsg::BotBewaar {
+            item: paal.id.0,
+            instellingen: BotInstellingen {
+                naam: "Jeeves".into(),
+                zinnen: vec!["Tot uw dienst.".into()],
+                rondlopen: false,
+                groeten: false,
+                antwoorden: vec![
+                    BotAntwoord {
+                        woord: "wc".into(),
+                        antwoord: "Achter het podium, {naam}. Welkom in {plek}!".into(),
+                    },
+                    BotAntwoord {
+                        woord: "kut".into(),
+                        antwoord: "Dit mag niet blijven".into(),
+                    },
+                ],
+            },
+        })
+        .await?;
+    let bewaard = owner
+        .expect(WAIT, |msg| match msg {
+            ServerMsg::BotInstellingen { item, instellingen } if *item == paal.id.0 => {
+                Some(instellingen.clone())
+            }
+            _ => None,
+        })
+        .await?;
+    assert_eq!(
+        bewaard.antwoorden.len(),
+        1,
+        "het scheldwoord valt weg: {:?}",
+        bewaard.antwoorden
+    );
+
+    let mut gast = player(&addr, "Vrager", REGISTER_PATH).await?;
+    let binnen = gast.join(room.id).await?;
+    let bot = binnen
+        .avatars
+        .iter()
+        .find(|a| a.bot == Some(paal.id.0))
+        .expect("de bot staat er")
+        .id;
+    // Roepen hoort hij overal in de plek.
+    gast.send(&ClientMsg::Chat {
+        text: "Waar is de WC?".into(),
+        mode: ChatMode::Shout,
+    })
+    .await?;
+    assert_eq!(
+        zegt(&mut gast, bot).await?,
+        "Achter het podium, Vrager. Welkom in Woordkamer!"
+    );
+    Ok(())
+}
+
+/// Met de flag uit antwoordt een bot niet op trefwoorden, alleen op zijn
+/// naam, en bewaar je geen nieuwe trefwoorden.
+#[tokio::test]
+async fn met_de_flag_uit_geen_trefwoorden() -> TestResult {
+    let (addr, state) = server_met_state().await;
+    trefwoorden(&state, FlagStand::Uit).await;
+    let mut owner = player(&addr, "Woordloos", REGISTER_PATH).await?;
+    let room = create(&mut owner, "Stille woorden").await?;
+    owner.join(room.id).await?;
+    let paal = place(&mut owner, "butlerbot", TilePos::new(3, 3), 0).await?;
+    let (bot, _) = bot_komt(&mut owner, paal.id).await?;
+    owner
+        .send(&ClientMsg::BotBewaar {
+            item: paal.id.0,
+            instellingen: BotInstellingen {
+                naam: "Jeeves".into(),
+                zinnen: vec!["Tot uw dienst.".into()],
+                rondlopen: false,
+                groeten: false,
+                antwoorden: vec![BotAntwoord {
+                    woord: "wc".into(),
+                    antwoord: "Achter het podium.".into(),
+                }],
+            },
+        })
+        .await?;
+    let bewaard = owner
+        .expect(WAIT, |msg| match msg {
+            ServerMsg::BotInstellingen { item, instellingen } if *item == paal.id.0 => {
+                Some(instellingen.clone())
+            }
+            _ => None,
+        })
+        .await?;
+    assert!(bewaard.antwoorden.is_empty(), "{:?}", bewaard.antwoorden);
+
+    // Ook met zijn naam erbij: een gewone zin, geen antwoord op "wc".
+    owner
+        .send(&ClientMsg::Chat {
+            text: "Jeeves, waar is de wc?".into(),
+            mode: ChatMode::Shout,
+        })
+        .await?;
+    assert_eq!(zegt(&mut owner, bot).await?, "Tot uw dienst.");
     Ok(())
 }
