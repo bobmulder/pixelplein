@@ -479,21 +479,32 @@ xxxxxxxxxxxx
         id: ZWEMBAD_ID,
         name: "Buitenbad De Plons",
         description: "Omkleden, in de rij, springen. De kant geeft cijfers.",
-        max_users: 40,
-        // A pool (`w`) in the middle, with room to walk round it.
+        max_users: 60,
+        // A big pool (`w`) of 15 by 10 tiles, with a wide edge round it:
+        // kleedhokjes and douches at the back, the springplank in the
+        // middle of the back edge, ligbedden on the right and banks at
+        // the front to watch the jumps from.
         layout: "\
-xxxxxxxxxxxxxx
-x000000000000x
-x000000000000x
-x00wwwwwww000x
-x00wwwwwww000x
-x00wwwwwww000x
-x00wwwwwww000x
-x00wwwwwww000x
-x000000000000x
-d000000000000x
-x000000000000x
-xxxxxxxxxxxxxx
+xxxxxxxxxxxxxxxxxxxxxxxx
+x0000000000000000000000x
+x0000000000000000000000x
+x0000000000000000000000x
+x0000000000000000000000x
+x000wwwwwwwwwwwwwww0000x
+x000wwwwwwwwwwwwwww0000x
+x000wwwwwwwwwwwwwww0000x
+x000wwwwwwwwwwwwwww0000x
+x000wwwwwwwwwwwwwww0000x
+x000wwwwwwwwwwwwwww0000x
+x000wwwwwwwwwwwwwww0000x
+x000wwwwwwwwwwwwwww0000x
+x000wwwwwwwwwwwwwww0000x
+x000wwwwwwwwwwwwwww0000x
+x0000000000000000000000x
+d0000000000000000000000x
+x0000000000000000000000x
+x0000000000000000000000x
+xxxxxxxxxxxxxxxxxxxxxxxx
 ",
         wall: 4,
         floor: 1,
@@ -502,19 +513,42 @@ xxxxxxxxxxxxxx
             ("kleedhokje", TilePos::new(1, 1), 0),
             ("kleedhokje", TilePos::new(2, 1), 0),
             ("kleedhokje", TilePos::new(3, 1), 0),
-            ("springplank", TilePos::new(7, 2), 0),
-            ("parasol", TilePos::new(12, 1), 0),
-            ("ligbed", TilePos::new(12, 3), 0),
-            ("ligbed", TilePos::new(12, 5), 0),
-            ("ligbed", TilePos::new(11, 8), 0),
-            ("reddingsboei", TilePos::new(10, 8), 0),
-            ("parkbank", TilePos::new(4, 9), 4),
-            ("parkbank", TilePos::new(7, 9), 4),
-            ("waterkoeler", TilePos::new(1, 4), 6),
-            ("palm", TilePos::new(1, 7), 0),
-            ("palm", TilePos::new(12, 10), 0),
+            ("kleedhokje", TilePos::new(4, 1), 0),
+            ("kleedhokje", TilePos::new(5, 1), 0),
+            ("kleedhokje", TilePos::new(6, 1), 0),
+            ("douche", TilePos::new(8, 1), 0),
+            ("douche", TilePos::new(9, 1), 0),
+            ("douche", TilePos::new(10, 1), 0),
+            ("waterkoeler", TilePos::new(13, 1), 0),
+            ("grote-plant", TilePos::new(15, 1), 0),
+            ("springplank", TilePos::new(11, 4), 0),
+            ("ligbed", TilePos::new(20, 3), 0),
+            ("parasol", TilePos::new(21, 3), 0),
+            ("ligbed", TilePos::new(22, 3), 0),
+            ("ligbed", TilePos::new(20, 6), 0),
+            ("parasol", TilePos::new(21, 6), 0),
+            ("ligbed", TilePos::new(22, 6), 0),
+            ("ligbed", TilePos::new(20, 9), 0),
+            ("parasol", TilePos::new(21, 9), 0),
+            ("ligbed", TilePos::new(22, 9), 0),
+            ("ligbed", TilePos::new(20, 12), 0),
+            ("parasol", TilePos::new(21, 12), 0),
+            ("ligbed", TilePos::new(22, 12), 0),
+            ("palm", TilePos::new(22, 1), 0),
+            ("reddingsboei", TilePos::new(3, 4), 0),
+            ("reddingsboei", TilePos::new(19, 15), 0),
+            ("parkbank", TilePos::new(5, 16), 4),
+            ("parkbank", TilePos::new(8, 16), 4),
+            ("parkbank", TilePos::new(11, 16), 4),
+            ("parkbank", TilePos::new(14, 16), 4),
+            ("parkbank", TilePos::new(17, 16), 4),
+            ("waterkoeler", TilePos::new(1, 9), 6),
+            ("palm", TilePos::new(1, 12), 0),
+            ("palm", TilePos::new(1, 18), 0),
+            ("palm", TilePos::new(22, 18), 0),
+            ("plant", TilePos::new(20, 17), 0),
         ],
-        mats: &[(TilePos::new(1, 10), PLEIN_ID)],
+        mats: &[(TilePos::new(1, 16), PLEIN_ID)],
     },
 ];
 
@@ -1095,6 +1129,58 @@ mod tests {
         ids.sort();
         ids.dedup();
         assert_eq!(ids.len(), BUILTIN_ROOMS.len(), "no id twice");
+    }
+
+    #[test]
+    fn the_zwembad_is_big_and_swimmers_get_in_and_out() {
+        use pixelplein_protocol::zwembad::landing;
+        let (def, mut room) = furnished(ZWEMBAD_ID);
+        let layout = room.layout().clone();
+        let water: Vec<TilePos> = layout
+            .tiles()
+            .map(|(pos, _)| pos)
+            .filter(|&pos| layout.is_water(pos))
+            .collect();
+        assert!(water.len() >= 150, "een groot bad: {} tegels", water.len());
+        let at =
+            |key: &str| -> Vec<&StartItem> { def.spul.iter().filter(|i| i.def == key).collect() };
+        let plank = at("springplank")[0];
+        let jump = landing(plank.pos, plank.rot).expect("voor de plank");
+        assert!(layout.is_water(jump), "de plank wijst naar het water");
+        let door = layout.door();
+        let hokjes = at("kleedhokje");
+        assert!(hokjes.len() >= 4);
+
+        // In kleren: van de deur naar elk kleedhokje, om het water heen.
+        room.add_avatar(1).expect("avatar");
+        for hokje in &hokjes {
+            room.place_avatar(1, door).expect("bij de deur");
+            room.walk_to(1, hokje.pos)
+                .unwrap_or_else(|e| panic!("naar het hokje op {:?}: {e:?}", hokje.pos));
+        }
+        // In zwemkleding: vanaf het hokje elke vrije watertegel in, en er
+        // weer uit naar het hokje en de deur.
+        room.set_swims(1, true).expect("zwemt");
+        let free: Vec<TilePos> = water
+            .iter()
+            .copied()
+            .filter(|&t| room.furniture().top_at(t, None).is_none())
+            .collect();
+        assert!(
+            free.len() + 2 >= water.len(),
+            "alleen de plank hangt boven het water"
+        );
+        for &tile in &free {
+            room.place_avatar(1, hokjes[0].pos).expect("in het hokje");
+            room.walk_to(1, tile)
+                .unwrap_or_else(|e| panic!("het water in naar {tile:?}: {e:?}"));
+            room.place_avatar(1, tile).expect("in het water");
+            room.walk_to(1, hokjes[0].pos)
+                .unwrap_or_else(|e| panic!("uit het water vanaf {tile:?}: {e:?}"));
+            room.place_avatar(1, tile).expect("in het water");
+            room.walk_to(1, door)
+                .unwrap_or_else(|e| panic!("naar de deur vanaf {tile:?}: {e:?}"));
+        }
     }
 
     #[test]
