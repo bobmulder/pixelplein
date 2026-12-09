@@ -929,6 +929,7 @@ pub mod slot {
     pub const NIEUWS: u8 = 5;
     pub const GELUID: u8 = 10;
     pub const HOEKEN: u8 = 20;
+    pub const FLAGS: u8 = 25;
     pub const ACCOUNT: u8 = 30;
 }
 
@@ -1631,10 +1632,11 @@ pub enum PixelIcon {
     Boek,
     Cadeau,
     Poot,
+    Schakelaar,
 }
 
 impl PixelIcon {
-    pub const ALL: [PixelIcon; 25] = [
+    pub const ALL: [PixelIcon; 26] = [
         Self::Markt,
         Self::Rugzak,
         Self::Ruil,
@@ -1660,6 +1662,7 @@ impl PixelIcon {
         Self::Boek,
         Self::Cadeau,
         Self::Poot,
+        Self::Schakelaar,
     ];
 
     /// The grid: `#` ink, `a` accent, `l` light accent, `w` white.
@@ -2017,6 +2020,21 @@ impl PixelIcon {
                 "..#aaaaaa#..",
                 "...######...",
             ],
+            // Een schakelaar die aan staat: links groen, rechts het knopje.
+            Self::Schakelaar => [
+                "............",
+                "............",
+                "............",
+                "..########..",
+                ".#aaaaa#ww#.",
+                "#aaaaa#wwww#",
+                "#alaaa#wwww#",
+                ".#aaaaa#ww#.",
+                "..########..",
+                "............",
+                "............",
+                "............",
+            ],
         }
     }
 
@@ -2048,6 +2066,7 @@ impl PixelIcon {
             Self::Boek => (hex("B07A50"), hex("C39F80")),
             Self::Cadeau => (hex("D04A5A"), hex("F29AA0")),
             Self::Poot => (hex("C9905A"), hex("F2C29A")),
+            Self::Schakelaar => (hex("4FA866"), hex("8FD3A5")),
         }
     }
 

@@ -80,9 +80,7 @@ impl Session {
             );
         }
         let Some(stand) = stand.filter(|_| !flag.trim().is_empty()) else {
-            return Reply::send(ServerMsg::Notice {
-                text: self.flag_lijst(),
-            });
+            return Reply::send(self.flag_standen());
         };
         let Some(flag) = Flag::uit_key(flag) else {
             return Reply::error(
@@ -100,25 +98,22 @@ impl Session {
             tracing::error!(%err, "flag zetten mislukt");
             return internal();
         }
-        Reply::send(ServerMsg::Notice {
-            text: tekst!(
-                FlagGezet,
-                functie = flag.naam(),
-                flag = flag.key(),
-                stand = stand.key()
-            ),
-        })
+        Reply {
+            msgs: vec![
+                self.flag_standen(),
+                ServerMsg::Notice {
+                    text: tekst!(FlagGezet, functie = flag.naam(), stand = stand.naam()),
+                },
+            ],
+            close: false,
+        }
     }
 
-    /// Alle flags met hun stand, op één regel.
-    fn flag_lijst(&self) -> String {
-        let standen = self.state.flags.standen();
-        let lijst = Flag::ALLE
-            .into_iter()
-            .map(|f| format!("{} {}", f.key(), standen.stand(f).key()))
-            .collect::<Vec<_>>()
-            .join(", ");
-        tekst!(FlagLijst, lijst)
+    /// Alle flags met hun stand, voor het venster van beheerders.
+    fn flag_standen(&self) -> ServerMsg {
+        ServerMsg::FlagStanden {
+            flags: self.state.flags.standen().lijst().flags,
+        }
     }
 }
 

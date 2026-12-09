@@ -1256,10 +1256,7 @@ fn spawn_rule(part: &mut ChildSpawnerCommands, rule: Rule) {
             },
         ));
         r.spawn(segment_row()).with_children(|choice| {
-            for (on, label) in [
-                (true, Tekst::Aan.tekst()),
-                (false, Tekst::Uittrekken.tekst()),
-            ] {
+            for (on, label) in [(true, Tekst::Aan.tekst()), (false, Tekst::Uit.tekst())] {
                 button_as(choice, label, PlekButton::Rule(rule, on), 0.0, Look::Tab);
             }
         });
