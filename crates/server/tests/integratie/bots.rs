@@ -287,3 +287,92 @@ async fn gedempt_geen_nieuwe_zinnen_voor_je_bot() -> TestResult {
     );
     Ok(())
 }
+
+/// Een bot melden: de melding gaat over wie zijn zinnen gaf, met de zinnen
+/// erbij, en drie meldingen dempen die speler, zoals bij een gewone speler.
+#[tokio::test]
+async fn een_bot_melden_komt_bij_wie_de_zinnen_gaf() -> TestResult {
+    let (addr, state) = server_met_state().await;
+    let mut owner = player(&addr, "Botgever", REGISTER_PATH).await?;
+    let room = create(&mut owner, "Meldkamer").await?;
+    owner.join(room.id).await?;
+    let paal = place(&mut owner, "pleinbot#2", TilePos::new(3, 3), 0).await?;
+    bot_komt(&mut owner, paal.id).await?;
+    owner
+        .send(&ClientMsg::BotBewaar {
+            item: paal.id.0,
+            instellingen: BotInstellingen {
+                naam: "Brutaal".into(),
+                zinnen: vec!["Iets lelijks".into()],
+                rondlopen: false,
+                groeten: false,
+            },
+        })
+        .await?;
+    let (eigen, _) = bot_komt(&mut owner, paal.id).await?;
+
+    for (n, naam) in ["Melder", "Melder_2", "Melder_3"].iter().enumerate() {
+        let mut melder = player(&addr, naam, REGISTER_PATH).await?;
+        let binnen = melder.join(room.id).await?;
+        let bot = binnen
+            .avatars
+            .iter()
+            .find(|a| a.bot == Some(paal.id.0))
+            .expect("de bot staat in de plek")
+            .id;
+        melder
+            .send(&ClientMsg::Report {
+                avatar: bot,
+                reason: pixelplein_protocol::ReportReason::Language,
+            })
+            .await?;
+        let bedankt = melder
+            .expect(WAIT, |msg| match msg {
+                ServerMsg::Notice { text } if text.contains("Bedankt") => Some(text.clone()),
+                _ => None,
+            })
+            .await?;
+        assert!(bedankt.contains("Botgever"), "{bedankt}");
+        if n == 0 {
+            let meldingen = state.db.open_reports().await.expect("meldingen");
+            assert_eq!(meldingen.len(), 1, "{meldingen:?}");
+            assert_eq!(meldingen[0].target, "Botgever");
+            assert!(
+                meldingen[0]
+                    .chat
+                    .iter()
+                    .any(|r| r.contains("Brutaal") && r.contains("Iets lelijks")),
+                "de zinnen van de bot staan erbij: {:?}",
+                meldingen[0].chat
+            );
+        }
+    }
+    owner
+        .expect(WAIT, |msg| match msg {
+            ServerMsg::Notice { text } if text.contains("Meerdere spelers hebben je gemeld") => {
+                Some(())
+            }
+            _ => None,
+        })
+        .await?;
+
+    // De eigenaar kan zijn eigen bot niet melden.
+    owner
+        .send(&ClientMsg::Report {
+            avatar: eigen,
+            reason: pixelplein_protocol::ReportReason::Spam,
+        })
+        .await?;
+    let fout = owner.expect(WAIT, |_: &ServerMsg| None::<()>).await;
+    assert!(
+        matches!(
+            fout,
+            Err(BotError::Server {
+                code: ErrorCode::BadTarget,
+                ..
+            })
+        ),
+        "{fout:?}"
+    );
+    Ok(())
+}

@@ -409,7 +409,8 @@ impl RoomActor {
             return;
         }
         if let Some(db) = &self.store
-            && let Err(err) = db.bewaar_bot(item, &inst).await
+            && let Some(door) = user
+            && let Err(err) = db.bewaar_bot(item, &inst, door).await
         {
             tracing::error!(room_id = %self.info.id, %err, "bot bewaren mislukt");
             return;

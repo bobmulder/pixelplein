@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use pixelplein_protocol::moderatie::{MUTE_MINUTES, REPORT_CHAT_LINES};
 use pixelplein_protocol::{
-    AvatarId, ChatMode, ErrorCode, ModAction, PLEIN_ID, ReportReason, ServerMsg, UserId,
+    AvatarId, ChatMode, ErrorCode, ModAction, PLEIN_ID, ReportReason, ServerMsg, UserId, UserInfo,
 };
 use tokio::time::Instant;
 
@@ -312,6 +312,10 @@ impl RoomActor {
         let Some(reporter) = self.members.get(&avatar).map(|m| m.user.clone()) else {
             return;
         };
+        if let Some(item) = self.bots.get(&target).map(|b| b.item) {
+            self.report_bot(avatar, reporter, item, reason).await;
+            return;
+        }
         let Some(reported) = self.members.get(&target).map(|m| m.user.clone()) else {
             self.send_error(
                 avatar,
@@ -350,6 +354,91 @@ impl RoomActor {
                 if let Some(mute) =
                     self.automod
                         .strike(reported.id, strike, std::time::Instant::now())
+                {
+                    self.auto_muted(target, mute).await;
+                }
+            }
+            Err(err) => {
+                tracing::error!(%err, "melding opslaan mislukt");
+                self.send_error(
+                    avatar,
+                    ErrorCode::Internal,
+                    Tekst::MeldingKonBewaardWorden.tekst().to_owned(),
+                );
+            }
+        }
+    }
+
+    /// Een melding over een bot: die komt bij wie zijn zinnen gaf (of de
+    /// eigenaar van de laadpaal), met de naam en zinnen van de bot erbij,
+    /// en telt mee voor het automatisch dempen van die speler.
+    async fn report_bot(
+        &mut self,
+        avatar: AvatarId,
+        reporter: UserInfo,
+        item: u64,
+        reason: ReportReason,
+    ) {
+        let gever = match self.db.bot_gever(item).await {
+            Ok(gever) => gever,
+            Err(err) => {
+                tracing::error!(%err, "botgever opzoeken mislukt");
+                None
+            }
+        };
+        let Some((gever, gever_naam)) = gever else {
+            self.send_error(
+                avatar,
+                ErrorCode::BadTarget,
+                Tekst::BotNietTeMelden.tekst().to_owned(),
+            );
+            return;
+        };
+        if gever == reporter.id {
+            self.send_error(
+                avatar,
+                ErrorCode::BadTarget,
+                Tekst::JezelfMelden.tekst().to_owned(),
+            );
+            return;
+        }
+        let mut chat = Vec::new();
+        if let Some(bot) = self.bots.values().find(|b| b.item == item) {
+            chat.push(tekst!(
+                BotMeldingRegel,
+                bot = bot.inst.naam,
+                name = gever_naam,
+                zinnen = bot.inst.zinnen.join(" | ")
+            ));
+        }
+        chat.extend(self.chat_log.iter().cloned());
+        let report = NewReport {
+            reporter: reporter.id,
+            reporter_name: reporter.name,
+            target: gever,
+            target_name: gever_naam.clone(),
+            target_guest: false,
+            room: self.info.id,
+            room_name: self.info.name.clone(),
+            reason,
+            chat,
+        };
+        match self.db.store_report(&report).await {
+            Ok(id) => {
+                tracing::info!(room_id = %self.info.id, report = id, target = %gever, item, "melding over bot");
+                self.notice(
+                    avatar,
+                    tekst!(BedanktMeldingOverBeheerders, name = gever_naam),
+                );
+                let strike = Strike::Report { by: reporter.id };
+                if let Some(mute) = self
+                    .automod
+                    .strike(gever, strike, std::time::Instant::now())
+                    && let Some(target) = self
+                        .members
+                        .iter()
+                        .find(|(_, m)| m.user.id == gever)
+                        .map(|(&a, _)| a)
                 {
                     self.auto_muted(target, mute).await;
                 }

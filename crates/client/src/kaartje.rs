@@ -50,6 +50,8 @@ pub struct Target {
     pub avatar: AvatarId,
     pub user: UserId,
     pub name: String,
+    /// Een bot: zijn kaartje kan alleen melden.
+    pub bot: bool,
 }
 
 /// A button that asks "Zeker?" before it acts.
@@ -109,7 +111,22 @@ impl KaartjeUi {
 
     /// Opens the card of `avatar`, clicked at `at`, and asks the server
     /// for it.
+    /// Een bot heeft geen account: zijn kaartje vraagt niets aan de
+    /// server en laat alleen melden zien.
     pub fn show(&mut self, avatar: AvatarId, at: Vec2, mods: &ModUi) -> Option<ClientMsg> {
+        if let Some(bot) = mods.bots.iter().find(|p| p.avatar == avatar) {
+            *self = Self {
+                target: Some(Target {
+                    avatar,
+                    user: bot.user,
+                    name: bot.name.clone(),
+                    bot: true,
+                }),
+                at,
+                ..Self::default()
+            };
+            return None;
+        }
         let person = mods.people.iter().find(|p| p.avatar == avatar)?;
         let same = self.target.as_ref().is_some_and(|t| t.user == person.user);
         let kaartje = if same { self.kaartje.take() } else { None };
@@ -118,6 +135,7 @@ impl KaartjeUi {
                 avatar,
                 user: person.user,
                 name: person.name.clone(),
+                bot: false,
             }),
             kaartje,
             at,
@@ -142,6 +160,12 @@ impl KaartjeUi {
         let Some(target) = &self.target else {
             return Shown::default();
         };
+        if target.bot {
+            return Shown {
+                report: true,
+                ..Shown::default()
+            };
+        }
         let other = Some(target.user) != mods.me;
         let account = self.kaartje.is_some();
         let buur = buren.list.iter().any(|b| b.user == target.user);
@@ -364,6 +388,9 @@ impl KaartjeUi {
                 format!("{}|", self.zin),
                 Tekst::EnterBewaartEscStopt.tekst().to_owned(),
             );
+        }
+        if self.target.as_ref().is_some_and(|t| t.bot) {
+            return (Tekst::BotKaartje.tekst().to_owned(), String::new());
         }
         let Some(kaartje) = &self.kaartje else {
             return (Tekst::EvenKijken.tekst().to_owned(), String::new());
@@ -1082,6 +1109,48 @@ mod tests {
         assert_eq!(ui.show(AvatarId(9), Vec2::ZERO, &mods), None);
     }
 
+    /// Een bot staat niet bij Mensen, maar een klik op hem opent een
+    /// kaartje waarop je hem kunt melden, en verder niets.
+    #[test]
+    fn een_bot_kun_je_melden_vanaf_zijn_kaartje() {
+        let (mut mods, mut buren) = in_plek(true, true);
+        mods.receive(&ServerMsg::AvatarJoined {
+            avatar: AvatarState {
+                bot: Some(42),
+                ..avatar(7, 0, "Bram (bot)")
+            },
+        });
+        assert!(mods.people.iter().all(|p| p.avatar != AvatarId(7)));
+        let mut ui = KaartjeUi::default();
+        assert_eq!(ui.show(AvatarId(7), Vec2::ZERO, &mods), None);
+        assert!(ui.open());
+        assert_eq!(ui.lines(&mods).0, Tekst::BotKaartje.tekst());
+        assert_eq!(
+            ui.shown(&mods, &buren),
+            Shown {
+                report: true,
+                ..Shown::default()
+            }
+        );
+        ui.press(KaartjeButton::Report, &mut mods, &mut buren);
+        assert_eq!(
+            ui.press(
+                KaartjeButton::Reason(ReportReason::Language),
+                &mut mods,
+                &mut buren
+            ),
+            Some(ClientMsg::Report {
+                avatar: AvatarId(7),
+                reason: ReportReason::Language,
+            })
+        );
+        // Weg uit de plek: geen kaartje meer.
+        mods.receive(&ServerMsg::AvatarLeft { id: AvatarId(7) });
+        assert_eq!(ui.show(AvatarId(7), Vec2::ZERO, &mods), None);
+        ui.close();
+        assert!(!ui.open());
+    }
+
     #[test]
     fn a_vriend_gets_a_chat_button_that_opens_the_chat_window() {
         let (mut mods, mut buren) = in_plek(false, false);
@@ -1324,6 +1393,7 @@ mod keyboard {
                 avatar: AvatarId(1),
                 user: UserId(1),
                 name: "Eva".into(),
+                bot: false,
             });
             ui.editing = true;
         }

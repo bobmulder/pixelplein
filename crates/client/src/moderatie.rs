@@ -70,6 +70,9 @@ pub struct ModUi {
     pub room: RoomInfo,
     /// Everyone in the plek, ourselves first.
     pub people: Vec<Person>,
+    /// De bots in de plek: niet bij Mensen, maar wel te melden via hun
+    /// kaartje.
+    pub bots: Vec<Person>,
     /// Players we muted here; the server does not say who is muted.
     pub muted: HashSet<AvatarId>,
     /// First row on screen.
@@ -173,6 +176,15 @@ impl ModUi {
                         name: a.name.clone(),
                     })
                     .collect();
+                self.bots = avatars
+                    .iter()
+                    .filter(|a| a.bot.is_some())
+                    .map(|a| Person {
+                        avatar: a.id,
+                        user: a.user,
+                        name: a.name.clone(),
+                    })
+                    .collect();
                 self.sort();
                 self.muted.clear();
                 self.bans.clear();
@@ -186,7 +198,14 @@ impl ModUi {
             }
             ServerMsg::AvatarJoined { avatar } => {
                 self.people.retain(|p| p.avatar != avatar.id);
-                if avatar.bot.is_none() {
+                self.bots.retain(|p| p.avatar != avatar.id);
+                if avatar.bot.is_some() {
+                    self.bots.push(Person {
+                        avatar: avatar.id,
+                        user: avatar.user,
+                        name: avatar.name.clone(),
+                    });
+                } else {
                     self.people.push(Person {
                         avatar: avatar.id,
                         user: avatar.user,
@@ -197,6 +216,7 @@ impl ModUi {
             }
             ServerMsg::AvatarLeft { id } => {
                 self.people.retain(|p| p.avatar != *id);
+                self.bots.retain(|p| p.avatar != *id);
                 self.muted.remove(id);
                 if self.reporting == Some(*id) {
                     self.reporting = None;
