@@ -83,7 +83,13 @@ impl RoomActor {
         if !self.members.contains_key(&avatar) {
             return;
         }
-        if !admin && !self.owner_of(avatar) {
+        let access = self.access();
+        let by_owner = self.owner_of(avatar);
+        let moderator = self
+            .members
+            .get(&avatar)
+            .is_some_and(|m| self.may_moderate(&access, m.user.id));
+        if !admin && !moderator {
             self.send_error(
                 avatar,
                 ErrorCode::NotModerator,
@@ -107,11 +113,20 @@ impl RoomActor {
             );
             return;
         }
-        if self.access().is_owner(user.id) {
+        if access.is_owner(user.id) {
             self.send_error(
                 avatar,
                 ErrorCode::BadTarget,
                 Tekst::EigenaarPlekHierNiets.tekst().to_owned(),
+            );
+            return;
+        }
+        // A builder who moderates leaves the other builders alone.
+        if !admin && !by_owner && access.rights.contains_key(&user.id) {
+            self.send_error(
+                avatar,
+                ErrorCode::BadTarget,
+                Tekst::BouwerNietModereren.tekst().to_owned(),
             );
             return;
         }

@@ -263,7 +263,7 @@ impl DoorMode {
 }
 
 /// Everything an owner can change about their Plek.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RoomSettings {
     pub name: String,
     #[serde(default)]
@@ -279,6 +279,106 @@ pub struct RoomSettings {
     pub wall: u8,
     #[serde(default)]
     pub floor: u8,
+    /// Sfeer en regels van de plek (zie [`RoomOptions`]).
+    #[serde(default, skip_serializing_if = "RoomOptions::is_default")]
+    pub options: RoomOptions,
+}
+
+/// Aantal sfeerlichten om uit te kiezen; 0 is gewoon licht.
+pub const ROOM_LIGHTS: u8 = 5;
+
+/// Meeste eigen filterwoorden van één plek.
+pub const MAX_FILTER_WORDS: usize = 20;
+
+/// Kortste en langste eigen filterwoord, in tekens (een `*` aan het eind
+/// niet meegeteld).
+pub const MIN_FILTER_WORD_CHARS: usize = 2;
+pub const MAX_FILTER_WORD_CHARS: usize = 20;
+
+/// Hoe dik de rand onder de vloer is.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FloorEdge {
+    #[default]
+    Normal,
+    /// Geen rand: de vloer zweeft als een plaatje.
+    None,
+    Thin,
+    Thick,
+}
+
+impl FloorEdge {
+    /// In de volgorde van het venster.
+    pub const ALL: [FloorEdge; 4] = [Self::None, Self::Thin, Self::Normal, Self::Thick];
+}
+
+/// Sfeer en regels die een eigenaar voor de plek kiest. Alles staat
+/// standaard zoals het altijd was.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RoomOptions {
+    /// Bouwers mogen ook dempen, wegsturen en bannen.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub builders_moderate: bool,
+    /// Sfeerlicht, onder [`ROOM_LIGHTS`]; 0 is gewoon licht.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub light: u8,
+    /// Geen muren langs de achterkant.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub hide_walls: bool,
+    #[serde(skip_serializing_if = "is_normal")]
+    pub edge: FloorEdge,
+    /// Woorden die in deze plek sterretjes worden, bovenop het gewone
+    /// woordfilter. Een `*` aan het eind vangt ook alles wat ermee begint.
+    /// Alleen de eigenaar krijgt ze te zien.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub filter_words: Vec<String>,
+    /// Stilte: alleen de eigenaar en de bouwers praten.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub quiet: bool,
+    /// Ruilen kan hier niet.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub no_trade: bool,
+    /// Spelers lopen door elkaar heen in plaats van om elkaar heen.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub walk_through: bool,
+}
+
+impl RoomOptions {
+    /// Everything as it always was.
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+fn is_zero(n: &u8) -> bool {
+    *n == 0
+}
+
+fn is_normal(edge: &FloorEdge) -> bool {
+    *edge == FloorEdge::Normal
+}
+
+/// Whether `word` can be an eigen filterwoord: 2–20 letters or cijfers,
+/// optional with a `*` at the end.
+pub fn valid_filter_word(word: &str) -> bool {
+    let stem = word.strip_suffix('*').unwrap_or(word);
+    let chars = stem.chars().count();
+    (MIN_FILTER_WORD_CHARS..=MAX_FILTER_WORD_CHARS).contains(&chars)
+        && stem.chars().all(char::is_alphanumeric)
+}
+
+/// The eigen filterwoorden in `text`, split at spaces and commas, in lower
+/// case and each once.
+pub fn filter_words(text: &str) -> Vec<String> {
+    let mut words: Vec<String> = Vec::new();
+    for word in text.split(|c: char| c.is_whitespace() || c == ',') {
+        let word = word.to_lowercase();
+        if !word.is_empty() && !words.contains(&word) {
+            words.push(word);
+        }
+    }
+    words
 }
 
 /// Why settings cannot be saved, in words for the player.
@@ -301,6 +401,16 @@ pub fn settings_problem(settings: &RoomSettings) -> Option<&'static str> {
     }
     if settings.wall >= ROOM_COLOURS || settings.floor >= ROOM_COLOURS {
         return Some(Tekst::KleurBestaat.tekst());
+    }
+    let options = &settings.options;
+    if options.light >= ROOM_LIGHTS {
+        return Some(Tekst::SfeerlichtBestaatNiet.tekst());
+    }
+    if options.filter_words.len() > MAX_FILTER_WORDS {
+        return Some(Tekst::HoogstensFilterwoorden.tekst());
+    }
+    if !options.filter_words.iter().all(|w| valid_filter_word(w)) {
+        return Some(Tekst::FilterwoordTotTekens.tekst());
     }
     None
 }
@@ -407,6 +517,67 @@ mod tests {
     }
 
     #[test]
+    fn filter_words_are_split_and_checked() {
+        assert_eq!(
+            filter_words("  Taart, koek*  taart,,ijs "),
+            vec!["taart", "koek*", "ijs"]
+        );
+        assert!(filter_words(" , ").is_empty());
+        assert!(valid_filter_word("ijs"));
+        assert!(valid_filter_word("koek*"));
+        assert!(valid_filter_word("ab"));
+        assert!(!valid_filter_word("a"));
+        assert!(!valid_filter_word("a*"));
+        assert!(!valid_filter_word("*"));
+        assert!(!valid_filter_word("ko*ek"));
+        assert!(!valid_filter_word("rot-op"));
+        assert!(!valid_filter_word(&"x".repeat(MAX_FILTER_WORD_CHARS + 1)));
+    }
+
+    #[test]
+    fn options_are_checked_with_the_settings() {
+        let mut settings = RoomSettings {
+            name: "Bob z'n hok".to_owned(),
+            description: String::new(),
+            door: DoorMode::Open,
+            password: None,
+            max_users: 10,
+            wall: 0,
+            floor: 0,
+            options: RoomOptions::default(),
+        };
+        assert_eq!(settings_problem(&settings), None);
+        settings.options.light = ROOM_LIGHTS - 1;
+        settings.options.filter_words = vec!["taart".to_owned(); MAX_FILTER_WORDS];
+        assert_eq!(settings_problem(&settings), None);
+        settings.options.light = ROOM_LIGHTS;
+        assert_eq!(
+            settings_problem(&settings),
+            Some(Tekst::SfeerlichtBestaatNiet.tekst())
+        );
+        settings.options.light = 0;
+        settings.options.filter_words.push("koek".to_owned());
+        assert_eq!(
+            settings_problem(&settings),
+            Some(Tekst::HoogstensFilterwoorden.tekst())
+        );
+        settings.options.filter_words = vec!["k".to_owned()];
+        assert_eq!(
+            settings_problem(&settings),
+            Some(Tekst::FilterwoordTotTekens.tekst())
+        );
+    }
+
+    #[test]
+    fn default_options_are_left_out_of_the_message() {
+        let json = serde_json::to_string(&RoomOptions::default()).expect("json");
+        assert_eq!(json, "{}");
+        let back: RoomOptions = serde_json::from_str("{\"quiet\":true}").expect("lezen");
+        assert!(back.quiet);
+        assert_eq!(back.edge, FloorEdge::Normal);
+    }
+
+    #[test]
     fn room_names_follow_the_rules() {
         assert!(valid_room_name("Bob z'n hok"));
         assert!(valid_room_name("Café ☕ open"));
@@ -427,6 +598,7 @@ mod tests {
             max_users: 10,
             wall: 5,
             floor: 0,
+            options: RoomOptions::default(),
         };
         assert_eq!(settings_problem(&good), None);
         let bad = |change: fn(&mut RoomSettings)| {

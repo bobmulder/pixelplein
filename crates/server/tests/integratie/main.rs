@@ -15,6 +15,7 @@ mod kleurvlak;
 mod markt;
 mod migraties;
 mod moderatie;
+mod plekinstellingen;
 mod plekken;
 mod quiz;
 mod rolpad;

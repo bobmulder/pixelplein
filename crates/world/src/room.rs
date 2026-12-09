@@ -114,6 +114,8 @@ pub struct Room<K> {
     layout: RoomLayout,
     avatars: BTreeMap<K, Avatar>,
     furniture: Furniture,
+    /// Avatars walk through each other instead of around.
+    walk_through: bool,
 }
 
 impl<K: Copy + Ord> Room<K> {
@@ -122,7 +124,17 @@ impl<K: Copy + Ord> Room<K> {
             layout,
             avatars: BTreeMap::new(),
             furniture: Furniture::default(),
+            walk_through: false,
         }
+    }
+
+    /// Lets avatars walk through each other (`true`) or around each other.
+    pub fn set_walk_through(&mut self, on: bool) {
+        self.walk_through = on;
+    }
+
+    pub fn walk_through(&self) -> bool {
+        self.walk_through
     }
 
     pub fn layout(&self) -> &RoomLayout {
@@ -245,6 +257,7 @@ impl<K: Copy + Ord> Room<K> {
     /// there, otherwise they go to the door; all of them stop walking.
     pub fn with_layout(&self, layout: RoomLayout) -> (Self, Vec<u64>) {
         let mut room = Self::new(layout);
+        room.walk_through = self.walk_through;
         let mut items: Vec<(u64, Item)> = self.furniture.iter().map(|(id, &i)| (id, i)).collect();
         items.sort_by_key(|&(id, item)| (item.z, id));
         let mut removed = Vec::new();
@@ -375,7 +388,8 @@ impl<K: Copy + Ord> Room<K> {
             let Some(next) = avatar.route.front().copied() else {
                 continue;
             };
-            let free = |t: TilePos| occupied.get(&t).is_none_or(|&n| n == 0);
+            let through = self.walk_through;
+            let free = |t: TilePos| through || occupied.get(&t).is_none_or(|&n| n == 0);
             let dry = dry_land(&self.layout, avatar.swims);
             // Spul may have been put in the way since the route was planned.
             let open = crate::path::can_step(&floor, avatar.pos, next);
@@ -628,6 +642,26 @@ mod tests {
         }
         assert!(!visited.contains(&p(1, 1)));
         assert_eq!(pos(&r, 2), Some(p(2, 1)));
+        assert_eq!(pos(&r, 1), Some(p(1, 1)));
+        Ok(())
+    }
+
+    #[test]
+    fn walks_through_someone_when_the_plek_allows_it() -> Result<(), RoomError> {
+        let mut r = room("000\nd00\n000");
+        r.set_walk_through(true);
+        r.add_avatar(1)?;
+        r.add_avatar(2)?;
+        r.walk_to(1, p(1, 1))?;
+        r.tick();
+        // 2 walks straight through 1 and stops on the far side.
+        r.walk_to(2, p(2, 1))?;
+        let visited: Vec<TilePos> = (0..3).flat_map(|_| r.tick()).map(|s| s.to).collect();
+        assert_eq!(visited, vec![p(1, 1), p(2, 1)]);
+        // And may stand on the same tile as someone else.
+        r.walk_to(2, p(1, 1))?;
+        r.tick();
+        assert_eq!(pos(&r, 2), Some(p(1, 1)));
         assert_eq!(pos(&r, 1), Some(p(1, 1)));
         Ok(())
     }

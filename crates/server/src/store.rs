@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use pixelplein_protocol::{
-    DoorMode, ItemId, RoomId, RoomSettings, RoomSummary, RugzakItem, TilePos, UserId,
+    DoorMode, ItemId, RoomId, RoomOptions, RoomSettings, RoomSummary, RugzakItem, TilePos, UserId,
 };
 use sqlx::Row;
 
@@ -27,6 +27,8 @@ pub struct StoredRoom {
     pub max_users: u16,
     pub wall: u8,
     pub floor: u8,
+    /// Sfeer en regels.
+    pub options: RoomOptions,
 }
 
 impl StoredRoom {
@@ -89,7 +91,7 @@ macro_rules! select_rooms {
         concat!(
             "SELECT rooms.id, rooms.owner_id, users.name, rooms.name, rooms.description, \
              rooms.layout_key, rooms.door_mode, rooms.password_hash, rooms.max_users, \
-             rooms.wall_color, rooms.floor_color, rooms.layout_text \
+             rooms.wall_color, rooms.floor_color, rooms.layout_text, rooms.options \
              FROM rooms JOIN users ON users.id = rooms.owner_id ",
             $rest
         )
@@ -114,7 +116,13 @@ fn room_from_row(row: &sqlx::sqlite::SqliteRow) -> Result<StoredRoom, DbError> {
         wall: u8::try_from(wall).unwrap_or(0),
         floor: u8::try_from(floor).unwrap_or(0),
         layout_text: row.try_get(11)?,
+        options: options_from_json(&row.try_get::<String, _>(12)?),
     })
+}
+
+/// The options as stored; what cannot be read counts as the default.
+fn options_from_json(json: &str) -> RoomOptions {
+    serde_json::from_str(json).unwrap_or_default()
 }
 
 pub(crate) fn room_id(id: i64) -> RoomId {
@@ -298,8 +306,8 @@ impl Db {
     ) -> Result<(), DbError> {
         sqlx::query(
             "UPDATE rooms SET name = ?, description = ?, door_mode = ?, max_users = ?, \
-             wall_color = ?, floor_color = ?, password_hash = COALESCE(?, password_hash) \
-             WHERE id = ?",
+             wall_color = ?, floor_color = ?, password_hash = COALESCE(?, password_hash), \
+             options = ? WHERE id = ?",
         )
         .bind(&settings.name)
         .bind(&settings.description)
@@ -308,6 +316,7 @@ impl Db {
         .bind(i64::from(settings.wall))
         .bind(i64::from(settings.floor))
         .bind(password_hash)
+        .bind(serde_json::to_string(&settings.options).unwrap_or_else(|_| "{}".to_owned()))
         .bind(room_db_id(id))
         .execute(&self.pool)
         .await?;
@@ -793,6 +802,12 @@ mod tests {
             max_users: 8,
             wall: 2,
             floor: 5,
+            options: RoomOptions {
+                light: 3,
+                filter_words: vec!["taart".into()],
+                no_trade: true,
+                ..RoomOptions::default()
+            },
         };
         db.save_room_settings(room.id, &settings, Some("hash"))
             .await
@@ -825,6 +840,7 @@ mod tests {
             (loaded.room.max_users, loaded.room.wall, loaded.room.floor),
             (8, 2, 5)
         );
+        assert_eq!(loaded.room.options, settings.options);
         assert_eq!(
             loaded.rights.get(&friend.account.id).map(String::as_str),
             Some("Vriendje")

@@ -13,7 +13,7 @@ mod stoelendans;
 mod tekening;
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
-use std::sync::atomic::{AtomicU16, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU16, Ordering};
 use std::sync::{Arc, OnceLock, RwLock};
 use std::time::Duration;
 
@@ -31,6 +31,7 @@ use tokio::time::{Instant, MissedTickBehavior};
 
 use crate::automod::{Automod, Mute};
 use crate::db::Db;
+use crate::filter::WordFilter;
 use crate::kleurvlak::Kleurvlak;
 use crate::plein::{Access, Entry, RoomDef};
 use crate::registry::RoomRegistry;
@@ -336,6 +337,8 @@ pub struct RoomGone;
 struct Shared {
     users: AtomicU16,
     access: RwLock<Access>,
+    /// The owner turned ruilen off here.
+    no_trade: AtomicBool,
 }
 
 /// A cheap, cloneable way to reach a running Plek actor.
@@ -356,6 +359,11 @@ impl RoomHandle {
     /// Visitors right now.
     pub fn users(&self) -> u16 {
         self.shared.users.load(Ordering::Relaxed)
+    }
+
+    /// Whether players may ruil here.
+    pub fn trade_allowed(&self) -> bool {
+        !self.shared.no_trade.load(Ordering::Relaxed)
     }
 
     /// What it takes for `user` to get through the door.
@@ -410,6 +418,11 @@ impl RoomHandle {
     }
 }
 
+/// A filter of the owner's eigen filterwoorden; none when there are none.
+fn own_filter(words: &[String]) -> Option<WordFilter> {
+    (!words.is_empty()).then(|| WordFilter::parse(&words.join("\n")))
+}
+
 /// Item ids for spul that is not (yet) in the database: far above the ids
 /// the database hands out.
 const LOCAL_ITEM_IDS: u64 = 1 << 62;
@@ -428,12 +441,17 @@ pub fn spawn(
     let shared = Arc::new(Shared {
         users: AtomicU16::new(0),
         access: RwLock::new(def.access),
+        no_trade: AtomicBool::new(def.info.options.no_trade),
     });
     let bad = layout.has_water().then(Bad::default);
+    let mut room = Room::new(layout);
+    room.set_walk_through(def.info.options.walk_through);
+    let word_filter = own_filter(&def.info.options.filter_words);
     let mut actor = RoomActor {
         info: def.info,
         layout_text: def.layout,
-        room: Room::new(layout),
+        room,
+        word_filter,
         members: BTreeMap::new(),
         next_avatar: 1,
         items: BTreeMap::new(),
@@ -548,6 +566,8 @@ struct RoomActor {
     muted: BTreeMap<UserId, Instant>,
     /// The last lines of chat, for reports.
     chat_log: VecDeque<String>,
+    /// The owner's eigen filterwoorden.
+    word_filter: Option<WordFilter>,
     /// Who rang the bell and waits at the door.
     bells: BTreeMap<UserId, deur::Bell>,
     /// The Plek was thrown away; the actor stops.
@@ -746,11 +766,24 @@ impl RoomActor {
     /// The Plek as `user` sees it.
     fn info_for(&self, user: UserId) -> RoomInfo {
         let access = self.access();
-        RoomInfo {
+        let is_owner = access.is_owner(user);
+        let mut info = RoomInfo {
             may_build: access.may_build(user),
-            is_owner: access.is_owner(user),
+            is_owner,
+            may_moderate: self.may_moderate(&access, user),
             ..self.info.clone()
+        };
+        if !is_owner {
+            info.options.filter_words.clear();
         }
+        info
+    }
+
+    /// Whether `user` may mute, send away and ban here: the owner, or a
+    /// builder when the owner allows that.
+    fn may_moderate(&self, access: &Access, user: UserId) -> bool {
+        access.is_owner(user)
+            || (self.info.options.builders_moderate && access.rights.contains_key(&user))
     }
 
     fn owner_of(&self, avatar: AvatarId) -> bool {
@@ -1316,6 +1349,12 @@ impl RoomActor {
         self.info.max_users = settings.max_users;
         self.info.wall = settings.wall;
         self.info.floor = settings.floor;
+        self.word_filter = own_filter(&settings.options.filter_words);
+        self.room.set_walk_through(settings.options.walk_through);
+        self.shared
+            .no_trade
+            .store(settings.options.no_trade, Ordering::Relaxed);
+        self.info.options = settings.options;
         self.change_access(|access| {
             access.door = settings.door;
             if let Some(hash) = password_hash {
@@ -1509,6 +1548,18 @@ impl RoomActor {
             self.send_error(from, ErrorCode::Muted, tekst!(BentGedemptDezePlek, minutes));
             return;
         }
+        if self.info.options.quiet && !self.access().may_build(member.user.id) {
+            self.send_error(
+                from,
+                ErrorCode::Muted,
+                Tekst::StilInDezePlek.tekst().to_owned(),
+            );
+            return;
+        }
+        let text = match &self.word_filter {
+            Some(filter) => filter.censor(&text),
+            None => text,
+        };
         self.remember_chat(from, &text, mode);
         self.wake(from);
         if self.has_company() {

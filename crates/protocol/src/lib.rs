@@ -60,7 +60,10 @@ pub use markt::{Markt, RugzakItem};
 pub use messages::{ClientMsg, ServerMsg};
 pub use moderatie::{ModAction, Report, ReportReason};
 pub use quiz::{QuizPhase, QuizScore, QuizState};
-pub use rooms::{DoorMode, LAYOUTS, LayoutDef, ROOM_COLOURS, RoomSettings, RoomSummary, RoomTab};
+pub use rooms::{
+    DoorMode, FloorEdge, LAYOUTS, LayoutDef, ROOM_COLOURS, RoomOptions, RoomSettings, RoomSummary,
+    RoomTab,
+};
 pub use ruil::RuilView;
 pub use stoelendans::{StoelendansPhase, StoelendansState};
 pub use types::{
