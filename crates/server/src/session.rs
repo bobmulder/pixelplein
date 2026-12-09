@@ -550,6 +550,7 @@ impl Session {
             ClientMsg::HandleReport { id } => self.handle_report(id).await,
             ClientMsg::Kaartje { user } => self.kaartje(user).await,
             ClientMsg::SetZin { zin } => self.set_zin(&zin).await,
+            ClientMsg::GeefPluim { user } => self.geef_pluim(user).await,
             ClientMsg::Gastenboek => self.gastenboek().await,
             ClientMsg::WriteGastenboek { text } => self.write_gastenboek(&text).await,
             ClientMsg::WipeGastenboek { id } => self.wipe_gastenboek(id).await,

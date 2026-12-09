@@ -302,3 +302,24 @@ async fn met_de_startplek_uit_begint_een_nieuw_account_zonder_plek() -> TestResu
     assert_eq!(mijn_plekken(&mut mira).await?, ["Plek van Mira"]);
     Ok(())
 }
+
+#[tokio::test]
+async fn pluimen_die_uit_staan_worden_niet_gegeven() -> TestResult {
+    let (addr, db) = server().await;
+    let mut mira = Bot::login_token(&ws(&addr), &register(&addr, "Mira").await).await?;
+    let mut beheer = Bot::login_token(&ws(&addr), &beheerder(&addr, &db).await).await?;
+    let beheer_id = beheer.user().expect("welcome").id;
+    let aan = flags(&mut beheer).await?;
+    assert!(aan.contains(&"pluimen".to_owned()), "{aan:?}");
+    beheer
+        .send(&ClientMsg::Flag {
+            flag: "pluimen".into(),
+            stand: Some(FlagStand::Uit),
+        })
+        .await?;
+    let aan = flags(&mut beheer).await?;
+    assert!(!aan.contains(&"pluimen".to_owned()), "{aan:?}");
+    mira.send(&ClientMsg::GeefPluim { user: beheer_id }).await?;
+    mira.expect_error(ErrorCode::FeatureOff).await?;
+    Ok(())
+}

@@ -79,6 +79,16 @@ pub fn routes(state: AppState) -> Router {
         .route("/api/beheer/melding", post(melding))
         .route("/api/beheer/ban", post(ban))
         .route("/api/beheer/woordfilter", post(woordfilter))
+        .route("/api/beheer/ai", post(ai))
+        .route("/api/beheer/ai/pauze", post(ai_pauze))
+        .route("/api/beheer/ai/spelregels", post(ai_spelregels))
+        .route("/api/beheer/ai/sleutel", post(ai_sleutel))
+        .route(
+            "/api/beheer/ai/sleutel/intrekken",
+            post(ai_sleutel_intrekken),
+        )
+        .route("/api/beheer/ai/terugdraaien", post(ai_terugdraaien))
+        .route("/api/beheer/ai/mens/klaar", post(ai_mens_klaar))
         .route("/api/beheer/woordfilter/zet", post(woordfilter_zet))
         .route("/api/beheer/woordfilter/test", post(woordfilter_test))
         .with_state(Beheer { state, limits })
@@ -1177,6 +1187,105 @@ async fn woordfilter_test(State(b): State<Beheer>, Json(v): Json<Vraag>) -> Resp
         "naam_geweigerd": filter.catches_name(&tekst),
     }))
     .into_response()
+}
+
+async fn log_ai(db: &Db, account: &Account, actie: &'static str) {
+    db.log_moderation(&LogEntry {
+        target: None,
+        target_name: String::new(),
+        action: actie,
+        reason: "",
+        minutes: None,
+        room_name: String::new(),
+        by: Some((account.id, account.name.clone())),
+    })
+    .await;
+}
+
+async fn ai(State(b): State<Beheer>, Json(v): Json<Vraag>) -> Response {
+    beheerder!(b, v);
+    let db = &b.state.db;
+    Json(json!({
+        "gepauzeerd": of_fout!(db.ai_gepauzeerd().await),
+        "spelregels": of_fout!(db.ai_spelregels().await),
+        "standaard": crate::aimod::STANDAARD_SPELREGELS,
+        "sleutels": of_fout!(db.ai_sleutels().await),
+        "acties": of_fout!(db.ai_acties(100).await),
+        "mens": of_fout!(db.voor_een_mens().await),
+        "dit_uur": of_fout!(db.ai_acties_laatste_uur().await),
+        "per_uur": crate::aimod::MAX_ACTIES_PER_UUR,
+    }))
+    .into_response()
+}
+
+async fn ai_pauze(State(b): State<Beheer>, Json(v): Json<Vraag>) -> Response {
+    let account = beheerder!(b, v);
+    let pauze = v.rest.get("pauze").and_then(Value::as_bool).unwrap_or(true);
+    of_fout!(b.state.db.zet_ai_pauze(pauze).await);
+    log_ai(
+        &b.state.db,
+        &account,
+        if pauze { "ai_pauze" } else { "ai_hervat" },
+    )
+    .await;
+    Json(json!({ "ok": true })).into_response()
+}
+
+async fn ai_spelregels(State(b): State<Beheer>, Json(v): Json<Vraag>) -> Response {
+    let account = beheerder!(b, v);
+    let regels = v
+        .rest
+        .get("regels")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    of_fout!(b.state.db.zet_ai_spelregels(regels).await);
+    log_ai(&b.state.db, &account, "ai_spelregels").await;
+    Json(json!({ "ok": true })).into_response()
+}
+
+async fn ai_sleutel(State(b): State<Beheer>, Json(v): Json<Vraag>) -> Response {
+    let account = beheerder!(b, v);
+    let sleutel = of_fout!(b.state.db.maak_ai_sleutel(account.id, &account.name).await);
+    log_ai(&b.state.db, &account, "ai_sleutel_gemaakt").await;
+    Json(json!({ "sleutel": sleutel })).into_response()
+}
+
+async fn ai_sleutel_intrekken(State(b): State<Beheer>, Json(v): Json<Vraag>) -> Response {
+    let account = beheerder!(b, v);
+    let Some(id) = v.int("id") else {
+        return fout(StatusCode::BAD_REQUEST, "Welke sleutel?");
+    };
+    if !of_fout!(b.state.db.trek_ai_sleutel_in(id).await) {
+        return fout(
+            StatusCode::NOT_FOUND,
+            "Die sleutel is er niet, of al ingetrokken.",
+        );
+    }
+    log_ai(&b.state.db, &account, "ai_sleutel_ingetrokken").await;
+    Json(json!({ "ok": true })).into_response()
+}
+
+async fn ai_terugdraaien(State(b): State<Beheer>, Json(v): Json<Vraag>) -> Response {
+    let account = beheerder!(b, v);
+    let Some(id) = v.int("id") else {
+        return fout(StatusCode::BAD_REQUEST, "Welke actie?");
+    };
+    match crate::aimod::terugdraaien(&b.state, id, (account.id, &account.name)).await {
+        Ok(tekst) => Json(json!({ "ok": true, "tekst": tekst })).into_response(),
+        Err(crate::aimod::Geweigerd::Nee(tekst)) => fout(StatusCode::CONFLICT, &tekst),
+        Err(crate::aimod::Geweigerd::Db(err)) => intern(err),
+    }
+}
+
+async fn ai_mens_klaar(State(b): State<Beheer>, Json(v): Json<Vraag>) -> Response {
+    let account = beheerder!(b, v);
+    let Some(id) = v.int("id") else {
+        return fout(StatusCode::BAD_REQUEST, "Welke?");
+    };
+    if !of_fout!(b.state.db.voor_een_mens_klaar(id, &account.name).await) {
+        return fout(StatusCode::NOT_FOUND, "Die is er niet, of al klaar.");
+    }
+    Json(json!({ "ok": true })).into_response()
 }
 
 #[cfg(test)]
