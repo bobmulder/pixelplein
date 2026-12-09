@@ -10,7 +10,10 @@ use pixelplein_protocol::auth::{
     AuthError, AuthErrorCode, Credentials, LOGIN_PATH, LoggedIn, REGISTER_PATH, Registration,
 };
 use pixelplein_protocol::flags::{FLAGS_PATH, FLAGS_ZET_PATH, FlagsLijst, FlagsQuery, ZetFlag};
-use pixelplein_protocol::{ClientMsg, ErrorCode, Flag, FlagStand, RoomTab, ServerMsg};
+use pixelplein_protocol::rooms::DEFAULT_ROOM_USERS;
+use pixelplein_protocol::{
+    ClientMsg, ErrorCode, Flag, FlagStand, RoomSettings, RoomTab, ServerMsg,
+};
 use pixelplein_server::{AppState, Db, ServerConfig, app_with_state};
 use tokio::net::TcpListener;
 
@@ -332,5 +335,76 @@ async fn pluimen_die_uit_staan_worden_niet_gegeven() -> TestResult {
     assert!(!aan.contains(&"pluimen".to_owned()), "{aan:?}");
     mira.send(&ClientMsg::GeefPluim { user: beheer_id }).await?;
     mira.expect_error(ErrorCode::FeatureOff).await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn met_patronen_uit_koop_en_wissel_je_niets() -> TestResult {
+    let (addr, db) = server().await;
+    let mut mira = Bot::login_token(&ws(&addr), &register(&addr, "Mira").await).await?;
+    let mut beheer = Bot::login_token(&ws(&addr), &beheerder(&addr, &db).await).await?;
+    let aan = flags(&mut beheer).await?;
+    assert!(aan.contains(&"patronen".to_owned()), "{aan:?}");
+
+    // Mira koopt een uitzicht zolang het nog kan, en maakt een plek.
+    mira.send(&ClientMsg::KoopPatroon {
+        patroon: "uitzicht:zee".into(),
+        key: 1,
+    })
+    .await?;
+    mira.expect(WAIT, |msg| {
+        matches!(msg, ServerMsg::PatroonGekocht { key: 1, .. }).then_some(())
+    })
+    .await?;
+    mira.send(&ClientMsg::CreateRoom {
+        name: "Zeezicht".into(),
+        layout: "kamertje".into(),
+    })
+    .await?;
+    let room = mira
+        .expect(WAIT, |msg| match msg {
+            ServerMsg::RoomCreated { room } => Some(room.clone()),
+            _ => None,
+        })
+        .await?;
+    mira.join(room.id).await?;
+
+    beheer
+        .send(&ClientMsg::Flag {
+            flag: "patronen".into(),
+            stand: Some(FlagStand::Uit),
+        })
+        .await?;
+    let aan = flags(&mut beheer).await?;
+    assert!(!aan.contains(&"patronen".to_owned()), "{aan:?}");
+
+    // Kopen kan niet meer.
+    mira.send(&ClientMsg::KoopPatroon {
+        patroon: "behang:strepen".into(),
+        key: 2,
+    })
+    .await?;
+    mira.expect_error(ErrorCode::FeatureOff).await?;
+    // Het gekochte uitzicht kiezen ook niet.
+    let settings = |view| RoomSettings {
+        name: "Zeezicht".to_owned(),
+        max_users: DEFAULT_ROOM_USERS,
+        view,
+        ..RoomSettings::default()
+    };
+    mira.send(&ClientMsg::UpdateRoom {
+        settings: settings(2),
+    })
+    .await?;
+    mira.expect_error(ErrorCode::FeatureOff).await?;
+    // De rest van de instellingen bewaren gaat gewoon.
+    mira.send(&ClientMsg::UpdateRoom {
+        settings: settings(0),
+    })
+    .await?;
+    mira.expect(WAIT, |msg| {
+        matches!(msg, ServerMsg::RoomUpdated { .. }).then_some(())
+    })
+    .await?;
     Ok(())
 }
