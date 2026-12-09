@@ -29,6 +29,7 @@ const MAG_LOS: &[&str] = &[
     "wall item {} must be one long, height 0 and only hang",
     "item {} has odd colours",
     "item {} has odd states",
+    "gate {} must be one tile, walkable and take nothing on top",
     "page {} is empty",
     "{} is not in the catalogue",
     "{} has an odd price",

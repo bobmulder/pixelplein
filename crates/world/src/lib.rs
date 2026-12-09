@@ -18,7 +18,8 @@ mod room;
 
 pub use iso::{ScreenPos, screen_to_tile, tile_to_screen};
 pub use items::{
-    Floor, Furniture, Item, ItemShape, MAX_STACK_HEIGHT, PlaceError, footprint, valid_rotation,
+    Floor, Furniture, Item, ItemShape, MAX_STACK_HEIGHT, PlaceError, footprint, front,
+    valid_rotation,
 };
 pub use layout::{LayoutError, MAX_LAYOUT_SIZE, RoomLayout};
 pub use path::{Terrain, can_step, find_path, neighbours};
