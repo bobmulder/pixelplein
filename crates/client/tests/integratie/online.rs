@@ -1267,8 +1267,7 @@ fn knopen_rugzak_and_the_markt_follow_the_server() {
     assert_eq!(app.world().resource::<MyKnopen>().0, Some(225));
     assert_eq!(app.world().resource::<MyRugzak>().count("kruk"), 1);
 
-    // A double click on an offer buys once, even when the server answers
-    // between the two clicks.
+    // A click on an offer buys one.
     for _ in 0..4 {
         app.update();
     }
@@ -1295,12 +1294,6 @@ fn knopen_rugzak_and_the_markt_follow_the_server() {
             },
         },
     );
-    click(&mut app, MarktButton::Offer(0));
-    assert_eq!(
-        buys(&mut app).len(),
-        1,
-        "the second click of a double click"
-    );
     receive(
         &mut app,
         ServerMsg::Wallet {
@@ -1312,7 +1305,7 @@ fn knopen_rugzak_and_the_markt_follow_the_server() {
     assert_eq!(app.world().resource::<MyKnopen>().0, Some(215));
     assert_eq!(app.world().resource::<MyRugzak>().count("stoel"), 1);
     let ui = app.world().resource::<MarktUi>();
-    assert!(ui.pending.is_none());
+    assert_eq!(ui.wachtend(), 0);
     assert!(ui.message.contains("gekocht"), "{}", ui.message);
 
     // Placed spul leaves the rugzak; picked up spul comes back.
@@ -1545,4 +1538,95 @@ fn a_hop_leaves_and_joins_in_one_go_and_stays_drawn() {
     assert_eq!(avatar_ids(&mut app), vec![1, 2]);
     let at = motion_of(&mut app, 2).expect("drawn").to;
     assert_eq!(at, standing_translation(TilePos::new(3, 1), 0));
+}
+
+#[test]
+fn snel_achter_elkaar_klikken_in_de_markt_koopt_elke_klik() {
+    use pixelplein_client::markt::{MarktButton, MarktPlugin, MarktUi};
+    use pixelplein_client::room::{MyKnopen, MyRugzak};
+    use pixelplein_protocol::RugzakItem;
+
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(
+            TICK_SECONDS / 4.0,
+        )))
+        .add_plugins((NetLogicPlugin, AvatarPlugin, ChatPlugin, MarktPlugin));
+    app.update();
+    enter_room(&mut app);
+    receive(
+        &mut app,
+        ServerMsg::Wallet {
+            knopen: 225,
+            bonus: 0,
+        },
+    );
+    receive(&mut app, ServerMsg::Rugzak { items: Vec::new() });
+    app.update();
+    click(&mut app, MarktButton::Toggle);
+
+    // Wat er naar de server ging sinds de vorige keer kijken.
+    let mut cursor = app
+        .world()
+        .resource::<Messages<Outgoing>>()
+        .get_cursor_current();
+    let mut buys = |app: &mut App| -> Vec<(String, u32)> {
+        let messages = app.world().resource::<Messages<Outgoing>>();
+        cursor
+            .read(messages)
+            .filter_map(|m| match &m.0 {
+                ClientMsg::Buy { def, key } => Some((def.clone(), *key)),
+                _ => None,
+            })
+            .collect()
+    };
+
+    // Vijf klikken vlak achter elkaar (elk 1/8 seconde), zonder op de
+    // server te wachten: geen enkele klik gaat verloren.
+    let mut gestuurd = Vec::new();
+    for _ in 0..5 {
+        click(&mut app, MarktButton::Offer(0));
+        gestuurd.extend(buys(&mut app));
+    }
+    let ui = app.world().resource::<MarktUi>();
+    assert_eq!(
+        ui.wachtend(),
+        5,
+        "alle vijf de klikken staan klaar of zijn onderweg"
+    );
+    assert_eq!(
+        ui.saldo(Some(225)),
+        Some(175),
+        "het saldo telt de klikken al mee"
+    );
+
+    // De server antwoordt op elke aankoop; de wachtrij loopt leeg.
+    let mut knopen = 225;
+    let mut id = 100;
+    for _ in 0..40 {
+        for (def, key) in std::mem::take(&mut gestuurd) {
+            knopen -= 10;
+            id += 1;
+            receive(
+                &mut app,
+                ServerMsg::Bought {
+                    key,
+                    item: RugzakItem {
+                        id: ItemId(id),
+                        def,
+                    },
+                },
+            );
+            receive(&mut app, ServerMsg::Wallet { knopen, bonus: 0 });
+        }
+        app.update();
+        gestuurd.extend(buys(&mut app));
+    }
+    assert_eq!(knopen, 175, "vijf keer gekocht");
+    app.update();
+    assert_eq!(app.world().resource::<MyRugzak>().count("stoel"), 5);
+    assert_eq!(app.world().resource::<MyKnopen>().0, Some(175));
+    let ui = app.world().resource::<MarktUi>();
+    assert_eq!(ui.wachtend(), 0);
+    assert_eq!(ui.saldo(Some(175)), Some(175));
 }

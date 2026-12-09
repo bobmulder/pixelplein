@@ -433,13 +433,16 @@ type Bakjes<'w, 's> = Query<
     (Without<DierView>, Without<Lijf>, Without<TekenView>),
 >;
 
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn animate(
     mut commands: Commands,
     time: Res<Time>,
     mut assets: Option<ResMut<DierAssets>>,
     mut meshes: Option<ResMut<Assets<Mesh>>>,
-    mut dieren: Query<(&mut Doen, &mut Transform, &DierHoogte, &Children), Without<Lijf>>,
+    mut dieren: Query<
+        (&mut Doen, &mut Transform, &DierHoogte, &Children),
+        (With<DierView>, Without<Lijf>),
+    >,
     mut lijven: Lijven,
     mut tekens: Tekens,
     mut bakjes: Bakjes,

@@ -51,6 +51,11 @@ pub const MAX_CONNECTIONS_PER_IP: usize = 8;
 pub const BUILD_LIMIT: usize = 10;
 /// Window of the build limit.
 pub const BUILD_WINDOW: Duration = Duration::from_secs(2);
+/// Markt purchases allowed per [`BUY_WINDOW`], apart from building: the
+/// client sends a row of quick clicks at most four a second.
+pub const BUY_LIMIT: usize = 10;
+/// Window of the buy limit.
+pub const BUY_WINDOW: Duration = Duration::from_secs(2);
 /// Plattegrond lists and settings changes allowed per [`LIST_WINDOW`].
 pub const LIST_LIMIT: usize = 5;
 /// Window of the list limit.
@@ -168,6 +173,11 @@ impl RateLimit {
 
     pub fn build() -> Self {
         Self::new(BUILD_LIMIT, BUILD_WINDOW)
+    }
+
+    /// De limiet op kopen in de Markt: 10 per 2 seconden.
+    pub fn buy() -> Self {
+        Self::new(BUY_LIMIT, BUY_WINDOW)
     }
 
     /// The limit on Plattegrond lists and settings: 5 per 2 seconds.

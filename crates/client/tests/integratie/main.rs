@@ -4,5 +4,6 @@
 mod click_to_walk;
 mod erop;
 mod online;
+mod opstart;
 mod plaatjes;
 mod touch;
