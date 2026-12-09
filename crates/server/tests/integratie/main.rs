@@ -34,5 +34,6 @@ mod spaarpad;
 mod stoelendans;
 mod uitnodigen;
 mod verdiensten;
+mod voetbal;
 mod whiteboard;
 mod zwembad;

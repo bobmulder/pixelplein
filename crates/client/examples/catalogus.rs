@@ -42,6 +42,7 @@ fn standen(def: &ItemDef) -> Vec<(u8, String)> {
         Interaction::Fridge | Interaction::IceCart => {
             vec![(0, "dicht".into()), (1, "open".into())]
         }
+        Interaction::Bal => vec![(0, "stil".into()), (1, "rolt".into())],
         Interaction::Throw | Interaction::Punch => {
             (0..4).map(|i| (i, format!("beeld {i}"))).collect()
         }

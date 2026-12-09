@@ -85,13 +85,15 @@ pub enum Flag {
     Bots,
     /// Paarden kopen en erop rijden.
     Paarden,
+    /// Een voetbal die wegrolt als je ertegenaan loopt; het doel telt goals.
+    Voetbal,
     /// Bots antwoorden op trefwoorden die hun eigenaar instelde.
     BotTrefwoorden,
 }
 
 impl Flag {
     /// Alle flags, in de volgorde van het beheerpaneel.
-    pub const ALLE: [Flag; 25] = [
+    pub const ALLE: [Flag; 26] = [
         Flag::Registreren,
         Flag::Markt,
         Flag::Ruilen,
@@ -116,6 +118,7 @@ impl Flag {
         Flag::Dierenvoer,
         Flag::Bots,
         Flag::Paarden,
+        Flag::Voetbal,
         Flag::BotTrefwoorden,
     ];
 
@@ -146,6 +149,7 @@ impl Flag {
             Flag::Dierenvoer => "dierenvoer",
             Flag::Bots => "bots",
             Flag::Paarden => "paarden",
+            Flag::Voetbal => "voetbal",
             Flag::BotTrefwoorden => "bot_trefwoorden",
         }
     }
@@ -186,6 +190,7 @@ impl Flag {
             Flag::Dierenvoer => Tekst::Dierenvoer,
             Flag::Bots => Tekst::FlagBots,
             Flag::Paarden => Tekst::Paarden,
+            Flag::Voetbal => Tekst::FlagVoetbal,
             Flag::BotTrefwoorden => Tekst::FlagBotTrefwoorden,
         }
         .tekst()
@@ -218,6 +223,7 @@ impl Flag {
             Flag::Dierenvoer => Tekst::FlagUitlegDierenvoer,
             Flag::Bots => Tekst::FlagUitlegBots,
             Flag::Paarden => Tekst::FlagUitlegPaarden,
+            Flag::Voetbal => Tekst::FlagUitlegVoetbal,
             Flag::BotTrefwoorden => Tekst::FlagUitlegBotTrefwoorden,
         }
         .tekst()

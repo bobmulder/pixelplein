@@ -15,6 +15,7 @@ mod quiz;
 mod rolpad;
 mod stoelendans;
 mod tekening;
+mod voetbal;
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU16, Ordering};
@@ -544,6 +545,8 @@ pub fn spawn(
         rolled_items: BTreeSet::new(),
         rolled_ticks: 0,
         stepped: BTreeSet::new(),
+        ballen: BTreeMap::new(),
+        doelpunten: BTreeMap::new(),
     };
     for item in def.spul {
         let id = item.id.unwrap_or_else(|| actor.local_id());
@@ -660,6 +663,10 @@ struct RoomActor {
     rolled_ticks: u8,
     /// Wie sinds de vorige tick een stap zette: een rolpad laat die staan.
     stepped: BTreeSet<AvatarId>,
+    /// Ballen die rollen.
+    ballen: BTreeMap<u64, voetbal::Rol>,
+    /// Goals per doel, zolang de Plek draait.
+    doelpunten: BTreeMap<u64, u32>,
 }
 
 impl RoomActor {
@@ -1156,6 +1163,8 @@ impl RoomActor {
     async fn forget_item(&mut self, id: u64) {
         self.items.remove(&id);
         self.beams.remove(&id);
+        self.ballen.remove(&id);
+        self.doelpunten.remove(&id);
         self.rolling.remove(&id);
         self.swings.remove(&id);
         self.pedalling.remove(&id);
@@ -1932,6 +1941,7 @@ impl RoomActor {
         if self.flags.voor_iedereen(pixelplein_protocol::Flag::Rolpad) {
             self.roll(&stepped).await;
         }
+        self.ballen_tick();
         self.save_rolled(false).await;
         self.beam_tick().await;
         self.dieren_tick();
@@ -1975,6 +1985,7 @@ impl RoomActor {
             })
             .collect();
         self.broadcast(&ServerMsg::AvatarMoves { moves });
+        self.trap_ballen(&steps);
         self.turn_gates();
         if !arrived.is_empty() {
             self.update_seated();
@@ -2640,7 +2651,8 @@ impl RoomActor {
             Interaction::Teleport
             | Interaction::Doormat
             | Interaction::Kleedhokje
-            | Interaction::Rolpad => {
+            | Interaction::Rolpad
+            | Interaction::Bal => {
                 let teleport = placed.interaction == Interaction::Teleport;
                 if teleport && self.stands_on(avatar, id) {
                     self.teleport(avatar, id).await;

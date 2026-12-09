@@ -157,7 +157,9 @@
     (key: "boksbal", name: "Boksbal", width: 1, length: 1, height: 6, interaction: Punch, colours: 4),
     (key: "hometrainer", name: "Hometrainer", width: 1, length: 1, height: 2, sittable: true, interaction: Toggle, colours: 4),
     (key: "pingpongtafel", name: "Pingpongtafel", width: 2, length: 1, height: 2, interaction: Play(3)),
-    (key: "voetbaldoel", name: "Voetbaldoel", width: 2, length: 1, height: 4, interaction: Play(2)),
+    (key: "voetbaldoel", name: "Voetbaldoel", width: 2, length: 1, height: 4, interaction: Play(2), doel: true),
+    // Loop ertegenaan en hij rolt weg; plat, zodat je erover loopt en hem zo schopt.
+    (key: "voetbal", name: "Voetbal", width: 1, length: 1, height: 0, walkable: true, interaction: Bal),
     (key: "halters", name: "Halters", width: 1, length: 1, height: 2, colours: 4),
     // Ronde 3: ruimte.
     (key: "raket", name: "Raket", width: 1, length: 1, height: 5, interaction: Toggle),
