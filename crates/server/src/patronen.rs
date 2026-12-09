@@ -171,8 +171,10 @@ mod tests {
         }
         assert!(matches!(laatste, Err(KoopFout::NietGenoegKnopen)));
         let reasons = db.transactions(user).await.expect("audit");
-        assert!(reasons.iter().any(|(d, r)| {
-            *d == -i64::from(PRIJS_BEHANG) && r == "markt:behang:strepen"
-        }));
+        assert!(
+            reasons
+                .iter()
+                .any(|(d, r)| { *d == -i64::from(PRIJS_BEHANG) && r == "markt:behang:strepen" })
+        );
     }
 }

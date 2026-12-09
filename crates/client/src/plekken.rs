@@ -21,11 +21,11 @@
 use bevy::input::ButtonState;
 use bevy::input::keyboard::{Key, KeyboardInput};
 use bevy::prelude::*;
+use pixelplein_protocol::patroon;
 use pixelplein_protocol::rooms::{
     DEFAULT_ROOM_USERS, MAX_DESCRIPTION_CHARS, MAX_LISTED_ROOMS, MAX_ROOM_NAME_CHARS,
     MAX_ROOM_PASSWORD_CHARS, MAX_ROOM_USERS, MAX_SEARCH_CHARS, settings_problem,
 };
-use pixelplein_protocol::patroon;
 use pixelplein_protocol::{
     ClientMsg, DoorMode, ErrorCode, ItemId, LAYOUTS, ROOM_COLOURS, RoomId, RoomInfo, RoomSettings,
     RoomSummary, RoomTab, ServerMsg, UserId,

@@ -226,6 +226,20 @@ fn show_icons(
         return;
     };
     for (entity, icon) in &nodes {
+        // Een patroon (zoals `behang:strepen`) krijgt een voorbeeld.
+        if let Some(patroon) = icon
+            .def
+            .as_deref()
+            .and_then(pixelplein_protocol::patroon::met_key)
+        {
+            let handle = icons
+                .0
+                .entry((patroon.key(), icon.size))
+                .or_insert_with(|| images.add(crate::bekleding::voorbeeld(patroon, icon.size)))
+                .clone();
+            commands.entity(entity).insert(ImageNode::new(handle));
+            continue;
+        }
         let def = icon.def.as_deref().and_then(|key| catalogue().get(key));
         let Some(def) = def else {
             commands.entity(entity).remove::<ImageNode>();

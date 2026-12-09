@@ -7,8 +7,8 @@
 use bevy::prelude::*;
 use pixelplein_world::{HALF_STEP_PIXELS, Height, RoomLayout, TILE_HEIGHT, TILE_WIDTH, TilePos};
 
-use crate::input::HoveredTile;
 use crate::bekleding;
+use crate::input::HoveredTile;
 use crate::iso::{WALL_DEPTH, layer, tile_translation};
 use crate::palette;
 use crate::room::{self, CurrentRoom, PlekDetails};
@@ -255,7 +255,7 @@ impl Plugin for IsoRenderPlugin {
         room::register(app);
         app.add_systems(Startup, spawn_marker).add_systems(
             Update,
-            (rebuild_room, move_marker).in_set(room::RoomSystems::Views),
+            (rebuild_room, move_marker, bekleding::teken_uitzicht).in_set(room::RoomSystems::Views),
         );
     }
 }
@@ -316,11 +316,9 @@ fn rebuild_room(
             at.z = WALL_DEPTH;
             commands.spawn((
                 RoomPiece,
-                Mesh2d(
-                    meshes.add(
-                        wall_mesh_with(walls, z, max_z, info.wall_pattern, &wall_colours).build(),
-                    ),
-                ),
+                Mesh2d(meshes.add(
+                    wall_mesh_with(walls, z, max_z, info.wall_pattern, &wall_colours).build(),
+                )),
                 MeshMaterial2d(white.clone()),
                 Transform::from_translation(at),
             ));

@@ -1079,7 +1079,11 @@ mod tests {
             assert!(usize::from(plek.floor) < usize::from(pixelplein_protocol::ROOM_COLOURS));
             use pixelplein_protocol::patroon::{BEHANGEN, UITZICHTEN, VLOEREN};
             let [w, f, v] = plek.patterns;
-            assert!(w < BEHANGEN && f < VLOEREN && v < UITZICHTEN, "{}", plek.name);
+            assert!(
+                w < BEHANGEN && f < VLOEREN && v < UITZICHTEN,
+                "{}",
+                plek.name
+            );
         }
         for id in BUILTIN_ROOMS {
             let info = builtin_room(id).expect("room").info;

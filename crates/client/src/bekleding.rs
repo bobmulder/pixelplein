@@ -10,7 +10,7 @@ use bevy::prelude::*;
 
 use crate::blok;
 use crate::palette::{self, FloorColours};
-use crate::room::{self, PlekDetails, RoomSpul};
+use crate::room::{PlekDetails, RoomSpul};
 use crate::shape::ShapeBuilder;
 use crate::spul::{catalogue, item_translation, view_shape};
 
@@ -18,18 +18,10 @@ use crate::spul::{catalogue, item_translation, view_shape};
 #[derive(Component)]
 pub struct UitzichtPlaatje;
 
-/// Tekent het uitzicht van de plek in elk raam. Het behang en de vloer
-/// tekent [`crate::render`] zelf.
-pub struct UitzichtPlugin;
-
-impl Plugin for UitzichtPlugin {
-    fn build(&self, app: &mut App) {
-        room::register(app);
-        app.add_systems(Update, teken_uitzicht.in_set(room::RoomSystems::Views));
-    }
-}
-
-fn teken_uitzicht(
+/// Tekent het uitzicht van de plek in elk raam (een systeem van
+/// [`crate::render::IsoRenderPlugin`], dat ook behang en vloer tekent).
+#[allow(clippy::too_many_arguments)]
+pub fn teken_uitzicht(
     mut commands: Commands,
     spul: Res<RoomSpul>,
     details: Res<PlekDetails>,
@@ -237,6 +229,74 @@ pub fn behang(
     true
 }
 
+/// Een voorbeeld van `patroon` voor de Markt, `size` pixels in het
+/// vierkant: een hoek van een kamer met dat behang, een stukje vloer met
+/// dat patroon, of een raam met dat uitzicht.
+pub fn voorbeeld(patroon: &pixelplein_protocol::patroon::Patroon, size: u32) -> Image {
+    use crate::icoon::{paint, paint_window, pixel_image};
+    use pixelplein_protocol::patroon::Soort;
+    let shape = voorbeeld_shape(patroon);
+    let bytes = match (patroon.soort, shape.bounds()) {
+        // De muur is hoog: laat het middenstuk zien, zo groot dat het
+        // patroon goed te zien is, de lambrisering onderaan erbij.
+        (Soort::Behang, Some((lo, hi))) => {
+            let scale = (size as f32 - 4.0) / (hi.x - lo.x);
+            let zicht = size as f32 / scale;
+            let centre = Vec2::new((lo.x + hi.x) / 2.0, hi.y - 40.0 - zicht / 2.0);
+            paint_window(&shape, UVec2::splat(size), centre, scale)
+        }
+        _ => paint(&shape, size),
+    };
+    pixel_image(UVec2::splat(size), bytes)
+}
+
+/// De tekening achter [`voorbeeld`].
+pub fn voorbeeld_shape(patroon: &pixelplein_protocol::patroon::Patroon) -> ShapeBuilder {
+    use crate::render::{Walls, floor_tile_mesh_at, wall_mesh_with};
+    use pixelplein_protocol::TilePos;
+    use pixelplein_protocol::patroon::Soort;
+    let mut shape = ShapeBuilder::new();
+    let at = |pos: TilePos| crate::iso::tile_translation(pos, 0, 0.0).truncate();
+    match patroon.soort {
+        Soort::Behang => {
+            let walls = Walls {
+                left: true,
+                right: true,
+            };
+            let colours = palette::wall_colours(4);
+            shape.append(
+                &wall_mesh_with(walls, 0, 0, patroon.nr, &colours),
+                Vec2::ZERO,
+            );
+            shape.append(
+                &floor_tile_mesh_at(0, TilePos::new(0, 0), 0, &palette::floor_colours(1)),
+                Vec2::ZERO,
+            );
+        }
+        Soort::Vloer => {
+            let colours = palette::floor_colours(4);
+            let origin = at(TilePos::new(0, 0));
+            // Achter eerst, zodat de randen van voren eroverheen vallen.
+            for pos in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                let pos = TilePos::new(pos.0, pos.1);
+                shape.append(
+                    &floor_tile_mesh_at(0, pos, patroon.nr, &colours),
+                    at(pos) - origin,
+                );
+            }
+        }
+        Soort::Uitzicht => {
+            if let Some(raam) = catalogue().get("raam") {
+                shape.append(&crate::spul::item_shape(raam, 0, 0), Vec2::ZERO);
+                if let Some(view) = view_shape(raam, 0, patroon.nr) {
+                    shape.append(&view, Vec2::ZERO);
+                }
+            }
+        }
+    }
+    shape
+}
+
 /// Een getal dat vast bij een tegel en een `k` hoort, van 0 tot 1: voor
 /// patronen die per tegel een beetje anders zijn.
 fn ruis(x: i32, y: i32, k: i32) -> f32 {
@@ -382,7 +442,7 @@ pub fn uitzicht(shape: &mut ShapeBuilder, at: impl Fn(f32, f32) -> Vec2, nr: u8)
     let breed = u1 - u0;
     // `x` van 0 tot 1 over het glas, `h` in pixels vanaf de onderkant.
     let p = |x: f32, h: f32| at(u0 + x.clamp(0.0, 1.0) * breed, h0 + h.clamp(0.0, h1 - h0));
-    let mut vak = |shape: &mut ShapeBuilder, x: (f32, f32), h: (f32, f32), color: Color| {
+    let vak = |shape: &mut ShapeBuilder, x: (f32, f32), h: (f32, f32), color: Color| {
         shape.quad(p(x.0, h.0), p(x.1, h.0), p(x.1, h.1), p(x.0, h.1), color);
     };
     let hoog = h1 - h0;
@@ -392,12 +452,22 @@ pub fn uitzicht(shape: &mut ShapeBuilder, at: impl Fn(f32, f32) -> Vec2, nr: u8)
         1 => {
             vak(shape, (0.0, 1.0), (0.0, hoog), rgb(0xB8, 0xDC, 0xF2));
             let achter = rgb(0x9A, 0x96, 0xC8);
-            for (x, w, h) in [(0.0, 0.2, 22.0), (0.18, 0.16, 28.0), (0.5, 0.22, 25.0), (0.8, 0.2, 31.0)] {
+            for (x, w, h) in [
+                (0.0, 0.2, 22.0),
+                (0.18, 0.16, 28.0),
+                (0.5, 0.22, 25.0),
+                (0.8, 0.2, 31.0),
+            ] {
                 vak(shape, (x, x + w), (0.0, h), achter);
             }
             let voor = rgb(0x6E, 0x66, 0xA8);
             let raam = rgb(0xFF, 0xD8, 0x4A);
-            for (x, w, h) in [(0.06, 0.18, 16.0), (0.3, 0.22, 21.0), (0.62, 0.14, 13.0), (0.78, 0.2, 18.0)] {
+            for (x, w, h) in [
+                (0.06, 0.18, 16.0),
+                (0.3, 0.22, 21.0),
+                (0.62, 0.14, 13.0),
+                (0.78, 0.2, 18.0),
+            ] {
                 vak(shape, (x, x + w), (0.0, h), voor);
                 let mut y = h - 5.0;
                 while y > 2.0 {
@@ -420,20 +490,31 @@ pub fn uitzicht(shape: &mut ShapeBuilder, at: impl Fn(f32, f32) -> Vec2, nr: u8)
                 vak(shape, (x, x + 0.1), (h, h + 1.0), rgb(0x8C, 0xCC, 0xF0));
             }
             vak(shape, (0.26, 0.4), (14.0, 16.0), rgb(0x8A, 0x5A, 0x3A));
-            shape.polygon(&[p(0.32, 16.0), p(0.32, 26.0), p(0.39, 16.5)], rgb(0xFF, 0xFF, 0xFF));
+            shape.polygon(
+                &[p(0.32, 16.0), p(0.32, 26.0), p(0.39, 16.5)],
+                rgb(0xFF, 0xFF, 0xFF),
+            );
         }
         // Bos: lucht, een groene heuvel en dennen.
         3 => {
             vak(shape, (0.0, 1.0), (0.0, hoog), rgb(0xBC, 0xE4, 0xF4));
             vak(shape, (0.0, 1.0), (0.0, 8.0), rgb(0x7C, 0xC4, 0x6A));
-            for (i, x) in [0.06, 0.2, 0.36, 0.52, 0.66, 0.82, 0.95].into_iter().enumerate() {
+            for (i, x) in [0.06, 0.2, 0.36, 0.52, 0.66, 0.82, 0.95]
+                .into_iter()
+                .enumerate()
+            {
                 let h = [20.0, 26.0, 18.0, 24.0, 28.0, 19.0, 23.0][i];
                 let tone = if i % 2 == 0 {
                     rgb(0x3E, 0x8A, 0x52)
                 } else {
                     rgb(0x2E, 0x6E, 0x48)
                 };
-                vak(shape, (x - 0.012, x + 0.012), (4.0, 8.0), rgb(0x7A, 0x4E, 0x32));
+                vak(
+                    shape,
+                    (x - 0.012, x + 0.012),
+                    (4.0, 8.0),
+                    rgb(0x7A, 0x4E, 0x32),
+                );
                 shape.polygon(&[p(x - 0.08, 7.0), p(x + 0.08, 7.0), p(x, h)], tone);
             }
         }
@@ -492,7 +573,14 @@ pub fn uitzicht(shape: &mut ShapeBuilder, at: impl Fn(f32, f32) -> Vec2, nr: u8)
                 let top = hoog - i as f32 * band;
                 vak(shape, (0.0, 1.0), (top - band, top), tone);
             }
-            shape.ellipse_part(p(0.5, 10.0), 7.0, 6.0, 0.0, std::f32::consts::PI, rgb(0xFF, 0xE6, 0x7A));
+            shape.ellipse_part(
+                p(0.5, 10.0),
+                7.0,
+                6.0,
+                0.0,
+                std::f32::consts::PI,
+                rgb(0xFF, 0xE6, 0x7A),
+            );
             vak(shape, (0.0, 1.0), (0.0, 10.0), rgb(0x6A, 0x4E, 0x9C));
             for (x, h) in [(0.4, 7.0), (0.48, 4.0), (0.56, 7.5)] {
                 vak(shape, (x, x + 0.08), (h, h + 1.0), rgb(0xFF, 0xC8, 0x6A));
@@ -521,7 +609,87 @@ mod tests {
             // Binnen de muur gebleven.
             if let Some((min, max)) = shape.bounds() {
                 assert!(min.x >= -32.01 && max.x <= 0.01, "behang {nr}: {min} {max}");
-                assert!(min.y >= 7.99 && max.y <= 16.0 + 91.01, "behang {nr}: {min} {max}");
+                assert!(
+                    min.y >= 7.99 && max.y <= 16.0 + 91.01,
+                    "behang {nr}: {min} {max}"
+                );
+            }
+        }
+    }
+
+    /// Schrijft proefplaatjes (RGBA) naar de map in `PROEF`: een kamertje
+    /// per patroon en de voorbeelden voor de Markt. Alleen met de hand:
+    /// `PROEF=/tmp/patronen cargo test -p pixelplein-client --lib bekleding -- --ignored`.
+    #[test]
+    #[ignore]
+    fn proefplaatjes() {
+        use crate::render::{floor_tile_mesh_at, wall_mesh_with, walls_for};
+        use pixelplein_protocol::TilePos;
+        use pixelplein_protocol::patroon::{Soort, van};
+        use pixelplein_world::RoomLayout;
+        let Ok(dir) = std::env::var("PROEF") else {
+            return;
+        };
+        std::fs::create_dir_all(&dir).expect("map");
+        let layout = RoomLayout::parse("xxxxx\nx000x\nd000x\nx000x\nxxxxx\n").expect("plan");
+        let kamer = |wall: u8, floor: u8, behang: u8, vloer: u8, view: u8| {
+            let mut shape = ShapeBuilder::new();
+            let wc = palette::wall_colours(wall);
+            let fc = palette::floor_colours(floor);
+            for (pos, z) in layout.tiles() {
+                let at = crate::iso::tile_translation(pos, z, 0.0).truncate();
+                shape.append(
+                    &wall_mesh_with(walls_for(&layout, pos), z, 0, behang, &wc),
+                    at,
+                );
+            }
+            for (pos, z) in layout.tiles() {
+                let at = crate::iso::tile_translation(pos, z, 0.0).truncate();
+                shape.append(&floor_tile_mesh_at(z, pos, vloer, &fc), at);
+            }
+            let raam = catalogue().get("raam").expect("raam");
+            let at = crate::iso::tile_translation(TilePos::new(1, 0), 0, 0.0).truncate();
+            shape.append(&crate::spul::item_shape(raam, 0, 0), at);
+            if let Some(v) = view_shape(raam, 0, view) {
+                shape.append(&v, at);
+            }
+            let (lo, hi) = shape.bounds().expect("kamer");
+            crate::icoon::paint_window(&shape, UVec2::new(240, 200), (lo + hi) / 2.0, 1.0)
+        };
+        for p in van(Soort::Behang) {
+            for wall in [0, 5] {
+                let bytes = kamer(wall, 1, p.nr, 0, 0);
+                std::fs::write(
+                    format!("{dir}/behang-{}-{wall}-240x200.rgba", p.naam_key),
+                    bytes,
+                )
+                .expect("schrijven");
+            }
+        }
+        for p in van(Soort::Vloer) {
+            for floor in [0, 4] {
+                let bytes = kamer(1, floor, 0, p.nr, 0);
+                std::fs::write(
+                    format!("{dir}/vloer-{}-{floor}-240x200.rgba", p.naam_key),
+                    bytes,
+                )
+                .expect("schrijven");
+            }
+        }
+        for p in van(Soort::Uitzicht) {
+            let bytes = kamer(3, 2, 0, 0, p.nr);
+            std::fs::write(format!("{dir}/uitzicht-{}-240x200.rgba", p.naam_key), bytes)
+                .expect("schrijven");
+        }
+        for soort in Soort::ALL {
+            for p in van(soort) {
+                let image = voorbeeld(p, 80);
+                let bytes = image.data.clone().expect("pixels");
+                std::fs::write(
+                    format!("{dir}/markt-{}-80x80.rgba", p.key().replace(':', "-")),
+                    bytes,
+                )
+                .expect("schrijven");
             }
         }
     }
@@ -534,8 +702,14 @@ mod tests {
             let mut shape = ShapeBuilder::new();
             vloer(&mut shape, at, 3, 4, nr, &colours);
             let (min, max) = shape.bounds().expect("getekend");
-            assert!((min.x + 32.0).abs() < 0.01 && (max.x - 32.0).abs() < 0.01, "vloer {nr}");
-            assert!((min.y + 32.0).abs() < 0.01 && max.y.abs() < 0.01, "vloer {nr}");
+            assert!(
+                (min.x + 32.0).abs() < 0.01 && (max.x - 32.0).abs() < 0.01,
+                "vloer {nr}"
+            );
+            assert!(
+                (min.y + 32.0).abs() < 0.01 && max.y.abs() < 0.01,
+                "vloer {nr}"
+            );
         }
     }
 
@@ -547,7 +721,10 @@ mod tests {
             assert_eq!(uitzicht(&mut shape, at, nr), nr != 0, "uitzicht {nr}");
             if let Some((min, max)) = shape.bounds() {
                 assert!(min.x >= GLAS_U.0 * 32.0 - 4.5 && max.x <= GLAS_U.1 * 32.0 + 4.5);
-                assert!(min.y >= GLAS_H.0 - 0.01 && max.y <= GLAS_H.1 + 4.5, "uitzicht {nr}");
+                assert!(
+                    min.y >= GLAS_H.0 - 0.01 && max.y <= GLAS_H.1 + 4.5,
+                    "uitzicht {nr}"
+                );
             }
         }
     }

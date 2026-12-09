@@ -120,11 +120,16 @@ pub const VLOER: [Patroon; 7] = [
 pub const UITZICHT: [Patroon; 7] = [
     p(Soort::Uitzicht, 0, "lucht", Tekst::UitzichtLucht),
     p(Soort::Uitzicht, 1, "stad", Tekst::UitzichtStad),
-    p(Soort::Uitzicht, 2, "zee", Tekst::UitzichtZee),
+    p(Soort::Uitzicht, 2, "zee", Tekst::Zee),
     p(Soort::Uitzicht, 3, "bos", Tekst::UitzichtBos),
     p(Soort::Uitzicht, 4, "sterren", Tekst::UitzichtSterren),
     p(Soort::Uitzicht, 5, "bergen", Tekst::UitzichtBergen),
-    p(Soort::Uitzicht, 6, "zonsondergang", Tekst::UitzichtZonsondergang),
+    p(
+        Soort::Uitzicht,
+        6,
+        "zonsondergang",
+        Tekst::UitzichtZonsondergang,
+    ),
 ];
 
 /// Aantal behangen, het gratis effen erbij.
@@ -157,10 +162,7 @@ pub fn met_key(key: &str) -> Option<&'static Patroon> {
 
 /// Alles wat te koop is, per soort op nummer.
 pub fn te_koop() -> impl Iterator<Item = &'static Patroon> {
-    Soort::ALL
-        .into_iter()
-        .flat_map(van)
-        .filter(|p| !p.gratis())
+    Soort::ALL.into_iter().flat_map(van).filter(|p| !p.gratis())
 }
 
 /// Of een speler met de patronen `eigen` (sleutels) patroon `nr` van

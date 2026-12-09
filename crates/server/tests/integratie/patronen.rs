@@ -166,7 +166,10 @@ async fn patronen_kopen_kiezen_en_zien() -> TestResult {
         })
         .await?;
     let info = updated(&mut owner).await?;
-    assert_eq!((info.wall_pattern, info.floor_pattern, info.view), (1, 0, 2));
+    assert_eq!(
+        (info.wall_pattern, info.floor_pattern, info.view),
+        (1, 0, 2)
+    );
     let seen = updated(&mut visitor).await?;
     assert_eq!((seen.wall_pattern, seen.view), (1, 2));
 

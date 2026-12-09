@@ -14,6 +14,7 @@ use std::sync::OnceLock;
 use bevy::prelude::*;
 use pixelplein_protocol::dagopdracht::{ALLES_KLAAR, BELONING, PER_DAG};
 use pixelplein_protocol::markt::{DAY_BONUS, PAY, PAY_INTERVAL_SECS, PAYS_PER_DAY};
+use pixelplein_protocol::patroon::{self, Patroon, Soort};
 use pixelplein_protocol::{
     ClientMsg, Dagopdracht, ErrorCode, MAX_COLOURS, Markt, ServerMsg, colour_key,
 };
@@ -22,7 +23,7 @@ use crate::icoon::{IconPlugin, ItemIcon};
 use crate::kleding::MijnKleding;
 use crate::melding::Melding;
 use crate::net::{Incoming, Outgoing, Session};
-use crate::room::{self, MyKnopen, MyRugzak};
+use crate::room::{self, MijnPatronen, MyKnopen, MyRugzak};
 use crate::spul::{catalogue, colour_swatch};
 use crate::ui_hit::{ButtonClicked, ClickButton, UiHitPlugin};
 use crate::uikit::{self, Accent, Look, Off, On, PixelIcon};
@@ -52,6 +53,11 @@ pub struct MarktUi {
     pub colour: u8,
     /// De pagina's van Kleding staan open, niet die van spul.
     pub kleding: bool,
+    /// De pagina's Muur en vloer staan open (behang, vloeren en
+    /// uitzichten), niet die van spul of kleding.
+    pub plek: bool,
+    /// Welke soort patronen daar open staat.
+    pub plek_soort: Soort,
 }
 
 impl Default for MarktUi {
@@ -67,6 +73,8 @@ impl Default for MarktUi {
             last_offer_click: None,
             colour: 0,
             kleding: false,
+            plek: false,
+            plek_soort: Soort::Behang,
         }
     }
 }
@@ -83,6 +91,22 @@ impl MarktUi {
         } else {
             def.to_owned()
         }
+    }
+
+    /// Een klik op patroon `patroon`: het bericht om te sturen, tenzij er
+    /// nog een aankoop onderweg is.
+    pub fn koop_patroon(&mut self, patroon: &Patroon) -> Option<ClientMsg> {
+        if self.pending.is_some() {
+            return None;
+        }
+        let key = self.next_key;
+        self.next_key = self.next_key.wrapping_add(1);
+        self.pending = Some(key);
+        self.message = tekst!(Kopen, name = patroon_titel(patroon));
+        Some(ClientMsg::KoopPatroon {
+            patroon: patroon.key(),
+            key,
+        })
     }
 
     /// A click on offer `def`: the message to send, unless a purchase is
@@ -115,6 +139,34 @@ pub enum MarktButton {
     Colour(u8),
     /// Naar de pagina's van Kleding (`true`) of van spul.
     Soort(bool),
+    /// Naar de pagina's Muur en vloer.
+    Plek,
+    /// De pagina met patronen van deze soort.
+    PlekPagina(Soort),
+}
+
+/// Wat er van `soort` te koop is, op nummer.
+pub fn patroon_aanbod(soort: Soort) -> Vec<&'static Patroon> {
+    patroon::van(soort).iter().filter(|p| !p.gratis()).collect()
+}
+
+/// De naam van een patroon op een kaart: met een hoofdletter.
+pub fn patroon_titel(patroon: &Patroon) -> String {
+    let naam = patroon.naam.tekst();
+    let mut chars = naam.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().chain(chars).collect(),
+        None => String::new(),
+    }
+}
+
+/// De naam van een tab van Muur en vloer.
+fn plek_tab(soort: Soort) -> &'static str {
+    match soort {
+        Soort::Behang => Tekst::MarktBehang.tekst(),
+        Soort::Vloer => Tekst::MarktVloeren.tekst(),
+        Soort::Uitzicht => Tekst::MarktUitzicht.tekst(),
+    }
 }
 
 /// De uitleg over kleding, boven de pagina's van Kleding.
@@ -371,6 +423,10 @@ fn spawn_panel(mut commands: Commands, bars: Option<Res<uikit::Toolbars>>) {
                                 uikit::button(Look::Tab, label, Some(120.0)),
                             ));
                         }
+                        row.spawn((
+                            MarktButton::Plek,
+                            uikit::button(Look::Tab, Tekst::MuurEnVloer.tekst(), Some(140.0)),
+                        ));
                     });
                     panel.spawn((
                         KledingHint,
@@ -385,6 +441,12 @@ fn spawn_panel(mut commands: Commands, bars: Option<Res<uikit::Toolbars>>) {
                     panel.spawn(uikit::tab_row()).with_children(|tabs| {
                         for (i, page) in markt().pages().iter().enumerate() {
                             tabs.spawn((MarktButton::Page(i), uikit::tab(page.name.clone())));
+                        }
+                        for soort in Soort::ALL {
+                            tabs.spawn((
+                                MarktButton::PlekPagina(soort),
+                                uikit::tab(plek_tab(soort).to_owned()),
+                            ));
                         }
                     });
                     panel
@@ -561,10 +623,30 @@ fn receive(
     mut incoming: MessageReader<Incoming>,
     mut ui: ResMut<MarktUi>,
     mut opdrachten: ResMut<MijnOpdrachten>,
+    mut patronen: ResMut<MijnPatronen>,
     mut meldingen: MessageWriter<Melding>,
 ) {
     for Incoming(msg) in incoming.read() {
         match msg {
+            ServerMsg::Patronen { patronen: lijst } => {
+                patronen.set_if_neq(MijnPatronen(lijst.clone()));
+            }
+            ServerMsg::PatroonGekocht {
+                key,
+                patroon: sleutel,
+            } => {
+                if !patronen.0.contains(sleutel) {
+                    patronen.0.push(sleutel.clone());
+                }
+                if ui.pending == Some(*key) {
+                    ui.pending = None;
+                    let name = patroon::met_key(sleutel)
+                        .map(patroon_titel)
+                        .unwrap_or_default();
+                    ui.message = tekst!(PatroonGekocht, name);
+                    meldingen.write(Melding::gelukt(ui.message.clone()));
+                }
+            }
             ServerMsg::Dagopdrachten { opdrachten: lijst } => {
                 opdrachten.set_if_neq(MijnOpdrachten(lijst.clone()));
             }
@@ -601,12 +683,14 @@ fn receive(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn press_buttons(
     mut clicked: MessageReader<ButtonClicked>,
     buttons: Query<&MarktButton>,
     mut ui: ResMut<MarktUi>,
     session: Option<Res<Session>>,
     knopen: Res<MyKnopen>,
+    patronen: Res<MijnPatronen>,
     time: Res<Time>,
     mut outgoing: MessageWriter<Outgoing>,
 ) {
@@ -629,16 +713,34 @@ fn press_buttons(
             MarktButton::Close => ui.open = false,
             MarktButton::Page(i) => ui.page = i.min(markt().pages().len().saturating_sub(1)),
             MarktButton::Soort(kleding) => {
-                if ui.kleding != kleding {
+                if ui.kleding != kleding || ui.plek {
                     ui.kleding = kleding;
+                    ui.plek = false;
                     ui.page = first_page(kleding);
                 }
             }
+            MarktButton::Plek => ui.plek = true,
+            MarktButton::PlekPagina(soort) => ui.plek_soort = soort,
             MarktButton::Colour(n) => ui.colour = n.min(MAX_COLOURS),
             MarktButton::Offer(i) => {
                 let double = ui.last_offer_click.is_some_and(|t| now - t < DOUBLE_CLICK);
                 ui.last_offer_click = Some(now);
                 if double {
+                    continue;
+                }
+                if ui.plek {
+                    let Some(&patroon) = patroon_aanbod(ui.plek_soort).get(i) else {
+                        continue;
+                    };
+                    if !is_member(session.as_deref()) {
+                        ui.message = Tekst::LogKnopInloggenKnopen.tekst().to_owned();
+                    } else if patronen.heeft(patroon) {
+                        ui.message = Tekst::PatroonHebJeAl.tekst().to_owned();
+                    } else if let Some(missing) = shortfall(patroon.prijs, knopen.0) {
+                        ui.message = tekst!(NogKnopenTeWeinig, missing);
+                    } else if let Some(msg) = ui.koop_patroon(patroon) {
+                        outgoing.write(Outgoing(msg));
+                    }
                     continue;
                 }
                 let Some(offer) = markt().pages().get(ui.page).and_then(|p| p.offers.get(i)) else {
@@ -678,6 +780,7 @@ fn show_panel(
     knopen: Res<MyKnopen>,
     rugzak: Res<MyRugzak>,
     kast: Option<Res<MijnKleding>>,
+    patronen: Res<MijnPatronen>,
     session: Option<Res<Session>>,
     mut nodes: ParamSet<(
         Query<&mut Node, With<MarktPanel>>,
@@ -703,6 +806,7 @@ fn show_panel(
         && !rugzak.is_changed()
         && !session_changed
         && !kast_changed
+        && !patronen.is_changed()
     {
         return;
     }
@@ -710,25 +814,68 @@ fn show_panel(
     for mut node in &mut nodes.p0() {
         node.display = show(ui.open);
     }
-    let page = markt().pages().get(ui.page);
-    let offer = |i: usize| page.and_then(|p| p.offers.get(i));
+    let page = markt().pages().get(ui.page).filter(|_| !ui.plek);
+    let aanbod = if ui.plek {
+        patroon_aanbod(ui.plek_soort)
+    } else {
+        Vec::new()
+    };
+    // Kleding telt ook als hij al in je kledingkast hangt.
+    let in_kast = |def: &str| {
+        let stuk = pixelplein_protocol::kleding::kleding().van_spul(def);
+        usize::from(stuk.is_some_and(|(_, s)| kast.as_ref().is_some_and(|k| k.heeft(s))))
+    };
+    let cards: Vec<Kaart> = if ui.plek {
+        aanbod
+            .iter()
+            .map(|p| {
+                let van_jou = patronen.heeft(p);
+                Kaart {
+                    icon: p.key(),
+                    name: patroon_titel(p),
+                    price: p.prijs,
+                    badge: van_jou.then(|| Tekst::PatroonVanJou.tekst().to_owned()),
+                    owned: van_jou,
+                }
+            })
+            .collect()
+    } else {
+        page.map_or_else(Vec::new, |p| {
+            p.offers
+                .iter()
+                .map(|o| {
+                    let def = ui.in_colour(&o.def);
+                    let n = rugzak.count(&def) + in_kast(&def);
+                    Kaart {
+                        name: catalogue()
+                            .get(&o.def)
+                            .map_or(o.def.clone(), |d| d.name.clone()),
+                        icon: def,
+                        price: o.price,
+                        badge: owned_text(n),
+                        owned: false,
+                    }
+                })
+                .collect()
+        })
+    };
     for (mut node, action) in &mut nodes.p1() {
         match action {
-            MarktButton::Offer(i) => node.display = show(offer(*i).is_some()),
+            MarktButton::Offer(i) => node.display = show(cards.get(*i).is_some()),
             MarktButton::Page(i) => {
                 let here = markt()
                     .pages()
                     .get(*i)
-                    .is_some_and(|p| p.kleding == ui.kleding);
+                    .is_some_and(|p| p.kleding == ui.kleding && !ui.plek);
                 node.display = show(here);
             }
+            MarktButton::PlekPagina(_) => node.display = show(ui.plek),
             _ => {}
         }
     }
     for mut node in &mut nodes.p4() {
-        node.display = show(ui.kleding);
+        node.display = show(ui.kleding && !ui.plek);
     }
-    let shown = |i: usize| offer(i).map(|o| ui.in_colour(&o.def));
     let colourful = page.is_some_and(|p| {
         p.offers
             .iter()
@@ -737,46 +884,42 @@ fn show_panel(
     for mut node in &mut nodes.p3() {
         node.display = show(colourful);
     }
-    // Kleding telt ook als hij al in je kledingkast hangt.
-    let in_kast = |def: &str| {
-        let stuk = pixelplein_protocol::kleding::kleding().van_spul(def);
-        usize::from(stuk.is_some_and(|(_, s)| kast.as_ref().is_some_and(|k| k.heeft(s))))
-    };
-    let owned = |i: usize| shown(i).map_or(0, |def| rugzak.count(&def) + in_kast(&def));
     for (mut node, OwnedBadge(i)) in &mut nodes.p2() {
-        node.display = show(owned(*i) > 0);
+        node.display = show(cards.get(*i).is_some_and(|c| c.badge.is_some()));
     }
     for (mut icon, OfferIcon(i)) in &mut icons {
-        let def = shown(*i);
+        let def = cards.get(*i).map(|c| c.icon.clone());
         if icon.def != def {
             icon.def = def;
         }
     }
     for (mut text, OfferName(i)) in &mut texts.p0() {
-        if let Some(o) = offer(*i) {
-            let name = catalogue()
-                .get(&o.def)
-                .map_or(o.def.as_str(), |d| d.name.as_str());
-            name.clone_into(&mut text.0);
+        if let Some(c) = cards.get(*i) {
+            c.name.clone_into(&mut text.0);
         }
     }
     let member = is_member(session.as_deref());
     for (mut text, OfferPrice(i)) in &mut texts.p1() {
-        if let Some(o) = offer(*i) {
-            text.0 = price_text(o.price);
+        if let Some(c) = cards.get(*i) {
+            text.0 = price_text(c.price);
         }
     }
     // Spul you cannot pay for yet looks grey, but can still be clicked
-    // to hear how many Knopen are missing.
+    // to hear how many Knopen are missing. Een patroon dat al van je is,
+    // ook.
     for (action, mut off) in &mut tiles {
         if let MarktButton::Offer(i) = action {
-            let affordable =
-                offer(*i).is_none_or(|o| !member || knopen.0.is_some_and(|k| k >= o.price));
+            let affordable = cards
+                .get(*i)
+                .is_none_or(|c| !c.owned && (!member || knopen.0.is_some_and(|k| k >= c.price)));
             off.set_if_neq(Off(!affordable));
         }
     }
     for (mut text, OwnedLabel(i)) in &mut texts.p2() {
-        text.0 = owned_text(owned(*i)).unwrap_or_default();
+        text.0 = cards
+            .get(*i)
+            .and_then(|c| c.badge.clone())
+            .unwrap_or_default();
     }
     let balance = match knopen.0 {
         Some(k) if member => tekst!(HebtKnopen, k),
@@ -790,12 +933,26 @@ fn show_panel(
     }
 }
 
+/// Een kaart in de Markt, van spul, kleding of een patroon.
+struct Kaart {
+    /// Wat [`ItemIcon`] tekent: een sleutel uit de catalogus of een patroon.
+    icon: String,
+    name: String,
+    price: u32,
+    /// Het labeltje rechtsboven, zoals "2x" of "van jou".
+    badge: Option<String>,
+    /// Een patroon dat al van je is.
+    owned: bool,
+}
+
 fn colour_buttons(ui: Res<MarktUi>, mut buttons: Query<(&MarktButton, &mut On)>) {
     for (action, mut on) in &mut buttons {
         let active = match action {
             MarktButton::Page(i) => *i == ui.page,
             MarktButton::Colour(n) => *n == ui.colour,
-            MarktButton::Soort(kleding) => *kleding == ui.kleding,
+            MarktButton::Soort(kleding) => *kleding == ui.kleding && !ui.plek,
+            MarktButton::Plek => ui.plek,
+            MarktButton::PlekPagina(soort) => *soort == ui.plek_soort,
             MarktButton::Toggle => ui.open,
             _ => false,
         };
