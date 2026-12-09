@@ -68,7 +68,7 @@
     (key: "whiteboard", name: "Whiteboard", width: 2, length: 1, height: 4, interaction: Draw),
     (key: "bar", name: "Bar", width: 2, length: 1, height: 4),
     (key: "koffiemachine", name: "Koffiemachine", width: 1, length: 1, height: 4, interaction: Toggle),
-    (key: "jukebox", name: "Jukebox", width: 1, length: 1, height: 4, interaction: Cycle(5), colours: 4),
+    (key: "jukebox", name: "Jukebox", width: 1, length: 1, height: 4, stackable: true, interaction: Cycle(5), colours: 4),
     (key: "dj-tafel", name: "Draaitafel", width: 2, length: 1, height: 2, interaction: Toggle),
     (key: "speaker", name: "Speaker", width: 1, length: 1, height: 3, interaction: Toggle),
     (key: "parkbank", name: "Parkbank", width: 2, length: 1, height: 1, sittable: true),
@@ -177,4 +177,13 @@
     (key: "teleportcabine", name: "Teleportcabine", width: 1, length: 1, height: 0, walkable: true, cabin: true, pair: true, interaction: Teleport, colours: 4),
     (key: "teleportdeur", name: "Teleportdeur", width: 1, length: 1, height: 0, walkable: true, cabin: true, pair: true, interaction: Teleport, colours: 4),
     (key: "teleportkast", name: "Teleportkast", width: 1, length: 1, height: 0, walkable: true, cabin: true, pair: true, interaction: Teleport, colours: 4),
+    // Platen: leg ze op een jukebox en hij speelt ze, een volgende bij elke klik.
+    (key: "plaat-1", name: "Plaat Zomer op het Plein", width: 1, length: 1, height: 0, stackable: true),
+    (key: "plaat-2", name: "Plaat Neonnacht", width: 1, length: 1, height: 0, stackable: true),
+    (key: "plaat-3", name: "Plaat Regen op het Raam", width: 1, length: 1, height: 0, stackable: true),
+    (key: "plaat-4", name: "Plaat Knopenkoorts", width: 1, length: 1, height: 0, stackable: true),
+    (key: "plaat-5", name: "Plaat Zandkastelen", width: 1, length: 1, height: 0, stackable: true),
+    (key: "plaat-6", name: "Plaat Late Lounge", width: 1, length: 1, height: 0, stackable: true),
+    (key: "plaat-7", name: "Plaat Pixelpolka", width: 1, length: 1, height: 0, stackable: true),
+    (key: "plaat-8", name: "Plaat Ruimtewandeling", width: 1, length: 1, height: 0, stackable: true),
 ]
