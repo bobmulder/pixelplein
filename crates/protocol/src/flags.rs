@@ -67,13 +67,15 @@ pub enum Flag {
     PlattegrondTekenen,
     /// Sterren zetten bij favoriete plekken.
     Favorieten,
+    /// Een nieuw account krijgt meteen een ingerichte eerste plek.
+    Startplek,
     /// Pluimen geven op het visitekaartje.
     Pluimen,
 }
 
 impl Flag {
     /// Alle flags, in de volgorde van het beheerpaneel.
-    pub const ALLE: [Flag; 16] = [
+    pub const ALLE: [Flag; 17] = [
         Flag::Registreren,
         Flag::Markt,
         Flag::Ruilen,
@@ -89,6 +91,7 @@ impl Flag {
         Flag::PlekMaken,
         Flag::PlattegrondTekenen,
         Flag::Favorieten,
+        Flag::Startplek,
         Flag::Pluimen,
     ];
 
@@ -110,6 +113,7 @@ impl Flag {
             Flag::PlekMaken => "plek_maken",
             Flag::PlattegrondTekenen => "plattegrond_tekenen",
             Flag::Favorieten => "favorieten",
+            Flag::Startplek => "startplek",
             Flag::Pluimen => "pluimen",
         }
     }
@@ -141,6 +145,7 @@ impl Flag {
             Flag::PlekMaken => Tekst::FlagPlekMaken,
             Flag::PlattegrondTekenen => Tekst::FlagPlattegrondTekenen,
             Flag::Favorieten => Tekst::Favorieten,
+            Flag::Startplek => Tekst::FlagStartplek,
             Flag::Pluimen => Tekst::FlagPluimen,
         }
         .tekst()
@@ -164,6 +169,7 @@ impl Flag {
             Flag::PlekMaken => Tekst::FlagUitlegPlekMaken,
             Flag::PlattegrondTekenen => Tekst::FlagUitlegPlattegrondTekenen,
             Flag::Favorieten => Tekst::FlagUitlegFavorieten,
+            Flag::Startplek => Tekst::FlagUitlegStartplek,
             Flag::Pluimen => Tekst::FlagUitlegPluimen,
         }
         .tekst()

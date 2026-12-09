@@ -6,6 +6,11 @@ Deze lijst wordt bij elke uitrol vanzelf aangevuld (zie `scripts/changelog.py`).
 
 ## Woensdag 9 december 2026
 
+- Achter de schermen: de ingerichte eerste plek kan nu aan en uit met de flag startplek. (#140)
+- In het gastenboek staan de bladerknoppen er alleen nog als er echt iets te bladeren valt. (#146)
+- Venster Wat je verdiende: Knopen per bron en de laatste regels (#130)
+- Titelbalk sticky, kruisje raakt niet de knop erachter, lade recht (#143)
+- Achter de schermen: de server bewaart nu de chat in plekken (30 dagen), wie er inlogt en welke plekken bezocht worden, en meet zichzelf elke minuut, als basis voor het beheerpaneel. (#127)
 - Rolpad: de band loopt zichtbaar mee (#141)
 - Huisdieren: koop een hond of kat die met je meeloopt (#122)
 - Douche en bad: erin gaan, en pas dan loopt het water (#134)
