@@ -256,11 +256,13 @@ pub struct KeyboardTaken {
     pub buren: bool,
     /// The zin on your own visitekaartje.
     pub kaartje: bool,
+    /// Een boodschap in het gastenboek.
+    pub gastenboek: bool,
 }
 
 impl KeyboardTaken {
     pub fn any(&self) -> bool {
-        self.account || self.plekken || self.buren || self.kaartje
+        self.account || self.plekken || self.buren || self.kaartje || self.gastenboek
     }
 }
 

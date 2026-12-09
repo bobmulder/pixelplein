@@ -1,6 +1,6 @@
 # Pixelplein — featurelijst
 
-*Bijgewerkt 9 december 2026 · gecontroleerd tegen `main` op commit `246892b`*
+*Bijgewerkt 9 december 2026 · gecontroleerd tegen `main` op commit `19b5212`*
 
 Wat je kunt testen, wat in aanbouw is en wat gewenst is, staat ook op de [overzichtspagina](https://claude.ai/artifact/C4a7VYvW59DFqw68AmPjum), die bij elke merge wordt bijgewerkt.
 
@@ -94,6 +94,7 @@ Maat van een idee: **S** is een middag, **M** is een mijlpaal van gewone grootte
 | ✅ | **Nog meer bestaand spul interactief**: het lampje op het nachtkastje en de computer op het bureau gaan aan en uit, uit de dozen kijkt een kat, de archiefkast en het dressoir trekken een la open, de cactus bloeit en de wereldbol draait met elke klik verder | PR #84 |
 | ✅ | **Tekenen op het whiteboard**: dubbelklik op een whiteboard en er opent een tekenvel (42×24 pixels) met negen stiftkleuren, gum, fijn of dik. Iedereen in de plek tekent mee en ziet de streken meteen op het bord in de kamer; de tekening blijft bij het whiteboard, ook na een herstart en in de rugzak. Wie mag bouwen veegt het bord schoon (met een tweede klik), beheerders overal; iedereen kan een tekening **melden** tegen wie het laatst tekende, en na drie meldingen van verschillende spelers veegt de server het bord zelf schoon (in het moderatielogboek). Gedempt is ook niet tekenen; hoogstens 20 batches per 2 s | PR #59, `crates/client/src/whiteboard.rs` |
 | ✅ | Spul en toestanden blijven bewaard na een herstart | M9, M13 |
+| ✅ | **Gastenboek**: in de plek van een speler staat **Gastenboek** (een open boek) in de werkbalk. Bezoekers typen er een korte boodschap in (hoogstens 120 tekens, door het woordfilter, hoogstens 3 per dag per plek); de eigenaar krijgt een seintje als die online is. Iedereen in de plek leest mee, nieuwste eerst; de plek bewaart de laatste 50. Elke boodschap van een ander kun je **Meld**en; de eigenaar en beheerders **Wis**sen elke boodschap (met "Zeker?"), wie schreef de eigen. Boodschappen van wie jij of de eigenaar blokkeerde, zie je niet; wie door de eigenaar geblokkeerd is, schrijft wel maar komt er niet in | PR #100, `crates/server/src/gastenboek.rs` |
 
 ### Economie en sociaal
 
@@ -207,7 +208,7 @@ Gegroepeerd per thema. Elk idee heeft een maat en de mijlpalen waar het op leunt
 | ⬜ | **Duimpje voor een plek** | Bezoekers geven een plek één duimpje. Plattegrond krijgt een tab **Gewaardeerd**. | S | M9 |
 | ⬜ | **Favoriete plekken** | Een ster bij een plek; een tab **Favorieten** in de Plattegrond. | S | M9 |
 | ⬜ | **Soorten plekken** | Eigenaar kiest een soort (chatten, spel, feest, rust, bouwen); de Plattegrond filtert erop. | S | M9 |
-| ⬜ | **Gastenboek** | Bezoekers laten een korte boodschap achter die de eigenaar leest. Gefilterd, eigenaar kan wissen. | S | M9, M15 |
+| ✅ | **Gastenboek** | Gebouwd: zie *Gastenboek* bij Spul en plekken. | S | M9, M15 |
 | ⬜ | **Plekfoto** | Een plaatje van je plek maken als voorbeeld in de Plattegrond of om te delen. | M | M9 |
 | ⬜ | **Wachtrij bij een volle plek** | Wie er niet in past, wacht in een rij en gaat vanzelf naar binnen zodra er ruimte is. | S | M9 |
 
