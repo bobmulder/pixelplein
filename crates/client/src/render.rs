@@ -8,6 +8,7 @@ use bevy::prelude::*;
 use pixelplein_protocol::FloorEdge;
 use pixelplein_world::{HALF_STEP_PIXELS, Height, RoomLayout, TILE_HEIGHT, TILE_WIDTH, TilePos};
 
+use crate::bekleding;
 use crate::input::HoveredTile;
 use crate::iso::{WALL_DEPTH, layer, tile_translation};
 use crate::palette;
@@ -20,7 +21,7 @@ const STEP: f32 = HALF_STEP_PIXELS as f32;
 
 /// Thickness of the floor slab below a tile at height 0, as most plekken
 /// have it.
-const SLAB: f32 = 8.0;
+pub const SLAB: f32 = 8.0;
 
 /// Thickness of the floor slab for the edge the owner chose.
 pub fn slab(edge: FloorEdge) -> f32 {
@@ -73,6 +74,19 @@ pub fn floor_tile_mesh(
     colours: &palette::FloorColours,
     slab: f32,
 ) -> ShapeBuilder {
+    floor_tile_mesh_at(z, TilePos::new(i16::from(odd), 0), 0, colours, slab)
+}
+
+/// A floor tile at `pos` and height `z` with vloerpatroon `pattern` (see
+/// [`bekleding::vloer`]) on top and the two front sides of its slab, which
+/// reaches `slab` below height 0.
+pub fn floor_tile_mesh_at(
+    z: Height,
+    pos: TilePos,
+    pattern: u8,
+    colours: &palette::FloorColours,
+    slab: f32,
+) -> ShapeBuilder {
     let mut shape = ShapeBuilder::new();
     let [top, right, bottom, left] = diamond(1.0);
     let down = Vec2::new(0.0, -(slab + f32::from(z.max(0)) * STEP));
@@ -87,19 +101,14 @@ pub fn floor_tile_mesh(
     // Corners of the top face: `at(u, v)` with `u` towards the right corner
     // and `v` towards the left, from the top corner.
     let at = |u: f32, v: f32| top + (right - top) * u + (left - top) * v;
-    for (i, (u, v)) in [(0.0, 0.0), (0.5, 0.0), (0.0, 0.5), (0.5, 0.5)]
-        .into_iter()
-        .enumerate()
-    {
-        let even = (i == 0 || i == 3) != odd;
-        shape.quad(
-            at(u, v),
-            at(u + 0.5, v),
-            at(u + 0.5, v + 0.5),
-            at(u, v + 0.5),
-            if even { colours.top } else { colours.checker },
-        );
-    }
+    bekleding::vloer(
+        &mut shape,
+        at,
+        i32::from(pos.x),
+        i32::from(pos.y),
+        pattern,
+        colours,
+    );
     shape
 }
 
@@ -173,6 +182,18 @@ pub fn wall_mesh(
     max_z: Height,
     colours: &palette::WallColours,
 ) -> ShapeBuilder {
+    wall_mesh_with(walls, z, max_z, 0, colours)
+}
+
+/// [`wall_mesh`] with behang `pattern` (see [`bekleding::behang`]) instead
+/// of the panel.
+pub fn wall_mesh_with(
+    walls: Walls,
+    z: Height,
+    max_z: Height,
+    pattern: u8,
+    colours: &palette::WallColours,
+) -> ShapeBuilder {
     let mut shape = ShapeBuilder::new();
     let [top, right, _, left] = diamond(1.0);
     let height = WALL_HEIGHT + f32::from(max_z - z) * STEP;
@@ -182,9 +203,11 @@ pub fn wall_mesh(
     let (p0, p1) = (Vec2::new(0.0, PANEL.0), Vec2::new(0.0, PANEL.1));
     let mut side = |a: Vec2, b: Vec2, face: Color, base: Color, panel: Color, cap: Color| {
         shape.quad(a, b, b + body, a + body, face);
+        if !bekleding::behang(&mut shape, a, b, PLINTH, body.y, pattern, face) {
+            let (pa, pb) = (a.lerp(b, PANEL_INSET), a.lerp(b, 1.0 - PANEL_INSET));
+            shape.quad(pa + p0, pb + p0, pb + p1, pa + p1, panel);
+        }
         shape.quad(a, b, b + plinth, a + plinth, base);
-        let (pa, pb) = (a.lerp(b, PANEL_INSET), a.lerp(b, 1.0 - PANEL_INSET));
-        shape.quad(pa + p0, pb + p0, pb + p1, pa + p1, panel);
         shape.quad(a + body, b + body, b + full, a + full, cap);
     };
     if walls.left {
@@ -257,36 +280,42 @@ impl Plugin for IsoRenderPlugin {
         room::register(app);
         app.add_systems(Startup, spawn_marker).add_systems(
             Update,
-            (rebuild_room, move_marker).in_set(room::RoomSystems::Views),
+            (rebuild_room, move_marker, bekleding::teken_uitzicht).in_set(room::RoomSystems::Views),
         );
     }
 }
+
+/// Wat de vloer en muren bepaalt: muurkleur, vloerkleur, muren verborgen,
+/// vloerrand, behang en vloerpatroon. Verandert er iets, dan tekenen we opnieuw.
+type Getekend = (u8, u8, bool, FloorEdge, u8, u8);
 
 /// Draws the floor and walls of the current plek again whenever it changes.
 fn rebuild_room(
     mut commands: Commands,
     current: Res<CurrentRoom>,
     details: Res<PlekDetails>,
-    mut drawn: Local<Option<(u8, u8, bool, FloorEdge)>>,
+    mut drawn: Local<Option<Getekend>>,
     pieces: Query<Entity, With<RoomPiece>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<ColorMaterial>>,
 ) {
-    let options = &details.info.options;
+    let info = &details.info;
+    let options = &info.options;
     let look = (
-        details.info.wall,
-        details.info.floor,
+        info.wall,
+        info.floor,
         options.hide_walls,
         options.edge,
+        info.wall_pattern,
+        info.floor_pattern,
     );
     if !current.is_changed() && *drawn == Some(look) {
         return;
     }
     *drawn = Some(look);
-    let colours = (look.0, look.1);
     let slab = slab(options.edge);
-    let floor_colours = palette::floor_colours(colours.1);
-    let wall_colours = palette::wall_colours(colours.0);
+    let floor_colours = palette::floor_colours(info.floor);
+    let wall_colours = palette::wall_colours(info.wall);
     for piece in &pieces {
         commands.entity(piece).despawn();
     }
@@ -298,7 +327,6 @@ fn rebuild_room(
     let max_z = layout.tiles().map(|(_, z)| z).max().unwrap_or(0);
 
     for (pos, z) in layout.tiles() {
-        let odd = (i32::from(pos.x) + i32::from(pos.y)) % 2 == 1;
         let mesh = if layout.is_water(pos) {
             let dry = |x: i32, y: i32| {
                 x < 0 || y < 0 || !layout.is_water(TilePos::new(x as i16, y as i16))
@@ -311,7 +339,7 @@ fn rebuild_room(
             let glint = (x * 7 + y * 3) % 5 == 0;
             meshes.add(water_tile_mesh(z, inside, (x * 3 + y) % 5 == 0, glint, slab).build())
         } else {
-            meshes.add(floor_tile_mesh(z, odd, &floor_colours, slab).build())
+            meshes.add(floor_tile_mesh_at(z, pos, info.floor_pattern, &floor_colours, slab).build())
         };
         commands.spawn((
             RoomPiece,
@@ -326,7 +354,9 @@ fn rebuild_room(
             at.z = WALL_DEPTH;
             commands.spawn((
                 RoomPiece,
-                Mesh2d(meshes.add(wall_mesh(walls, z, max_z, &wall_colours).build())),
+                Mesh2d(meshes.add(
+                    wall_mesh_with(walls, z, max_z, info.wall_pattern, &wall_colours).build(),
+                )),
                 MeshMaterial2d(white.clone()),
                 Transform::from_translation(at),
             ));

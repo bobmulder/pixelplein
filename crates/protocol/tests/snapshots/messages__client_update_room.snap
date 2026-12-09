@@ -2,4 +2,4 @@
 source: crates/protocol/tests/messages.rs
 expression: encode(&msg)
 ---
-{"t":"update_room","settings":{"name":"Bobs hok","description":"Kom binnen!","door":"password","password":"sesam","max_users":12,"wall":3,"floor":1}}
+{"t":"update_room","settings":{"name":"Bobs hok","description":"Kom binnen!","door":"password","password":"sesam","max_users":12,"wall":3,"floor":1,"wall_pattern":2,"floor_pattern":1,"view":4}}

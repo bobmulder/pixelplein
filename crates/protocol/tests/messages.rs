@@ -176,6 +176,13 @@ fn client_samples() -> Vec<(&'static str, ClientMsg)> {
                 key: 7,
             },
         ),
+        (
+            "koop_patroon",
+            ClientMsg::KoopPatroon {
+                patroon: "behang:strepen".into(),
+                key: 8,
+            },
+        ),
         ("list_rugzak", ClientMsg::ListRugzak),
         ("aantrekken", ClientMsg::Aantrekken { item: ItemId(31) }),
         ("list_dagopdrachten", ClientMsg::ListDagopdrachten),
@@ -252,6 +259,9 @@ fn client_samples() -> Vec<(&'static str, ClientMsg)> {
                     max_users: 12,
                     wall: 3,
                     floor: 1,
+                    wall_pattern: 2,
+                    floor_pattern: 1,
+                    view: 4,
                     ..RoomSettings::default()
                 },
             },
@@ -779,6 +789,19 @@ fn server_samples() -> Vec<(&'static str, ServerMsg)> {
             },
         ),
         (
+            "patronen",
+            ServerMsg::Patronen {
+                patronen: vec!["behang:strepen".into(), "uitzicht:zee".into()],
+            },
+        ),
+        (
+            "patroon_gekocht",
+            ServerMsg::PatroonGekocht {
+                key: 8,
+                patroon: "vloer:planken".into(),
+            },
+        ),
+        (
             "bought",
             ServerMsg::Bought {
                 key: 7,
@@ -913,6 +936,9 @@ fn server_samples() -> Vec<(&'static str, ServerMsg)> {
                     door: DoorMode::Password,
                     wall: 2,
                     floor: 4,
+                    wall_pattern: 1,
+                    floor_pattern: 3,
+                    view: 2,
                     ..RoomInfo::default()
                 },
             },
@@ -1400,6 +1426,7 @@ fn client_kind(msg: &ClientMsg) -> &'static str {
         ClientMsg::ReportDrawing { .. } => "report_drawing",
         ClientMsg::PlaceOwned { .. } => "place_owned",
         ClientMsg::Buy { .. } => "buy",
+        ClientMsg::KoopPatroon { .. } => "koop_patroon",
         ClientMsg::Aantrekken { .. } => "aantrekken",
         ClientMsg::ListRugzak => "list_rugzak",
         ClientMsg::ListDagopdrachten => "list_dagopdrachten",
@@ -1483,6 +1510,7 @@ const CLIENT_KINDS: &[&str] = &[
     "report_drawing",
     "place_owned",
     "buy",
+    "koop_patroon",
     "list_rugzak",
     "list_dagopdrachten",
     "list_rooms",
@@ -1559,6 +1587,8 @@ fn server_kind(msg: &ServerMsg) -> &'static str {
         ServerMsg::Verdiensten { .. } => "verdiensten",
         ServerMsg::Spaarpad { .. } => "spaarpad",
         ServerMsg::Bought { .. } => "bought",
+        ServerMsg::Patronen { .. } => "patronen",
+        ServerMsg::PatroonGekocht { .. } => "patroon_gekocht",
         ServerMsg::Rugzak { .. } => "rugzak",
         ServerMsg::Kledingkast { .. } => "kledingkast",
         ServerMsg::KledingErbij { .. } => "kleding_erbij",
@@ -1630,6 +1660,8 @@ const SERVER_KINDS: &[&str] = &[
     "drawing_dots",
     "wallet",
     "dagopdrachten",
+    "patronen",
+    "patroon_gekocht",
     "bought",
     "rugzak",
     "rugzak_added",

@@ -1777,6 +1777,40 @@ pub fn drawing_shape(
     Some(shape)
 }
 
+/// Het uitzicht `view` (zie [`crate::bekleding::uitzicht`]) in het glas
+/// van een raam van soort `def`, gehangen zoals `rot` zegt, met de sponning
+/// en de kozijnstijl er weer overheen. `None` voor ander spul en voor de
+/// gewone lucht, die al in het raam zelf zit.
+pub fn view_shape(def: &ItemDef, rot: u8, view: u8) -> Option<ShapeBuilder> {
+    if def.base() != "raam" || view == 0 {
+        return None;
+    }
+    let on_x_wall = rot.is_multiple_of(4);
+    let at = |u: f32, v: f32, h: f32| {
+        let (x, y) = if on_x_wall { (u, v) } else { (v, u) };
+        point(x - 0.5, y - 0.5, h)
+    };
+    let mut shape = ShapeBuilder::new();
+    if !crate::bekleding::uitzicht(&mut shape, |u, h| at(u, 0.056, h), view) {
+        return None;
+    }
+    // De stijl en de dwarslat van het raam, net voor het uitzicht.
+    let (u0, u1) = crate::bekleding::GLAS_U;
+    let (h0, h1) = crate::bekleding::GLAS_H;
+    let mut lat = |u: (f32, f32), h: (f32, f32)| {
+        shape.quad(
+            at(u.0, 0.057, h.0),
+            at(u.1, 0.057, h.0),
+            at(u.1, 0.057, h.1),
+            at(u.0, 0.057, h.1),
+            WHITE,
+        );
+    };
+    lat((0.97, 1.03), (h0, h1));
+    lat((u0, u1), (58.0, 60.0));
+    Some(shape)
+}
+
 /// The mesh of a wall item: its pieces are drawn in wall space, `x` along
 /// the wall from its first tile, `y` out of the wall, and hung on the wall
 /// that rotation `rot` says (see [`Item::on_x_wall`]).

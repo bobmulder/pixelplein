@@ -21,6 +21,7 @@ mod kleurvlak;
 mod markt;
 mod migraties;
 mod moderatie;
+mod patronen;
 mod plattegrond;
 mod plekinstellingen;
 mod plekken;

@@ -381,6 +381,8 @@ fn handle_incoming(
             | ServerMsg::Kledingkast { .. }
             | ServerMsg::KledingErbij { .. }
             | ServerMsg::Dagopdrachten { .. }
+            | ServerMsg::Patronen { .. }
+            | ServerMsg::PatroonGekocht { .. }
             // En de huisdieren deze.
             | ServerMsg::Dieren { .. }
             | ServerMsg::DierBought { .. }

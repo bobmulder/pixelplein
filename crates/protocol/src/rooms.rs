@@ -286,6 +286,15 @@ pub struct RoomSettings {
     pub wall: u8,
     #[serde(default)]
     pub floor: u8,
+    /// Behang, vloerpatroon en uitzicht, elk een nummer uit
+    /// [`crate::patroon`]; 0 is gratis. Andere dan 0 moet de eigenaar
+    /// gekocht hebben.
+    #[serde(default)]
+    pub wall_pattern: u8,
+    #[serde(default)]
+    pub floor_pattern: u8,
+    #[serde(default)]
+    pub view: u8,
     /// Sfeer en regels van de plek (zie [`RoomOptions`]).
     #[serde(default, skip_serializing_if = "RoomOptions::is_default")]
     pub options: RoomOptions,
@@ -408,6 +417,12 @@ pub fn settings_problem(settings: &RoomSettings) -> Option<&'static str> {
     }
     if settings.wall >= ROOM_COLOURS || settings.floor >= ROOM_COLOURS {
         return Some(Tekst::KleurBestaat.tekst());
+    }
+    if settings.wall_pattern >= crate::patroon::BEHANGEN
+        || settings.floor_pattern >= crate::patroon::VLOEREN
+        || settings.view >= crate::patroon::UITZICHTEN
+    {
+        return Some(Tekst::PatroonBestaatNiet.tekst());
     }
     let options = &settings.options;
     if options.light >= ROOM_LIGHTS {
@@ -563,6 +578,7 @@ mod tests {
             wall: 0,
             floor: 0,
             options: RoomOptions::default(),
+            ..RoomSettings::default()
         };
         assert_eq!(settings_problem(&settings), None);
         settings.options.light = ROOM_LIGHTS - 1;
@@ -616,6 +632,9 @@ mod tests {
             max_users: 10,
             wall: 5,
             floor: 0,
+            wall_pattern: 7,
+            floor_pattern: 6,
+            view: 6,
             options: RoomOptions::default(),
         };
         assert_eq!(settings_problem(&good), None);
@@ -631,6 +650,9 @@ mod tests {
         assert!(bad(|s| s.max_users = MAX_ROOM_USERS + 1));
         assert!(bad(|s| s.wall = ROOM_COLOURS));
         assert!(bad(|s| s.floor = ROOM_COLOURS));
+        assert!(bad(|s| s.wall_pattern = crate::patroon::BEHANGEN));
+        assert!(bad(|s| s.floor_pattern = crate::patroon::VLOEREN));
+        assert!(bad(|s| s.view = crate::patroon::UITZICHTEN));
     }
 
     #[test]
