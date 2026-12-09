@@ -3,8 +3,8 @@
 //! report a player there. The owner of the plek can also mute, send away and ban, and lift
 //! a ban; a beheerder can do so in every plek, ban an account from all of
 //! Pixelplein and read the reports under "Meldingen". What the server
-//! tells you about it (`Notice`) shows for a few seconds under the status
-//! line. Online only.
+//! tells you about it (`Notice`) is a melding ([`crate::melding`]), or,
+//! with the panel open, the panel's own message. Online only.
 
 use std::collections::HashSet;
 
@@ -19,6 +19,7 @@ use crate::account::AccountForm;
 use crate::buren::BurenUi;
 use crate::chat::{ChatInput, whisper_start};
 use crate::markt::MarktUi;
+use crate::melding::Melding;
 use crate::net::{Incoming, Outgoing};
 use crate::palette;
 use crate::plekken::Plekken;
@@ -34,8 +35,6 @@ pub const BAN_ROWS: usize = 4;
 pub const REPORT_ROWS: usize = 3;
 /// Lines of chat shown with a report.
 const REPORT_CHAT: usize = 3;
-/// Seconds a notice stays on screen.
-pub const NOTICE_SECONDS: f64 = 6.0;
 
 /// One player in the plek.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -84,8 +83,8 @@ pub struct ModUi {
     pub reports: Vec<Report>,
     pub report_page: usize,
     pub message: String,
-    /// A notice from the server and until when it shows.
-    pub notice: Option<(String, f64)>,
+    /// A notice from the server, still to be shown as a melding.
+    pub notice: Option<String>,
     /// The panel opened this frame: close the others.
     pub just_opened: bool,
     /// "Fluister" was clicked: the name to whisper to in the chat bar.
@@ -150,8 +149,8 @@ impl ModUi {
         )
     }
 
-    /// Takes in a message from the server at `now` (seconds).
-    pub fn receive(&mut self, msg: &ServerMsg, now: f64) {
+    /// Takes in a message from the server.
+    pub fn receive(&mut self, msg: &ServerMsg) {
         match msg {
             ServerMsg::Welcome { user, admin, .. } => {
                 self.me = Some(user.id);
@@ -214,9 +213,11 @@ impl ModUi {
                 };
             }
             ServerMsg::Notice { text } => {
-                self.notice = Some((text.clone(), now + NOTICE_SECONDS));
+                // With the panel open its message says it.
                 if self.open {
                     self.message.clone_from(text);
+                } else {
+                    self.notice = Some(text.clone());
                 }
             }
             ServerMsg::Error { code, message } if self.open => {
@@ -374,7 +375,6 @@ enum Part {
     BanRow(usize),
     Reports,
     ReportRow(usize),
-    Notice,
 }
 
 /// The buttons of the panel.
@@ -414,7 +414,6 @@ enum Label {
     BanReported(usize),
     Page,
     Message,
-    Notice,
 }
 
 pub struct ModeratiePlugin;
@@ -527,24 +526,6 @@ fn spawn_panel(mut commands: Commands, bars: Option<Res<crate::uikit::Toolbars>>
     commands
         .entity(toggle)
         .with_child(text(Tekst::Mensen.tekst(), 13.0, palette::PANEL_TEXT));
-
-    // Notices, under the status line.
-    commands.spawn((
-        Part::Notice,
-        crate::mobiel::Verschuif::bottom(crate::mobiel::NOTICE_BOTTOM_COMPACT),
-        Node {
-            display: Display::None,
-            position_type: PositionType::Absolute,
-            top: Val::Px(48.0),
-            left: Val::Px(12.0),
-            max_width: Val::Px(516.0),
-            padding: UiRect::axes(Val::Px(12.0), Val::Px(6.0)),
-            border_radius: BorderRadius::all(Val::Px(10.0)),
-            ..default()
-        },
-        crate::uikit::Look::Panel,
-        children![(Label::Notice, text("", 14.0, palette::PANEL_TEXT))],
-    ));
 
     // The window, in the middle under the top row.
     let centre = commands
@@ -711,9 +692,8 @@ fn receive(
     mut incoming: MessageReader<Incoming>,
     mut ui: ResMut<ModUi>,
     mut status: ResMut<StatusLine>,
-    time: Res<Time<Real>>,
+    mut meldingen: MessageWriter<Melding>,
 ) {
-    let now = time.elapsed_secs_f64();
     for Incoming(msg) in incoming.read() {
         if let ServerMsg::Error {
             code: ErrorCode::BannedEverywhere,
@@ -723,12 +703,13 @@ fn receive(
             status.0.clone_from(message);
         }
         if ModUi::cares(msg) {
-            ui.receive(msg, now);
+            ui.receive(msg);
         }
     }
-    // Let a notice go once its time is up.
-    if ui.notice.as_ref().is_some_and(|(_, until)| *until <= now) {
-        ui.notice = None;
+    if ui.notice.is_some()
+        && let Some(text) = ui.notice.take()
+    {
+        meldingen.write(Melding::info(text));
     }
 }
 
@@ -833,8 +814,6 @@ fn show_panel(
     for (mut node, part, action) in &mut nodes {
         let display = match (part, action) {
             (Some(Part::Panel), _) => displayed(ui.open),
-            // With the panel open its message says the same.
-            (Some(Part::Notice), _) => displayed(ui.notice.is_some() && !ui.open),
             (Some(Part::Tabs), _) => displayed(ui.admin),
             (Some(Part::People), _) => displayed(people),
             (Some(Part::Reports), _) => displayed(!people),
@@ -915,11 +894,6 @@ fn show_panel(
                 format!("{} / {pages}", first / per + 1)
             }
             Label::Message => ui.message.clone(),
-            Label::Notice => ui
-                .notice
-                .as_ref()
-                .map(|(t, _)| t.clone())
-                .unwrap_or_default(),
         };
         if text.0 != content {
             text.0 = content;
@@ -983,32 +957,26 @@ mod tests {
 
     fn in_plek(admin: bool, is_owner: bool) -> ModUi {
         let mut ui = ModUi::default();
-        ui.receive(
-            &ServerMsg::Welcome {
-                user: UserInfo {
-                    id: UserId(1),
-                    name: "Eva".into(),
-                },
-                protocol: PROTOCOL_VERSION,
-                admin,
+        ui.receive(&ServerMsg::Welcome {
+            user: UserInfo {
+                id: UserId(1),
+                name: "Eva".into(),
             },
-            0.0,
-        );
-        ui.receive(
-            &ServerMsg::RoomSnapshot {
-                room: RoomInfo {
-                    id: RoomId(100),
-                    name: "Eva's kamer".into(),
-                    owner: Some("Eva".into()),
-                    is_owner,
-                    ..RoomInfo::default()
-                },
-                layout: String::new(),
-                avatars: vec![avatar(2, 2, "Pim"), avatar(1, 1, "Eva")],
-                items: Vec::new(),
+            protocol: PROTOCOL_VERSION,
+            admin,
+        });
+        ui.receive(&ServerMsg::RoomSnapshot {
+            room: RoomInfo {
+                id: RoomId(100),
+                name: "Eva's kamer".into(),
+                owner: Some("Eva".into()),
+                is_owner,
+                ..RoomInfo::default()
             },
-            0.0,
-        );
+            layout: String::new(),
+            avatars: vec![avatar(2, 2, "Pim"), avatar(1, 1, "Eva")],
+            items: Vec::new(),
+        });
         ui
     }
 
@@ -1085,37 +1053,32 @@ mod tests {
                 action: ModAction::Unmute
             })
         );
-        ui.receive(&ServerMsg::AvatarLeft { id: AvatarId(2) }, 0.0);
+        ui.receive(&ServerMsg::AvatarLeft { id: AvatarId(2) });
         assert_eq!(ui.people.len(), 1);
-        ui.receive(
-            &ServerMsg::AvatarJoined {
-                avatar: avatar(3, 3, "Noor"),
-            },
-            0.0,
-        );
+        ui.receive(&ServerMsg::AvatarJoined {
+            avatar: avatar(3, 3, "Noor"),
+        });
         assert_eq!(ui.person(1).map(|p| p.name.as_str()), Some("Noor"));
-        ui.receive(
-            &ServerMsg::AvatarJoined {
-                avatar: avatar(4, 4, "Bas"),
-            },
-            0.0,
-        );
+        ui.receive(&ServerMsg::AvatarJoined {
+            avatar: avatar(4, 4, "Bas"),
+        });
         let names: Vec<&str> = ui.people.iter().map(|p| p.name.as_str()).collect();
         assert_eq!(names, ["Eva", "Bas", "Noor"]);
     }
 
     #[test]
-    fn notices_show_for_a_while() {
+    fn notices_become_a_melding_or_the_panel_message() {
         let mut ui = in_plek(false, false);
-        ui.receive(
-            &ServerMsg::Notice {
-                text: "Je bent gedempt".into(),
-            },
-            10.0,
-        );
-        assert_eq!(
-            ui.notice,
-            Some(("Je bent gedempt".to_owned(), 10.0 + NOTICE_SECONDS))
-        );
+        let notice = ServerMsg::Notice {
+            text: "Je bent gedempt".into(),
+        };
+        ui.receive(&notice);
+        assert_eq!(ui.notice.as_deref(), Some("Je bent gedempt"));
+        // With the panel open, the panel says it.
+        ui.notice = None;
+        ui.open = true;
+        ui.receive(&notice);
+        assert!(ui.notice.is_none());
+        assert_eq!(ui.message, "Je bent gedempt");
     }
 }

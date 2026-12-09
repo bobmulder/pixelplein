@@ -10,6 +10,7 @@ use crate::kaartje::Kaartje;
 use crate::kleurvlak::{ColouredTile, KleurvlakState};
 use crate::markt::RugzakItem;
 use crate::moderatie::{ModAction, Report, ReportReason};
+use crate::quiz::QuizState;
 use crate::rooms::{RoomSettings, RoomSummary, RoomTab};
 use crate::ruil::RuilView;
 use crate::stoelendans::StoelendansState;
@@ -186,6 +187,8 @@ pub enum ClientMsg {
     KleurvlakStart,
     /// Start een spel Stoelendans in de plek van Stoelendans.
     StoelendansStart,
+    /// Start een spel in de plek van de Quiz.
+    QuizStart,
     /// Join (or leave) the queue for the springplank in the zwembad.
     /// Needs swimwear.
     DiveQueue { join: bool },
@@ -407,6 +410,9 @@ pub enum ServerMsg {
     /// Hoe het spel Stoelendans staat; bij binnenkomen in de plek, bij elke
     /// nieuwe fase en ongeveer elke seconde tijdens het zoeken.
     Stoelendans { game: StoelendansState },
+    /// Hoe de Quiz staat; bij binnenkomen in de plek, bij elke nieuwe fase
+    /// en ongeveer elke seconde tijdens een vraag.
+    Quiz { game: QuizState },
     /// How the springplank in the zwembad stands; sent on entering the
     /// zwembad and whenever it changes.
     Springplank { plank: Springplank },
