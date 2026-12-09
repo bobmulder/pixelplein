@@ -874,6 +874,7 @@ pub mod slot {
     pub const UITERLIJK: u8 = 70;
     pub const DIEREN: u8 = 75;
     pub const ACTIES: u8 = 80;
+    pub const NIEUWS: u8 = 5;
     pub const GELUID: u8 = 10;
     pub const HOEKEN: u8 = 20;
     pub const ACCOUNT: u8 = 30;
@@ -1385,6 +1386,10 @@ pub fn panel(node: Node) -> impl Bundle {
 /// The padding inside a window; the title bar reaches past it to the rim.
 pub const WINDOW_PADDING: f32 = 16.0;
 
+/// From the outside of a window to its inside on one side: the padding and
+/// the ink rim, which lies inside the node as a border.
+pub const WINDOW_EDGE: f32 = WINDOW_PADDING + RIM;
+
 /// The bar at the top of a window: an icon, the title, and on the right
 /// whatever `right` spawns (a close button, a balance). Spawn it as the
 /// first child of a [`panel`] with [`WINDOW_PADDING`].
@@ -1521,11 +1526,12 @@ pub enum PixelIcon {
     DraaiRechts,
     Dobbel,
     Boek,
+    Cadeau,
     Poot,
 }
 
 impl PixelIcon {
-    pub const ALL: [PixelIcon; 24] = [
+    pub const ALL: [PixelIcon; 25] = [
         Self::Markt,
         Self::Rugzak,
         Self::Ruil,
@@ -1549,6 +1555,7 @@ impl PixelIcon {
         Self::DraaiRechts,
         Self::Dobbel,
         Self::Boek,
+        Self::Cadeau,
         Self::Poot,
     ];
 
@@ -1864,6 +1871,20 @@ impl PixelIcon {
                 "............",
             ],
             // Een open boek met regels op beide bladzijden.
+            Self::Cadeau => [
+                "...##..##...",
+                "..#ll##ll#..",
+                "...#l##l#...",
+                "############",
+                "#aaaawwaaaa#",
+                "############",
+                ".#lllwwlll#.",
+                ".#lllwwlll#.",
+                ".#lllwwlll#.",
+                ".#lllwwlll#.",
+                ".##########.",
+                "............",
+            ],
             Self::Boek => [
                 "............",
                 ".####..####.",
@@ -1922,6 +1943,7 @@ impl PixelIcon {
             Self::DraaiLinks | Self::DraaiRechts => (hex("3A6AB0"), hex("68ABCB")),
             Self::Dobbel => (hex("B3A7A3"), hex("F6F2EA")),
             Self::Boek => (hex("B07A50"), hex("C39F80")),
+            Self::Cadeau => (hex("D04A5A"), hex("F29AA0")),
             Self::Poot => (hex("C9905A"), hex("F2C29A")),
         }
     }

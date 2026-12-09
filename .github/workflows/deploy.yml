@@ -28,12 +28,52 @@ env:
   SITE: https://pixelplein.madebybob.dev
 
 jobs:
-  build:
-    name: bouwen en uitrollen
+  # Zet eerst de gemergde PR's die er nog niet in staan in docs/CHANGELOG.md
+  # en pusht dat naar main, zodat het venster "Wat is nieuw" in deze uitrol
+  # al klopt. Een push met de token van deze run start geen nieuwe uitrol.
+  # Lukt het niet, dan gaat de uitrol gewoon door met de commit van de push.
+  changelog:
+    name: changelog bijwerken
     runs-on: ubuntu-24.04
+    outputs:
+      sha: ${{ steps.push.outputs.sha || github.sha }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          ref: main
+      - id: push
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for poging in 1 2 3 4; do
+            git fetch -q origin main && git reset -q --hard origin/main
+            python3 scripts/changelog.py docs/CHANGELOG.md
+            if git diff --quiet; then
+              echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            git commit -qam "Changelog bijgewerkt"
+            if git push -q origin HEAD:main; then
+              echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            sleep $((poging * 5))
+          done
+          exit 1
+
+  build:
+    name: bouwen en uitrollen
+    needs: changelog
+    runs-on: ubuntu-24.04
+    env:
+      SHA: ${{ needs.changelog.outputs.sha }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.changelog.outputs.sha }}
           persist-credentials: false
       - run: rustup show active-toolchain || rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
@@ -68,16 +108,16 @@ jobs:
           cp target/release/pixelplein-server out/
           cp -r dist out/dist
           cp -r deploy out/deploy
-          echo "$GITHUB_SHA" > out/VERSION
+          echo "$SHA" > out/VERSION
           tar -czf pixelplein.tar.gz -C out .
-          echo "$GITHUB_SHA" > version.txt
+          echo "$SHA" > version.txt
           ls -lh pixelplein.tar.gz
       - name: Publish release main-latest
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           if ! gh release view main-latest >/dev/null 2>&1; then
-            gh release create main-latest --prerelease --target "$GITHUB_SHA" \
+            gh release create main-latest --prerelease --target "$SHA" \
               --title "main (laatste build)" \
               --notes "Automatische build van main voor de testserver. Wordt bij elke push overschreven."
           fi
@@ -88,10 +128,10 @@ jobs:
         run: |
           for i in $(seq 1 30); do
             live="$(curl -fsS "$SITE/version.txt" 2>/dev/null || true)"
-            if [ "$live" = "$GITHUB_SHA" ]; then
-              echo "Live op $SITE: ${GITHUB_SHA::7}"
+            if [ "$live" = "$SHA" ]; then
+              echo "Live op $SITE: ${SHA::7}"
               exit 0
             fi
             sleep 10
           done
-          echo "::warning::Na 5 minuten draait $SITE nog niet ${GITHUB_SHA::7} (live: ${live:-niets})."
+          echo "::warning::Na 5 minuten draait $SITE nog niet ${SHA::7} (live: ${live:-niets})."

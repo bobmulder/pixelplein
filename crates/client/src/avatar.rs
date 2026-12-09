@@ -6,14 +6,17 @@
 //! frame: a raised arm to wave, both arms up and a hop to dance, lower to
 //! sit, a jump, clapping hands, a pointing arm, and a face for a moment
 //! (laughing, a wink, surprised, sad, angry). A sleeper shuts its eyes and
-//! z's rise next to its head. Figures move in whole pixels, so the pixel
-//! grid stays still.
+//! z's rise next to its head. Wie op een trampoline stilstaat, springt
+//! vanzelf, en de mat veert mee (zie [`trampoline_hop`]). Figures move in
+//! whole pixels, so the pixel grid stays still.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::f32::consts::PI;
 
 use bevy::prelude::*;
-use pixelplein_protocol::{Appearance, Direction, DiveMove, GestureKind, Snack};
+use pixelplein_protocol::{
+    Appearance, Direction, DiveMove, GestureKind, Snack, TRAMPOLINE, split_colour,
+};
 use pixelplein_world::{Height, TilePos};
 
 use crate::figuur::{self, Bed, Emote, Expression, Frame, Outfit, Posture, View};
@@ -24,6 +27,53 @@ use crate::room::{
     self, AvatarAppeared, AvatarGestured, AvatarGone, AvatarHeld, AvatarRestyled, AvatarStepped,
     CurrentRoom, RoomSpul, TICK_SECONDS,
 };
+
+/// Seconds of one jump on a trampoline, from the mat up and back.
+const HOP_SECONDS: f32 = 0.8;
+/// How high a jump on a trampoline goes, in pixels.
+const HOP_HEIGHT: f32 = 16.0;
+/// How far the mat of a trampoline gives way under who lands, in pixels
+/// (as far as the pressed mat in [`crate::spul`] goes down).
+const MAT_SAG: f32 = 4.0;
+/// Seconds before a jump on a trampoline is at full height: wie er net
+/// op stapt, begint met een klein sprongetje.
+const HOP_RAMP: f32 = 0.4;
+
+/// How high in its jump everyone on a trampoline is at `now` seconds,
+/// from 0 (on the mat) to 1 (at the top). Everyone jumps on the same
+/// beat, so the mat can go with all of them.
+pub fn trampoline_hop(now: f32) -> f32 {
+    (now / HOP_SECONDS * PI).sin().abs()
+}
+
+/// What the mat of a trampoline shows while someone jumps on it, `hop`
+/// into the jump: pressed down (1) on landing, sprung back (2) in the air.
+pub fn trampoline_mat(hop: f32) -> u8 {
+    if hop < 0.25 { 1 } else { 2 }
+}
+
+/// The trampoline on top at `tile`, if there is one.
+fn trampoline_at(spul: &RoomSpul, tile: TilePos) -> Option<u64> {
+    let (id, _) = spul.furniture.top_at(tile, None)?;
+    let key = spul.defs.get(&id)?;
+    (split_colour(key).0 == TRAMPOLINE).then_some(id)
+}
+
+/// Jumping on a trampoline: seconds since the avatar came to stand on it,
+/// or `None` when it does not stand on one.
+#[derive(Component, Debug, Clone, Copy, Default, PartialEq)]
+pub struct Springt(pub Option<f32>);
+
+impl Springt {
+    /// How far the avatar is lifted at `now`, and whether it is in the air
+    /// (arms up).
+    pub fn lift(&self, now: f32) -> Option<(f32, bool)> {
+        let on = self.0?;
+        let hop = trampoline_hop(now);
+        let full = (on / HOP_RAMP).min(1.0);
+        Some(((hop * HOP_HEIGHT - MAT_SAG) * full, hop > 0.5))
+    }
+}
 
 /// How high the avatar bobs during a step, in pixels.
 const BOB_HEIGHT: f32 = 2.0;
@@ -629,6 +679,7 @@ impl Plugin for AvatarPlugin {
                 holdings,
                 start_steps,
                 seat_avatars,
+                bounce,
                 draw_figures,
                 animate,
             )
@@ -709,6 +760,7 @@ fn spawn_avatars(
             Facing(avatar.dir),
             AvatarTile(avatar.pos),
             Seated::default(),
+            Springt::default(),
             Transform::from_translation(at),
             Visibility::default(),
         ));
@@ -883,6 +935,45 @@ fn seat_avatars(
     }
 }
 
+/// Avatars that stand still on a trampoline jump, and the mat goes down
+/// and up with them; when nobody stands on it, it lies still. This is all
+/// on the screen: the server only knows who stands where.
+fn bounce(
+    time: Res<Time>,
+    spul: Option<ResMut<RoomSpul>>,
+    mut avatars: Query<(&AvatarTile, &AvatarMotion, &mut Springt)>,
+) {
+    let Some(mut spul) = spul else {
+        return;
+    };
+    let dt = time.delta_secs();
+    let mut pressed = BTreeSet::new();
+    for (tile, motion, mut springt) in &mut avatars {
+        let on = (motion.progress >= 1.0)
+            .then(|| trampoline_at(&spul, tile.0))
+            .flatten();
+        match on {
+            Some(id) => {
+                pressed.insert(id);
+                springt.0 = Some(springt.0.map_or(0.0, |t| t + dt));
+            }
+            None if springt.0.is_some() => springt.0 = None,
+            None => {}
+        }
+    }
+    let mat = trampoline_mat(trampoline_hop(time.elapsed_secs()));
+    let changes: Vec<(u64, u8)> = spul
+        .defs
+        .iter()
+        .filter(|(_, key)| split_colour(key).0 == TRAMPOLINE)
+        .map(|(&id, _)| (id, if pressed.contains(&id) { mat } else { 0 }))
+        .filter(|&(id, want)| spul.state(id) != want)
+        .collect();
+    for (id, state) in changes {
+        spul.set_state(id, state);
+    }
+}
+
 type Avatars<'w, 's> = Query<
     'w,
     's,
@@ -899,6 +990,7 @@ type Avatars<'w, 's> = Query<
             &'static AvatarTile,
             Option<&'static OnPlank>,
             Option<&'static mut Airborne>,
+            &'static Springt,
         ),
     ),
     (Without<Figure>, Without<Shadow>),
@@ -991,7 +1083,7 @@ fn animate(
         look,
         holding,
         children,
-        (tile, plank, mut air),
+        (tile, plank, mut air, springt),
     ) in &mut avatars
     {
         if motion.progress < 1.0 {
@@ -1003,7 +1095,13 @@ fn animate(
         let at = motion.translation();
         let over_seat = seat_depth(*seated);
         transform.translation = Vec3::new(at.x.round(), at.y.round(), at.z + over_seat);
-        let pose = Pose::of_gesture(&gesture);
+        let mut pose = Pose::of_gesture(&gesture);
+        let hop = springt.lift(now);
+        if let Some((up, in_air)) = hop {
+            pose.lift += up.round();
+            pose.arms_up |= in_air;
+            pose.face = pose.face.or(Some(Expression::Happy));
+        }
         let walking = motion.progress < 1.0 && motion.from != motion.to && !motion.glide;
         let mut frame = frame_held(
             *facing,
@@ -1109,6 +1207,23 @@ fn animate(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn op_een_trampoline_spring_je_op_de_maat_van_de_mat() {
+        assert_eq!(Springt(None).lift(0.3), None, "zonder trampoline niets");
+        let on = Springt(Some(5.0));
+        // Bij de landing zakt het poppetje met de ingedrukte mat mee.
+        let (low, in_air) = on.lift(0.0).expect("springt");
+        assert_eq!((low, in_air), (-MAT_SAG, false));
+        assert_eq!(trampoline_mat(trampoline_hop(0.0)), 1);
+        // Halverwege is het bovenin, armen omhoog, en is de mat terug.
+        let (high, in_air) = on.lift(HOP_SECONDS / 2.0).expect("springt");
+        assert!(high > 10.0 && in_air, "hoog in de lucht: {high}");
+        assert_eq!(trampoline_mat(trampoline_hop(HOP_SECONDS / 2.0)), 2);
+        // Wie er net op stapt, begint klein.
+        let (first, _) = Springt(Some(0.1)).lift(HOP_SECONDS / 2.0).expect("springt");
+        assert!(first < high, "eerst een klein sprongetje");
+    }
 
     #[test]
     fn motion_glides_and_bobs() {

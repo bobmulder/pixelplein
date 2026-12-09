@@ -23,8 +23,8 @@ use pixelplein_protocol::rooms::MAX_ROOM_GUESTS;
 use pixelplein_protocol::{
     Appearance, AvatarId, AvatarState, AvatarStep, Catalogue, ChatMode, DICE_ROLLING, Direction,
     DoorMode, ErrorCode, GestureKind, Interaction, ItemId, ItemState, Markt, ModAction,
-    ReportReason, RoomId, RoomInfo, RoomSettings, RugzakItem, ServerMsg, Snack, TilePos, UserId,
-    UserInfo,
+    ReportReason, RoomId, RoomInfo, RoomSettings, RugzakItem, ServerMsg, Snack, TRAMPOLINE,
+    TilePos, UserId, UserInfo, split_colour,
 };
 use pixelplein_world::{PlaceError, Room, RoomLayout, Step};
 use tokio::sync::{mpsc, oneshot};
@@ -1652,11 +1652,20 @@ impl RoomActor {
     /// asleep. Dancing keeps them awake.
     fn doze(&mut self) {
         let now = Instant::now();
+        let jumping: BTreeSet<AvatarId> = self
+            .members
+            .keys()
+            .copied()
+            .filter(|&id| self.on_trampoline(id))
+            .collect();
         let mut sleepers = Vec::new();
         for (&id, member) in &mut self.members {
             let idle = now.saturating_duration_since(member.active) >= self.doze;
             let walking = self.room.avatar(id).is_some_and(|a| a.is_walking());
-            if idle && !member.asleep && !walking && member.gesture != Some(GestureKind::Dance) {
+            // Op een trampoline spring je, en wie springt valt niet in slaap.
+            let busy =
+                walking || jumping.contains(&id) || member.gesture == Some(GestureKind::Dance);
+            if idle && !member.asleep && !busy {
                 member.asleep = true;
                 sleepers.push(id);
             }
@@ -1667,6 +1676,18 @@ impl RoomActor {
                 kind: Some(GestureKind::Sleep),
             });
         }
+    }
+
+    /// Whether `id` stands on a trampoline, where it jumps by itself.
+    fn on_trampoline(&self, id: AvatarId) -> bool {
+        let Some(pos) = self.room.avatar(id).map(|a| a.pos()) else {
+            return false;
+        };
+        self.room
+            .furniture()
+            .top_at(pos, None)
+            .and_then(|(item, _)| self.items.get(&item))
+            .is_some_and(|p| split_colour(&p.def).0 == TRAMPOLINE)
     }
 
     async fn tick(&mut self) {
@@ -1839,7 +1860,7 @@ impl RoomActor {
             .filter_map(|pos| {
                 self.items
                     .iter()
-                    .filter(|(_, p)| p.def == HOMETRAINER)
+                    .filter(|(_, p)| split_colour(&p.def).0 == HOMETRAINER)
                     .map(|(&id, _)| id)
                     .find(|&id| {
                         self.room
