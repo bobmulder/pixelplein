@@ -1246,7 +1246,13 @@ pub fn spawn_flush_bar(
     title_extra: impl Bundle,
     close: impl Bundle,
 ) {
-    spawn_bar(window, UiRect::ZERO, (accent, icon, title), title_extra, close);
+    spawn_bar(
+        window,
+        UiRect::ZERO,
+        (accent, icon, title),
+        title_extra,
+        close,
+    );
 }
 
 fn spawn_bar(

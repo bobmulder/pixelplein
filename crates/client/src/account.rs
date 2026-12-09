@@ -562,7 +562,12 @@ fn spawn_form(mut commands: Commands, bars: Option<Res<crate::uikit::Toolbars>>)
                     labelled_field(part, Tekst::NaamOfEmail.tekst(), Field::Login);
                     labelled_field(part, Tekst::Wachtwoord.tekst(), Field::Password);
                     part.spawn(hrow(8.0)).with_children(|buttons| {
-                        buttons.spawn(button_as(Tekst::Inloggen.tekst(), AccountButton::LogIn, 100.0, crate::uikit::Look::Primary));
+                        buttons.spawn(button_as(
+                            Tekst::Inloggen.tekst(),
+                            AccountButton::LogIn,
+                            100.0,
+                            crate::uikit::Look::Primary,
+                        ));
                         buttons.spawn(button(
                             Tekst::NieuwAccount.tekst(),
                             AccountButton::Show(Mode::Register),
@@ -614,7 +619,7 @@ fn spawn_form(mut commands: Commands, bars: Option<Res<crate::uikit::Toolbars>>)
                                 AccountButton::Register,
                                 130.0,
                                 crate::uikit::Look::Primary,
-                            )));
+                            ));
                             buttons.spawn(button(
                                 Tekst::Terug.tekst(),
                                 AccountButton::Show(Mode::LogIn),
@@ -695,7 +700,7 @@ fn spawn_form(mut commands: Commands, bars: Option<Res<crate::uikit::Toolbars>>)
                             AccountButton::DeleteAccount,
                             170.0,
                             crate::uikit::Look::Danger,
-                        )));
+                        ));
                         buttons.spawn(button(
                             Tekst::Terug.tekst(),
                             AccountButton::Show(Mode::Menu),

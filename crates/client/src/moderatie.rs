@@ -578,19 +578,25 @@ fn spawn_panel(mut commands: Commands, bars: Option<Res<crate::uikit::Toolbars>>
                 .spawn((Part::People, column(6.0)))
                 .with_children(|people| {
                     for i in 0..PEOPLE_ROWS {
-                        people.spawn((Part::Row(i), wrapping_row())).with_children(|r| {
-                            r.spawn(clipped(126.0, Label::Row(i), 13.0, palette::PANEL_TEXT));
-                            r.spawn(button(Tekst::Fluister.tekst(), ModButton::Whisper(i), 72.0));
-                            r.spawn(button(Tekst::Meld.tekst(), ModButton::Report(i), 52.0));
-                            r.spawn(labelled_button(ModButton::Mute(i), Label::Mute(i), 62.0));
-                            r.spawn(button(Tekst::Weg.tekst(), ModButton::Kick(i), 46.0));
-                            r.spawn(labelled_button(ModButton::Ban(i), Label::Ban(i), 58.0));
-                            r.spawn(labelled_button(
-                                ModButton::Everywhere(i),
-                                Label::Everywhere(i),
-                                58.0,
-                            ));
-                        });
+                        people
+                            .spawn((Part::Row(i), wrapping_row()))
+                            .with_children(|r| {
+                                r.spawn(clipped(126.0, Label::Row(i), 13.0, palette::PANEL_TEXT));
+                                r.spawn(button(
+                                    Tekst::Fluister.tekst(),
+                                    ModButton::Whisper(i),
+                                    72.0,
+                                ));
+                                r.spawn(button(Tekst::Meld.tekst(), ModButton::Report(i), 52.0));
+                                r.spawn(labelled_button(ModButton::Mute(i), Label::Mute(i), 62.0));
+                                r.spawn(button(Tekst::Weg.tekst(), ModButton::Kick(i), 46.0));
+                                r.spawn(labelled_button(ModButton::Ban(i), Label::Ban(i), 58.0));
+                                r.spawn(labelled_button(
+                                    ModButton::Everywhere(i),
+                                    Label::Everywhere(i),
+                                    58.0,
+                                ));
+                            });
                     }
                     people
                         .spawn((Part::ReasonBar, column(6.0)))
