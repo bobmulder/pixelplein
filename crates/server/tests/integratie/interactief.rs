@@ -294,6 +294,7 @@ async fn plates_of_one_owner_pair_up_and_a_closed_door_keeps_you_home() -> TestR
                 max_users: DEFAULT_ROOM_USERS,
                 wall: 0,
                 floor: 0,
+                ..RoomSettings::default()
             },
         })
         .await?;

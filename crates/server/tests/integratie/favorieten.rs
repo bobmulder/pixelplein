@@ -142,6 +142,7 @@ async fn a_star_puts_a_plek_in_the_favorieten() -> TestResult {
         max_users: DEFAULT_ROOM_USERS,
         wall: 0,
         floor: 0,
+        ..RoomSettings::default()
     };
     owner.join(kelder.id).await?;
     owner
