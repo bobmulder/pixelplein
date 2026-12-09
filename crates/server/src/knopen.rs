@@ -575,11 +575,12 @@ mod tests {
                 .expect("pair"),
             None
         );
-        let links: Vec<(i64, Option<i64>)> =
-            sqlx::query_as("SELECT id, link_id FROM items ORDER BY id")
-                .fetch_all(&db.pool)
-                .await
-                .expect("links");
+        let links: Vec<(i64, Option<i64>)> = sqlx::query_as(
+            "SELECT id, link_id FROM items WHERE def_key = 'teleportcabine' ORDER BY id",
+        )
+        .fetch_all(&db.pool)
+        .await
+        .expect("links");
         assert_eq!(links[0].1, Some(links[1].0));
         assert_eq!(links[1].1, Some(links[0].0));
     }

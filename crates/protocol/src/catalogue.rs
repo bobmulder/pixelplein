@@ -114,7 +114,7 @@ pub const DICE_ROLLING: u8 = 7;
 /// vanzelf, en de mat veert mee (alleen op het scherm, zie de client).
 pub const TRAMPOLINE: &str = "trampoline";
 
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 pub struct ItemDef {
     /// Stable name in messages and the database, such as `stoel`.
     pub key: String,
@@ -362,7 +362,10 @@ mod tests {
         let hash = r#"[(key: "a#1", name: "A", width: 1, length: 1, height: 1)]"#;
         assert!(Catalogue::parse(hash).is_err());
         let pair = r#"[(key: "a", name: "A", width: 1, length: 1, height: 1, pair: true)]"#;
-        assert!(Catalogue::parse(pair).is_err(), "only teleporters come in pairs");
+        assert!(
+            Catalogue::parse(pair).is_err(),
+            "only teleporters come in pairs"
+        );
         let gate = r#"[(key: "a", name: "A", width: 1, length: 1, height: 0, one_way: true)]"#;
         assert!(Catalogue::parse(gate).is_err(), "a gate is walkable");
         let many = r#"[(key: "a", name: "A", width: 1, length: 1, height: 1, colours: 9)]"#;

@@ -886,7 +886,12 @@ fn teleporter(key: &str) -> Groups {
                 p.push(b((u + 0.02, u + 0.08), (0.14, 0.86), (4.0, 70.0), glass));
                 p.push(b((u, u + 0.1), (0.86, 0.94), (0.0, 74.0), c));
             }
-            p.push(b((0.02, 0.98), (0.02, 0.98), (74.0, 80.0), blok::light(c, 0.2)));
+            p.push(b(
+                (0.02, 0.98),
+                (0.02, 0.98),
+                (74.0, 80.0),
+                blok::light(c, 0.2),
+            ));
             p.push(b((0.18, 0.82), (0.18, 0.82), (80.0, 84.0), c));
             p.push(b((0.4, 0.6), (0.4, 0.6), (84.0, 88.0), BEAM));
             for h in [20.0, 44.0] {
@@ -909,7 +914,12 @@ fn teleporter(key: &str) -> Groups {
             p.push(b((0.12, 0.18), (0.14, 0.76), (6.0, 76.0), c));
             p.push(b((0.11, 0.12), (0.6, 0.68), (36.0, 40.0), GOLD));
             for h in [12.0, 44.0] {
-                p.push(b((0.115, 0.12), (0.22, 0.68), (h, h + 22.0), blok::shade(c, 0.12)));
+                p.push(b(
+                    (0.115, 0.12),
+                    (0.22, 0.68),
+                    (h, h + 22.0),
+                    blok::shade(c, 0.12),
+                ));
             }
             vec![p]
         }
@@ -922,10 +932,20 @@ fn teleporter(key: &str) -> Groups {
             for u in [0.06, 0.88] {
                 p.push(b((u, u + 0.06), (0.14, 0.86), (0.0, 80.0), c));
             }
-            p.push(b((0.04, 0.96), (0.02, 0.88), (80.0, 86.0), blok::light(c, 0.2)));
+            p.push(b(
+                (0.04, 0.96),
+                (0.02, 0.88),
+                (80.0, 86.0),
+                blok::light(c, 0.2),
+            ));
             // The doors, open wide on either side.
             for u in [0.0, 0.94] {
-                p.push(b((u, u + 0.06), (0.86, 1.0), (4.0, 78.0), blok::shade(c, 0.1)));
+                p.push(b(
+                    (u, u + 0.06),
+                    (0.86, 1.0),
+                    (4.0, 78.0),
+                    blok::shade(c, 0.1),
+                ));
             }
             p.push(b((0.12, 0.88), (0.48, 0.5), (66.0, 68.0), METAL));
             vec![p]
@@ -1862,10 +1882,7 @@ pub fn flat_tile_shape(def: &ItemDef, w: i16, l: i16, dx: i16, dy: i16, rot: u8)
 
 /// Whether an item is drawn flat, per tile.
 pub fn is_flat(def: &ItemDef) -> bool {
-    def.height == 0
-        && def.walkable
-        && !def.cabin
-        && !def.one_way
+    def.height == 0 && def.walkable && !def.cabin && !def.one_way
 }
 
 /// Marks every entity that draws spul.
