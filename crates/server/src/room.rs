@@ -22,8 +22,8 @@ use pixelplein_protocol::rooms::MAX_ROOM_GUESTS;
 use pixelplein_protocol::{
     Appearance, AvatarId, AvatarState, AvatarStep, Catalogue, ChatMode, DICE_ROLLING, Direction,
     DoorMode, ErrorCode, GestureKind, Interaction, ItemId, ItemState, Markt, ModAction,
-    ReportReason, RoomId, RoomInfo, RoomSettings, RugzakItem, ServerMsg, Snack, TilePos, UserId,
-    UserInfo,
+    ReportReason, RoomId, RoomInfo, RoomSettings, RugzakItem, ServerMsg, Snack, TRAMPOLINE,
+    TilePos, UserId, UserInfo, split_colour,
 };
 use pixelplein_world::{PlaceError, Room, RoomLayout, Step};
 use tokio::sync::{mpsc, oneshot};
@@ -1623,11 +1623,20 @@ impl RoomActor {
     /// asleep. Dancing keeps them awake.
     fn doze(&mut self) {
         let now = Instant::now();
+        let jumping: BTreeSet<AvatarId> = self
+            .members
+            .keys()
+            .copied()
+            .filter(|&id| self.on_trampoline(id))
+            .collect();
         let mut sleepers = Vec::new();
         for (&id, member) in &mut self.members {
             let idle = now.saturating_duration_since(member.active) >= self.doze;
             let walking = self.room.avatar(id).is_some_and(|a| a.is_walking());
-            if idle && !member.asleep && !walking && member.gesture != Some(GestureKind::Dance) {
+            // Op een trampoline spring je, en wie springt valt niet in slaap.
+            let busy =
+                walking || jumping.contains(&id) || member.gesture == Some(GestureKind::Dance);
+            if idle && !member.asleep && !busy {
                 member.asleep = true;
                 sleepers.push(id);
             }
@@ -1638,6 +1647,18 @@ impl RoomActor {
                 kind: Some(GestureKind::Sleep),
             });
         }
+    }
+
+    /// Whether `id` stands on a trampoline, where it jumps by itself.
+    fn on_trampoline(&self, id: AvatarId) -> bool {
+        let Some(pos) = self.room.avatar(id).map(|a| a.pos()) else {
+            return false;
+        };
+        self.room
+            .furniture()
+            .top_at(pos, None)
+            .and_then(|(item, _)| self.items.get(&item))
+            .is_some_and(|p| split_colour(&p.def).0 == TRAMPOLINE)
     }
 
     async fn tick(&mut self) {
@@ -1815,7 +1836,7 @@ impl RoomActor {
             .filter_map(|pos| {
                 self.items
                     .iter()
-                    .filter(|(_, p)| p.def == HOMETRAINER)
+                    .filter(|(_, p)| split_colour(&p.def).0 == HOMETRAINER)
                     .map(|(&id, _)| id)
                     .find(|&id| {
                         self.room
@@ -1888,6 +1909,10 @@ impl RoomActor {
             .get_mut(&avatar)
             .and_then(|m| m.pending_use.take());
         if let Some(plate) = pending
+            && self
+                .items
+                .get(&plate)
+                .is_some_and(|p| p.interaction == Interaction::Teleport)
             && self.stands_on(avatar, plate)
         {
             self.teleport(avatar, plate).await;
@@ -1896,7 +1921,7 @@ impl RoomActor {
         if let Some(target) = pending
             && self.next_to(avatar, target)
         {
-            self.hit(avatar, target).await;
+            self.use_here(avatar, target).await;
             return;
         }
         let on = self
@@ -1924,7 +1949,9 @@ impl RoomActor {
         }
     }
 
-    /// Whether the avatar stands still on a tile beside the item.
+    /// Whether the avatar stands still where it can use the item: on a
+    /// tile beside it, or on the item itself when you stand or sit on it,
+    /// or under it when it hangs on the wall.
     fn next_to(&self, avatar: AvatarId, id: u64) -> bool {
         let Some(pos) = self
             .room
@@ -1935,8 +1962,129 @@ impl RoomActor {
             return false;
         };
         self.room.furniture().get(id).is_some_and(|item| {
-            !item.covers(pos) && item.tiles().iter().any(|t| t.is_adjacent(pos))
+            if item.covers(pos) {
+                return item.shape.wall || item.shape.sittable || item.shape.walkable;
+            }
+            item.tiles().iter().any(|t| t.is_adjacent(pos))
         })
+    }
+
+    /// Using spul that you work by hand (a lamp, a fridge, a jukebox):
+    /// whoever stands beside it uses it at once; anyone else walks up to it
+    /// first and uses it on arrival (see [`Self::arrive`]). The server
+    /// decides this, so a client cannot switch a lamp across the room.
+    async fn walk_up(&mut self, avatar: AvatarId, id: u64) {
+        if self.next_to(avatar, id) {
+            self.use_here(avatar, id).await;
+            return;
+        }
+        let Some(spot) = self.spot_next_to(avatar, id) else {
+            self.send_error(
+                avatar,
+                ErrorCode::BadTile,
+                Tekst::DaarNaartoeLopen.tekst().to_owned(),
+            );
+            return;
+        };
+        self.walk_to(avatar, spot);
+        if self
+            .room
+            .avatar(avatar)
+            .is_some_and(|a| a.goal() == Some(spot))
+            && let Some(member) = self.members.get_mut(&avatar)
+        {
+            member.pending_use = Some(id);
+        }
+    }
+
+    /// The avatar stands beside item `id`: it turns to it and uses it.
+    async fn use_here(&mut self, avatar: AvatarId, id: u64) {
+        let Some(placed) = self.items.get(&id) else {
+            return;
+        };
+        let (interaction, state) = (placed.interaction, placed.state);
+        match interaction {
+            Interaction::Throw | Interaction::Punch => {
+                self.hit(avatar, id).await;
+                return;
+            }
+            Interaction::Toggle
+            | Interaction::Cycle(_)
+            | Interaction::Play(_)
+            | Interaction::Fridge
+            | Interaction::IceCart
+            | Interaction::Dice => {}
+            _ => return,
+        }
+        self.turn_to(avatar, id);
+        match interaction {
+            Interaction::Fridge | Interaction::IceCart => {
+                let before = self
+                    .members
+                    .get(&avatar)
+                    .and_then(|m| m.holding.map(|(s, _)| s));
+                let snack = pick_snack(before, interaction.treats());
+                if let Some(member) = self.members.get_mut(&avatar) {
+                    member.holding = Some((snack, Instant::now() + HOLD_TIME));
+                }
+                self.broadcast(&ServerMsg::AvatarHolds {
+                    id: avatar,
+                    snack: Some(snack),
+                });
+                if self.open_doors.insert(id, DOOR_TICKS).is_none() {
+                    self.set_state(id, 1).await;
+                }
+            }
+            Interaction::Dice => {
+                if self.rolling.contains_key(&id) {
+                    return;
+                }
+                self.rolling.insert(id, (DICE_TICKS, state));
+                self.set_state(id, DICE_ROLLING).await;
+            }
+            _ => {
+                let state = interaction.next_state(state);
+                self.set_state(id, state).await;
+            }
+        }
+    }
+
+    /// The avatar turns to face item `id`, if it stands beside it (not on
+    /// it), and everyone sees it turn.
+    fn turn_to(&mut self, avatar: AvatarId, id: u64) {
+        let (Some((pos, z)), Some(item)) = (
+            self.room.avatar(avatar).map(|a| (a.pos(), a.z())),
+            self.room.furniture().get(id).copied(),
+        ) else {
+            return;
+        };
+        if item.covers(pos) {
+            return;
+        }
+        let target = item
+            .tiles()
+            .into_iter()
+            .min_by_key(|t| {
+                (i32::from(t.x) - i32::from(pos.x)).abs()
+                    + (i32::from(t.y) - i32::from(pos.y)).abs()
+            })
+            .unwrap_or(item.pos);
+        let dir = facing(pos, target);
+        if let Some(member) = self.members.get_mut(&avatar) {
+            if member.dir == dir {
+                return;
+            }
+            member.dir = dir;
+        }
+        self.broadcast(&ServerMsg::AvatarMoves {
+            moves: vec![AvatarStep {
+                id: avatar,
+                pos,
+                z,
+                dir,
+                rolled: false,
+            }],
+        });
     }
 
     /// The free tile beside the item that the avatar reaches in the fewest
@@ -1951,6 +2099,11 @@ impl RoomActor {
             })
             .filter(|t| !item.covers(*t) && self.room.layout().is_tile(*t))
             .collect();
+        if item.shape.wall {
+            // Under spul on the wall is right in front of it.
+            spots.extend(tiles.iter().copied());
+        }
+        let front = front_tiles(&item);
         spots.sort_by_key(|t| (t.y, t.x));
         spots.dedup();
         let taken: Vec<TilePos> = self
@@ -1965,7 +2118,8 @@ impl RoomActor {
             .collect::<Vec<_>>()
             .into_iter()
             .filter_map(|t| self.room.walk_to(avatar, t).ok().map(|steps| (steps, t)))
-            .min_by_key(|&(steps, _)| steps)
+            // Right in front of it if that can, else the nearest side.
+            .min_by_key(|&(steps, t)| (!front.contains(&t), steps))
             .map(|(_, t)| t);
         // The probes planned routes; the real walk plans its own.
         let _ = self.room.stop(avatar);
@@ -1987,34 +2141,7 @@ impl RoomActor {
             // Still flying or swinging: wait for it.
             return;
         }
-        let (Some(me), Some(item)) = (
-            self.room.avatar(avatar).map(|a| (a.pos(), a.z())),
-            self.room.furniture().get(id).copied(),
-        ) else {
-            return;
-        };
-        let (pos, z) = me;
-        let target = item
-            .tiles()
-            .into_iter()
-            .min_by_key(|t| {
-                (i32::from(t.x) - i32::from(pos.x)).abs()
-                    + (i32::from(t.y) - i32::from(pos.y)).abs()
-            })
-            .unwrap_or(item.pos);
-        let dir = facing(pos, target);
-        if let Some(member) = self.members.get_mut(&avatar) {
-            member.dir = dir;
-        }
-        self.broadcast(&ServerMsg::AvatarMoves {
-            moves: vec![AvatarStep {
-                id: avatar,
-                pos,
-                z,
-                dir,
-                rolled: false,
-            }],
-        });
+        self.turn_to(avatar, id);
         self.gesture(avatar, kind);
         let mut states: VecDeque<u8> = states.iter().copied().collect();
         if let Some(first) = states.pop_front() {
@@ -2143,56 +2270,15 @@ impl RoomActor {
                 Tekst::DitSpulNietsDoen.tekst().to_owned(),
             ),
             Interaction::Draw => self.open_board(avatar, id),
-            Interaction::Toggle | Interaction::Cycle(_) | Interaction::Play(_) => {
-                let state = placed.interaction.next_state(placed.state);
-                self.set_state(id, state).await;
-            }
-            Interaction::Fridge | Interaction::IceCart => {
-                let before = self
-                    .members
-                    .get(&avatar)
-                    .and_then(|m| m.holding.map(|(s, _)| s));
-                let snack = pick_snack(before, placed.interaction.treats());
-                if let Some(member) = self.members.get_mut(&avatar) {
-                    member.holding = Some((snack, Instant::now() + HOLD_TIME));
-                }
-                self.broadcast(&ServerMsg::AvatarHolds {
-                    id: avatar,
-                    snack: Some(snack),
-                });
-                if self.open_doors.insert(id, DOOR_TICKS).is_none() {
-                    self.set_state(id, 1).await;
-                }
-            }
-            Interaction::Dice => {
-                if self.rolling.contains_key(&id) {
-                    return;
-                }
-                self.rolling.insert(id, (DICE_TICKS, placed.state));
-                self.set_state(id, DICE_ROLLING).await;
-            }
+            Interaction::Toggle
+            | Interaction::Cycle(_)
+            | Interaction::Play(_)
+            | Interaction::Fridge
+            | Interaction::IceCart
+            | Interaction::Dice
+            | Interaction::Throw
+            | Interaction::Punch => self.walk_up(avatar, id).await,
             Interaction::Springplank => self.dive_queue(avatar, true),
-            Interaction::Throw | Interaction::Punch => {
-                if self.next_to(avatar, id) {
-                    self.hit(avatar, id).await;
-                } else if let Some(spot) = self.spot_next_to(avatar, id) {
-                    self.walk_to(avatar, spot);
-                    if self
-                        .room
-                        .avatar(avatar)
-                        .is_some_and(|a| a.goal() == Some(spot))
-                        && let Some(member) = self.members.get_mut(&avatar)
-                    {
-                        member.pending_use = Some(id);
-                    }
-                } else {
-                    self.send_error(
-                        avatar,
-                        ErrorCode::BadTile,
-                        Tekst::DaarNaartoeLopen.tekst().to_owned(),
-                    );
-                }
-            }
             Interaction::Teleport
             | Interaction::Doormat
             | Interaction::Kleedhokje
@@ -2566,6 +2652,27 @@ pub fn direction<K>(step: &Step<K>) -> Direction {
 }
 
 /// The direction from tile `from` towards tile `to`.
+/// The tiles right in front of an item: the side it faces (rotation 0
+/// faces `y + 1`, 2 `x - 1`, 4 `y - 1`, 6 `x + 1`, like a seat), or for spul
+/// on the wall the tiles under it.
+pub fn front_tiles(item: &pixelplein_world::Item) -> Vec<TilePos> {
+    let tiles = item.tiles();
+    if item.shape.wall {
+        return tiles;
+    }
+    let (dx, dy) = match item.rot {
+        2 => (-1, 0),
+        4 => (0, -1),
+        6 => (1, 0),
+        _ => (0, 1),
+    };
+    tiles
+        .iter()
+        .filter_map(|t| t.offset(dx, dy))
+        .filter(|t| !item.covers(*t))
+        .collect()
+}
+
 pub fn facing(from: TilePos, to: TilePos) -> Direction {
     let dx = (to.x - from.x).signum();
     let dy = (to.y - from.y).signum();

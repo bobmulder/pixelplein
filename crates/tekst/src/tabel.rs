@@ -418,7 +418,7 @@ crate::teksten! {
     KlikPlekWaarDeurmat: "Klik op de plek waar de deurmat heen gaat.",
     NuNiemandPlekkenSpelers: "Er is nu niemand in de plekken van spelers.",
     HebtGeenEigenPlek: "Je hebt nog geen eigen plek.",
-    PlekGemaaktUitleg: "Je plek is klaar! Met Plek aanpassen (rechtsboven) kies je wie er binnen mag: open, op slot, met wachtwoord of privé.",
+    PlekGemaaktUitleg: "Je plek is klaar! Hier kies je wie er binnen mag: open, op slot, met wachtwoord of privé. Later vind je dit onder Plek aanpassen (het potlood in de werkbalk).",
     GeenPlekkenGevonden: "Geen plekken gevonden.",
     Bewaard: "Bewaard.",
     Bewaren: "Bewaren...",
@@ -778,4 +778,8 @@ crate::teksten! {
     VandaagAlInGastenboek: "Je schreef vandaag al {max} keer in dit gastenboek. Morgen mag het weer.",
     AlleenEigenaarWist: "Alleen de eigenaar wist de boodschappen van anderen.",
     GastenboekMeldingRegel: "Gastenboek, {name}: {text}",
+
+    // ── Wat is nieuw
+    WatIsNieuw: "Wat is nieuw",
+    WatIsNieuwUitleg: "Wat er de laatste dagen in Pixelplein is veranderd, nieuwste bovenaan.",
 }

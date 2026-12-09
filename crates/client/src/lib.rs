@@ -62,6 +62,7 @@ pub mod melding;
 pub mod mobiel;
 pub mod moderatie;
 pub mod net;
+pub mod nieuws;
 pub mod offline;
 pub mod palette;
 pub mod plekken;
@@ -72,10 +73,12 @@ pub mod room;
 pub mod ruil;
 pub mod scrollen;
 pub mod shape;
+pub mod slepen;
 pub mod spul;
 pub mod spul_ds;
 pub mod stoelendans;
 pub mod storage;
+pub mod suggesties;
 pub mod tekenen;
 pub mod toetsenbord;
 pub mod touch;
@@ -198,6 +201,7 @@ impl Plugin for PixelpleinPlugin {
                 spul::SpulPlugin,
                 build::BuildPlugin,
                 geluid::GeluidPlugin,
+                nieuws::NieuwsPlugin,
             ));
         match &self.mode {
             Mode::Offline => {
