@@ -141,9 +141,7 @@ impl From<VersionMismatch> for ServerMsg {
             code: ErrorCode::VersionMismatch,
             // For the player, without version numbers; the server's log
             // has them (see the Display above).
-            message:
-                "Er is een nieuwe versie van Pixelplein. Vernieuw de pagina om verder te spelen."
-                    .to_owned(),
+            message: pixelplein_tekst::Tekst::NieuweVersie.tekst().to_owned(),
         }
     }
 }
