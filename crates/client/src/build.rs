@@ -444,7 +444,7 @@ fn spawn_panel(mut commands: Commands, bars: Option<Res<crate::uikit::Toolbars>>
             Node {
                 position_type: PositionType::Absolute,
                 right: Val::Px(12.0),
-                bottom: Val::Px(16.0),
+                bottom: Val::Px(80.0),
                 display: Display::None,
                 flex_direction: FlexDirection::Column,
                 align_items: AlignItems::FlexEnd,

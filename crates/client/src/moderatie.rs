@@ -546,16 +546,23 @@ fn spawn_panel(mut commands: Commands, bars: Option<Res<crate::uikit::Toolbars>>
         children![(Label::Notice, text("", 14.0, palette::PANEL_TEXT))],
     ));
 
+    // The window, in the middle under the top row.
+    let centre = commands
+        .spawn(Node {
+            position_type: PositionType::Absolute,
+            top: Val::Px(84.0),
+            left: Val::Px(0.0),
+            right: Val::Px(0.0),
+            justify_content: JustifyContent::Center,
+            ..default()
+        })
+        .id();
     commands
         .spawn((
             Part::Panel,
             Solid,
+            ChildOf(centre),
             Node {
-                position_type: PositionType::Absolute,
-                top: Val::Px(84.0),
-                left: Val::Px(0.0),
-                right: Val::Px(0.0),
-                margin: UiRect::horizontal(Val::Auto),
                 row_gap: Val::Px(8.0),
                 ..crate::uikit::window_node(PANEL_WIDTH)
             },
@@ -947,7 +954,7 @@ fn colour_buttons(
         };
         on.set_if_neq(On(active));
         let calm = match action {
-            ModButton::Toggle => continue,
+            ModButton::Toggle | ModButton::Close => continue,
             ModButton::People | ModButton::Reports => Look::Tab,
             _ => Look::Button,
         };
