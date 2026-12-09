@@ -40,8 +40,9 @@ use pixelplein_tekst::{Tekst, tekst};
 /// Lines in the Plattegrond list: as many as the server sends at most.
 pub const LIST_ROWS: usize = MAX_LISTED_ROOMS;
 
-/// Lines in view at once; the list scrolls for the rest.
-const VISIBLE_ROWS: usize = 8;
+/// Lines in view at once; the list scrolls for the rest. The half line
+/// at the bottom shows that there is more.
+const VISIBLE_ROWS: f32 = 8.5;
 
 /// Builders and guests shown in the settings.
 pub const PEOPLE_ROWS: usize = 6;
@@ -675,7 +676,7 @@ fn spawn_map(panel: &mut ChildSpawnerCommands) {
             button(search, Tekst::Zoek.tekst(), PlekButton::Search, 74.0);
         });
     let list = Node {
-        max_height: Val::Px(VISIBLE_ROWS as f32 * 38.0 - 4.0),
+        max_height: Val::Px(VISIBLE_ROWS * 38.0 - 4.0),
         overflow: Overflow::scroll_y(),
         ..column(4.0)
     };
@@ -922,8 +923,9 @@ fn spawn_settings(panel: &mut ChildSpawnerCommands) {
 }
 
 /// Widths of the two windows, and of what fits inside them.
-const MAP_WIDTH: f32 = 520.0;
-const MAP_INNER: f32 = MAP_WIDTH - 32.0;
+/// Wide enough for the five tabs on one line.
+const MAP_WIDTH: f32 = 544.0;
+const MAP_INNER: f32 = MAP_WIDTH - 2.0 * crate::uikit::WINDOW_EDGE;
 const SETTINGS_WIDTH: f32 = 420.0;
 const SECTION_INNER: f32 = SETTINGS_WIDTH - 32.0 - 24.0;
 
