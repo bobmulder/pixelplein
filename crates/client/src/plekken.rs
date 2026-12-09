@@ -22,8 +22,8 @@ use bevy::input::ButtonState;
 use bevy::input::keyboard::{Key, KeyboardInput};
 use bevy::prelude::*;
 use pixelplein_protocol::rooms::{
-    DEFAULT_ROOM_USERS, MAX_DESCRIPTION_CHARS, MAX_ROOM_NAME_CHARS, MAX_ROOM_PASSWORD_CHARS,
-    MAX_ROOM_USERS, MAX_SEARCH_CHARS, settings_problem,
+    DEFAULT_ROOM_USERS, MAX_DESCRIPTION_CHARS, MAX_LISTED_ROOMS, MAX_ROOM_NAME_CHARS,
+    MAX_ROOM_PASSWORD_CHARS, MAX_ROOM_USERS, MAX_SEARCH_CHARS, settings_problem,
 };
 use pixelplein_protocol::{
     ClientMsg, DoorMode, ErrorCode, ItemId, LAYOUTS, ROOM_COLOURS, RoomId, RoomInfo, RoomSettings,
@@ -37,9 +37,11 @@ use crate::tekenen::OpenTekenen;
 use crate::ui_hit::{ButtonClicked, ClickButton, Solid, UiHitPlugin};
 use pixelplein_tekst::{Tekst, tekst};
 
-/// Lines in the Plattegrond list: room for all of Pixelplein's own Plekken
-/// in the tab Het Plein.
-pub const LIST_ROWS: usize = 8;
+/// Lines in the Plattegrond list: as many as the server sends at most.
+pub const LIST_ROWS: usize = MAX_LISTED_ROOMS;
+
+/// Lines in view at once; the list scrolls for the rest.
+const VISIBLE_ROWS: usize = 8;
 
 /// Builders and guests shown in the settings.
 pub const PEOPLE_ROWS: usize = 6;
@@ -457,6 +459,10 @@ struct MorePeople;
 #[derive(Component)]
 struct PersonRow(usize);
 
+/// The scrolling list of the Plattegrond.
+#[derive(Component)]
+struct RoomListNode;
+
 /// One line of the Plattegrond: the plek and its star.
 #[derive(Component)]
 struct ListLine(usize);
@@ -490,7 +496,13 @@ impl Plugin for PlekkenPlugin {
             )
             .add_systems(
                 Update,
-                (show_panels, show_texts, colour_buttons, colour_stars)
+                (
+                    show_panels,
+                    show_texts,
+                    colour_buttons,
+                    colour_stars,
+                    scroll_to_top,
+                )
                     .in_set(room::RoomSystems::Views),
             );
     }
@@ -659,7 +671,12 @@ fn spawn_map(panel: &mut ChildSpawnerCommands) {
             field(search, Field::Search, MAP_INNER - 80.0);
             button(search, Tekst::Zoek.tekst(), PlekButton::Search, 74.0);
         });
-    panel.spawn(column(4.0)).with_children(|list| {
+    let list = Node {
+        max_height: Val::Px(VISIBLE_ROWS as f32 * 32.0 - 4.0),
+        overflow: Overflow::scroll_y(),
+        ..column(4.0)
+    };
+    panel.spawn((RoomListNode, list)).with_children(|list| {
         for i in 0..LIST_ROWS {
             list.spawn((ListLine(i), row(6.0))).with_children(|line| {
                 line.spawn((
@@ -1517,6 +1534,27 @@ fn colour_buttons(plekken: Res<Plekken>, mut buttons: Query<(&PlekButton, &mut c
             _ => false,
         };
         on.set_if_neq(crate::uikit::On(active));
+    }
+}
+
+/// A new list starts at the top.
+fn scroll_to_top(
+    plekken: Res<Plekken>,
+    mut last: Local<Vec<RoomId>>,
+    mut lists: Query<&mut ScrollPosition, With<RoomListNode>>,
+) {
+    if !plekken.is_changed() {
+        return;
+    }
+    let ids: Vec<RoomId> = plekken.rooms.iter().map(|r| r.id).collect();
+    if *last == ids {
+        return;
+    }
+    *last = ids;
+    for mut position in &mut lists {
+        if position.y != 0.0 {
+            position.y = 0.0;
+        }
     }
 }
 

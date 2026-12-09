@@ -207,6 +207,20 @@ crate::teksten! {
     StoelendansWint: "{name} wint de stoelendans!",
     StoelendansGeenWinnaar: "Niemand vond een stoel: geen winnaar.",
 
+    // ── Quiz
+    QuizUitleg: "Quiz: loop naar het vak met het goede antwoord. Wie de meeste goed heeft, wint.",
+    QuizLoopNaarVak: "Sta in het vak van je antwoord als de tijd om is.",
+    QuizVraag: "Vraag {number}/{total}: {question}",
+    QuizAntwoord: "{kleur}: {antwoord}",
+    QuizAntwoorden: "{answers}  ({seconds})",
+    QuizGoedeAntwoord: "Het goede antwoord: {answer}",
+    QuizJijGoed: "Goed! Je score is nu {score}.",
+    QuizJijFout: "Helaas, fout. Je score is {score}.",
+    QuizAantalGoed: "Goed: {right} van de {players} spelers.",
+    QuizWint: "{names} wint de quiz met {score} goed!",
+    QuizWinnen: "{names} winnen de quiz met {score} goed!",
+    QuizGeenWinnaar: "Niemand had een vraag goed: geen winnaar.",
+
     // ── Markt
     Markt: "Markt",
     PrijsKnopen: "{price} Knopen",
@@ -486,6 +500,9 @@ crate::teksten! {
     StoelendansGenoegVandaag: "Gewonnen! Je kreeg vandaag al {most} keer Knopen voor Stoelendans; morgen weer.",
     StoelendansKijkMee: "Het spel is bezig: kijk mee vanaf de tribune en doe het volgende spel mee.",
     StoelendansJukebox: "Deze jukebox is van het spel: hij speelt als de stoelendans begint.",
+
+    // ── Quiz (server)
+    QuizGenoegVandaag: "Gewonnen! Je kreeg vandaag al {most} keer Knopen voor de Quiz; morgen weer.",
 
     // ── Weggooien (server)
     PlekBestaatMeer: "Die plek bestaat niet (meer).",

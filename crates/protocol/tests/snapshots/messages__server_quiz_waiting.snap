@@ -1,0 +1,5 @@
+---
+source: crates/protocol/tests/messages.rs
+expression: encode(&msg)
+---
+{"t":"quiz","game":{"phase":"waiting","ticks_left":0,"number":0,"total":0}}
