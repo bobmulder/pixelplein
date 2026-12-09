@@ -5,6 +5,7 @@
 //! snapshot tests pin the exact JSON on the wire, so a change to the wire
 //! format shows up in review (and should raise `PROTOCOL_VERSION`).
 
+use pixelplein_protocol::kleding::{Gedragen, Stuk};
 use pixelplein_protocol::*;
 
 fn avatar(id: u32, name: &str) -> AvatarState {
@@ -24,6 +25,7 @@ fn avatar(id: u32, name: &str) -> AvatarState {
             hat: Hat::Beanie,
             eyes: Eyes::Happy,
             swim: false,
+            kleding: Gedragen::default(),
         },
     }
 }
@@ -137,6 +139,7 @@ fn client_samples() -> Vec<(&'static str, ClientMsg)> {
             },
         ),
         ("list_rugzak", ClientMsg::ListRugzak),
+        ("aantrekken", ClientMsg::Aantrekken { item: ItemId(31) }),
         ("list_dagopdrachten", ClientMsg::ListDagopdrachten),
         (
             "set_item_target",
@@ -239,6 +242,25 @@ fn client_samples() -> Vec<(&'static str, ClientMsg)> {
                     hat: Hat::Headphones,
                     eyes: Eyes::Sleepy,
                     swim: false,
+                    kleding: Gedragen::default(),
+                },
+            },
+        ),
+        (
+            "set_appearance_kleding",
+            ClientMsg::SetAppearance {
+                appearance: Appearance {
+                    skin: 5,
+                    body: 9,
+                    pattern: Pattern::Plain,
+                    hat: Hat::Headphones,
+                    eyes: Eyes::Sleepy,
+                    swim: false,
+                    kleding: Gedragen {
+                        hoofd: Some(Stuk { id: 20, kleur: 2 }),
+                        schoenen: Some(Stuk { id: 140, kleur: 0 }),
+                        ..Gedragen::default()
+                    },
                 },
             },
         ),
@@ -529,6 +551,7 @@ fn server_samples() -> Vec<(&'static str, ServerMsg)> {
                     hat: Hat::Crown,
                     eyes: Eyes::Round,
                     swim: false,
+                    kleding: Gedragen::default(),
                 },
             },
         ),
@@ -601,6 +624,26 @@ fn server_samples() -> Vec<(&'static str, ServerMsg)> {
                     id: ItemId(31),
                     def: "stoel".into(),
                 },
+            },
+        ),
+        (
+            "kledingkast",
+            ServerMsg::Kledingkast {
+                stukken: vec![Stuk { id: 20, kleur: 0 }, Stuk { id: 41, kleur: 3 }],
+            },
+        ),
+        (
+            "kleding_erbij",
+            ServerMsg::KledingErbij {
+                stuk: Stuk { id: 41, kleur: 3 },
+                item: Some(ItemId(31)),
+            },
+        ),
+        (
+            "kleding_erbij_paspop",
+            ServerMsg::KledingErbij {
+                stuk: Stuk { id: 20, kleur: 0 },
+                item: None,
             },
         ),
         (
@@ -1117,6 +1160,7 @@ fn client_kind(msg: &ClientMsg) -> &'static str {
         ClientMsg::ReportDrawing { .. } => "report_drawing",
         ClientMsg::PlaceOwned { .. } => "place_owned",
         ClientMsg::Buy { .. } => "buy",
+        ClientMsg::Aantrekken { .. } => "aantrekken",
         ClientMsg::ListRugzak => "list_rugzak",
         ClientMsg::ListDagopdrachten => "list_dagopdrachten",
         ClientMsg::ListRooms { .. } => "list_rooms",
@@ -1252,6 +1296,8 @@ fn server_kind(msg: &ServerMsg) -> &'static str {
         ServerMsg::Dagopdrachten { .. } => "dagopdrachten",
         ServerMsg::Bought { .. } => "bought",
         ServerMsg::Rugzak { .. } => "rugzak",
+        ServerMsg::Kledingkast { .. } => "kledingkast",
+        ServerMsg::KledingErbij { .. } => "kleding_erbij",
         ServerMsg::RugzakAdded { .. } => "rugzak_added",
         ServerMsg::RoomList { .. } => "room_list",
         ServerMsg::RoomCreated { .. } => "room_created",

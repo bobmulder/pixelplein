@@ -2,6 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::kleding::Gedragen;
 use crate::ids::{AvatarId, ItemId, RoomId, UserId};
 use crate::rooms::DoorMode;
 
@@ -249,12 +250,16 @@ pub struct Appearance {
     /// sets it, and only for as long as the player is in that plek.
     #[serde(default, skip_serializing_if = "is_false")]
     pub swim: bool,
+    /// Kleding uit de Markt die het account aanheeft, per vak. De server
+    /// laat alleen kleding uit de eigen kledingkast toe.
+    #[serde(default, skip_serializing_if = "Gedragen::is_leeg")]
+    pub kleding: Gedragen,
 }
 
 impl Appearance {
     /// Whether every colour index is in range.
     pub fn is_valid(&self) -> bool {
-        self.skin < SKIN_TONES && self.body < BODY_COLOURS
+        self.skin < SKIN_TONES && self.body < BODY_COLOURS && self.kleding.is_valid()
     }
 
     /// A varied look for a new account, the same for the same `seed`.
@@ -273,6 +278,7 @@ impl Appearance {
             hat: Hat::ALL[usize::from(pick(Hat::ALL.len() as u64))],
             eyes: Eyes::ALL[usize::from(pick(Eyes::ALL.len() as u64))],
             swim: false,
+            kleding: Gedragen::default(),
         }
     }
 }

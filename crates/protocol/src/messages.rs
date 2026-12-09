@@ -12,6 +12,7 @@ use crate::kleurvlak::{ColouredTile, KleurvlakState};
 use crate::markt::RugzakItem;
 use crate::moderatie::{ModAction, Report, ReportReason};
 use crate::quiz::QuizState;
+use crate::kleding::Stuk;
 use crate::rooms::{RoomSettings, RoomSummary, RoomTab};
 use crate::ruil::RuilView;
 use crate::stoelendans::StoelendansState;
@@ -93,6 +94,9 @@ pub enum ClientMsg {
     /// so a double click buys once. The server answers
     /// [`ServerMsg::Bought`] and [`ServerMsg::Wallet`].
     Buy { def: String, key: u32 },
+    /// Trek kledingstuk `item` uit je rugzak aan: het gaat naar je
+    /// kledingkast. De server antwoordt [`ServerMsg::KledingErbij`].
+    Aantrekken { item: ItemId },
     /// Ask for today's dagopdrachten; the server answers
     /// [`ServerMsg::Dagopdrachten`]. Needs an account.
     ListDagopdrachten,
@@ -333,6 +337,12 @@ pub enum ServerMsg {
     Bought { key: u32, item: RugzakItem },
     /// Everything in your rugzak.
     Rugzak { items: Vec<RugzakItem> },
+    /// Alle kleding in je kledingkast; komt na het inloggen.
+    Kledingkast { stukken: Vec<Stuk> },
+    /// Je trok een kledingstuk aan: het zit nu in je kledingkast. `item`
+    /// is het spul uit je rugzak dat daarvoor op is; `None` als het een
+    /// paspop in de plek was (die verdwijnt met [`ServerMsg::ItemRemoved`]).
+    KledingErbij { stuk: Stuk, item: Option<ItemId> },
     /// Spul of yours was picked up in the Plek you are in and went back
     /// into your rugzak.
     RugzakAdded { item: RugzakItem },

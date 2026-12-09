@@ -345,6 +345,7 @@ fn crowned() -> Appearance {
         hat: Hat::Crown,
         eyes: Eyes::Happy,
         swim: false,
+        ..Appearance::default()
     }
 }
 

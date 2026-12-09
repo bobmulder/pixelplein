@@ -32,6 +32,7 @@ pub mod dagopdracht;
 pub mod gastenboek;
 mod ids;
 pub mod kaartje;
+pub mod kleding;
 pub mod kleurvlak;
 pub mod markt;
 mod messages;

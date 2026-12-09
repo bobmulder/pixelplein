@@ -10,6 +10,7 @@ mod dagopdrachten;
 mod gastenboek;
 mod interactief;
 mod kaartje;
+mod kleding;
 mod kleurvlak;
 mod markt;
 mod migraties;
