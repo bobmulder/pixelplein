@@ -8,7 +8,9 @@
 //! sit, a jump, clapping hands, a pointing arm, and a face for a moment
 //! (laughing, a wink, surprised, sad, angry). A sleeper shuts its eyes and
 //! z's rise next to its head. Wie op een trampoline stilstaat, springt
-//! vanzelf, en de mat veert mee (zie [`trampoline_hop`]). Figures move in
+//! vanzelf, en de mat veert mee (zie [`trampoline_hop`]); onder de douche
+//! loopt het water en in bad komt er schuim, alleen als je erin staat of
+//! ligt. Figures move in
 //! whole pixels, so the pixel grid stays still.
 
 use std::collections::{BTreeSet, HashMap};
@@ -53,12 +55,38 @@ pub fn trampoline_mat(hop: f32) -> u8 {
     if hop < 0.25 { 1 } else { 2 }
 }
 
-/// The trampoline on top at `tile`, if there is one.
-fn trampoline_at(spul: &RoomSpul, tile: TilePos) -> Option<u64> {
-    let (id, _) = spul.furniture.top_at(tile, None)?;
-    let key = spul.defs.get(&id)?;
-    (split_colour(key).0 == TRAMPOLINE).then_some(id)
+/// Spul that only does something while someone is on it or in it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Erop {
+    /// You jump on it, and the mat goes with you.
+    Trampoline,
+    /// You stand in it, and the water runs.
+    Douche,
+    /// You lie in it, with foam and the tap running.
+    Bad,
 }
+
+impl Erop {
+    fn of(key: &str) -> Option<Self> {
+        match split_colour(key).0 {
+            TRAMPOLINE => Some(Self::Trampoline),
+            "douche" => Some(Self::Douche),
+            "bad" => Some(Self::Bad),
+            _ => None,
+        }
+    }
+}
+
+/// The spul on top at `tile` that does something while someone is on it.
+fn erop_at(spul: &RoomSpul, tile: TilePos) -> Option<(u64, Erop)> {
+    let (id, _) = spul.furniture.top_at(tile, None)?;
+    Erop::of(spul.defs.get(&id)?).map(|kind| (id, kind))
+}
+
+/// Standing in a shower: drawn between its back walls and its glass front,
+/// as whoever sits on spul is.
+#[derive(Component, Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct InDouche(pub bool);
 
 /// Jumping on a trampoline: seconds since the avatar came to stand on it,
 /// or `None` when it does not stand on one.
@@ -593,16 +621,19 @@ pub fn seat_posture(key: &str, height: Height, rot: u8, offset: (i8, i8)) -> (Po
         "ligbed" => Some(Bed::Ligbed),
         "ligstoel" => Some(Bed::Ligstoel),
         "hangmat" => Some(Bed::Hangmat),
+        "bad" => Some(Bed::Bad),
         _ => None,
     };
     if let Some(bed) = bed {
         let (dx, dy) = offset;
-        // A hangmat is two tiles wide and one long: lying across it is
-        // lying on a bed of one by two turned a quarter further.
-        let rot = if bed == Bed::Hangmat {
-            (rot + 2) % 8
-        } else {
-            rot
+        // A hangmat and a bath are two tiles wide and one long: lying
+        // across one is lying on a bed of one by two turned a quarter
+        // further.
+        let rot = match bed {
+            Bed::Hangmat => (rot + 2) % 8,
+            // The head at the end without the tap.
+            Bed::Bad => (rot + 6) % 8,
+            _ => rot,
         };
         return (Posture::Lie { bed, rot, dx, dy }, facing);
     }
@@ -707,7 +738,7 @@ impl Plugin for AvatarPlugin {
                 holdings,
                 start_steps,
                 seat_avatars,
-                bounce,
+                use_by_standing,
                 draw_figures,
                 animate,
             )
@@ -789,6 +820,7 @@ fn spawn_avatars(
             AvatarTile(avatar.pos),
             Seated::default(),
             Springt::default(),
+            InDouche::default(),
             Transform::from_translation(at),
             Visibility::default(),
         ));
@@ -965,38 +997,49 @@ fn seat_avatars(
     }
 }
 
-/// Avatars that stand still on a trampoline jump, and the mat goes down
-/// and up with them; when nobody stands on it, it lies still. This is all
-/// on the screen: the server only knows who stands where.
-fn bounce(
+/// Spul that does something only while someone is on it or in it: avatars
+/// that stand still on a trampoline jump, and the mat goes down and up
+/// with them; in a shower the water runs, in a bath there is foam and the
+/// tap runs. When nobody is on it, it does nothing. This is all on the
+/// screen: the server only knows who stands where.
+fn use_by_standing(
     time: Res<Time>,
     spul: Option<ResMut<RoomSpul>>,
-    mut avatars: Query<(&AvatarTile, &AvatarMotion, &mut Springt)>,
+    mut avatars: Query<(&AvatarTile, &AvatarMotion, &mut Springt, &mut InDouche)>,
 ) {
     let Some(mut spul) = spul else {
         return;
     };
     let dt = time.delta_secs();
-    let mut pressed = BTreeSet::new();
-    for (tile, motion, mut springt) in &mut avatars {
+    let mut used = BTreeSet::new();
+    for (tile, motion, mut springt, mut douche) in &mut avatars {
         let on = (motion.progress >= 1.0)
-            .then(|| trampoline_at(&spul, tile.0))
+            .then(|| erop_at(&spul, tile.0))
             .flatten();
+        if let Some((id, _)) = on {
+            used.insert(id);
+        }
         match on {
-            Some(id) => {
-                pressed.insert(id);
+            Some((_, Erop::Trampoline)) => {
                 springt.0 = Some(springt.0.map_or(0.0, |t| t + dt));
             }
-            None if springt.0.is_some() => springt.0 = None,
-            None => {}
+            _ if springt.0.is_some() => springt.0 = None,
+            _ => {}
         }
+        douche.set_if_neq(InDouche(matches!(on, Some((_, Erop::Douche)))));
     }
     let mat = trampoline_mat(trampoline_hop(time.elapsed_secs()));
     let changes: Vec<(u64, u8)> = spul
         .defs
         .iter()
-        .filter(|(_, key)| split_colour(key).0 == TRAMPOLINE)
-        .map(|(&id, _)| (id, if pressed.contains(&id) { mat } else { 0 }))
+        .filter_map(|(&id, key)| Erop::of(key).map(|kind| (id, kind)))
+        .map(|(id, kind)| {
+            let on = match kind {
+                Erop::Trampoline => mat,
+                Erop::Douche | Erop::Bad => 1,
+            };
+            (id, if used.contains(&id) { on } else { 0 })
+        })
         .filter(|&(id, want)| spul.state(id) != want)
         .collect();
     for (id, state) in changes {
@@ -1021,6 +1064,7 @@ type Avatars<'w, 's> = Query<
             Option<&'static OnPlank>,
             Option<&'static mut Airborne>,
             &'static Springt,
+            &'static InDouche,
         ),
     ),
     (Without<Figure>, Without<Shadow>),
@@ -1112,7 +1156,7 @@ fn animate(
         look,
         holding,
         children,
-        (tile, plank, mut air, springt),
+        (tile, plank, mut air, springt, douche),
     ) in &mut avatars
     {
         motion.advance(dt);
@@ -1120,7 +1164,11 @@ fn animate(
         // Whole pixels only, so the pixel grid does not shimmer while
         // walking.
         let at = motion.translation();
-        let over_seat = seat_depth(*seated);
+        let over_seat = if douche.0 {
+            layer::SITTER - layer::AVATAR
+        } else {
+            seat_depth(*seated)
+        };
         transform.translation = Vec3::new(at.x.round(), at.y.round(), at.z + over_seat);
         let mut pose = Pose::of_gesture(&gesture);
         let hop = springt.lift(now);

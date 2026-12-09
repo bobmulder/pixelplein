@@ -418,6 +418,9 @@ pub enum Bed {
     /// A hangmat, two half steps high: in the dip of the cloth between
     /// the poles.
     Hangmat,
+    /// A bath, two half steps high: in the water, the head at the end
+    /// without the tap.
+    Bad,
 }
 
 impl Bed {
@@ -431,6 +434,7 @@ impl Bed {
             Self::Ligbed => (16.0, 13.0, 13.0, 0.47),
             Self::Ligstoel => (16.0, 10.0, 10.0, 0.73),
             Self::Hangmat => (32.0, 17.0, 18.0, 0.32),
+            Self::Bad => (32.0, 15.0, 17.0, 0.3),
         }
     }
 }
@@ -2471,7 +2475,7 @@ mod tests {
                 }
             }
         }
-        for (bed, rot) in [Bed::Bed, Bed::Ligbed, Bed::Ligstoel, Bed::Hangmat]
+        for (bed, rot) in [Bed::Bed, Bed::Ligbed, Bed::Ligstoel, Bed::Hangmat, Bed::Bad]
             .into_iter()
             .flat_map(|bed| [0, 2, 4, 6].map(|rot| (bed, rot)))
         {

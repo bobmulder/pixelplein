@@ -817,6 +817,19 @@ fn def_pieces(def: &ItemDef, state: u8) -> Groups {
     groups
 }
 
+/// The rim of a bath, a little above the water all round: whoever lies in
+/// the bath lies behind its near side (see [`near_side`]), in the water.
+fn bath_rim() -> Vec<Piece> {
+    let white = srgb(0xF4F2EE);
+    let h = (17.0, 22.0);
+    vec![
+        b((0.06, 1.94), (0.1, 0.18), h, white),
+        b((0.06, 0.14), (0.1, 0.88), h, white),
+        b((1.86, 1.94), (0.1, 0.88), h, white),
+        b((0.06, 1.94), (0.8, 0.88), h, white),
+    ]
+}
+
 /// A one-way gate facing `+v`: you go through from small `v` to large.
 /// Two posts with a lamp on top, a plate with an arrow on the floor, and
 /// arms that stand across the way (state 0) or swing open while someone
@@ -1412,6 +1425,11 @@ fn pieces(key: &str, state: u8) -> Groups {
                 })
                 .unwrap_or_default();
             groups.extend(on_extras(key, state));
+            if key == "bad"
+                && let Some(tub) = groups.first_mut()
+            {
+                tub.extend(bath_rim());
+            }
             groups
         }
     }
@@ -1796,6 +1814,7 @@ pub fn is_flat(def: &ItemDef) -> bool {
         && def.walkable
         && def.interaction != pixelplein_protocol::Interaction::Kleedhokje
         && !def.one_way
+        && def.base() != "douche"
 }
 
 /// Marks every entity that draws spul.
