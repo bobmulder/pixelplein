@@ -31,19 +31,18 @@ use crate::moderatie::ModUi;
 use crate::net::{Incoming, Outgoing};
 use crate::palette;
 use crate::room::{self, GestureChosen, KeyboardTaken};
-use crate::ui_hit::{ButtonClicked, ClickButton, PointerOnUi, Solid, UiHitPlugin};
+use crate::ui_hit::{ButtonClicked, ClickButton, Solid, UiHitPlugin};
+use crate::uikit::Look as Kit;
 use pixelplein_tekst::{Tekst, tekst};
 
 /// Width of the card in logical pixels.
-pub const CARD_WIDTH: f32 = 244.0;
+pub const CARD_WIDTH: f32 = 290.0;
 /// About the height of a card with every button, to keep it on screen.
-const CARD_HEIGHT: f32 = 286.0;
+const CARD_HEIGHT: f32 = 330.0;
 /// Your own card has the actions instead of the buttons for others.
-const OWN_CARD_HEIGHT: f32 = 300.0;
+const OWN_CARD_HEIGHT: f32 = 380.0;
 /// How far the card sits right of the click.
 const OFFSET_X: f32 = 22.0;
-/// The hard shadow.
-const SHADOW_OFFSET: f32 = 4.0;
 
 /// Whose card is open.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -452,12 +451,6 @@ impl Plugin for KaartjePlugin {
     }
 }
 
-/// A button face: cream with an ink rim.
-const FACE: Color = Color::srgb(0.949, 0.902, 0.816);
-const FACE_HOVER: Color = Color::srgb(1.0, 0.812, 0.639);
-const WARN: Color = Color::srgb(0.788, 0.267, 0.243);
-const CARD_SHADOW: Color = Color::srgba(0.169, 0.137, 0.251, 0.55);
-
 fn text(label: &str, size: f32, color: Color) -> impl Bundle {
     (
         Text::new(label),
@@ -466,52 +459,59 @@ fn text(label: &str, size: f32, color: Color) -> impl Bundle {
     )
 }
 
+/// A button from the kit; [`colour_buttons`] makes it [`Kit::Danger`]
+/// while it asks "zeker?" and lights it up ([`On`](crate::uikit::On))
+/// while what it opened is open.
 fn face(action: KaartjeButton, width: f32) -> impl Bundle {
     (
         ClickButton,
         action,
+        Kit::Button,
         Node {
             width: Val::Px(width),
-            height: Val::Px(24.0),
+            height: Val::Px(crate::uikit::BUTTON_HEIGHT),
             justify_content: JustifyContent::Center,
             align_items: AlignItems::Center,
-            border: UiRect::all(Val::Px(2.0)),
             ..default()
         },
-        BorderColor::all(palette::INK),
-        BackgroundColor(FACE),
     )
 }
 
 fn button(label: &str, action: KaartjeButton, width: f32) -> impl Bundle {
     (
         face(action, width),
-        children![text(label, 12.0, palette::INK)],
+        children![(text(label, 14.0, palette::INK), crate::uikit::Label)],
     )
 }
 
 fn labelled_button(action: KaartjeButton, label: Label, width: f32) -> impl Bundle {
     (
         face(action, width),
-        children![(label, text("", 12.0, palette::INK))],
+        children![(label, text("", 14.0, palette::INK), crate::uikit::Label)],
     )
 }
 
 fn row() -> Node {
     Node {
         flex_wrap: FlexWrap::Wrap,
-        column_gap: Val::Px(5.0),
-        row_gap: Val::Px(5.0),
+        column_gap: Val::Px(GAP),
+        row_gap: Val::Px(GAP),
         ..default()
     }
 }
 
+/// Room between buttons.
+const GAP: f32 = 6.0;
+/// The width inside the card.
+const INNER: f32 = CARD_WIDTH - 2.0 * crate::uikit::WINDOW_EDGE;
 /// Two buttons side by side fill the card.
-const HALF: f32 = (CARD_WIDTH - 2.0 * 2.0 - 2.0 * 10.0 - 5.0) / 2.0;
-/// Three buttons side by side fill the card.
-const THIRD: f32 = (CARD_WIDTH - 2.0 * 2.0 - 2.0 * 10.0 - 2.0 * 5.0) / 3.0;
+const HALF: f32 = (INNER - GAP) / 2.0;
+/// Three buttons side by side fill a section in the card (12 padding
+/// and a 2 pixel rim on each side).
+const THIRD: f32 = (INNER - 28.0 - 2.0 * GAP) / 3.0;
 
 fn spawn_card(mut commands: Commands) {
+    let pad = Val::Px(crate::uikit::WINDOW_PADDING);
     commands
         .spawn((
             Part::Card,
@@ -524,147 +524,116 @@ fn spawn_card(mut commands: Commands) {
             },
         ))
         .with_children(|card| {
-            // The hard shadow, behind the card.
+            // A window from the kit, with the strip as its title bar.
             card.spawn((
+                Kit::Panel,
                 Node {
-                    position_type: PositionType::Absolute,
-                    left: Val::Px(SHADOW_OFFSET),
-                    top: Val::Px(SHADOW_OFFSET),
+                    display: Display::Flex,
                     width: Val::Percent(100.0),
-                    height: Val::Percent(100.0),
-                    ..default()
+                    row_gap: Val::Px(8.0),
+                    ..crate::uikit::window_node(CARD_WIDTH)
                 },
-                BackgroundColor(CARD_SHADOW),
-            ));
-            card.spawn((
-                Node {
-                    width: Val::Percent(100.0),
-                    flex_direction: FlexDirection::Column,
-                    border: UiRect::all(Val::Px(2.0)),
-                    ..default()
-                },
-                BorderColor::all(palette::INK),
-                BackgroundColor(palette::BACKGROUND),
             ))
-            .with_children(|inner| {
-                // The strip in the colour of their clothes, with the name.
-                inner
-                    .spawn((
-                        Part::Strip,
-                        Node {
-                            justify_content: JustifyContent::SpaceBetween,
-                            align_items: AlignItems::Center,
-                            padding: UiRect::new(
-                                Val::Px(10.0),
-                                Val::Px(4.0),
-                                Val::Px(5.0),
-                                Val::Px(5.0),
-                            ),
-                            border: UiRect::bottom(Val::Px(2.0)),
-                            ..default()
+            .with_children(|body| {
+                // The title bar in the colour of their clothes, with the name.
+                body.spawn((
+                    Part::Strip,
+                    Kit::TitleBar(crate::uikit::Accent::Orange),
+                    crate::uikit::BarColour(palette::ACCENT),
+                    Node {
+                        margin: UiRect {
+                            left: -pad,
+                            right: -pad,
+                            top: -pad,
+                            bottom: Val::ZERO,
                         },
-                        BorderColor::all(palette::INK),
-                        BackgroundColor(palette::ACCENT),
-                    ))
-                    .with_children(|strip| {
-                        strip
-                            .spawn(Node {
-                                flex_direction: FlexDirection::Column,
-                                ..default()
-                            })
-                            .with_children(|names| {
-                                names.spawn((Label::Name, text("", 16.0, palette::INK)));
-                                names.spawn((Label::Role, text("", 11.0, palette::INK)));
-                            });
-                        strip.spawn(button("x", KaartjeButton::Close, 24.0));
-                    });
-                inner
-                    .spawn(Node {
-                        flex_direction: FlexDirection::Column,
-                        row_gap: Val::Px(6.0),
-                        padding: UiRect::all(Val::Px(10.0)),
+                        padding: UiRect::new(pad, Val::Px(10.0), Val::Px(6.0), Val::Px(8.0)),
+                        justify_content: JustifyContent::SpaceBetween,
+                        align_items: AlignItems::Center,
+                        column_gap: Val::Px(10.0),
                         ..default()
-                    })
-                    .with_children(|body| {
-                        body.spawn((
-                            Label::Zin,
-                            text("", 13.0, palette::INK),
-                            Node {
-                                max_width: Val::Px(CARD_WIDTH - 24.0),
-                                ..default()
-                            },
-                        ));
-                        body.spawn((Label::About, text("", 11.0, palette::DOOR)));
-                        body.spawn(row()).with_children(|r| {
-                            r.spawn(labelled_button(
-                                KaartjeButton::EditZin,
-                                Label::EditZin,
-                                HALF * 2.0 + 5.0,
-                            ));
-                            r.spawn(labelled_button(
-                                KaartjeButton::AskBuur,
-                                Label::AskBuur,
-                                HALF,
-                            ));
-                            r.spawn(button(Tekst::Chat.tekst(), KaartjeButton::Message, HALF));
-                            r.spawn(button(
-                                Tekst::Fluister.tekst(),
-                                KaartjeButton::Whisper,
-                                HALF,
-                            ));
-                            r.spawn(button(Tekst::Ruil.tekst(), KaartjeButton::Ruil, HALF));
-                            r.spawn(button(Tekst::Meld.tekst(), KaartjeButton::Report, HALF));
-                            r.spawn(labelled_button(KaartjeButton::Block, Label::Block, HALF));
+                    },
+                ))
+                .with_children(|strip| {
+                    strip
+                        .spawn(Node {
+                            flex_direction: FlexDirection::Column,
+                            flex_shrink: 1.0,
+                            ..default()
+                        })
+                        .with_children(|names| {
+                            names.spawn((Label::Name, crate::uikit::heading("", 20.0)));
+                            names.spawn((Label::Role, crate::uikit::bold("", 12.0, palette::INK)));
                         });
-                        body.spawn((
-                            Part::Gestures,
-                            Node {
-                                flex_direction: FlexDirection::Column,
-                                row_gap: Val::Px(5.0),
-                                ..default()
-                            },
-                        ))
-                        .with_children(|g| {
-                            g.spawn(text(Tekst::Acties.tekst(), 11.0, palette::DOOR));
-                            g.spawn(row()).with_children(|r| {
-                                for kind in GestureKind::ALL {
-                                    r.spawn(button(
-                                        gesture_label(kind),
-                                        KaartjeButton::Gesture(kind),
-                                        THIRD,
-                                    ));
-                                }
-                            });
-                        });
-                        body.spawn((Part::Reasons, row())).with_children(|r| {
-                            for reason in ReportReason::ALL {
+                    strip.spawn((crate::uikit::close_button(), KaartjeButton::Close));
+                });
+                body.spawn((
+                    Label::Zin,
+                    text("", 14.0, palette::INK),
+                    Node {
+                        max_width: Val::Px(INNER),
+                        ..default()
+                    },
+                ));
+                body.spawn((Label::About, text("", 12.0, crate::uikit::MUTED)));
+                body.spawn(row()).with_children(|r| {
+                    r.spawn(labelled_button(
+                        KaartjeButton::EditZin,
+                        Label::EditZin,
+                        INNER,
+                    ));
+                    r.spawn(labelled_button(
+                        KaartjeButton::AskBuur,
+                        Label::AskBuur,
+                        HALF,
+                    ));
+                    r.spawn(button(Tekst::Chat.tekst(), KaartjeButton::Message, HALF));
+                    r.spawn(button(
+                        Tekst::Fluister.tekst(),
+                        KaartjeButton::Whisper,
+                        HALF,
+                    ));
+                    r.spawn(button(Tekst::Ruil.tekst(), KaartjeButton::Ruil, HALF));
+                    r.spawn(button(Tekst::Meld.tekst(), KaartjeButton::Report, HALF));
+                    r.spawn(labelled_button(KaartjeButton::Block, Label::Block, HALF));
+                });
+                body.spawn((Part::Gestures, crate::uikit::section()))
+                    .with_children(|g| {
+                        g.spawn(crate::uikit::field_label(Tekst::Acties.tekst()));
+                        g.spawn(row()).with_children(|r| {
+                            for kind in GestureKind::ALL {
                                 r.spawn(button(
-                                    reason.label(),
-                                    KaartjeButton::Reason(reason),
-                                    HALF,
+                                    gesture_label(kind),
+                                    KaartjeButton::Gesture(kind),
+                                    THIRD,
                                 ));
                             }
                         });
-                        body.spawn((Part::Moderation, row())).with_children(|r| {
-                            r.spawn(labelled_button(KaartjeButton::Mute, Label::Mute, HALF));
-                            r.spawn(button(Tekst::StuurWeg.tekst(), KaartjeButton::Kick, HALF));
-                            r.spawn(labelled_button(KaartjeButton::Ban, Label::Ban, HALF));
-                            r.spawn(labelled_button(
-                                KaartjeButton::Everywhere,
-                                Label::Everywhere,
-                                HALF,
-                            ));
-                        });
-                        body.spawn((
-                            Part::Message,
-                            Label::Message,
-                            text("", 11.0, palette::DOOR),
-                            Node {
-                                max_width: Val::Px(CARD_WIDTH - 24.0),
-                                ..default()
-                            },
-                        ));
                     });
+                body.spawn((Part::Reasons, row())).with_children(|r| {
+                    for reason in ReportReason::ALL {
+                        r.spawn(button(reason.label(), KaartjeButton::Reason(reason), HALF));
+                    }
+                });
+                body.spawn((Part::Moderation, row())).with_children(|r| {
+                    r.spawn(labelled_button(KaartjeButton::Mute, Label::Mute, HALF));
+                    r.spawn(button(Tekst::StuurWeg.tekst(), KaartjeButton::Kick, HALF));
+                    r.spawn(labelled_button(KaartjeButton::Ban, Label::Ban, HALF));
+                    r.spawn(labelled_button(
+                        KaartjeButton::Everywhere,
+                        Label::Everywhere,
+                        HALF,
+                    ));
+                });
+                body.spawn((
+                    Part::Message,
+                    Label::Message,
+                    text("", 12.0, crate::uikit::MUTED),
+                    Node {
+                        max_width: Val::Px(INNER),
+                        ..default()
+                    },
+                ));
             });
         });
 }
@@ -770,7 +739,7 @@ fn show_card(
         (&mut Node, Option<&Part>, Option<&KaartjeButton>),
         Or<(With<Part>, With<KaartjeButton>)>,
     >,
-    mut strips: Query<(&Part, &mut BackgroundColor)>,
+    mut strips: Query<(&Part, &mut crate::uikit::BarColour)>,
     mut labels: Query<(&Label, &mut Text)>,
 ) {
     if !ui.is_changed() && !mods.is_changed() && !buren.is_changed() {
@@ -833,9 +802,9 @@ fn show_card(
             .map_or(palette::ACCENT, |(_, look)| {
                 palette::lighter(body_colour(&look.0), 0.35)
             });
-        for (_, mut background) in strips.iter_mut().filter(|(part, _)| **part == Part::Strip) {
-            if background.0 != colour {
-                background.0 = colour;
+        for (_, mut bar) in strips.iter_mut().filter(|(part, _)| **part == Part::Strip) {
+            if bar.0 != colour {
+                bar.0 = colour;
             }
         }
     }
@@ -897,11 +866,13 @@ fn show_card(
 }
 
 fn colour_buttons(
-    pointer: Res<PointerOnUi>,
     ui: Res<KaartjeUi>,
-    mut buttons: Query<(Entity, &KaartjeButton, &mut BackgroundColor)>,
+    mut buttons: Query<(&KaartjeButton, &mut Kit, &mut crate::uikit::On)>,
 ) {
-    for (entity, action, mut background) in &mut buttons {
+    for (action, mut look, mut on) in &mut buttons {
+        if *action == KaartjeButton::Close {
+            continue;
+        }
         let warn = match action {
             KaartjeButton::Block => ui.confirm == Some(Confirm::Block),
             KaartjeButton::Ban => ui.confirm == Some(Confirm::Ban),
@@ -913,17 +884,12 @@ fn colour_buttons(
             KaartjeButton::EditZin => ui.editing,
             _ => false,
         };
-        let colour = if warn {
-            WARN
-        } else if active || pointer.pressed == Some(entity) {
-            palette::ACCENT
-        } else if pointer.button == Some(entity) {
-            FACE_HOVER
-        } else {
-            FACE
-        };
-        if background.0 != colour {
-            background.0 = colour;
+        let want = if warn { Kit::Danger } else { Kit::Button };
+        if *look != want {
+            *look = want;
+        }
+        if on.0 != active {
+            on.0 = active;
         }
     }
 }

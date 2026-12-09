@@ -54,6 +54,23 @@ pub struct Tones {
     pub dark: Color,
 }
 
+impl Tones {
+    /// Three tones around one colour, for something whose colour is not
+    /// one of the [`Accent`]s (such as [`BarColour`]).
+    pub fn from_base(base: Color) -> Self {
+        Self {
+            light: crate::palette::lighter(base, 0.35),
+            base,
+            dark: crate::palette::darker(base, 0.25),
+        }
+    }
+}
+
+/// A title bar in a colour of its own instead of its [`Accent`]: the
+/// visitekaartje takes the colour of someone's clothes.
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
+pub struct BarColour(pub Color);
+
 const fn tones(light: (f32, f32, f32), base: (f32, f32, f32), dark: (f32, f32, f32)) -> Tones {
     Tones {
         light: Color::srgb(light.0, light.1, light.2),
@@ -398,24 +415,7 @@ pub fn visual(look: Look, state: State) -> Visual {
             drop: Some((DROP, INK)),
             ..Visual::block(colour::PAPER, ROUND_WINDOW)
         },
-        Look::TitleBar(accent) => {
-            let t = accent.tones();
-            Visual {
-                edges: UiRect {
-                    top: Val::Px(TOP),
-                    bottom: Val::Px(RIM),
-                    ..UiRect::ZERO
-                },
-                edge_colours: BorderColor {
-                    top: t.light,
-                    bottom: INK,
-                    ..BorderColor::all(t.base)
-                },
-                rim: 0.0,
-                radius: ROUND_WINDOW,
-                ..Visual::block(t, 0.0)
-            }
-        }
+        Look::TitleBar(accent) => title_bar_visual(accent.tones()),
         Look::Button => {
             let mut v = Visual::block(
                 if state.on {
@@ -763,6 +763,7 @@ pub fn apply_looks(
         &mut Outline,
         Option<&Children>,
         Has<FlushBar>,
+        Option<&BarColour>,
     )>,
     mut labels: Query<&mut TextColor, With<Label>>,
 ) {
@@ -780,6 +781,7 @@ pub fn apply_looks(
         mut outline,
         children,
         flush,
+        bar_colour,
     ) in &mut nodes
     {
         let state = State {
@@ -788,7 +790,10 @@ pub fn apply_looks(
             on: on.0,
             off: off.0,
         };
-        let v = visual(*look, state);
+        let v = match (look, bar_colour) {
+            (Look::TitleBar(_), Some(c)) => title_bar_visual(Tones::from_base(c.0)),
+            _ => visual(*look, state),
+        };
         // The ink rim is drawn over the inside of the border, so a block
         // takes no room beyond its own node and neighbours keep their gaps.
         let widths = inset(v.edges, v.rim);
@@ -1454,6 +1459,25 @@ fn normalize_buttons(mut buttons: Query<(&Look, &mut Node), Added<Look>>) {
             node.padding.left = Val::Px(12.0);
             node.padding.right = Val::Px(12.0);
         }
+    }
+}
+
+/// How a title bar looks in tones `t`.
+fn title_bar_visual(t: Tones) -> Visual {
+    Visual {
+        edges: UiRect {
+            top: Val::Px(TOP),
+            bottom: Val::Px(RIM),
+            ..UiRect::ZERO
+        },
+        edge_colours: BorderColor {
+            top: t.light,
+            bottom: INK,
+            ..BorderColor::all(t.base)
+        },
+        rim: 0.0,
+        radius: ROUND_WINDOW,
+        ..Visual::block(t, 0.0)
     }
 }
 

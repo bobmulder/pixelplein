@@ -439,7 +439,10 @@ fn animate(
     time: Res<Time>,
     mut assets: Option<ResMut<DierAssets>>,
     mut meshes: Option<ResMut<Assets<Mesh>>>,
-    mut dieren: Query<(&mut Doen, &mut Transform, &DierHoogte, &Children), Without<Lijf>>,
+    mut dieren: Query<
+        (&mut Doen, &mut Transform, &DierHoogte, &Children),
+        (With<DierView>, Without<Lijf>),
+    >,
     mut lijven: Lijven,
     mut tekens: Tekens,
     mut bakjes: Bakjes,
@@ -534,6 +537,16 @@ mod tests {
     use super::*;
     use pixelplein_protocol::dier::{DierStap, Soort};
     use pixelplein_protocol::{Direction, RoomInfo, UserId};
+
+    /// De systemen van de plugin mogen niet botsen (Bevy B0001): in de
+    /// browser liet dat het hele spel vastlopen bij het starten.
+    #[test]
+    fn de_plugin_start_zonder_botsende_queries() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins).add_plugins(DierenPlugin);
+        app.update();
+        app.update();
+    }
 
     fn dier(id: u64) -> DierState {
         DierState {
