@@ -15,6 +15,8 @@ h1{margin:0;font-size:34px;line-height:1.1}
 .merk{display:flex;align-items:center;gap:10px;padding:4px 4px 18px}
 .logo{width:44px;height:44px;display:flex;align-items:center;justify-content:center;background:#3A6AB0;color:#FFF9EE;border:2px solid var(--inkt);box-shadow:inset 0 4px 0 #68ABCB,inset 0 -5px 0 #2C4E87,3px 3px 0 var(--inkt);font-size:24px;font-weight:700;padding-bottom:3px}
 .merknaam{font-size:22px;font-weight:700;line-height:1}.ondertitel{font-size:13px;font-weight:800;color:var(--stil);letter-spacing:.06em}
+.navrij{display:flex;flex-direction:column;gap:4px}
+.nav:hover{color:var(--inkt)}
 .nav{display:flex;align-items:center;gap:10px;padding:9px 12px;color:var(--inkt);text-decoration:none;font-weight:800;border:2px solid transparent}
 .nav i{width:14px;height:14px;border:2px solid var(--inkt);flex-shrink:0}
 .nav.aan{background:var(--wit);border-color:var(--inkt);box-shadow:inset 0 -4px 0 #D8D2DE}
@@ -66,7 +68,27 @@ th{text-align:left;background:#F6F2EA;padding:8px 12px}td{padding:7px 12px;borde
 .leeg{padding:14px 16px;color:var(--stil)}
 .inloggen{min-height:100vh;display:flex;align-items:center;justify-content:center}
 .knoppen{display:flex;flex-wrap:wrap;gap:8px}
-@media (max-width:640px){.paneel{padding:16px}.zij{max-width:none}h1{font-size:28px}}
+/* Telefoon: de zijbalk wordt een balk bovenaan met een rij knoppen die je
+   opzij schuift; de inhoud krijgt de hele breedte. */
+@media (max-width:760px){
+.paneel{flex-direction:column;flex-wrap:nowrap;gap:16px;padding:0 12px 32px}
+.zij{flex:none;max-width:none;min-width:0;position:sticky;top:0;z-index:5;background:var(--grond);margin:0 -12px;padding:10px 12px 8px;border-bottom:2px solid var(--inkt);display:grid;grid-template-columns:auto 1fr;grid-template-areas:"merk wie" "rij rij";row-gap:8px}
+.merk{grid-area:merk;padding:0}.logo{width:32px;height:32px;font-size:18px}.merknaam{font-size:18px}.ondertitel{font-size:11px}
+.wie{grid-area:wie;margin:0;padding:0;text-align:right;font-size:12px;line-height:1.4}
+.navrij{grid-area:rij;display:flex;flex-direction:row;gap:6px;overflow-x:auto;scrollbar-width:none;margin:0 -12px;padding:0 12px 2px}.navrij::-webkit-scrollbar{display:none}
+.nav{flex:none;padding:6px 10px;font-size:14px;gap:6px;border-color:var(--inkt);background:var(--wit)}
+.nav.aan{background:#FFD84A;box-shadow:inset 0 -3px 0 #BB9437}
+.nav i{width:10px;height:10px}
+h1{font-size:26px}
+.kop{gap:8px}.kop>div:first-child{flex-basis:100%}.kop .fld{flex:1 1 160px;width:auto!important}
+.rij>*,.rij>.breed{flex-basis:100%}
+.tegels{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.tegel .v{font-size:26px}
+.binnen{padding:12px}
+.warm{grid-template-columns:22px repeat(24,minmax(0,1fr));gap:1px}.warm div{height:12px}
+.flag{padding:10px}
+}
+
 .woorden{display:flex;flex-wrap:wrap;gap:8px}
 .woorden .uitgezet{text-decoration:line-through;opacity:.6}
 .knoppen{display:inline-flex;gap:6px}
