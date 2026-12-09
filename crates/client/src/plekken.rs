@@ -21,8 +21,8 @@ use bevy::input::ButtonState;
 use bevy::input::keyboard::{Key, KeyboardInput};
 use bevy::prelude::*;
 use pixelplein_protocol::rooms::{
-    DEFAULT_ROOM_USERS, MAX_DESCRIPTION_CHARS, MAX_ROOM_NAME_CHARS, MAX_ROOM_PASSWORD_CHARS,
-    MAX_ROOM_USERS, MAX_SEARCH_CHARS, settings_problem,
+    DEFAULT_ROOM_USERS, MAX_DESCRIPTION_CHARS, MAX_LISTED_ROOMS, MAX_ROOM_NAME_CHARS,
+    MAX_ROOM_PASSWORD_CHARS, MAX_ROOM_USERS, MAX_SEARCH_CHARS, settings_problem,
 };
 use pixelplein_protocol::{
     ClientMsg, DoorMode, ErrorCode, ItemId, LAYOUTS, ROOM_COLOURS, RoomId, RoomInfo, RoomSettings,
@@ -36,9 +36,17 @@ use crate::tekenen::OpenTekenen;
 use crate::ui_hit::{ButtonClicked, ClickButton, Solid, UiHitPlugin};
 use pixelplein_tekst::{Tekst, tekst};
 
-/// Lines in the Plattegrond list: room for all of Pixelplein's own Plekken
-/// in the tab Het Plein.
-pub const LIST_ROWS: usize = 8;
+/// Lines in the Plattegrond list: as many as the server sends at most, so
+/// every Plek in a list can be reached. Past [`LIST_ROWS_SEEN`] the list
+/// scrolls.
+pub const LIST_ROWS: usize = MAX_LISTED_ROOMS;
+
+/// Lines the Plattegrond list shows at once. The half line below them shows
+/// that the list goes on.
+const LIST_ROWS_SEEN: f32 = 8.5;
+
+/// Height of one line in the Plattegrond list, with the gap under it.
+const LIST_ROW_STEP: f32 = 28.0 + 4.0;
 
 /// Builders and guests shown in the settings.
 pub const PEOPLE_ROWS: usize = 6;
@@ -628,31 +636,39 @@ fn spawn_map(panel: &mut ChildSpawnerCommands) {
             field(search, Field::Search, 330.0);
             button(search, Tekst::Zoek.tekst(), PlekButton::Search, 74.0);
         });
-    panel.spawn(column(4.0)).with_children(|list| {
-        for i in 0..LIST_ROWS {
-            list.spawn((
-                ClickButton,
-                PlekButton::Row(i),
-                Node {
-                    width: Val::Px(412.0),
-                    height: Val::Px(28.0),
-                    padding: UiRect::horizontal(Val::Px(10.0)),
-                    align_items: AlignItems::Center,
-                    overflow: Overflow::clip(),
-                    border_radius: BorderRadius::all(Val::Px(8.0)),
-                    ..default()
-                },
-                crate::uikit::Look::Tile,
-            ))
-            .with_children(|b| {
-                b.spawn((
-                    ButtonText(PlekButton::Row(i)),
-                    text("", 13.0, palette::PANEL_TEXT),
-                    TextLayout::no_wrap(),
-                ));
-            });
-        }
-    });
+    // Een lange lijst scrolt (wiel of vinger), zodat elke plek te bereiken is.
+    panel
+        .spawn(Node {
+            max_height: Val::Px(LIST_ROWS_SEEN * LIST_ROW_STEP),
+            overflow: Overflow::scroll_y(),
+            flex_shrink: 0.0,
+            ..column(4.0)
+        })
+        .with_children(|list| {
+            for i in 0..LIST_ROWS {
+                list.spawn((
+                    ClickButton,
+                    PlekButton::Row(i),
+                    Node {
+                        width: Val::Px(412.0),
+                        height: Val::Px(28.0),
+                        padding: UiRect::horizontal(Val::Px(10.0)),
+                        align_items: AlignItems::Center,
+                        overflow: Overflow::clip(),
+                        border_radius: BorderRadius::all(Val::Px(8.0)),
+                        ..default()
+                    },
+                    crate::uikit::Look::Tile,
+                ))
+                .with_children(|b| {
+                    b.spawn((
+                        ButtonText(PlekButton::Row(i)),
+                        text("", 13.0, palette::PANEL_TEXT),
+                        TextLayout::no_wrap(),
+                    ));
+                });
+            }
+        });
     panel
         .spawn((Part::PasswordRow, column(6.0)))
         .with_children(|part| {

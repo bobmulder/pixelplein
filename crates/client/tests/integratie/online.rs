@@ -782,6 +782,52 @@ fn click<B: Component + PartialEq>(app: &mut App, button: B) {
 }
 
 #[test]
+fn every_plek_in_a_long_list_can_be_reached() {
+    use pixelplein_client::plekken::{PlekButton, Plekken, PlekkenPlugin};
+    use pixelplein_protocol::{DoorMode, RoomId, RoomSummary, RoomTab, rooms::MAX_LISTED_ROOMS};
+
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(
+            TICK_SECONDS / 4.0,
+        )))
+        .add_plugins((NetLogicPlugin, AvatarPlugin, ChatPlugin, PlekkenPlugin));
+    app.update();
+    enter_room(&mut app);
+    app.update();
+    click(&mut app, PlekButton::ToggleMap);
+    // Het Plein alleen heeft al meer plekken dan er vroeger regels waren.
+    let rooms: Vec<RoomSummary> = (0..MAX_LISTED_ROOMS as u64)
+        .map(|i| RoomSummary {
+            id: RoomId(i + 1),
+            name: format!("Plek {i}"),
+            owner: None,
+            users: 0,
+            max_users: 10,
+            door: DoorMode::Open,
+        })
+        .collect();
+    receive(
+        &mut app,
+        ServerMsg::RoomList {
+            tab: RoomTab::Plein,
+            rooms,
+        },
+    );
+    app.update();
+    assert_eq!(
+        app.world().resource::<Plekken>().rooms.len(),
+        MAX_LISTED_ROOMS
+    );
+    sent(&mut app);
+    click(&mut app, PlekButton::Row(MAX_LISTED_ROOMS - 1));
+    assert!(sent(&mut app).contains(&ClientMsg::JoinRoom {
+        room_id: RoomId(MAX_LISTED_ROOMS as u64),
+        password: None
+    }));
+}
+
+#[test]
 fn the_plattegrond_and_the_plek_settings_become_messages() {
     use pixelplein_client::plekken::{PlekButton, Plekken, PlekkenPlugin, Tab};
     use pixelplein_client::room::PlekDetails;
