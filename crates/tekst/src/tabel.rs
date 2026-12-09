@@ -787,7 +787,6 @@ crate::teksten! {
     AantrekkenTip: "Trek dit aan. Het gaat naar je kledingkast en je kiest het daarna in Uiterlijk.",
     Kledingkast: "Kledingkast",
     KledingkastLeeg: "Je kledingkast is nog leeg. Koop kleding in de Markt, onder Kleding.",
-    MarktSpul: "Spul",
     KledingUitleg: "Kleding komt als paspop in je rugzak. Zet hem neer en dubbelklik erop, of kies Aantrekken in je rugzak: dan hangt hij in je kledingkast en draag je hem.",
     KledingAlInKast: "Die heb je al in je kledingkast.",
     VakHaar: "Haar",

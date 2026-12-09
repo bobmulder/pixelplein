@@ -103,17 +103,15 @@ fn ontvang(
                 }
                 meldingen.write(Melding::gelukt(tekst!(KledingAan, name = naam(*stuk))));
             }
-            ServerMsg::Bought { item, .. } => {
-                if kleding().van_spul(&item.def).is_some() {
-                    let name = crate::spul::catalogue()
-                        .get(&item.def)
-                        .map_or("?", |d| d.name.as_str());
-                    meldingen.write(Melding::actie(
-                        tekst!(PaspopInRugzak, name),
-                        pixelplein_tekst::Tekst::Aantrekken.tekst(),
-                        ClientMsg::Aantrekken { item: item.id },
-                    ));
-                }
+            ServerMsg::Bought { item, .. } if kleding().van_spul(&item.def).is_some() => {
+                let name = crate::spul::catalogue()
+                    .get(&item.def)
+                    .map_or("?", |d| d.name.as_str());
+                meldingen.write(Melding::actie(
+                    tekst!(PaspopInRugzak, name),
+                    pixelplein_tekst::Tekst::Aantrekken.tekst(),
+                    ClientMsg::Aantrekken { item: item.id },
+                ));
             }
             _ => {}
         }

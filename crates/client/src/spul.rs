@@ -1867,8 +1867,9 @@ mod tests {
                 let shape = flat_tile_shape(def, 2, 2, 0, 0, 0);
                 assert!(shape.triangle_count() >= 2, "{}", def.key);
             } else {
+                // Kleding is een paspop: die tekent item_shape zelf, zonder stukken.
                 assert!(
-                    pieces(&def.key, 0).iter().any(|g| !g.is_empty()),
+                    def.is_kleding() || pieces(&def.key, 0).iter().any(|g| !g.is_empty()),
                     "{} has no drawing",
                     def.key
                 );
@@ -2066,6 +2067,8 @@ mod tests {
             if is_flat(def) {
                 let shape = flat_tile_shape(def, 2, 2, 0, 0, 0);
                 vec![format!("{shape:?}")]
+            } else if def.is_kleding() {
+                vec![format!("{:?}", item_shape(def, 0, state))]
             } else {
                 def_pieces(def, state)
                     .into_iter()

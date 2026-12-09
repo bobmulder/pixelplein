@@ -258,11 +258,11 @@ impl Kleding {
         let mut keys = Vec::new();
         for pagina in &paginas {
             if pagina.stukken.is_empty() || pagina.stukken.len() > PER_PAGINA {
-                return Err(format!("pagina {} heeft een rare lengte", pagina.name));
+                return Err(format!("page {} has an odd length", pagina.name));
             }
             for stuk in &pagina.stukken {
                 if stuk.id == 0 || ids.contains(&stuk.id) {
-                    return Err(format!("{} heeft een raar of dubbel nummer", stuk.key));
+                    return Err(format!("{} has an odd or duplicate id", stuk.key));
                 }
                 if stuk.key.is_empty()
                     || keys.contains(&stuk.key.as_str())
@@ -271,13 +271,13 @@ impl Kleding {
                         .chars()
                         .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
                 {
-                    return Err(format!("{} heeft een rare of dubbele naam", stuk.key));
+                    return Err(format!("{} has an odd or duplicate key", stuk.key));
                 }
                 if stuk.price > MAX_KNOPEN {
-                    return Err(format!("{} heeft een rare prijs", stuk.key));
+                    return Err(format!("{} has an odd price", stuk.key));
                 }
                 if stuk.colours > MAX_COLOURS {
-                    return Err(format!("{} heeft te veel kleuren", stuk.key));
+                    return Err(format!("{} has too many colours", stuk.key));
                 }
                 ids.push(stuk.id);
                 keys.push(stuk.key.as_str());

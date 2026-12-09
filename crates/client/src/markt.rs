@@ -363,10 +363,9 @@ fn spawn_panel(mut commands: Commands, bars: Option<Res<uikit::Toolbars>>) {
                     panel.spawn((EarnHint, text(&earn_hint(), 13.0, uikit::MUTED)));
                     spawn_opdrachten(panel);
                     panel.spawn(uikit::segment_row()).with_children(|row| {
-                        for (kleding, label) in [
-                            (false, Tekst::MarktSpul.tekst()),
-                            (true, Tekst::Kleding.tekst()),
-                        ] {
+                        for (kleding, label) in
+                            [(false, Tekst::Spul.tekst()), (true, Tekst::Kleding.tekst())]
+                        {
                             row.spawn((
                                 MarktButton::Soort(kleding),
                                 uikit::button(Look::Tab, label, Some(120.0)),
