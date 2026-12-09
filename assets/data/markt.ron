@@ -179,5 +179,10 @@
     ]),
     (name: "Afscheiding", offers: [
         (def: "draaihekje", price: 14),
+        (def: "zuil", price: 8),
+        (def: "balustrade", price: 7),
+        (def: "muurtje", price: 3),
+        (def: "afzetkoord", price: 9),
+        (def: "sokkel", price: 6),
     ]),
 ]

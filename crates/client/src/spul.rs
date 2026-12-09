@@ -723,8 +723,9 @@ fn ds_piece(key: &str, state: u8, (u0, u1, v0, v1, h0, h1, rgb): spul_ds::DsPiec
 }
 
 /// Hues, in degrees, of the other colours spul comes in: colour 1 is
-/// pink, 2 green, 3 yellow and 4 purple.
-pub const COLOUR_HUES: [f32; 4] = [330.0, 135.0, 48.0, 268.0];
+/// pink, 2 green, 3 yellow, 4 purple, 5 red, 6 blue, 7 sea green and
+/// 8 orange. Most spul comes in the first four; the afscheidingen in all.
+pub const COLOUR_HUES: [f32; 8] = [330.0, 135.0, 48.0, 268.0, 2.0, 214.0, 172.0, 24.0];
 
 /// The swatch for colour `n` in the Markt; colour 0 is the item's own.
 pub fn colour_swatch(n: u8) -> Color {
@@ -816,6 +817,19 @@ fn def_pieces(def: &ItemDef, state: u8) -> Groups {
     groups
 }
 
+/// The rim of a bath, a little above the water all round: whoever lies in
+/// the bath lies behind its near side (see [`near_side`]), in the water.
+fn bath_rim() -> Vec<Piece> {
+    let white = srgb(0xF4F2EE);
+    let h = (17.0, 22.0);
+    vec![
+        b((0.06, 1.94), (0.1, 0.18), h, white),
+        b((0.06, 0.14), (0.1, 0.88), h, white),
+        b((1.86, 1.94), (0.1, 0.88), h, white),
+        b((0.06, 1.94), (0.8, 0.88), h, white),
+    ]
+}
+
 /// A one-way gate facing `+v`: you go through from small `v` to large.
 /// Two posts with a lamp on top, a plate with an arrow on the floor, and
 /// arms that stand across the way (state 0) or swing open while someone
@@ -863,11 +877,87 @@ fn draaihekje(state: u8) -> Groups {
     vec![p, arms]
 }
 
+/// The colour of the afscheidingen: a soft sage green, a hue far from
+/// all of [`COLOUR_HUES`], so every one of the eight other colours shows.
+const SAGE: Color = Color::hsl(96.0, 0.36, 0.62);
+
+/// Zuilen, balustrades, muurtjes, an afzetkoord and a sokkel: spul to
+/// part a plek with, all in [`SAGE`] with a lighter top and darker foot.
+fn afscheiding(key: &str) -> Groups {
+    let (c, top, foot) = (SAGE, blok::light(SAGE, 0.3), blok::shade(SAGE, 0.2));
+    match key {
+        "zuil" => {
+            // A foot of two steps, a round-ish shaft with grooves, and a
+            // wide capital with a ring under it.
+            let mut p = vec![
+                b((0.08, 0.92), (0.08, 0.92), (0.0, 5.0), foot),
+                b((0.16, 0.84), (0.16, 0.84), (5.0, 9.0), c),
+                b((0.24, 0.76), (0.24, 0.76), (9.0, 82.0), c),
+            ];
+            for u in [0.34, 0.5, 0.66] {
+                p.push(b((u - 0.02, u + 0.02), (0.755, 0.765), (12.0, 78.0), foot));
+                p.push(b((0.755, 0.765), (u - 0.02, u + 0.02), (12.0, 78.0), foot));
+            }
+            p.push(b((0.2, 0.8), (0.2, 0.8), (82.0, 86.0), GOLD));
+            p.push(b((0.12, 0.88), (0.12, 0.88), (86.0, 92.0), c));
+            p.push(b((0.06, 0.94), (0.06, 0.94), (92.0, 96.0), top));
+            vec![p]
+        }
+        "balustrade" => {
+            // A low rail on a plinth, held up by bulging spindles.
+            let mut p = vec![
+                b((0.02, 1.98), (0.3, 0.7), (0.0, 5.0), foot),
+                b((0.02, 1.98), (0.28, 0.72), (21.0, 24.0), c),
+                b((0.0, 2.0), (0.26, 0.74), (24.0, 27.0), top),
+            ];
+            for i in 0..5 {
+                let u = 0.2 + i as f32 * 0.4;
+                p.push(b((u - 0.05, u + 0.05), (0.45, 0.55), (5.0, 8.0), c));
+                p.push(b((u - 0.1, u + 0.1), (0.4, 0.6), (8.0, 15.0), c));
+                p.push(b((u - 0.05, u + 0.05), (0.45, 0.55), (15.0, 21.0), c));
+            }
+            vec![p]
+        }
+        "muurtje" => vec![vec![
+            // A block to stack into walls, with a rim round the top.
+            b((0.02, 0.98), (0.02, 0.98), (0.0, 3.0), foot),
+            b((0.04, 0.96), (0.04, 0.96), (3.0, 28.0), c),
+            b((0.0, 1.0), (0.0, 1.0), (28.0, 32.0), top),
+        ]],
+        "afzetkoord" => {
+            // Two posts on round feet with a thick rope sagging between.
+            let rope = Color::srgb(0.835, 0.231, 0.290);
+            let mut p = Vec::new();
+            for u in [0.3, 1.7] {
+                p.push(b((u - 0.18, u + 0.18), (0.32, 0.68), (0.0, 3.0), foot));
+                p.push(b((u - 0.05, u + 0.05), (0.45, 0.55), (3.0, 34.0), c));
+                p.push(b((u - 0.08, u + 0.08), (0.42, 0.58), (34.0, 38.0), GOLD));
+            }
+            for (i, h) in [30.0, 27.0, 25.0, 24.0, 25.0, 27.0, 30.0]
+                .into_iter()
+                .enumerate()
+            {
+                let u = 0.35 + i as f32 * 0.19;
+                p.push(b((u, u + 0.2), (0.47, 0.53), (h, h + 3.0), rope));
+            }
+            vec![p]
+        }
+        _ => vec![vec![
+            // A sokkel: a pedestal to put spul on, with a foot and a lid.
+            b((0.06, 0.94), (0.06, 0.94), (0.0, 4.0), foot),
+            b((0.14, 0.86), (0.14, 0.86), (4.0, 44.0), c),
+            b((0.14, 0.86), (0.855, 0.865), (16.0, 32.0), top),
+            b((0.08, 0.92), (0.08, 0.92), (44.0, 48.0), top),
+        ]],
+    }
+}
+
 /// The pieces of an item showing `state`, facing `+v` (rotation 0).
 fn pieces(key: &str, state: u8) -> Groups {
     let w = WOOD;
     match key {
         "draaihekje" => draaihekje(state),
+        "zuil" | "balustrade" | "muurtje" | "afzetkoord" | "sokkel" => afscheiding(key),
         "kleedhokje" => {
             // Three striped walls, a little bench, a roof and a curtain
             // drawn half open (design/stijl/zwembad.py).
@@ -1335,6 +1425,11 @@ fn pieces(key: &str, state: u8) -> Groups {
                 })
                 .unwrap_or_default();
             groups.extend(on_extras(key, state));
+            if key == "bad"
+                && let Some(tub) = groups.first_mut()
+            {
+                tub.extend(bath_rim());
+            }
             groups
         }
     }
@@ -1582,12 +1677,26 @@ fn wall_item_shape(def: &ItemDef, rot: u8, state: u8) -> ShapeBuilder {
     shape
 }
 
+/// Frames of the moving belt of a rolpad, and how many go by per second:
+/// the arrows and ribs go round in half a second, as fast as the rolpad
+/// carries you.
+pub const ROLPAD_FRAMES: u8 = 6;
+const ROLPAD_FPS: f64 = 12.0;
+
+/// How far the arrows travel in one round, in tiles: the belt between the
+/// rollers plus the length of an arrow, so an arrow comes out from under
+/// one roller as the other goes under the far one.
+const ROLPAD_ROUND: f32 = 0.94;
+/// The belt between the rollers, along the way it carries.
+const BELT: (f32, f32) = (-0.36, 0.36);
+
 /// A rolpad of one tile, turned `rot`, around the tile's centre: a dark
-/// belt between two rails in its own colour, a roller at each end and two
-/// yellow arrows on the belt that point the way it carries you (see
-/// `pixelplein_world::roll_offset`). It is a few pixels high, low enough
-/// to step onto, and drawn flat so whoever rides it stays in front.
-fn rolpad_shape(colour: u8, rot: u8) -> ShapeBuilder {
+/// belt between two rails in its own colour, a roller at each end, and on
+/// the belt ribs and two yellow arrows that run the way it carries you
+/// (see `pixelplein_world::roll_offset`), at frame `frame` of
+/// [`ROLPAD_FRAMES`]. It is a few pixels high, low enough to step onto,
+/// and drawn flat so whoever rides it stays in front.
+fn rolpad_shape(colour: u8, rot: u8, frame: u8) -> ShapeBuilder {
     // `a` runs the way it carries, `b` across; both from -0.5 to 0.5.
     let at = |a: f32, b: f32| -> (f32, f32) {
         match rot {
@@ -1614,13 +1723,35 @@ fn rolpad_shape(colour: u8, rot: u8) -> ShapeBuilder {
             piece((-0.46, 0.46), (0.27, 0.44), (0.0, 6.0), rail),
         ],
     );
-    // Two arrows on the belt, each of two arms meeting at the tip.
+    // On the belt: what goes under a roller is cut off there.
     let top = 3.0;
     let p = |a: f32, b: f32| {
-        let (x, y) = at(a, b);
+        let (x, y) = at(a.clamp(BELT.0, BELT.1), b);
         blok::point(x, y, top)
     };
-    for a0 in [-0.28, 0.02] {
+    let shift = ROLPAD_ROUND * f32::from(frame % ROLPAD_FRAMES) / f32::from(ROLPAD_FRAMES);
+    let visible = |a0: f32, a1: f32| a1 > BELT.0 && a0 < BELT.1;
+    // Ribs across the belt, a quarter round apart.
+    let rib = ROLPAD_ROUND / 4.0;
+    let mut a = BELT.0 + shift % rib;
+    while a < BELT.1 {
+        if visible(a, a + 0.03) {
+            shape.quad(
+                p(a, -0.2),
+                p(a + 0.03, -0.2),
+                p(a + 0.03, 0.2),
+                p(a, 0.2),
+                blok::light(BAND, 0.3),
+            );
+        }
+        a += rib;
+    }
+    // Two arrows, each of two arms meeting at the tip.
+    for i in [0.0, 1.0] {
+        let a0 = BELT.0 - 0.22 + (i * ROLPAD_ROUND / 2.0 + shift) % ROLPAD_ROUND;
+        if !visible(a0, a0 + 0.22) {
+            continue;
+        }
         for side in [-1.0, 1.0] {
             shape.quad(
                 p(a0, 0.19 * side),
@@ -1634,12 +1765,48 @@ fn rolpad_shape(colour: u8, rot: u8) -> ShapeBuilder {
     shape
 }
 
+/// The rolpad tile `def` turned `rot` at frame `frame` of its belt.
+pub fn rolpad_frame(def: &ItemDef, rot: u8, frame: u8) -> ShapeBuilder {
+    rolpad_shape(def.colour(), rot, frame)
+}
+
+/// The moving belt of a rolpad tile in a plek.
+#[derive(Component, Debug, Clone)]
+pub struct RolpadBelt {
+    def: String,
+    rot: u8,
+    frame: u8,
+}
+
+/// Runs every rolpad belt one frame on, when it is time. All belts share
+/// the clock, so a row of rolpads runs as one band.
+fn run_belts(
+    time: Res<Time>,
+    meshes: Option<ResMut<Assets<Mesh>>>,
+    mut belts: Query<(&mut RolpadBelt, &mut Mesh2d)>,
+) {
+    let Some(mut meshes) = meshes else {
+        return;
+    };
+    let frame = ((time.elapsed_secs_f64() * ROLPAD_FPS) as u64 % u64::from(ROLPAD_FRAMES)) as u8;
+    for (mut belt, mut mesh) in &mut belts {
+        if belt.frame == frame {
+            continue;
+        }
+        let Some(def) = catalogue().get(&belt.def) else {
+            continue;
+        };
+        belt.frame = frame;
+        mesh.0 = meshes.add(rolpad_frame(def, belt.rot, frame).build());
+    }
+}
+
 /// One tile of a flat item (a rug, a floor tile, a rolpad): tile
 /// `(dx, dy)` of an item `w` by `l` tiles on the floor, turned `rot`,
 /// around that tile's centre.
 pub fn flat_tile_shape(def: &ItemDef, w: i16, l: i16, dx: i16, dy: i16, rot: u8) -> ShapeBuilder {
     if def.base() == "rolpad" {
-        return rolpad_shape(def.colour(), rot);
+        return rolpad_shape(def.colour(), rot, 0);
     }
     let mut shape = ShapeBuilder::new();
     let up = 1.0;
@@ -1719,6 +1886,7 @@ pub fn is_flat(def: &ItemDef) -> bool {
         && def.walkable
         && def.interaction != pixelplein_protocol::Interaction::Kleedhokje
         && !def.one_way
+        && def.base() != "douche"
 }
 
 /// Marks every entity that draws spul.
@@ -1760,7 +1928,7 @@ pub fn spawn_item(
         for tile in footprint(&item.shape, item.pos, item.rot) {
             let (dx, dy) = (tile.x - item.pos.x, tile.y - item.pos.y);
             let mesh = meshes.add(flat_tile_shape(def, w, l, dx, dy, item.rot).build());
-            commands.spawn((
+            let mut tile_entity = commands.spawn((
                 Mesh2d(mesh),
                 MeshMaterial2d(material.clone()),
                 Transform::from_translation(
@@ -1772,6 +1940,13 @@ pub fn spawn_item(
                 ),
                 extra.clone(),
             ));
+            if def.base() == "rolpad" {
+                tile_entity.insert(RolpadBelt {
+                    def: def.key.clone(),
+                    rot: item.rot,
+                    frame: 0,
+                });
+            }
         }
     } else {
         let (back, front) = item_shape_split(def, item.rot, state);
@@ -1806,7 +1981,7 @@ impl Plugin for SpulPlugin {
         room::register(app);
         app.add_systems(Startup, make_material).add_systems(
             Update,
-            (redraw_spul, play_arcade)
+            (redraw_spul, play_arcade, run_belts)
                 .chain()
                 .in_set(room::RoomSystems::Views),
         );
@@ -1908,6 +2083,25 @@ fn play_arcade(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn de_band_van_een_rolpad_loopt_rond() {
+        let def = catalogue().get("rolpad").expect("rolpad");
+        for rot in [0, 2, 4, 6] {
+            let frames: Vec<String> = (0..ROLPAD_FRAMES)
+                .map(|f| format!("{:?}", rolpad_frame(def, rot, f)))
+                .collect();
+            for (i, frame) in frames.iter().enumerate() {
+                let next = &frames[(i + 1) % frames.len()];
+                assert_ne!(frame, next, "rot {rot}, frame {i}: de band beweegt");
+            }
+            // Na een rondje is hij weer als aan het begin.
+            assert_eq!(
+                format!("{:?}", rolpad_frame(def, rot, ROLPAD_FRAMES)),
+                frames[0]
+            );
+        }
+    }
 
     #[test]
     fn every_item_in_the_catalogue_has_a_drawing() {

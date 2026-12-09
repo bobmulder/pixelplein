@@ -4,6 +4,8 @@
 mod blokkeren;
 mod dagopdracht;
 mod deur;
+mod dier;
+mod flags;
 mod gastenboek;
 mod kaartje;
 mod moderatie;
@@ -30,11 +32,12 @@ use pixelplein_protocol::{
     RoomSummary, RoomTab, ServerMsg, TilePos, UserId, UserInfo, check_version, decode, encode,
 };
 use std::sync::atomic::{AtomicU64, Ordering};
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot, watch};
 
 use crate::AppState;
 use crate::automod::Strike;
 use crate::buren::{Asked, DIRECT_CAPACITY};
+use crate::flags::Standen;
 use crate::knopen::{BuyError, today};
 use crate::limits::{RateLimit, Repeats, clean_chat};
 use crate::plein::{BUILTIN_ROOMS, Entry as Door, builtin_room};
@@ -64,6 +67,7 @@ pub async fn run(mut socket: WebSocket, state: AppState) {
                 Event::HelloTimeout
             }
             () = recv_kick(&mut session.kicked) => Event::Kicked,
+            Ok(()) = session.flags_rx.changed(), if !waiting_for_hello => Event::Flags,
         };
         let reply = match event {
             Event::Frame(Some(Ok(Message::Text(_) | Message::Binary(_))))
@@ -134,6 +138,10 @@ pub async fn run(mut socket: WebSocket, state: AppState) {
                 Reply::none()
             }
             Event::Pay => session.pay().await,
+            Event::Flags => match session.flags_bericht() {
+                Some(msg) => Reply::send(msg),
+                None => Reply::none(),
+            },
             Event::Bell(Some(msg)) => session.bell_answered(msg).await,
             Event::Bell(None) => session.bell_gone(),
             Event::Room(Some(RoomEvent::MoveTo { room, arrive })) => {
@@ -181,6 +189,8 @@ enum Event {
     /// Time for the pay of an account in a plek.
     Pay,
     Kicked,
+    /// Een beheerder zette een feature flag om.
+    Flags,
     Frame(Option<Result<Message, axum::Error>>),
     Room(Option<RoomEvent>),
     Direct(Option<ServerMsg>),
@@ -308,6 +318,10 @@ struct Session {
     /// Dagopdrachten die al gehaald zijn of niet meetellen, per dag: die
     /// hoeven niet opnieuw naar de database.
     gehaald: HashSet<(i64, OpdrachtKind)>,
+    /// Hoort wanneer een feature flag verandert.
+    flags_rx: watch::Receiver<Standen>,
+    /// Wat we de client het laatst over de flags vertelden.
+    flags_gestuurd: Option<pixelplein_protocol::ActieveFlags>,
 }
 
 struct LoggedIn {
@@ -326,7 +340,10 @@ struct InRoom {
 
 impl Session {
     fn new(state: AppState) -> Self {
+        let flags_rx = state.flags.subscribe();
         Self {
+            flags_rx,
+            flags_gestuurd: None,
             state,
             user: None,
             room: None,
@@ -395,6 +412,13 @@ impl Session {
     }
 
     async fn handle(&mut self, msg: ClientMsg) -> Reply {
+        // Een functie die uit staat, weigeren we voor alles.
+        if self.user.is_some()
+            && let Some(flag) = flags::flag_voor(&msg)
+            && !self.flag_aan(flag)
+        {
+            return flags::staat_uit(flag);
+        }
         match msg {
             ClientMsg::Hello { version, token } => self.hello(version, token).await,
             ClientMsg::Ping { nonce } => Reply::send(ServerMsg::Pong { nonce }),
@@ -402,6 +426,7 @@ impl Session {
                 ErrorCode::NotLoggedIn,
                 Tekst::StuurEerstHelloBericht.tekst().to_owned(),
             ),
+            ClientMsg::Flag { flag, stand } => self.zet_flag(&flag, stand).await,
             ClientMsg::JoinRoom { room_id, password } => {
                 if !self.join_limit.allow(Instant::now()) {
                     return too_fast();
@@ -526,6 +551,12 @@ impl Session {
             ClientMsg::WriteGastenboek { text } => self.write_gastenboek(&text).await,
             ClientMsg::WipeGastenboek { id } => self.wipe_gastenboek(id).await,
             ClientMsg::ReportGastenboek { id, reason } => self.report_gastenboek(id, reason).await,
+            ClientMsg::BuyDier { look, naam, key } => self.buy_dier(look, &naam, key).await,
+            ClientMsg::ListDieren => self.list_dieren().await,
+            ClientMsg::TakeDier { id } => self.take_dier(id).await,
+            ClientMsg::CommandDier { id, commando } => self.command_dier(id, commando).await,
+            ClientMsg::StrokeDier { id } => self.stroke_dier(id).await,
+            ClientMsg::FeedDier { id } => self.feed_dier(id).await,
             ClientMsg::KleurvlakStart => {
                 if self.room.is_none() {
                     return not_in_room();
@@ -668,6 +699,7 @@ impl Session {
             protocol: PROTOCOL_VERSION,
             admin,
         });
+        reply.msgs.extend(self.flags_bericht());
         match self.state.db.day_bonus(info.id, today()).await {
             Ok((knopen, bonus)) => reply.msgs.push(ServerMsg::Wallet { knopen, bonus }),
             Err(err) => tracing::error!(%err, "dagbonus mislukt"),
@@ -1528,6 +1560,7 @@ impl Session {
                             tracing::error!(%err, "bezoek bewaren mislukt");
                         }
                     });
+                    self.dier_meebrengen().await;
                     return Reply::none();
                 }
                 Ok(Err(code)) => return Reply::error(code, room_error_text(code)),
