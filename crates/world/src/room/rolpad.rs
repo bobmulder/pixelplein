@@ -247,6 +247,7 @@ d00000
             walkable: true,
             stackable: true,
             wall: false,
+            one_way: false,
         }
     }
 
@@ -259,6 +260,7 @@ d00000
             walkable: false,
             stackable: false,
             wall: false,
+            one_way: false,
         }
     }
 
