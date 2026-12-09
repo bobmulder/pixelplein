@@ -422,7 +422,8 @@ pub fn sound_for(msg: &ServerMsg, cx: &Context) -> Option<Sound> {
         ServerMsg::PrivateMsg { .. }
         | ServerMsg::BuurRequested { .. }
         | ServerMsg::Invited { .. }
-        | ServerMsg::RuilAsked { .. } => Some(Sound::Bericht),
+        | ServerMsg::RuilAsked { .. }
+        | ServerMsg::PluimGekregen { .. } => Some(Sound::Bericht),
         ServerMsg::Bought { .. } | ServerMsg::RuilDone { .. } => Some(Sound::Kopen),
         ServerMsg::Wallet { bonus, .. } if *bonus > 0 => Some(Sound::Kopen),
         ServerMsg::ItemPlaced { .. } | ServerMsg::ItemMoved { .. } => Some(Sound::Plaatsen),
