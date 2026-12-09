@@ -1175,7 +1175,7 @@ fn spawn_lade(commands: &mut Commands) {
             ),
         ))
         .with_children(|lade| {
-            crate::uikit::spawn_flush_bar(
+            crate::uikit::spawn_drawer_bar(
                 lade,
                 crate::uikit::Accent::Pink,
                 crate::uikit::PixelIcon::Buren,

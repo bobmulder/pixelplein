@@ -378,6 +378,8 @@ fn handle_incoming(
             | ServerMsg::DierLeft { .. }
             | ServerMsg::DierMoves { .. }
             | ServerMsg::DierDoes { .. }
+            // En Wat je verdiende dit.
+            | ServerMsg::Verdiensten { .. }
             // En het venster Spaarpad de stand.
             | ServerMsg::Spaarpad { .. } => {}
             ServerMsg::Error { code, message } => {
