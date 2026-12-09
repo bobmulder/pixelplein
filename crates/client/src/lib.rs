@@ -30,6 +30,7 @@
 //! | [`ruil::RuilPlugin`] | Ruilen spul with a Buur in the same plek (online only). |
 //! | [`kleurvlak::KleurvlakPlugin`] | The minigame Kleurvlak: coloured tiles and scoreboard (online only). |
 //! | [`stoelendans::StoelendansPlugin`] | Stoelendans: bord met ronde, aftelling en uitslag (online only). |
+//! | [`quiz::QuizPlugin`] | De Quiz: gekleurde vakken en een bord met de vraag (online only). |
 //! | [`zwembad::ZwembadPlugin`] | Buitenbad De Plons: the springplank, jumps and cijfers (online only). |
 //! | [`kaartje::KaartjePlugin`] | Click an avatar: its visitekaartje with what you can do (online only). |
 //! | [`whiteboard::WhiteboardPlugin`] | Draw on a whiteboard together (online only). |
@@ -56,6 +57,7 @@ pub mod iso;
 pub mod kaartje;
 pub mod kleurvlak;
 pub mod markt;
+pub mod melding;
 pub mod mobiel;
 pub mod moderatie;
 pub mod net;
@@ -63,6 +65,7 @@ pub mod offline;
 pub mod palette;
 pub mod plekken;
 pub mod portret;
+pub mod quiz;
 pub mod render;
 pub mod room;
 pub mod ruil;
@@ -178,6 +181,7 @@ impl Plugin for PixelpleinPlugin {
         app.insert_resource(ClearColor(BACKGROUND))
             .insert_resource(room::MyLook(look))
             .add_plugins(uikit::UiKitPlugin)
+            .add_plugins(melding::MeldingPlugin)
             .add_plugins((
                 input::InputPlugin,
                 touch::TouchPlugin,
@@ -209,6 +213,7 @@ impl Plugin for PixelpleinPlugin {
                     ruil::RuilPlugin,
                     kleurvlak::KleurvlakPlugin,
                     stoelendans::StoelendansPlugin,
+                    quiz::QuizPlugin,
                     moderatie::ModeratiePlugin,
                     kaartje::KaartjePlugin,
                     zwembad::ZwembadPlugin,

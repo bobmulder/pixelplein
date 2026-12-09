@@ -759,11 +759,11 @@ async fn the_owner_draws_the_floor_plan() -> TestResult {
     visitor.expect_error(ErrorCode::NoRights).await?;
     owner
         .send(&ClientMsg::SaveLayout {
-            layout: "d020\n0000".into(),
+            layout: "d00d\n0000".into(),
         })
         .await?;
     let why = owner.expect_error(ErrorCode::BadSettings).await?;
-    assert_eq!(why, Tekst::PlattegrondOnbereikbaar.tekst());
+    assert_eq!(why, Tekst::PlattegrondEenDeur.tekst());
 
     // Column 4 goes and the table's tiles go up one level.
     let plan = "xxxx\nx011\nd011\nx000\n";
@@ -831,6 +831,22 @@ async fn the_owner_draws_the_floor_plan() -> TestResult {
         })
         .await?;
     assert!(rugzak.iter().any(|i| i.id == chair.id));
+
+    // A loose part, only to be reached by teleport plate, is fine, and
+    // it is still there when the plek starts again.
+    let islands = "xxxx\nx011\nd011\nx000\nxxxx\nx00x\n";
+    owner
+        .send(&ClientMsg::SaveLayout {
+            layout: islands.into(),
+        })
+        .await?;
+    let seen = owner.arrival().await?;
+    assert_eq!(seen.layout.to_text(), islands);
+    assert!(!seen.layout.all_reachable());
+    owner.join(PLEIN_ID).await?;
+    tokio::time::sleep(Duration::from_millis(800)).await;
+    let again = owner.join(room.id).await?;
+    assert_eq!(again.layout.to_text(), islands);
 
     // Pixelplein's own Plekken cannot be redrawn.
     owner.join(PLEIN_ID).await?;

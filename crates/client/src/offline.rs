@@ -13,9 +13,10 @@ use pixelplein_protocol::{GestureKind, Interaction, ItemId, ItemState, place_err
 use pixelplein_world::{PlaceError, Room, RoomLayout, Step, TilePos};
 
 use crate::input::TileClicked;
+use crate::melding::Melding;
 use crate::room::{
     self, AvatarAppeared, AvatarGestured, AvatarRestyled, AvatarStepped, BuildRequest, ChatSaid,
-    ChatTyped, CurrentRoom, GestureChosen, LookChosen, MyLook, RoomSpul, StatusLine,
+    ChatTyped, CurrentRoom, GestureChosen, LookChosen, MyLook, RoomSpul,
 };
 use crate::spul::catalogue;
 use pixelplein_tekst::Tekst;
@@ -170,9 +171,11 @@ impl LocalRoom {
             Interaction::None => return Ok(SpulChange::Refused(Tekst::DitSpulNietsDoen.tekst())),
             // Without a server the fridge only opens and shuts.
             Interaction::Fridge | Interaction::IceCart => u8::from(state == 0),
-            Interaction::Toggle | Interaction::Cycle(_) | Interaction::Play(_) => {
-                def.interaction.next_state(state)
-            }
+            Interaction::Toggle
+            | Interaction::Cycle(_)
+            | Interaction::Play(_)
+            | Interaction::Throw
+            | Interaction::Punch => def.interaction.next_state(state),
             Interaction::Dice => {
                 // A fixed order that looks random enough for one player.
                 const ORDER: [u8; 6] = [4, 2, 6, 1, 5, 3];
@@ -359,7 +362,7 @@ fn build(
     mut requests: MessageReader<BuildRequest>,
     mut local: ResMut<LocalRoom>,
     mut spul: ResMut<RoomSpul>,
-    mut status: ResMut<StatusLine>,
+    mut meldingen: MessageWriter<Melding>,
     mut gestured: MessageWriter<AvatarGestured>,
 ) {
     for request in requests.read() {
@@ -381,7 +384,9 @@ fn build(
             other => vec![other.clone()],
         };
         for request in &requests {
-            build_one(&mut local, &mut spul, &mut status, request);
+            if let Some(why) = build_one(&mut local, &mut spul, request) {
+                meldingen.write(Melding::let_op(why));
+            }
         }
         if let Some(kind) = local.update_seat() {
             gestured.write(AvatarGestured { id: PLAYER, kind });
@@ -389,18 +394,14 @@ fn build(
     }
 }
 
-fn build_one(
-    local: &mut LocalRoom,
-    spul: &mut RoomSpul,
-    status: &mut StatusLine,
-    request: &BuildRequest,
-) {
+fn build_one(local: &mut LocalRoom, spul: &mut RoomSpul, request: &BuildRequest) -> Option<String> {
     match local.build(request) {
         Ok(SpulChange::Set(item)) => spul.set(&item),
         Ok(SpulChange::Removed(id)) => spul.remove(id),
-        Ok(SpulChange::Refused(why)) => why.clone_into(&mut status.0),
-        Err(err) => status.0 = place_error_text(err).to_owned(),
+        Ok(SpulChange::Refused(why)) => return Some(why.to_owned()),
+        Err(err) => return Some(place_error_text(err).to_owned()),
     }
+    None
 }
 
 fn tick_room(

@@ -264,7 +264,10 @@ impl KeyboardTaken {
     }
 }
 
-/// One line about the connection, shown at the top of the screen.
+/// How the connection is, while there is no plek: "Verbinden...", why you
+/// are out (banned, logged in elsewhere, the session ran out). The status
+/// bar shows it instead of the plek, and the login form says why it is
+/// there. What just happened is a [`crate::melding::Melding`] instead.
 #[derive(Resource, Default, Debug, Clone, PartialEq, Eq)]
 pub struct StatusLine(pub String);
 
@@ -369,6 +372,7 @@ pub fn register(app: &mut App) {
         .init_resource::<PlekDetails>()
         .init_resource::<MyKnopen>()
         .init_resource::<MyRugzak>()
+        .add_message::<crate::melding::Melding>()
         .add_message::<BuildRequest>()
         .add_message::<RoomChosen>()
         .add_message::<DestinationWanted>()

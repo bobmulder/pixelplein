@@ -193,6 +193,8 @@ pub fn gesture_label(kind: GestureKind) -> &'static str {
         GestureKind::Sad => Tekst::Verdrietig,
         GestureKind::Angry => Tekst::Boos,
         GestureKind::Sleep => Tekst::Slaap,
+        GestureKind::Throw => Tekst::Gooi,
+        GestureKind::Punch => Tekst::Stoot,
     }
     .tekst()
 }
