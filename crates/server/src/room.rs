@@ -2,7 +2,9 @@
 //!
 //! Nobody else touches a Plek's [`Room`]. Sessions send [`RoomCmd`]s to the
 //! actor's inbox; the actor answers through each member's outbox. Every
-//! tick (500 ms) it moves walking avatars and sends all steps in one
+//! tick (500 ms) runs the Plek; walking goes in [`WALK_PARTS`] parts per
+//! tick, so a diagonal step can take longer than a straight one (see
+//! [`pixelplein_world::step_parts`]). The steps of a part go out in one
 //! [`ServerMsg::AvatarMoves`].
 
 mod deur;
@@ -25,7 +27,7 @@ use pixelplein_protocol::{
     ReportReason, RoomId, RoomInfo, RoomSettings, RugzakItem, ServerMsg, Snack, TilePos, UserId,
     UserInfo,
 };
-use pixelplein_world::{PlaceError, Room, RoomLayout, Step};
+use pixelplein_world::{PlaceError, Room, RoomLayout, Step, WALK_PARTS};
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::{Instant, MissedTickBehavior};
 
@@ -458,6 +460,7 @@ pub fn spawn(
         doze: timing.doze,
         rolled_items: BTreeSet::new(),
         rolled_ticks: 0,
+        stepped: BTreeSet::new(),
     };
     for item in def.spul {
         let id = item.id.unwrap_or_else(|| actor.local_id());
@@ -560,6 +563,8 @@ struct RoomActor {
     rolled_items: BTreeSet<u64>,
     /// Ticks sinds verschoven spul voor het laatst werd opgeslagen.
     rolled_ticks: u8,
+    /// Wie sinds de vorige tick een stap zette: een rolpad laat die staan.
+    stepped: BTreeSet<AvatarId>,
 }
 
 impl RoomActor {
@@ -572,7 +577,9 @@ impl RoomActor {
     ) {
         let room_id = self.info.id;
         tracing::info!(%room_id, "plek gestart");
-        let mut ticker = tokio::time::interval(timing.tick);
+        // Lopen gaat in delen van een tick; de rest van de plek eens per tick.
+        let mut ticker = tokio::time::interval(timing.tick / u32::from(WALK_PARTS));
+        let mut part: u8 = 0;
         ticker.set_missed_tick_behavior(MissedTickBehavior::Skip);
         let mut empty_since = Some(Instant::now());
         self.load_boards().await;
@@ -589,7 +596,13 @@ impl RoomActor {
                     None => break,
                 },
                 now = ticker.tick() => {
-                    self.tick().await;
+                    if part == 0 {
+                        self.tick().await;
+                    } else {
+                        let stepped = self.walk().await;
+                        self.stepped.extend(stepped);
+                    }
+                    part = (part + 1) % WALK_PARTS;
                     if !self.members.is_empty() {
                         empty_since = None;
                     } else if let Some(since) = empty_since {
@@ -1632,7 +1645,8 @@ impl RoomActor {
         self.swing().await;
         self.pedal().await;
         self.finish_snacks();
-        let stepped = self.walk().await;
+        let mut stepped = std::mem::take(&mut self.stepped);
+        stepped.extend(self.walk().await);
         self.roll(&stepped).await;
         self.save_rolled(false).await;
         self.play().await;
@@ -1642,9 +1656,10 @@ impl RoomActor {
         self.doze();
     }
 
-    /// Moves everyone who walks one step; returns who stepped.
+    /// One part of a tick of walking: moves everyone whose last step is
+    /// done one step further; returns who stepped.
     async fn walk(&mut self) -> BTreeSet<AvatarId> {
-        let steps = self.room.tick();
+        let steps = self.room.walk_part();
         if steps.is_empty() {
             return BTreeSet::new();
         }
