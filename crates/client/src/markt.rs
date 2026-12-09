@@ -568,10 +568,11 @@ fn receive(
             }
             ServerMsg::Bought { key, item } if ui.pending == Some(*key) => {
                 ui.pending = None;
-                let name = catalogue()
-                    .get(&item.def)
-                    .map_or(item.def.as_str(), |d| d.name.as_str());
+                let def = catalogue().get(&item.def);
+                let name = def.map_or(item.def.as_str(), |d| d.name.as_str());
+                let pair = def.is_some_and(|d| d.pair);
                 ui.message = match markt().price(&item.def) {
+                    Some(price) if pair => tekst!(PaarGekochtZitRugzak, name, price),
                     Some(price) => tekst!(GekochtVoorZitRugzak, name, price),
                     None => tekst!(GekochtZitRugzak, name),
                 };
@@ -748,6 +749,7 @@ fn show_panel(
                     price: p.prijs,
                     badge: van_jou.then(|| Tekst::PatroonVanJou.tekst().to_owned()),
                     owned: van_jou,
+                    paar: false,
                 }
             })
             .collect()
@@ -766,6 +768,7 @@ fn show_panel(
                         price: o.price,
                         badge: owned_text(n),
                         owned: false,
+                        paar: catalogue().get(&o.def).is_some_and(|d| d.pair),
                     }
                 })
                 .collect()
@@ -813,7 +816,11 @@ fn show_panel(
     let member = is_member(session.as_deref());
     for (mut text, OfferPrice(i)) in &mut texts.p1() {
         if let Some(c) = cards.get(*i) {
-            text.0 = price_text(c.price);
+            text.0 = if c.paar {
+                tekst!(PrijsKnopenPaar, price = c.price)
+            } else {
+                price_text(c.price)
+            };
         }
     }
     // Spul you cannot pay for yet looks grey, but can still be clicked
@@ -855,6 +862,8 @@ struct Kaart {
     badge: Option<String>,
     /// Een patroon dat al van je is.
     owned: bool,
+    /// Kleding die per paar verkocht wordt (de prijs zegt "per paar").
+    paar: bool,
 }
 
 fn colour_buttons(ui: Res<MarktUi>, mut buttons: Query<(&MarktButton, &mut On)>) {
