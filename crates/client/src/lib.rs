@@ -57,6 +57,7 @@ pub mod iso;
 pub mod kaartje;
 pub mod kleurvlak;
 pub mod markt;
+pub mod melding;
 pub mod mobiel;
 pub mod moderatie;
 pub mod net;
@@ -179,6 +180,7 @@ impl Plugin for PixelpleinPlugin {
         app.insert_resource(ClearColor(BACKGROUND))
             .insert_resource(room::MyLook(look))
             .add_plugins(uikit::UiKitPlugin)
+            .add_plugins(melding::MeldingPlugin)
             .add_plugins((
                 input::InputPlugin,
                 touch::TouchPlugin,
