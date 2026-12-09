@@ -14,3 +14,4 @@ mod plekken;
 mod ruil;
 mod server;
 mod whiteboard;
+mod zwembad;
