@@ -253,6 +253,13 @@ fn handle_incoming(
                     meldingen.write(Melding::gelukt(tekst!(DagbonusKnopenErbijHebt, bonus, k)));
                 }
             }
+            ServerMsg::PluimGekregen { name, knopen } => {
+                meldingen.write(Melding::gelukt(if *knopen > 0 {
+                    tekst!(PluimGekregenKnoop, name, knopen)
+                } else {
+                    tekst!(PluimGekregen, name)
+                }));
+            }
             ServerMsg::Bought { item, .. } | ServerMsg::RugzakAdded { item } => {
                 rugzak.add(item);
             }

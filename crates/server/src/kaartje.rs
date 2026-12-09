@@ -24,6 +24,7 @@ impl Db {
             zin,
             since,
             plekken: u32::try_from(plekken).unwrap_or(0),
+            ..Kaartje::default()
         }))
     }
 

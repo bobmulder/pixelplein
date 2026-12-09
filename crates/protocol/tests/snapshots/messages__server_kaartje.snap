@@ -2,4 +2,4 @@
 source: crates/protocol/tests/messages.rs
 expression: encode(&msg)
 ---
-{"t":"kaartje","kaartje":{"user":12,"name":"Mira","zin":"Altijd in voor Kleurvlak","since":1700000000,"plekken":2}}
+{"t":"kaartje","kaartje":{"user":12,"name":"Mira","zin":"Altijd in voor Kleurvlak","since":1700000000,"plekken":2,"pluimen":7,"pluim_gegeven":true,"pluimen_over":2}}

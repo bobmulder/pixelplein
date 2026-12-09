@@ -37,7 +37,7 @@ use pixelplein_tekst::{Tekst, tekst};
 /// Width of the card in logical pixels.
 pub const CARD_WIDTH: f32 = 244.0;
 /// About the height of a card with every button, to keep it on screen.
-const CARD_HEIGHT: f32 = 286.0;
+const CARD_HEIGHT: f32 = 316.0;
 /// Your own card has the actions instead of the buttons for others.
 const OWN_CARD_HEIGHT: f32 = 300.0;
 /// How far the card sits right of the click.
@@ -76,6 +76,8 @@ pub struct Shown {
     pub ban: bool,
     pub everywhere: bool,
     pub edit_zin: bool,
+    /// Een pluim geven, op het kaartje van een ander.
+    pub pluim: bool,
     /// The actions, on your own card.
     pub gestures: bool,
 }
@@ -160,6 +162,7 @@ impl KaartjeUi {
             ban: touchable && mods.room.owner.is_some(),
             everywhere: other && mods.admin,
             edit_zin: !other && buren.member && account,
+            pluim: open && buren.member && account,
             gestures: !other,
         }
     }
@@ -182,6 +185,7 @@ impl KaartjeUi {
                     ErrorCode::UnknownPlayer
                     | ErrorCode::BadSettings
                     | ErrorCode::RateLimited
+                    | ErrorCode::BadTarget
                     | ErrorCode::NotLoggedIn,
                 message,
             } => self.message.clone_from(message),
@@ -293,6 +297,14 @@ impl KaartjeUi {
                     None
                 }
             }
+            KaartjeButton::Pluim => {
+                let kaartje = self.kaartje.as_ref()?;
+                if kaartje.pluim_gegeven || kaartje.pluimen_over == 0 {
+                    return None;
+                }
+                self.message = tekst!(PluimVoor, name = target.name);
+                Some(ClientMsg::GeefPluim { user: target.user })
+            }
             // Sent as a GestureChosen by `press_buttons`.
             KaartjeButton::Gesture(_) => None,
             KaartjeButton::EditZin => {
@@ -369,9 +381,33 @@ impl KaartjeUi {
             1 => Tekst::EenPlek.tekst().to_owned(),
             n => tekst!(PlekkenAantal, n),
         };
+        let pluimen = match kaartje.pluimen {
+            0 => Tekst::GeenPluimen.tekst().to_owned(),
+            1 => Tekst::EenPluim.tekst().to_owned(),
+            n => tekst!(PluimenAantal, n),
+        };
         let since = tekst!(OpPixelpleinSinds, day = day_text(kaartje.since));
-        let about = format!("{since}\n{plekken}");
+        let about = tekst!(KaartjeOver, since, plekken, pluimen);
         (zin, about)
+    }
+}
+
+impl KaartjeUi {
+    /// Wat de knop voor een pluim zegt.
+    pub fn pluim_label(&self) -> String {
+        match &self.kaartje {
+            Some(k) if k.pluim_gegeven => Tekst::PluimGegeven.tekst().to_owned(),
+            Some(k) if k.pluimen_over == 0 => Tekst::GeenPluimenMeer.tekst().to_owned(),
+            Some(k) => tekst!(PluimGeven, over = k.pluimen_over),
+            None => String::new(),
+        }
+    }
+
+    /// Of de knop voor een pluim nu iets doet.
+    fn pluim_kan(&self) -> bool {
+        self.kaartje
+            .as_ref()
+            .is_some_and(|k| !k.pluim_gegeven && k.pluimen_over > 0)
     }
 }
 
@@ -391,6 +427,8 @@ pub enum KaartjeButton {
     Ban,
     Everywhere,
     EditZin,
+    /// Geef een pluim.
+    Pluim,
     /// An action of your own avatar, on your own card.
     Gesture(GestureKind),
 }
@@ -419,6 +457,7 @@ enum Label {
     Ban,
     Everywhere,
     EditZin,
+    Pluim,
     Message,
 }
 
@@ -456,6 +495,10 @@ impl Plugin for KaartjePlugin {
 const FACE: Color = Color::srgb(0.949, 0.902, 0.816);
 const FACE_HOVER: Color = Color::srgb(1.0, 0.812, 0.639);
 const WARN: Color = Color::srgb(0.788, 0.267, 0.243);
+/// De knop voor een pluim nadat je hem gaf.
+const PLUIM_KLAAR: Color = Color::srgb(0.596, 0.812, 0.506);
+/// Een knop die nu niets doet.
+const FACE_DOF: Color = Color::srgb(0.820, 0.784, 0.722);
 const CARD_SHADOW: Color = Color::srgba(0.169, 0.137, 0.251, 0.55);
 
 fn text(label: &str, size: f32, color: Color) -> impl Bundle {
@@ -596,6 +639,11 @@ fn spawn_card(mut commands: Commands) {
                         ));
                         body.spawn((Label::About, text("", 11.0, palette::DOOR)));
                         body.spawn(row()).with_children(|r| {
+                            r.spawn(labelled_button(
+                                KaartjeButton::Pluim,
+                                Label::Pluim,
+                                HALF * 2.0 + 5.0,
+                            ));
                             r.spawn(labelled_button(
                                 KaartjeButton::EditZin,
                                 Label::EditZin,
@@ -819,6 +867,7 @@ fn show_card(
             (None, Some(KaartjeButton::Ban)) => displayed(shown.ban),
             (None, Some(KaartjeButton::Everywhere)) => displayed(shown.everywhere),
             (None, Some(KaartjeButton::EditZin)) => displayed(shown.edit_zin),
+            (None, Some(KaartjeButton::Pluim)) => displayed(shown.pluim),
             _ => continue,
         };
         if node.display != display {
@@ -888,6 +937,7 @@ fn show_card(
             }
             .tekst()
             .to_owned(),
+            Label::Pluim => ui.pluim_label(),
             Label::Message => ui.message.clone(),
         };
         if text.0 != content {
@@ -913,6 +963,17 @@ fn colour_buttons(
             KaartjeButton::EditZin => ui.editing,
             _ => false,
         };
+        // Een gegeven pluim kleurt groen; zonder pluimen is de knop dof.
+        if *action == KaartjeButton::Pluim && !ui.pluim_kan() {
+            let colour = match &ui.kaartje {
+                Some(k) if k.pluim_gegeven => PLUIM_KLAAR,
+                _ => FACE_DOF,
+            };
+            if background.0 != colour {
+                background.0 = colour;
+            }
+            continue;
+        }
         let colour = if warn {
             WARN
         } else if active || pointer.pressed == Some(entity) {
@@ -987,7 +1048,40 @@ mod tests {
             zin: "Bouwt graag doolhoven".into(),
             since: 1_796_752_800,
             plekken: 2,
+            pluimen_over: 3,
+            ..Kaartje::default()
         }
+    }
+
+    #[test]
+    fn een_pluim_geven_op_het_kaartje_van_een_ander() {
+        let (mut mods, mut buren) = in_plek(false, false);
+        let mut ui = KaartjeUi::default();
+        ui.show(AvatarId(2), Vec2::ZERO, &mods);
+        ui.receive(&ServerMsg::Kaartje { kaartje: pim() });
+        assert!(ui.shown(&mods, &buren).pluim);
+        assert_eq!(ui.pluim_label(), "Geef een pluim (3 over)");
+        assert_eq!(
+            ui.press(KaartjeButton::Pluim, &mut mods, &mut buren),
+            Some(ClientMsg::GeefPluim { user: UserId(2) })
+        );
+        // De server stuurt het kaartje terug met de pluim erop.
+        ui.receive(&ServerMsg::Kaartje {
+            kaartje: Kaartje {
+                pluimen: 1,
+                pluim_gegeven: true,
+                pluimen_over: 2,
+                ..pim()
+            },
+        });
+        assert_eq!(ui.pluim_label(), Tekst::PluimGegeven.tekst());
+        assert!(ui.lines(&mods).1.ends_with("2 plekken · 1 pluim"));
+        // Nog een klik doet niets.
+        assert_eq!(ui.press(KaartjeButton::Pluim, &mut mods, &mut buren), None);
+
+        // Op je eigen kaartje geef je geen pluim.
+        ui.show(AvatarId(1), Vec2::ZERO, &mods);
+        assert!(!ui.shown(&mods, &buren).pluim);
     }
 
     #[test]
@@ -1006,7 +1100,10 @@ mod tests {
         ui.receive(&ServerMsg::Kaartje { kaartje: pim() });
         let (zin, about) = ui.lines(&mods);
         assert_eq!(zin, "\"Bouwt graag doolhoven\"");
-        assert_eq!(about, "Op Pixelplein sinds 8 december 2026\n2 plekken");
+        assert_eq!(
+            about,
+            "Op Pixelplein sinds 8 december 2026\n2 plekken · Nog geen pluimen"
+        );
         let shown = ui.shown(&mods, &buren);
         assert!(shown.ask_buur && shown.ruil && !shown.message);
         // A visitor does not moderate.
