@@ -524,6 +524,7 @@ fn spawn_panel(mut commands: Commands, bars: Option<Res<uikit::Toolbars>>) {
                         row.spawn((
                             MarktButton::Plek,
                             uikit::button(Look::Tab, Tekst::MuurEnVloer.tekst(), Some(140.0)),
+                            crate::net::FlagKnop(pixelplein_protocol::Flag::Patronen),
                         ));
                     });
                     panel.spawn((

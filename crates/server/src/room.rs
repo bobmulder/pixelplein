@@ -1433,6 +1433,28 @@ impl RoomActor {
             );
             return;
         }
+        // Met de flag uit blijven behang, vloer en uitzicht zoals ze zijn.
+        let ander_patroon = (settings.wall_pattern, settings.floor_pattern, settings.view)
+            != (
+                self.info.wall_pattern,
+                self.info.floor_pattern,
+                self.info.view,
+            );
+        if ander_patroon
+            && !self
+                .flags
+                .voor_iedereen(pixelplein_protocol::Flag::Patronen)
+        {
+            self.send_error(
+                avatar,
+                ErrorCode::FeatureOff,
+                tekst!(
+                    FunctieStaatUit,
+                    functie = pixelplein_protocol::Flag::Patronen.naam()
+                ),
+            );
+            return;
+        }
         let has_password = password_hash.is_some() || self.access().password_hash.is_some();
         if settings.door == DoorMode::Password && !has_password {
             self.send_error(

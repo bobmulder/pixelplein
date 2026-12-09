@@ -29,6 +29,7 @@ pub(super) fn flag_voor(msg: &ClientMsg) -> Option<Flag> {
         ClientMsg::CreateRoom { .. } => Flag::PlekMaken,
         ClientMsg::SaveLayout { .. } => Flag::PlattegrondTekenen,
         ClientMsg::GeefPluim { .. } => Flag::Pluimen,
+        ClientMsg::KoopPatroon { .. } => Flag::Patronen,
         ClientMsg::SetFavorite { favorite: true, .. } => Flag::Favorieten,
         ClientMsg::BuyDier { .. }
         | ClientMsg::ListDieren
