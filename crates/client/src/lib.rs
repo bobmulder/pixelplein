@@ -56,6 +56,7 @@ pub mod icoon;
 pub mod input;
 pub mod iso;
 pub mod kaartje;
+pub mod keuzes;
 pub mod kleding;
 pub mod kleurvlak;
 pub mod markt;
