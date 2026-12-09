@@ -370,6 +370,14 @@ fn handle_incoming(
             | ServerMsg::Kledingkast { .. }
             | ServerMsg::KledingErbij { .. }
             | ServerMsg::Dagopdrachten { .. }
+            // En de huisdieren deze.
+            | ServerMsg::Dieren { .. }
+            | ServerMsg::DierBought { .. }
+            | ServerMsg::DierUpdated { .. }
+            | ServerMsg::DierJoined { .. }
+            | ServerMsg::DierLeft { .. }
+            | ServerMsg::DierMoves { .. }
+            | ServerMsg::DierDoes { .. }
             // En Wat je verdiende dit.
             | ServerMsg::Verdiensten { .. } => {}
             ServerMsg::Error { code, message } => {
