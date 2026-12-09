@@ -222,7 +222,7 @@ pub fn command_words(kind: GestureKind) -> &'static [&'static str] {
 /// known one such as `/zwaai` (or the English `/wave`), `Some(None)` for
 /// an unknown one, and `None` for a line to say.
 pub fn gesture_command(line: &str) -> Option<Option<GestureKind>> {
-    if chat_command(line).is_some() {
+    if chat_command(line).is_some() || crate::net::flag_command(line).is_some() {
         return None;
     }
     let word = line.trim().strip_prefix('/')?;

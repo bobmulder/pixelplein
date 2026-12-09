@@ -69,6 +69,8 @@ const MAG_LOS: &[&str] = &[
     "Back-up gemaakt: {} ({} kB)",
     "Back-up mislukt: {err}",
     "gebruik: pixelplein-server controleer BESTAND",
+    "gebruik: pixelplein-server flag [NAAM aan|uit|beheerders]",
+    "{} staat nu: {}.",
     "In orde: {} accounts en {} plekken.",
     "Niet in orde: {err}",
     "soort {kind:?}: alleen kleine letters, cijfers en '-'",

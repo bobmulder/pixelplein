@@ -107,6 +107,13 @@ fn client_samples() -> Vec<(&'static str, ClientMsg)> {
         ),
         ("ping", ClientMsg::Ping { nonce: 99 }),
         (
+            "flag",
+            ClientMsg::Flag {
+                flag: "gastenboek".into(),
+                stand: Some(FlagStand::Beheerders),
+            },
+        ),
+        (
             "place_item",
             ClientMsg::PlaceItem {
                 def: "stoel".into(),
@@ -466,6 +473,12 @@ fn server_samples() -> Vec<(&'static str, ServerMsg)> {
                 },
                 protocol: PROTOCOL_VERSION,
                 admin: true,
+            },
+        ),
+        (
+            "flags",
+            ServerMsg::Flags {
+                aan: vec!["markt".into(), "gastenboek".into()],
             },
         ),
         (
@@ -1278,6 +1291,7 @@ fn client_kind(msg: &ClientMsg) -> &'static str {
         ClientMsg::WipeGastenboek { .. } => "wipe_gastenboek",
         ClientMsg::ReportGastenboek { .. } => "report_gastenboek",
         ClientMsg::Ping { .. } => "ping",
+        ClientMsg::Flag { .. } => "flag",
     }
 }
 const CLIENT_KINDS: &[&str] = &[
@@ -1344,11 +1358,13 @@ const CLIENT_KINDS: &[&str] = &[
     "wipe_gastenboek",
     "report_gastenboek",
     "ping",
+    "flag",
 ];
 
 fn server_kind(msg: &ServerMsg) -> &'static str {
     match msg {
         ServerMsg::Welcome { .. } => "welcome",
+        ServerMsg::Flags { .. } => "flags",
         ServerMsg::RoomSnapshot { .. } => "room_snapshot",
         ServerMsg::AvatarJoined { .. } => "avatar_joined",
         ServerMsg::AvatarLeft { .. } => "avatar_left",
@@ -1412,6 +1428,7 @@ fn server_kind(msg: &ServerMsg) -> &'static str {
 }
 const SERVER_KINDS: &[&str] = &[
     "welcome",
+    "flags",
     "room_snapshot",
     "avatar_joined",
     "avatar_left",

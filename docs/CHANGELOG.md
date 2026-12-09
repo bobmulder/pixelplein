@@ -6,6 +6,8 @@ Deze lijst wordt bij elke uitrol vanzelf aangevuld (zie `scripts/changelog.py`).
 
 ## Woensdag 9 december 2026
 
+- Feature flags: functies aan en uit zetten zonder uitrol (#131)
+- Ingerichte eerste plek voor nieuwe spelers (#128)
 - Plattegrond: Net bezocht, Vaak hier, Bij buren en Zomaar ergens heen (#126)
 - Draaihekje: poortje waar je één kant op doorheen loopt (#119)
 - Teleportplaat onder je voeten bruikbaar; tooltip weg na een tik (#129)
