@@ -54,7 +54,9 @@ impl Plugin for ScrollenPlugin {
             .add_systems(Update, wiel)
             .add_systems(
                 PostUpdate,
-                past_in_scherm.before(bevy::ui::UiSystems::Prepare),
+                (past_in_scherm, titelbalk_blijft_staan)
+                    .chain()
+                    .before(bevy::ui::UiSystems::Prepare),
             );
     }
 }
@@ -429,6 +431,40 @@ fn past_in_scherm(
             {
                 commands.entity(*kind).insert(KrimpWas(node.flex_shrink));
                 node.flex_shrink = 0.0;
+            }
+        }
+    }
+}
+
+/// Scrolt een venster dat niet op het scherm past, dan blijft zijn
+/// titelbalk bovenaan staan: hij schuift precies zo ver terug als het
+/// venster scrolt, en ligt boven wat eronder doorschuift. Zo blijft het
+/// kruisje altijd te bereiken.
+fn titelbalk_blijft_staan(
+    mut commands: Commands,
+    mut balken: Query<(
+        Entity,
+        &crate::uikit::Look,
+        &ChildOf,
+        &mut Node,
+        Option<&mut ZIndex>,
+    )>,
+    posities: Query<&ScrollPosition>,
+) {
+    for (balk, look, ouder, mut node, z) in &mut balken {
+        if !matches!(look, crate::uikit::Look::TitleBar(_)) {
+            continue;
+        }
+        let terug = posities.get(ouder.parent()).map_or(0.0, |p| p.y.max(0.0));
+        let top = Val::Px(terug);
+        if node.top != top {
+            node.top = top;
+        }
+        match z {
+            Some(mut z) if z.0 != 1 => z.0 = 1,
+            Some(_) => {}
+            None => {
+                commands.entity(balk).insert(ZIndex(1));
             }
         }
     }
