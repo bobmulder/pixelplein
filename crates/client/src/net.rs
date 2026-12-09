@@ -308,6 +308,8 @@ fn handle_incoming(
             | ServerMsg::RoomBans { .. }
             | ServerMsg::Reports { .. }
             | ServerMsg::Kaartje { .. }
+            // En het gastenboek deze.
+            | ServerMsg::Gastenboek { .. }
             | ServerMsg::Springplank { .. }
             | ServerMsg::Dived { .. }
             | ServerMsg::ScoreCard { .. }

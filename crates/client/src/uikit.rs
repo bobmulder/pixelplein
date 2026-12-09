@@ -843,6 +843,7 @@ pub mod slot {
     pub const PLEK: u8 = 35;
     pub const VRIENDEN: u8 = 40;
     pub const CHATS: u8 = 50;
+    pub const GASTENBOEK: u8 = 55;
     pub const MENSEN: u8 = 60;
     pub const UITERLIJK: u8 = 70;
     pub const ACTIES: u8 = 80;
@@ -1267,10 +1268,11 @@ pub enum PixelIcon {
     GeluidUit,
     Rond,
     Hoek,
+    Boek,
 }
 
 impl PixelIcon {
-    pub const ALL: [PixelIcon; 19] = [
+    pub const ALL: [PixelIcon; 20] = [
         Self::Markt,
         Self::Rugzak,
         Self::Ruil,
@@ -1290,6 +1292,7 @@ impl PixelIcon {
         Self::GeluidUit,
         Self::Rond,
         Self::Hoek,
+        Self::Boek,
     ];
 
     /// The grid: `#` ink, `a` accent, `l` light accent, `w` white.
@@ -1561,6 +1564,21 @@ impl PixelIcon {
                 ".##########.",
                 "............",
             ],
+            // Een open boek met regels op beide bladzijden.
+            Self::Boek => [
+                "............",
+                ".####..####.",
+                "#wwww##wwww#",
+                "#w##w##w##w#",
+                "#wwww##wwww#",
+                "#w##w##w##w#",
+                "#wwww##wwww#",
+                "#w##w##w##w#",
+                "#wwww##wwww#",
+                "#aaaa##aaaa#",
+                ".####aa####.",
+                ".....##.....",
+            ],
         }
     }
 
@@ -1587,6 +1605,7 @@ impl PixelIcon {
             Self::GeluidUit => (TERRA, hex("E08D74")),
             Self::Rond => (hex("8A6AF0"), hex("C192F2")),
             Self::Hoek => (hex("8A6AF0"), hex("C192F2")),
+            Self::Boek => (hex("B07A50"), hex("C39F80")),
         }
     }
 

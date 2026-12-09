@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::blokkeren::BlockedPlayer;
 use crate::buren::{Buur, BuurPlace, BuurRequest, ChatSummary, PrivateMessage};
 use crate::dagopdracht::Dagopdracht;
+use crate::gastenboek::GastenboekEntry;
 use crate::ids::{AvatarId, ItemId, RoomId, UserId};
 use crate::kaartje::Kaartje;
 use crate::kleurvlak::{ColouredTile, KleurvlakState};
@@ -219,6 +220,19 @@ pub enum ClientMsg {
     /// An empty zin clears it. The server answers with your new
     /// [`ServerMsg::Kaartje`].
     SetZin { zin: String },
+    /// Vraag het gastenboek van de plek waar je bent; de server antwoordt
+    /// met [`ServerMsg::Gastenboek`].
+    Gastenboek,
+    /// Schrijf een boodschap in het gastenboek van de plek waar je bent
+    /// (met een account, niet in je eigen plek). De server antwoordt met
+    /// het nieuwe [`ServerMsg::Gastenboek`].
+    WriteGastenboek { text: String },
+    /// Wis boodschap `id` uit het gastenboek van de plek waar je bent: de
+    /// eigenaar en beheerders elke, wie schreef de eigen.
+    WipeGastenboek { id: u64 },
+    /// Meld boodschap `id` uit het gastenboek van de plek waar je bent bij
+    /// de beheerders.
+    ReportGastenboek { id: u64, reason: ReportReason },
     /// Keep-alive and latency check; the server answers [`ServerMsg::Pong`].
     Ping { nonce: u32 },
 }
@@ -429,6 +443,12 @@ pub enum ServerMsg {
     Reports { reports: Vec<Report> },
     /// The visitekaartje of a player with an account.
     Kaartje { kaartje: Kaartje },
+    /// Het gastenboek van plek `room`, nieuwste eerst; zonder boodschappen
+    /// van spelers die jij of de eigenaar hebt geblokkeerd.
+    Gastenboek {
+        room: RoomId,
+        entries: Vec<GastenboekEntry>,
+    },
     /// A request was refused or failed. `message` is shown to the player.
     Error { code: ErrorCode, message: String },
     /// Answer to [`ClientMsg::Ping`] with the same nonce.
