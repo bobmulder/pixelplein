@@ -70,6 +70,10 @@ pub enum Interaction {
     /// A punching bag: whoever uses it walks up and punches, and the bag
     /// swings away (state 1), back (2), a little (1) and hangs still (0).
     Punch,
+    /// A rolpad: whoever stands still on it, and spul standing on it,
+    /// goes one tile further every tick, the way it points (see
+    /// `pixelplein_world::roll_offset`). A row of them is a lopende band.
+    Rolpad,
 }
 
 impl Interaction {

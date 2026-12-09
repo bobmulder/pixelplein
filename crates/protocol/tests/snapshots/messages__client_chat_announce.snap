@@ -1,0 +1,5 @@
+---
+source: crates/protocol/tests/messages.rs
+expression: encode(&msg)
+---
+{"t":"chat","text":"Het zwembad sluit zo","mode":{"kind":"announce"}}

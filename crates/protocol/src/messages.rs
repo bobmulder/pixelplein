@@ -106,6 +106,11 @@ pub enum ClientMsg {
     /// Ask for a list of the Plattegrond; the server answers
     /// [`ServerMsg::RoomList`].
     ListRooms { tab: RoomTab },
+    /// Put a star on a players' Plek, or take it off again (see
+    /// [`RoomTab::Favorites`]). Needs an account; at most
+    /// [`MAX_FAVORITES`](crate::rooms::MAX_FAVORITES) stars. The server
+    /// answers [`ServerMsg::Favorite`].
+    SetFavorite { room_id: RoomId, favorite: bool },
     /// Make a new Plek of your own from one of the
     /// [`LAYOUTS`](crate::LAYOUTS); the server answers
     /// [`ServerMsg::RoomCreated`]. Needs an account.
@@ -351,6 +356,8 @@ pub enum ServerMsg {
         tab: RoomTab,
         rooms: Vec<RoomSummary>,
     },
+    /// Plek `room_id` has a star of yours now, or not any more.
+    Favorite { room_id: RoomId, favorite: bool },
     /// Your new Plek is ready to enter.
     RoomCreated { room: RoomSummary },
     /// Something about the Plek you are in changed: its settings, or

@@ -51,6 +51,11 @@ pub enum ChatMode {
     Shout,
     /// Only the speaker and the target see it.
     Whisper { target: AvatarId },
+    /// A thought: seen by everyone, in a thought cloud (`/denk`).
+    Think,
+    /// An announcement from a beheerder, in the dark cloud of the game
+    /// (`/omroep`). The server refuses it from anyone else.
+    Announce,
 }
 
 /// A one-off or lasting body action of an avatar.
@@ -139,6 +144,8 @@ pub enum ErrorCode {
     BadSettings,
     /// The player owns as many Plekken as allowed.
     TooManyRooms,
+    /// The player has a star on as many Plekken as allowed.
+    TooManyFavorites,
     /// No account with that name.
     UnknownPlayer,
     /// The item cannot be used, or not like this.
@@ -430,6 +437,10 @@ pub struct AvatarStep {
     /// Height in half steps.
     pub z: i16,
     pub dir: Direction,
+    /// Carried by a rolpad instead of walking: it glides without walking
+    /// and keeps looking the way it looked.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub rolled: bool,
 }
 
 /// A piece of Spul placed in a Plek.

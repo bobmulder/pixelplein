@@ -39,8 +39,20 @@ impl StoredRoom {
             users,
             max_users: self.max_users,
             door: self.door,
+            favorite: false,
         }
     }
+}
+
+/// What came of putting a star on a Plek.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AddFavorite {
+    /// The star is there.
+    Added,
+    /// No such Plek.
+    NoRoom,
+    /// The player has as many stars as allowed.
+    Full,
 }
 
 /// Spul standing in a Plek.
@@ -425,6 +437,93 @@ impl Db {
         Ok(())
     }
 
+    /// The Plekken `user` has a star on, last starred first.
+    pub async fn favorite_order(&self, user: UserId) -> Result<Vec<RoomId>, DbError> {
+        let rows: Vec<i64> =
+            sqlx::query_scalar("SELECT room_id FROM favorites WHERE user_id = ? ORDER BY nr DESC")
+                .bind(user_db_id(user))
+                .fetch_all(&self.pool)
+                .await?;
+        Ok(rows.into_iter().map(room_id).collect())
+    }
+
+    /// Puts a star of `user` on Plek `room`, if they have fewer than
+    /// `max` and the Plek exists: `builtin` is one of Pixelplein's own,
+    /// otherwise it must be in the database. A star that is already
+    /// there stays.
+    pub async fn add_favorite(
+        &self,
+        user: UserId,
+        room: RoomId,
+        builtin: bool,
+        max: usize,
+    ) -> Result<AddFavorite, DbError> {
+        let inserted = sqlx::query(
+            "INSERT OR IGNORE INTO favorites (user_id, room_id, nr) \
+             SELECT ?1, ?2, (SELECT COALESCE(MAX(nr), 0) + 1 FROM favorites WHERE user_id = ?1) \
+             WHERE (?4 OR EXISTS (SELECT 1 FROM rooms WHERE id = ?2)) \
+             AND (SELECT COUNT(*) FROM favorites WHERE user_id = ?1) < ?3",
+        )
+        .bind(user_db_id(user))
+        .bind(room_db_id(room))
+        .bind(i64::try_from(max).unwrap_or(i64::MAX))
+        .bind(builtin)
+        .execute(&self.pool)
+        .await?
+        .rows_affected();
+        if inserted > 0 {
+            return Ok(AddFavorite::Added);
+        }
+        let (already, exists): (bool, bool) = sqlx::query_as(
+            "SELECT EXISTS (SELECT 1 FROM favorites WHERE user_id = ?1 AND room_id = ?2), \
+             ?3 OR EXISTS (SELECT 1 FROM rooms WHERE id = ?2)",
+        )
+        .bind(user_db_id(user))
+        .bind(room_db_id(room))
+        .bind(builtin)
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(if already {
+            AddFavorite::Added
+        } else if !exists {
+            AddFavorite::NoRoom
+        } else {
+            AddFavorite::Full
+        })
+    }
+
+    /// Takes the star of `user` off Plek `room`.
+    pub async fn remove_favorite(&self, user: UserId, room: RoomId) -> Result<(), DbError> {
+        sqlx::query("DELETE FROM favorites WHERE user_id = ? AND room_id = ?")
+            .bind(user_db_id(user))
+            .bind(room_db_id(room))
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    /// The players' Plekken `user` has a star on, last starred first. A
+    /// private Plek is only there while `user` owns it, may build there
+    /// or is a guest.
+    pub async fn favorite_rooms(
+        &self,
+        user: UserId,
+        limit: usize,
+    ) -> Result<Vec<StoredRoom>, DbError> {
+        let rows = sqlx::query(select_rooms!(
+            "JOIN favorites ON favorites.room_id = rooms.id AND favorites.user_id = ?1 \
+             WHERE rooms.door_mode != 'private' OR rooms.owner_id = ?1 OR rooms.id IN ( \
+             SELECT room_id FROM room_guests WHERE user_id = ?1 \
+             UNION SELECT room_id FROM room_rights WHERE user_id = ?1) \
+             ORDER BY favorites.nr DESC LIMIT ?2"
+        ))
+        .bind(user_db_id(user))
+        .bind(i64::try_from(limit).unwrap_or(i64::MAX))
+        .fetch_all(&self.pool)
+        .await?;
+        rows.iter().map(room_from_row).collect()
+    }
+
     /// Stores new spul standing in a Plek; returns its id.
     pub async fn insert_item(
         &self,
@@ -596,6 +695,59 @@ mod tests {
             .await
             .expect("account");
         (db, session.account.id)
+    }
+
+    #[tokio::test]
+    async fn favorites_keep_their_order_a_maximum_and_go_with_the_plek() {
+        let (db, owner) = db_with_owner().await;
+        let a = db
+            .create_room(owner, "Kelder", "kamertje", 25)
+            .await
+            .expect("room");
+        let b = db
+            .create_room(owner, "Zolder", "zolder", 10)
+            .await
+            .expect("room");
+        let plein = RoomId(1);
+        let add = |room, builtin| db.add_favorite(owner, room, builtin, 3);
+        assert_eq!(add(a.id, false).await.expect("a"), AddFavorite::Added);
+        assert_eq!(add(plein, true).await.expect("plein"), AddFavorite::Added);
+        assert_eq!(add(a.id, false).await.expect("again"), AddFavorite::Added);
+        assert_eq!(
+            add(RoomId(999), false).await.expect("none"),
+            AddFavorite::NoRoom
+        );
+        assert_eq!(
+            add(RoomId(5), false).await.expect("none"),
+            AddFavorite::NoRoom
+        );
+        assert_eq!(add(b.id, false).await.expect("b"), AddFavorite::Added);
+        assert_eq!(
+            db.favorite_order(owner).await.expect("order"),
+            [b.id, plein, a.id]
+        );
+        // Three is the maximum here; a star that is there stays.
+        let c = db
+            .create_room(owner, "Schuur", "kamertje", 10)
+            .await
+            .expect("room");
+        assert_eq!(add(c.id, false).await.expect("c"), AddFavorite::Full);
+        assert_eq!(add(b.id, false).await.expect("b"), AddFavorite::Added);
+        // Taking one off makes room; it comes back on top.
+        db.remove_favorite(owner, a.id).await.expect("off");
+        assert_eq!(add(a.id, false).await.expect("a"), AddFavorite::Added);
+        assert_eq!(
+            db.favorite_order(owner).await.expect("order"),
+            [a.id, b.id, plein]
+        );
+        let rooms = db.favorite_rooms(owner, 30).await.expect("rooms");
+        assert_eq!(rooms.iter().map(|r| r.id).collect::<Vec<_>>(), [a.id, b.id]);
+        // A Plek thrown away leaves the favorieten.
+        db.delete_room(b.id).await.expect("delete");
+        assert_eq!(
+            db.favorite_order(owner).await.expect("order"),
+            [a.id, plein]
+        );
     }
 
     #[tokio::test]
