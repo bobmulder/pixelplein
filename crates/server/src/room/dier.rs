@@ -323,6 +323,12 @@ impl RoomActor {
 
     /// Wat `avatar` zei, als het een commando is voor het eigen dier.
     pub(super) async fn dier_hoort(&mut self, avatar: AvatarId, text: &str) {
+        if !self
+            .flags
+            .voor_iedereen(pixelplein_protocol::Flag::Huisdieren)
+        {
+            return;
+        }
         let commando = self
             .dieren
             .values()

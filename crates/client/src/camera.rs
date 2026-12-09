@@ -48,6 +48,7 @@ impl Plugin for CameraPlugin {
                     pan,
                     zoom,
                     fit_canvas,
+                    tint_canvas.in_set(room::RoomSystems::Views),
                 ),
             );
     }
@@ -216,6 +217,23 @@ fn fit_canvas(
         sprite.image = handle.clone();
         sprite.custom_size = Some(size.as_vec2());
         transform.translation = canvas_offset(size);
+    }
+}
+
+/// Colours the whole plek in the sfeerlicht its owner chose. The UI and
+/// the chat stay as they are: they are not on the canvas.
+fn tint_canvas(
+    details: Res<room::PlekDetails>,
+    mut sprites: Query<&mut Sprite, With<PixelCanvas>>,
+) {
+    if !details.is_changed() {
+        return;
+    }
+    let tint = crate::palette::light_tint(details.info.options.light);
+    for mut sprite in &mut sprites {
+        if sprite.color != tint {
+            sprite.color = tint;
+        }
     }
 }
 

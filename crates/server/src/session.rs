@@ -11,6 +11,7 @@ mod kaartje;
 mod moderatie;
 mod tekening;
 mod uitnodigen;
+mod verdiensten;
 
 use std::collections::{HashMap, HashSet};
 use std::time::Instant;
@@ -522,6 +523,7 @@ impl Session {
             ClientMsg::Aantrekken { item } => self.aantrekken(item).await,
             ClientMsg::ListRugzak => self.list_rugzak().await,
             ClientMsg::ListDagopdrachten => self.list_dagopdrachten().await,
+            ClientMsg::ListVerdiensten => self.list_verdiensten().await,
             ClientMsg::AskBuur { name } => self.ask_buur(&name).await,
             ClientMsg::AnswerBuur { user, accept } => self.answer_buur(user, accept).await,
             ClientMsg::RemoveBuur { user } => self.remove_buur(user).await,
@@ -800,7 +802,7 @@ impl Session {
                 Tekst::RuilenNietMetJezelf.tekst().to_owned(),
             );
         }
-        if let Some(problem) = self.not_together(other) {
+        if let Some(problem) = self.not_together(other).or_else(|| self.no_trade_here()) {
             return problem;
         }
         if self.blocked.contains(&other) {
@@ -822,6 +824,20 @@ impl Session {
             .presence
             .send(other, ServerMsg::RuilAsked { user: me, name });
         Reply::none()
+    }
+
+    /// Refuses when the owner of the Plek we are in turned ruilen off.
+    fn no_trade_here(&self) -> Option<Reply> {
+        let off = self
+            .room
+            .as_ref()
+            .is_some_and(|room| !room.handle.trade_allowed());
+        off.then(|| {
+            Reply::error(
+                ErrorCode::NoRuil,
+                Tekst::RuilenKanHierNiet.tekst().to_owned(),
+            )
+        })
     }
 
     /// Refuses when `other` is not in the same Plek as we are.
@@ -862,7 +878,7 @@ impl Session {
         if book.busy(me) || book.busy(other) {
             return ruil_busy();
         }
-        if let Some(problem) = self.not_together(other) {
+        if let Some(problem) = self.not_together(other).or_else(|| self.no_trade_here()) {
             return problem;
         }
         let other_name = match self.state.db.name_of(other).await {
