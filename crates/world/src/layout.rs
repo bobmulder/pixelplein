@@ -79,6 +79,17 @@ pub struct RoomLayout {
 impl RoomLayout {
     /// Reads and validates a layout. See the module docs for the format.
     pub fn parse(text: &str) -> Result<Self, LayoutError> {
+        let layout = Self::parse_with_islands(text)?;
+        if let Some(pos) = layout.first_unreachable() {
+            return Err(LayoutError::Unreachable { pos });
+        }
+        Ok(layout)
+    }
+
+    /// Like [`RoomLayout::parse`], but parts that cannot be reached from
+    /// the door by walking are allowed: an owner connects them with
+    /// teleport plates. Still exactly one door.
+    pub fn parse_with_islands(text: &str) -> Result<Self, LayoutError> {
         let lines: Vec<&str> = text.lines().map(str::trim_end).collect();
         let first = lines.iter().position(|l| !l.is_empty());
         let last = lines.iter().rposition(|l| !l.is_empty());
@@ -129,10 +140,12 @@ impl RoomLayout {
             water,
             door,
         };
-        if let Some(pos) = layout.first_unreachable() {
-            return Err(LayoutError::Unreachable { pos });
-        }
         Ok(layout)
+    }
+
+    /// Whether every floor tile can be reached from the door by walking.
+    pub fn all_reachable(&self) -> bool {
+        self.first_unreachable().is_none()
     }
 
     /// Number of columns (`x` runs from 0 to `width - 1`).
@@ -362,6 +375,20 @@ d00111
                 pos: TilePos::new(3, 0)
             })
         );
+    }
+
+    #[test]
+    fn islands_are_allowed_when_asked() -> Result<(), LayoutError> {
+        let l = RoomLayout::parse_with_islands("d0x0\nxxx0\n0x22")?;
+        assert!(!l.all_reachable());
+        assert!(l.is_tile(TilePos::new(3, 0)));
+        assert!(RoomLayout::parse("d00")?.all_reachable());
+        // Still one door.
+        assert_eq!(
+            RoomLayout::parse_with_islands("0x0"),
+            Err(LayoutError::NoDoor)
+        );
+        Ok(())
     }
 
     #[test]
