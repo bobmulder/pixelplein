@@ -1,0 +1,5 @@
+---
+source: crates/protocol/tests/messages.rs
+expression: encode(&msg)
+---
+{"t":"kledingkast","stukken":[{"id":20},{"id":41,"kleur":3}]}

@@ -26,3 +26,12 @@ De integratietests staan per crate in één testbinary (`crates/*/tests/integrat
 ## Schijfruimte
 
 Een sessie heeft een vaste hoeveelheid schijf, en `target/` groeit snel (de wasm-releasebuild staat apart in `target/wasm32-unknown-unknown`). `scripts/check.sh` ruimt `target/` vanzelf op als er minder dan 4 GB vrij is (`PIXELPLEIN_MIN_VRIJ_GB` verandert die grens). Zelf opruimen: `cargo clean`, of alleen de wasm-builds met `rm -rf target/wasm32-unknown-unknown dist`.
+
+## Changelog ("Wat is nieuw")
+
+Bob leest in `docs/CHANGELOG.md` (en in het spel onder **Wat is nieuw**) wat er wanneer is uitgebracht. Die lijst vult zichzelf: bij elke uitrol zet `scripts/changelog.py` de gemergde PR's die er nog niet in staan erbij, per dag.
+
+- Zet in elke PR-beschrijving één regel `Wat is nieuw: <één zin in gewone taal>`. Schrijf voor Bob en voor spelers, zonder techniek: wat kun je nu, wat is er anders, wat is opgelost. Zonder die regel wordt het de PR-titel.
+- Verandert er niets in het spel (tests, uitrol, beveiliging, documentatie), begin de zin dan met `Achter de schermen:`. Die regels staan wel in de changelog, niet in het venster in het spel.
+- `Wat is nieuw: -` laat een PR helemaal weg (bijvoorbeeld een PR die alleen een andere PR repareert).
+- Bewerk `docs/CHANGELOG.md` niet zelf in je PR: dan botsen de parallelle PR's. Een regel achteraf verbeteren mag wel, in een eigen kleine PR.

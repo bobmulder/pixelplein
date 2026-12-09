@@ -15,7 +15,8 @@
 //! that points at the speaker ([`cloud_style`]). Shouting, whispering,
 //! thinking and announcing each have their own cloud. A new cloud pushes
 //! the older ones up ([`cloud_rises`]), a cloud stays on the screen
-//! ([`cloud_left`]), and each one fades out after [`BALLOON_SECONDS`].
+//! ([`cloud_left`]). Every [`STEP_SECONDS`] all clouds go one step up,
+//! also when nobody says anything, until they leave the top of the screen.
 //! Clouds are UI, so their letters stay the same size at every zoom and
 //! stay readable on a phone.
 
@@ -36,8 +37,14 @@ use pixelplein_tekst::{Tekst, tekst};
 
 /// Most characters in one chat line, the same limit as the server's.
 pub const MAX_CHARS: usize = pixelplein_protocol::MAX_CHAT_CHARS;
-/// How long a balloon stays, in seconds; the last second it fades.
-pub const BALLOON_SECONDS: f32 = 10.0;
+/// The longest a cloud stays, in seconds; normally it has gone off the top
+/// of the screen long before.
+pub const BALLOON_SECONDS: f32 = 120.0;
+/// Every so many seconds all clouds go one step up, also without a new
+/// line; a new line starts the wait again.
+pub const STEP_SECONDS: f32 = 3.0;
+/// How far one step is: about one cloud of one line.
+pub const STEP_HEIGHT: f32 = 28.0;
 /// Most balloons on screen; the oldest goes first.
 pub const MAX_BALLOONS: usize = 12;
 /// Where the tail of the lowest cloud points: just above the name label.
@@ -65,6 +72,40 @@ pub struct Balloon {
     style: CloudStyle,
     /// Has had its place on screen once.
     placed: bool,
+    /// The [`ChatSteps`] count when it appeared.
+    born: u32,
+}
+
+/// The clock that moves the clouds up step by step.
+#[derive(Resource, Default, Debug, Clone, Copy, PartialEq)]
+pub struct ChatSteps {
+    /// Seconds since the last step or the last new cloud.
+    pub since: f32,
+    /// Steps taken so far.
+    pub count: u32,
+}
+
+impl ChatSteps {
+    /// Lets `dt` seconds pass: a step every [`STEP_SECONDS`].
+    pub fn tick(&mut self, dt: f32) {
+        self.since += dt;
+        while self.since >= STEP_SECONDS {
+            self.since -= STEP_SECONDS;
+            self.count = self.count.wrapping_add(1);
+        }
+    }
+
+    /// A new line: the wait for the next step starts again, so a cloud
+    /// does not jump right after it has been pushed up.
+    pub fn restart(&mut self) {
+        self.since = 0.0;
+    }
+}
+
+/// How far a cloud is above its speaker: its place in the stack plus the
+/// steps taken since it appeared.
+pub fn cloud_rise(stack: f32, steps: u32) -> f32 {
+    stack + steps as f32 * STEP_HEIGHT
 }
 
 /// The text of the chat bar.
@@ -100,6 +141,7 @@ impl Plugin for ChatPlugin {
         // Registered by Bevy's input plugin too; headless tests lack it.
         app.add_message::<KeyboardInput>()
             .init_resource::<ChatInput>()
+            .init_resource::<ChatSteps>()
             .add_systems(
                 Update,
                 (
@@ -123,12 +165,6 @@ impl Plugin for ChatBarPlugin {
             .add_systems(Update, blink_caret)
             .add_plugins(crate::suggesties::SuggestiesPaneelPlugin);
     }
-}
-
-/// Opacity of a balloon of `age` seconds: solid, then fading out during the
-/// last second.
-pub fn balloon_alpha(age: f32) -> f32 {
-    ((BALLOON_SECONDS - age) / 1.0).clamp(0.0, 1.0)
 }
 
 /// A whispered line split into the name after the `@` and the text:
@@ -322,10 +358,6 @@ fn type_chat(
 #[derive(Component)]
 struct BalloonLayer;
 
-/// A part of a cloud with its own colour, which fades with the cloud.
-#[derive(Component, Clone, Copy)]
-struct Tint(Color);
-
 /// The tail or the thought dots under a cloud: only the lowest cloud has
 /// them, so it points at the speaker.
 #[derive(Component)]
@@ -461,6 +493,7 @@ const CLOUD_ROUND: f32 = 12.0;
 /// Room under the lowest cloud for its tail.
 const TAIL_ROOM: f32 = TAIL_SIZE.y as f32;
 
+#[allow(clippy::too_many_arguments)]
 fn spawn_balloons(
     mut commands: Commands,
     mut said: MessageReader<ChatSaid>,
@@ -469,6 +502,7 @@ fn spawn_balloons(
     layers: Query<Entity, With<BalloonLayer>>,
     tails: Option<Res<TailImages>>,
     corners: Option<Res<uikit::Corners>>,
+    mut steps: ResMut<ChatSteps>,
 ) {
     let round = corners.is_none_or(|c| c.round);
     let mut layer = layers.iter().next();
@@ -507,6 +541,7 @@ fn spawn_balloons(
                 ))
                 .id()
         });
+        steps.restart();
         let style = cloud_style(chat.kind, body_colour(&look.0));
         let line = balloon_text(&name.0, &chat.text, chat.kind, to);
         let (who, what) = balloon_parts(&name.0, &chat.text, chat.kind, to);
@@ -534,6 +569,7 @@ fn spawn_balloons(
                     line,
                     style,
                     placed: false,
+                    born: steps.count,
                 },
                 Node {
                     position_type: PositionType::Absolute,
@@ -568,7 +604,6 @@ fn spawn_balloons(
                     },
                     BackgroundColor(uikit::colour::YELLOW.base),
                     BorderColor::all(uikit::INK),
-                    Tint(uikit::colour::YELLOW.base),
                     Pickable::IGNORE,
                     children![(
                         uikit::icon_node(uikit::PixelIcon::Ster, 1.0),
@@ -585,14 +620,12 @@ fn spawn_balloons(
                     },
                     BackgroundColor(uikit::colour::TERRA.base),
                     BorderColor::all(uikit::INK),
-                    Tint(uikit::colour::TERRA.base),
                     UiTransform::from_rotation(Rot2::degrees(-8.0)),
                     Pickable::IGNORE,
                     children![(
                         Text::new("!"),
                         TextFont::from_font_size(style.font_size).with_font_weight(uikit::BOLD),
                         TextColor(uikit::LIGHT_TEXT),
-                        Tint(uikit::LIGHT_TEXT),
                     )],
                 ));
             }
@@ -608,7 +641,6 @@ fn spawn_balloons(
                         TextSpan::new(who),
                         TextFont::from_font_size(style.font_size).with_font_weight(uikit::BOLD),
                         TextColor(style.name),
-                        Tint(style.name),
                     ));
                     text.spawn((
                         TextSpan::new(what),
@@ -620,7 +652,6 @@ fn spawn_balloons(
                             },
                         )),
                         TextColor(style.text),
-                        Tint(style.text),
                     ));
                 });
             if style.dots {
@@ -644,7 +675,6 @@ fn spawn_balloons(
                         },
                         BackgroundColor(style.background),
                         Outline::new(Val::Px(2.0), Val::Px(-2.0), style.rim),
-                        Tint(style.background),
                         Visibility::Hidden,
                         Pickable::IGNORE,
                     ));
@@ -667,7 +697,6 @@ fn spawn_balloons(
                             ..default()
                         },
                         ImageNode::new(image.clone()).with_color(colour),
-                        Tint(colour),
                         Visibility::Hidden,
                         Pickable::IGNORE,
                     ));
@@ -732,73 +761,31 @@ pub fn cloud_left(x: f32, width: f32, screen: f32) -> f32 {
     (x - width / 2.0).clamp(CLOUD_MARGIN, max)
 }
 
-#[allow(clippy::type_complexity)]
 fn age_balloons(
     mut commands: Commands,
     time: Res<Time>,
-    mut balloons: Query<(
-        Entity,
-        &mut Balloon,
-        &mut BackgroundColor,
-        &mut Outline,
-        &mut BoxShadow,
-    )>,
-    children: Query<&Children>,
-    mut tints: Query<
-        (
-            &Tint,
-            Option<&mut TextColor>,
-            Option<&mut ImageNode>,
-            Option<&mut BackgroundColor>,
-            Option<&mut Outline>,
-        ),
-        Without<Balloon>,
-    >,
+    mut steps: ResMut<ChatSteps>,
+    mut balloons: Query<(Entity, &mut Balloon)>,
 ) {
     let dt = time.delta_secs();
-    for (entity, mut balloon, mut background, mut outline, mut shadow) in &mut balloons {
+    steps.tick(dt);
+    for (entity, mut balloon) in &mut balloons {
         balloon.age += dt;
         if balloon.age >= BALLOON_SECONDS {
             commands.entity(entity).despawn();
-            continue;
-        }
-        let alpha = balloon_alpha(balloon.age);
-        if alpha >= 1.0 {
-            continue;
-        }
-        let style = balloon.style;
-        let fade = |c: Color| c.with_alpha(c.alpha() * alpha);
-        background.0 = fade(style.background);
-        outline.color = fade(style.rim);
-        if let (Some(colour), Some(first)) = (style.shadow, shadow.0.first_mut()) {
-            first.color = fade(colour);
-        }
-        for part in children.iter_descendants(entity) {
-            let Ok((tint, text, image, bg, line)) = tints.get_mut(part) else {
-                continue;
-            };
-            let colour = fade(tint.0);
-            if let Some(mut text) = text {
-                text.0 = colour;
-            }
-            if let Some(mut image) = image {
-                image.color = colour;
-            }
-            if let Some(mut bg) = bg {
-                bg.0 = colour;
-            }
-            if let Some(mut line) = line {
-                line.color = fade(style.rim);
-            }
         }
     }
 }
 
 /// Puts every cloud above its speaker on the screen, stacked: a new cloud
-/// pushes the older ones up. Only the lowest cloud shows its tail.
-#[allow(clippy::type_complexity)]
+/// pushes the older ones up, and every step of [`ChatSteps`] takes them all
+/// up a little further. A cloud that has left the top of the screen goes.
+/// Only the lowest cloud shows its tail.
+#[allow(clippy::type_complexity, clippy::too_many_arguments)]
 fn place_balloons(
+    mut commands: Commands,
     time: Res<Time>,
+    steps: Res<ChatSteps>,
     cameras: Query<(&Camera, &GlobalTransform), WorldCamera>,
     windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
     scale: Option<Res<UiScale>>,
@@ -836,15 +823,21 @@ fn place_balloons(
             // Not laid out yet: next frame.
             continue;
         }
+        let target = cloud_rise(rises[i], steps.count.wrapping_sub(balloon.born));
         if balloon.placed {
-            balloon.rise += (rises[i] - balloon.rise) * blend;
+            balloon.rise += (target - balloon.rise) * blend;
         } else {
-            balloon.rise = rises[i];
+            balloon.rise = target;
             balloon.placed = true;
             **visibility = Visibility::Inherited;
         }
         let left = cloud_left(spot.x, size.x, screen);
         let top = spot.y - balloon.rise - size.y;
+        if top + size.y < 0.0 {
+            // Gone off the top of the screen.
+            commands.entity(*entity).despawn();
+            continue;
+        }
         let px = |v: f32| Val::Px(v.round());
         if node.left != px(left) {
             node.left = px(left);
@@ -854,7 +847,8 @@ fn place_balloons(
         }
         // The tail points at the speaker, also when the cloud had to move
         // aside at the edge of the screen.
-        let lowest = i == 0;
+        // Once it has gone a step up, it no longer points at anyone.
+        let lowest = i == 0 && steps.count == balloon.born;
         let edge = (size.x / 2.0 - 14.0).max(0.0);
         let shift = (spot.x - (left + size.x / 2.0)).clamp(-edge, edge);
         for part in children.iter_descendants(*entity) {
@@ -1222,10 +1216,20 @@ mod tests {
     }
 
     #[test]
-    fn balloons_fade_in_the_last_second() {
-        assert_eq!(balloon_alpha(0.0), 1.0);
-        assert_eq!(balloon_alpha(BALLOON_SECONDS - 1.0), 1.0);
-        assert!((balloon_alpha(BALLOON_SECONDS - 0.5) - 0.5).abs() < 1e-5);
-        assert_eq!(balloon_alpha(BALLOON_SECONDS), 0.0);
+    fn clouds_go_up_step_by_step() {
+        let mut steps = ChatSteps::default();
+        steps.tick(STEP_SECONDS - 0.1);
+        assert_eq!(steps.count, 0);
+        steps.tick(0.2);
+        assert_eq!(steps.count, 1);
+        // A new line makes the next step wait the whole time again.
+        steps.tick(STEP_SECONDS - 0.5);
+        steps.restart();
+        steps.tick(STEP_SECONDS - 0.1);
+        assert_eq!(steps.count, 1);
+        steps.tick(2.0 * STEP_SECONDS);
+        assert_eq!(steps.count, 3);
+        assert_eq!(cloud_rise(10.0, 0), 10.0);
+        assert_eq!(cloud_rise(10.0, 2), 10.0 + 2.0 * STEP_HEIGHT);
     }
 }
