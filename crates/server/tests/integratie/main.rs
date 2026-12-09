@@ -10,6 +10,7 @@ mod dagopdrachten;
 mod favorieten;
 mod gastenboek;
 mod interactief;
+mod inzicht;
 mod kaartje;
 mod kleurvlak;
 mod markt;

@@ -47,7 +47,7 @@ crate::teksten! {
     TypNaamOfEmail: "Typ je naam of je e-mailadres.",
     TypJeWachtwoord: "Typ je wachtwoord.",
     TypOokWachtwoord: "Typ ook je wachtwoord.",
-    EmailGebruikJeOmInTeLoggen: "Je e-mailadres gebruik je om in te loggen. Anderen zien het niet.",
+    EmailGebruikJeOmInTeLoggen: "Je e-mailadres gebruik je om in te loggen. Anderen zien het niet. Chat in plekken blijft 30 dagen bewaard. Beheerders en een AI-moderator kunnen chat lezen om Pixelplein veilig te houden.",
     AccountHeeftGeenEmail: "Je account heeft nog geen e-mailadres. Vul het in: daarmee log je voortaan ook in.",
     OokMetDitAdresInloggen: "Je kunt ook met dit adres inloggen. Anderen zien het niet.",
     AccountGaatVoorAltijdWeg: "Je account gaat voor altijd weg, met je plekken, je spul, je Knopen, je vrienden en je berichten. Spul van anderen in je plekken gaat terug naar hun rugzak. Dit kan niet ongedaan worden.",

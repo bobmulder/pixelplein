@@ -392,6 +392,7 @@ impl Session {
     }
 
     async fn handle(&mut self, msg: ClientMsg) -> Reply {
+        crate::inzicht::count_message();
         match msg {
             ClientMsg::Hello { version, token } => self.hello(version, token).await,
             ClientMsg::Ping { nonce } => Reply::send(ServerMsg::Pong { nonce }),
@@ -1872,9 +1873,18 @@ impl Session {
         if let Some(muted) = self.filter_check(&text).await {
             return muted;
         }
-        let text = self.state.filter.censor(&text);
-        self.send_to_room(|avatar| RoomCmd::Chat { avatar, text, mode })
-            .await
+        let censored = self.state.filter.censor(&text);
+        // Wat de speler echt typte, voor de beheerders, als het filter er
+        // iets uit weghaalde.
+        let raw = (censored != text).then_some(text);
+        let text = censored;
+        self.send_to_room(|avatar| RoomCmd::Chat {
+            avatar,
+            text,
+            raw,
+            mode,
+        })
+        .await
     }
 
     /// An error if the server muted us by itself and the mute still holds.

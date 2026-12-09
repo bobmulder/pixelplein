@@ -218,6 +218,13 @@ impl Db {
             admin: false,
         };
         self.give_start(account.id).await?;
+        self.log_event(
+            crate::inzicht::EVENT_REGISTREREN,
+            Some(account.id),
+            None,
+            "",
+        )
+        .await;
         self.new_session(account).await
     }
 
@@ -256,6 +263,8 @@ impl Db {
             appearance: parse_look(look.as_deref()),
             admin: role == ADMIN_ROLE,
         };
+        self.log_event(crate::inzicht::EVENT_INLOGGEN, Some(account.id), None, "")
+            .await;
         self.new_session(account).await
     }
 
