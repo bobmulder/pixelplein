@@ -87,17 +87,20 @@ impl Markt {
             Ok(mut markt) => {
                 markt
                     .pages
-                    .extend(crate::kleding::kleding().paginas().iter().map(|p| MarktPage {
-                        name: p.name.clone(),
-                        offers: p
-                            .stukken
-                            .iter()
-                            .map(|k| Offer {
-                                def: k.def_key(),
-                                price: k.price,
-                            })
-                            .collect(),
-                        kleding: true,
+                    .extend(crate::kleding::kleding().paginas().iter().map(|p| {
+                        MarktPage {
+                            name: p.name.clone(),
+                            offers: p
+                                .stukken
+                                .iter()
+                                .filter(|k| !k.is_gratis())
+                                .map(|k| Offer {
+                                    def: k.def_key(),
+                                    price: k.price,
+                                })
+                                .collect(),
+                            kleding: true,
+                        }
                     }));
                 markt
             }

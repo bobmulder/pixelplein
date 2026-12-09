@@ -103,7 +103,10 @@ mod tests {
         let db = Db::memory().await.expect("db");
         let mira = account(&db, "Mira").await;
         let noor = account(&db, "Noor").await;
-        let bril = kleding().iter().find(|k| k.vak() == Vak::Extra).expect("bril");
+        let bril = kleding()
+            .iter()
+            .find(|k| k.vak() == Vak::Extra)
+            .expect("bril");
         let def = format!("{}#2", bril.def_key());
         let gekocht = db.buy(mira, &def, 5, 1).await.expect("gekocht").item;
         let stoel = db.buy(mira, "stoel", 5, 2).await.expect("gekocht").item;
@@ -140,10 +143,7 @@ mod tests {
 
         let mut aan = Gedragen::default();
         aan.set(Vak::Extra, Some(stuk));
-        assert_eq!(
-            db.alleen_eigen_kleding(mira, aan).await.expect("db"),
-            aan
-        );
+        assert_eq!(db.alleen_eigen_kleding(mira, aan).await.expect("db"), aan);
         assert!(
             db.alleen_eigen_kleding(noor, aan)
                 .await

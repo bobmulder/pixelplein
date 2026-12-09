@@ -31,7 +31,6 @@ pub const PER_PAGINA: usize = 8;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Vak {
-    Haar,
     Hoofd,
     Extra,
     Boven,
@@ -41,8 +40,7 @@ pub enum Vak {
 }
 
 impl Vak {
-    pub const ALL: [Self; 7] = [
-        Self::Haar,
+    pub const ALL: [Self; 6] = [
         Self::Hoofd,
         Self::Extra,
         Self::Boven,
@@ -56,8 +54,6 @@ impl Vak {
 /// welk [`Vak`] het zit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize)]
 pub enum Model {
-    /// Een kapsel: het nummer van de haarstijl van de figuur (0 tot 9).
-    Kapsel(u8),
     Strohoed,
     HogeHoed,
     Feesthoedje,
@@ -94,14 +90,10 @@ pub enum Model {
     Sloffen,
 }
 
-/// Zoveel haarstijlen heeft de figuur.
-pub const KAPSELS: u8 = 9;
-
 impl Model {
     pub fn vak(self) -> Vak {
         use Model::*;
         match self {
-            Kapsel(_) => Vak::Haar,
             Strohoed | HogeHoed | Feesthoedje | Haarband | Koksmuts | Bloemenkrans => Vak::Hoofd,
             Bril | Zonnebril | Sjaal | Strik | Ketting | Rugtas => Vak::Extra,
             Tshirt | Streepshirt | Sterrenshirt | Trui | Hoodie | Hemd => Vak::Boven,
@@ -129,10 +121,9 @@ pub struct Kledingstuk {
     /// Naam voor spelers.
     pub name: String,
     pub model: Model,
-    /// De eigen kleur; `None` is de eigen haarkleur van wie het draagt.
-    #[serde(default)]
-    pub kleur: Option<(u8, u8, u8)>,
-    /// In Knopen.
+    /// De eigen kleur.
+    pub kleur: (u8, u8, u8),
+    /// In Knopen; 0 is een gratis basisstuk dat iedereen heeft.
     pub price: u32,
     /// In hoeveel andere kleuren het er is, zoals bij spul.
     #[serde(default)]
@@ -147,6 +138,11 @@ impl Kledingstuk {
 
     pub fn vak(&self) -> Vak {
         self.model.vak()
+    }
+
+    /// Een basisstuk dat iedereen heeft, in elke kleur.
+    pub fn is_gratis(&self) -> bool {
+        self.price == 0
     }
 }
 
@@ -175,8 +171,6 @@ fn is_zero(n: &u8) -> bool {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 pub struct Gedragen {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub haar: Option<Stuk>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hoofd: Option<Stuk>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub extra: Option<Stuk>,
@@ -197,7 +191,6 @@ impl Gedragen {
 
     pub fn get(&self, vak: Vak) -> Option<Stuk> {
         match vak {
-            Vak::Haar => self.haar,
             Vak::Hoofd => self.hoofd,
             Vak::Extra => self.extra,
             Vak::Boven => self.boven,
@@ -209,7 +202,6 @@ impl Gedragen {
 
     pub fn set(&mut self, vak: Vak, stuk: Option<Stuk>) {
         let plek = match vak {
-            Vak::Haar => &mut self.haar,
             Vak::Hoofd => &mut self.hoofd,
             Vak::Extra => &mut self.extra,
             Vak::Boven => &mut self.boven,
@@ -237,11 +229,14 @@ impl Gedragen {
         })
     }
 
-    /// Alleen de stukken waarvoor `heeft` ja zegt; de rest gaat uit.
+    /// Alleen de gratis stukken en die waarvoor `heeft` ja zegt; de rest
+    /// gaat uit.
     pub fn alleen(&self, heeft: impl Fn(Stuk) -> bool) -> Self {
+        let lijst = kleding();
+        let mag = |s: Stuk| lijst.get(s.id).is_some_and(|k| k.is_gratis()) || heeft(s);
         let mut uit = *self;
         for vak in Vak::ALL {
-            if self.get(vak).is_some_and(|s| !heeft(s)) {
+            if self.get(vak).is_some_and(|s| !mag(s)) {
                 uit.set(vak, None);
             }
         }
@@ -278,19 +273,11 @@ impl Kleding {
                 {
                     return Err(format!("{} heeft een rare of dubbele naam", stuk.key));
                 }
-                if stuk.price == 0 || stuk.price > MAX_KNOPEN {
+                if stuk.price > MAX_KNOPEN {
                     return Err(format!("{} heeft een rare prijs", stuk.key));
                 }
                 if stuk.colours > MAX_COLOURS {
                     return Err(format!("{} heeft te veel kleuren", stuk.key));
-                }
-                if let Model::Kapsel(n) = stuk.model
-                    && n >= KAPSELS
-                {
-                    return Err(format!("{} is geen kapsel", stuk.key));
-                }
-                if stuk.kleur.is_none() && stuk.vak() != Vak::Haar {
-                    return Err(format!("{} heeft geen kleur", stuk.key));
                 }
                 ids.push(stuk.id);
                 keys.push(stuk.key.as_str());
@@ -328,19 +315,22 @@ impl Kleding {
     pub fn van_spul(&self, def: &str) -> Option<(&Kledingstuk, Stuk)> {
         let (base, kleur) = split_colour(def);
         let key = base.strip_prefix(PREFIX)?;
-        let stuk = self.iter().find(|k| k.key == key)?;
-        (kleur <= stuk.colours).then_some((
-            stuk,
-            Stuk {
-                id: stuk.id,
-                kleur,
-            },
-        ))
+        let stuk = self.iter().find(|k| k.key == key && !k.is_gratis())?;
+        (kleur <= stuk.colours).then_some((stuk, Stuk { id: stuk.id, kleur }))
     }
 
-    /// Het spul van elk stuk, voor de catalogus: een paspop van één tegel.
+    /// De stukken die iedereen heeft, in elke kleur.
+    pub fn gratis(&self) -> impl Iterator<Item = Stuk> + '_ {
+        self.iter()
+            .filter(|k| k.is_gratis())
+            .flat_map(|k| (0..=k.colours).map(|kleur| Stuk { id: k.id, kleur }))
+    }
+
+    /// Het spul van elk stuk dat te koop is, voor de catalogus: een paspop
+    /// van één tegel.
     pub fn spul(&self) -> Vec<ItemDef> {
         self.iter()
+            .filter(|k| !k.is_gratis())
             .map(|k| ItemDef {
                 key: k.def_key(),
                 name: k.name.clone(),
@@ -377,7 +367,7 @@ mod tests {
     #[test]
     fn de_ingebouwde_kleding_klopt() {
         let kleding = Kleding::parse(KLEDING_RON).expect("kleding.ron klopt");
-        assert!(kleding.iter().count() >= 40);
+        assert!(kleding.iter().count() >= 30);
         for vak in Vak::ALL {
             assert!(
                 kleding.iter().any(|k| k.vak() == vak),
@@ -388,32 +378,45 @@ mod tests {
             kleding.iter().all(|k| k.name.is_ascii()),
             "het lettertype heeft geen accenten"
         );
+        for vak in [Vak::Boven, Vak::Onder, Vak::Schoenen] {
+            assert!(
+                kleding.iter().any(|k| k.vak() == vak && k.is_gratis()),
+                "iedereen kan iets kiezen voor {vak:?}"
+            );
+        }
+        assert!(kleding.spul().iter().all(|d| d.is_kleding()));
+        assert!(
+            kleding
+                .paginas()
+                .iter()
+                .all(|p| p.stukken.iter().any(|k| !k.is_gratis()))
+        );
     }
 
     #[test]
     fn rare_kleding_wordt_geweigerd() {
         let dubbel = r#"[(name: "A", stukken: [
-            (id: 1, key: "a", name: "A", model: Bril, kleur: Some((1, 2, 3)), price: 5),
-            (id: 1, key: "b", name: "B", model: Bril, kleur: Some((1, 2, 3)), price: 5)])]"#;
+            (id: 1, key: "a", name: "A", model: Bril, kleur: (1, 2, 3), price: 5),
+            (id: 1, key: "b", name: "B", model: Bril, kleur: (1, 2, 3), price: 5)])]"#;
         assert!(Kleding::parse(dubbel).is_err());
-        let gratis = r#"[(name: "A", stukken: [
-            (id: 1, key: "a", name: "A", model: Bril, kleur: Some((1, 2, 3)), price: 0)])]"#;
-        assert!(Kleding::parse(gratis).is_err());
-        let kapsel = r#"[(name: "A", stukken: [
-            (id: 1, key: "a", name: "A", model: Kapsel(9), price: 5)])]"#;
-        assert!(Kleding::parse(kapsel).is_err());
+        let kleuren = r#"[(name: "A", stukken: [
+            (id: 1, key: "a", name: "A", model: Bril, kleur: (1, 2, 3), price: 5, colours: 7)])]"#;
+        assert!(Kleding::parse(kleuren).is_err());
         let kleurloos = r#"[(name: "A", stukken: [
             (id: 1, key: "a", name: "A", model: Bril, price: 5)])]"#;
         assert!(Kleding::parse(kleurloos).is_err());
         let hekje = r#"[(name: "A", stukken: [
-            (id: 1, key: "a#1", name: "A", model: Bril, kleur: Some((1, 2, 3)), price: 5)])]"#;
+            (id: 1, key: "a#1", name: "A", model: Bril, kleur: (1, 2, 3), price: 5)])]"#;
         assert!(Kleding::parse(hekje).is_err());
     }
 
     #[test]
     fn spul_wordt_een_stuk_in_een_kleur() {
         let kleding = kleding();
-        let bril = kleding.iter().find(|k| k.model == Model::Bril).expect("bril");
+        let bril = kleding
+            .iter()
+            .find(|k| k.model == Model::Bril)
+            .expect("bril");
         let (stuk, gekozen) = kleding
             .van_spul(&format!("{}#2", bril.def_key()))
             .expect("een bril in kleur 2");
@@ -421,28 +424,61 @@ mod tests {
         assert!(kleding.van_spul("stoel").is_none());
         assert!(kleding.van_spul("kleding/bestaat-niet").is_none());
         let ketting = kleding.iter().find(|k| k.colours == 0).expect("een kleur");
-        assert!(kleding.van_spul(&format!("{}#1", ketting.def_key())).is_none());
+        assert!(
+            kleding
+                .van_spul(&format!("{}#1", ketting.def_key()))
+                .is_none()
+        );
     }
 
     #[test]
     fn alleen_wat_bestaat_en_past_mag_aan() {
         let kleding = kleding();
-        let hoed = kleding.iter().find(|k| k.vak() == Vak::Hoofd).expect("hoed");
+        let hoed = kleding
+            .iter()
+            .find(|k| k.vak() == Vak::Hoofd)
+            .expect("hoed");
         let mut aan = Gedragen::default();
         assert!(aan.is_valid() && aan.is_leeg());
-        aan.set(Vak::Hoofd, Some(Stuk { id: hoed.id, kleur: 0 }));
+        aan.set(
+            Vak::Hoofd,
+            Some(Stuk {
+                id: hoed.id,
+                kleur: 0,
+            }),
+        );
         assert!(aan.is_valid());
         let mut verkeerd = Gedragen::default();
-        verkeerd.set(Vak::Schoenen, Some(Stuk { id: hoed.id, kleur: 0 }));
+        verkeerd.set(
+            Vak::Schoenen,
+            Some(Stuk {
+                id: hoed.id,
+                kleur: 0,
+            }),
+        );
         assert!(!verkeerd.is_valid(), "een hoed is geen schoen");
         let mut te_bont = Gedragen::default();
-        te_bont.set(Vak::Hoofd, Some(Stuk { id: hoed.id, kleur: 9 }));
+        te_bont.set(
+            Vak::Hoofd,
+            Some(Stuk {
+                id: hoed.id,
+                kleur: 9,
+            }),
+        );
         assert!(!te_bont.is_valid());
         let mut onbekend = Gedragen::default();
         onbekend.set(Vak::Hoofd, Some(Stuk { id: 9999, kleur: 0 }));
         assert!(!onbekend.is_valid());
         assert!(aan.alleen(|_| false).is_leeg());
         assert_eq!(aan.alleen(|_| true), aan);
+        let shirt = kleding.gratis().next().expect("een gratis stuk");
+        let mut gratis = Gedragen::default();
+        gratis.set(kleding.get(shirt.id).expect("stuk").vak(), Some(shirt));
+        assert_eq!(gratis.alleen(|_| false), gratis, "gratis mag altijd");
+        assert!(
+            kleding.van_spul(&format!("{PREFIX}t-shirt")).is_none(),
+            "gratis is geen spul"
+        );
         assert_eq!(aan.stukken().count(), 1);
     }
 

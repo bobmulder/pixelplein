@@ -26,6 +26,7 @@ fn avatar(id: u32, name: &str) -> AvatarState {
             eyes: Eyes::Happy,
             swim: false,
             kleding: Gedragen::default(),
+            haar: None,
         },
     }
 }
@@ -243,6 +244,7 @@ fn client_samples() -> Vec<(&'static str, ClientMsg)> {
                     eyes: Eyes::Sleepy,
                     swim: false,
                     kleding: Gedragen::default(),
+                    haar: None,
                 },
             },
         ),
@@ -261,6 +263,7 @@ fn client_samples() -> Vec<(&'static str, ClientMsg)> {
                         schoenen: Some(Stuk { id: 140, kleur: 0 }),
                         ..Gedragen::default()
                     },
+                    haar: Some(Haar { stijl: 4, kleur: 2 }),
                 },
             },
         ),
@@ -552,6 +555,7 @@ fn server_samples() -> Vec<(&'static str, ServerMsg)> {
                     eyes: Eyes::Round,
                     swim: false,
                     kleding: Gedragen::default(),
+                    haar: None,
                 },
             },
         ),

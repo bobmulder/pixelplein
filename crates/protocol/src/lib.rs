@@ -66,7 +66,8 @@ pub use ruil::RuilView;
 pub use stoelendans::{StoelendansPhase, StoelendansState};
 pub use types::{
     Appearance, AvatarState, AvatarStep, BODY_COLOURS, ChatMode, Direction, ErrorCode, Eyes,
-    GestureKind, Hat, ItemState, Pattern, RoomInfo, SKIN_TONES, Snack, TilePos, UserInfo,
+    GestureKind, HAARKLEUREN, HAARSTIJLEN, Haar, Hat, ItemState, Pattern, RoomInfo, SKIN_TONES,
+    Snack, TilePos, UserInfo,
 };
 pub use zwembad::{DiveMove, DiveResult, Judging, Springplank};
 
