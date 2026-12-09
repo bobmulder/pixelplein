@@ -13,8 +13,9 @@
 //! Text in a button that should follow the button's colours carries
 //! [`Label`]; text in the heading font carries [`Heading`]. [`PixelIcon`]s
 //! are small pixel pictures drawn from 12×12 grids. [`Tip`] shows a
-//! tooltip over whatever it is on, and a [`Toast`] message shows a short
-//! note in the bottom right corner.
+//! tooltip over whatever it is on. Meldingen (short notes about what just
+//! happened) live in [`crate::melding`]; their looks are
+//! [`Look::Melding`] and [`Look::MeldingIcoon`].
 
 use std::collections::HashMap;
 
@@ -185,8 +186,11 @@ pub enum Look {
     Badge,
     /// The tooltip itself.
     Tip,
-    /// A toast: a short message in the corner.
-    Toast(ToastKind),
+    /// A melding: a white card whose shadow side has the colour of its
+    /// kind (see [`crate::melding`]).
+    Melding(MeldingSoort),
+    /// The coloured block with the icon at the start of a melding.
+    MeldingIcoon(MeldingSoort),
     /// A square button with only an icon, in a [`Toolbars`] row; its text
     /// becomes the tooltip. [`On`] while what it opens is open.
     Tool,
@@ -238,50 +242,35 @@ pub struct Heading;
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
 pub struct Tip(pub String);
 
-/// The kinds of [`Toast`], each with its colour.
+/// The kinds of melding, each with its colour and icon, so the kind shows
+/// without colour too.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub enum ToastKind {
-    /// Something went well.
+pub enum MeldingSoort {
+    /// Just so you know (sky).
     #[default]
-    Good,
-    /// Something went wrong.
-    Bad,
-    /// Just so you know.
     Info,
+    /// Something went well (green).
+    Gelukt,
+    /// Something to do first, or that cannot be done like this (yellow).
+    LetOp,
+    /// Something went wrong (terra).
+    Fout,
+    /// Asks for something, with a button (pink).
+    Actie,
 }
 
-/// Shows a short message in the bottom right corner for a few seconds.
-#[derive(Message, Clone, Debug, PartialEq, Eq)]
-pub struct Toast {
-    pub text: String,
-    pub kind: ToastKind,
-}
-
-impl Toast {
-    pub fn good(text: impl Into<String>) -> Self {
-        Self {
-            text: text.into(),
-            kind: ToastKind::Good,
-        }
-    }
-    pub fn bad(text: impl Into<String>) -> Self {
-        Self {
-            text: text.into(),
-            kind: ToastKind::Bad,
-        }
-    }
-    pub fn info(text: impl Into<String>) -> Self {
-        Self {
-            text: text.into(),
-            kind: ToastKind::Info,
+impl MeldingSoort {
+    pub fn tones(self) -> Tones {
+        match self {
+            Self::Info => colour::SKY,
+            Self::Gelukt => colour::GREEN,
+            Self::LetOp => colour::YELLOW,
+            Self::Fout => colour::TERRA,
+            Self::Actie => colour::PINK,
         }
     }
 }
 
-/// How long a toast stays, in seconds.
-pub const TOAST_SECONDS: f32 = 4.0;
-/// Most toasts on screen at once; the oldest goes first.
-pub const MAX_TOASTS: usize = 4;
 /// How long the pointer rests on a node before its tooltip shows.
 pub const TIP_DELAY: f32 = 0.45;
 
@@ -540,19 +529,19 @@ pub fn visual(look: Look, state: State) -> Visual {
             }
             v
         }
-        Look::Toast(kind) => {
-            let t = match kind {
-                ToastKind::Good => colour::GREEN,
-                ToastKind::Bad => colour::TERRA,
-                ToastKind::Info => colour::SKY,
-            };
-            let text = if kind == ToastKind::Bad {
-                LIGHT_TEXT
+        Look::Melding(kind) => {
+            let mut v = Visual::block(colour::PAPER, ROUND_TILE);
+            v.background = if state.hover {
+                colour::PAPER.base
             } else {
-                INK
+                WHITE
             };
-            with_text(Visual::block(t, 16.0), text)
+            v.edges = UiRect::bottom(Val::Px(SIDE));
+            v.edge_colours.bottom = kind.tones().dark;
+            v.drop = Some((SIDE, INK));
+            v
         }
+        Look::MeldingIcoon(kind) => Visual::block(kind.tones(), 9.0),
     };
     let clickable = matches!(
         look,
@@ -585,14 +574,11 @@ impl Plugin for UiKitPlugin {
             .init_resource::<IconImages>()
             .init_resource::<Corners>()
             .init_resource::<TipState>()
-            .add_message::<Toast>()
             .add_systems(PreStartup, (load_fonts, spawn_toolbars))
             .add_systems(Startup, spawn_corners_button)
             .add_systems(
                 Update,
                 (
-                    show_toasts,
-                    age_toasts,
                     show_tip,
                     press_corners_button,
                     order_tools,
@@ -1661,91 +1647,6 @@ fn apply_icons(
             })
             .clone();
         commands.entity(entity).insert(ImageNode::new(handle));
-    }
-}
-
-// ------------------------------------------------------------------ toasts
-
-#[derive(Component)]
-struct ToastNode {
-    age: f32,
-}
-
-#[derive(Component)]
-struct ToastStack;
-
-fn show_toasts(
-    mut commands: Commands,
-    mut toasts: MessageReader<Toast>,
-    stack: Query<Entity, With<ToastStack>>,
-    shown: Query<(Entity, &ToastNode)>,
-) {
-    let mut new: Vec<&Toast> = toasts.read().collect();
-    if new.is_empty() {
-        return;
-    }
-    let stack = match stack.single() {
-        Ok(stack) => stack,
-        Err(_) => commands
-            .spawn((
-                ToastStack,
-                GlobalZIndex(50),
-                Node {
-                    position_type: PositionType::Absolute,
-                    right: Val::Px(20.0),
-                    bottom: Val::Px(84.0),
-                    max_width: Val::Percent(90.0),
-                    flex_direction: FlexDirection::Column,
-                    align_items: AlignItems::FlexEnd,
-                    row_gap: Val::Px(10.0),
-                    ..default()
-                },
-            ))
-            .id(),
-    };
-    new.truncate(MAX_TOASTS);
-    let mut old: Vec<_> = shown.iter().collect();
-    old.sort_by(|a, b| b.1.age.total_cmp(&a.1.age));
-    let too_many = (old.len() + new.len()).saturating_sub(MAX_TOASTS);
-    for (entity, _) in old.into_iter().take(too_many) {
-        commands.entity(entity).despawn();
-    }
-    for toast in new {
-        let icon = match toast.kind {
-            ToastKind::Good => PixelIcon::Knoop,
-            ToastKind::Bad => PixelIcon::Close,
-            ToastKind::Info => PixelIcon::Praat,
-        };
-        commands.entity(stack).with_children(|stack| {
-            stack.spawn((
-                ToastNode { age: 0.0 },
-                Look::Toast(toast.kind),
-                Node {
-                    padding: UiRect::axes(Val::Px(14.0), Val::Px(10.0)),
-                    column_gap: Val::Px(10.0),
-                    align_items: AlignItems::Center,
-                    max_width: Val::Px(360.0),
-                    ..default()
-                },
-                children![
-                    icon_node(icon, 2.0),
-                    (Label, bold(toast.text.clone(), 15.0, INK))
-                ],
-            ));
-        });
-    }
-}
-
-fn age_toasts(
-    mut commands: Commands,
-    time: Res<Time>,
-    mut toasts: Query<(Entity, &mut ToastNode)>,
-) {
-    for (entity, mut toast) in &mut toasts {
-        toast.age += time.delta_secs();
-        if toast.age >= TOAST_SECONDS {
-            commands.entity(entity).despawn();
-        }
     }
 }
 

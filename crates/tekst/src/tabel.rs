@@ -306,6 +306,7 @@ crate::teksten! {
     VerbindenServer: "Verbinden met de server...",
     EenAanwezig: "1 aanwezig",
     Aanwezig: "{n} aanwezig",
+    KlikWeg: "Klik om weg te halen",
 
     // ── Zonder server
     ZonderServerHebGeen: "Zonder server heb je geen rugzak met eigen spul.",
