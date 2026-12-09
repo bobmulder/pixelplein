@@ -137,6 +137,7 @@ fn client_samples() -> Vec<(&'static str, ClientMsg)> {
             },
         ),
         ("list_rugzak", ClientMsg::ListRugzak),
+        ("list_dagopdrachten", ClientMsg::ListDagopdrachten),
         (
             "set_item_target",
             ClientMsg::SetItemTarget {
@@ -552,6 +553,25 @@ fn server_samples() -> Vec<(&'static str, ServerMsg)> {
             ServerMsg::Wallet {
                 knopen: 190,
                 bonus: 0,
+            },
+        ),
+        (
+            "dagopdrachten",
+            ServerMsg::Dagopdrachten {
+                opdrachten: vec![
+                    Dagopdracht {
+                        kind: OpdrachtKind::Zwaai,
+                        done: true,
+                    },
+                    Dagopdracht {
+                        kind: OpdrachtKind::BezoekPlek,
+                        done: false,
+                    },
+                    Dagopdracht {
+                        kind: OpdrachtKind::Kleurvlak,
+                        done: false,
+                    },
+                ],
             },
         ),
         (
@@ -1005,6 +1025,7 @@ fn client_kind(msg: &ClientMsg) -> &'static str {
         ClientMsg::PlaceOwned { .. } => "place_owned",
         ClientMsg::Buy { .. } => "buy",
         ClientMsg::ListRugzak => "list_rugzak",
+        ClientMsg::ListDagopdrachten => "list_dagopdrachten",
         ClientMsg::ListRooms { .. } => "list_rooms",
         ClientMsg::CreateRoom { .. } => "create_room",
         ClientMsg::UpdateRoom { .. } => "update_room",
@@ -1066,6 +1087,7 @@ const CLIENT_KINDS: &[&str] = &[
     "place_owned",
     "buy",
     "list_rugzak",
+    "list_dagopdrachten",
     "list_rooms",
     "create_room",
     "update_room",
@@ -1122,6 +1144,7 @@ fn server_kind(msg: &ServerMsg) -> &'static str {
         ServerMsg::Drawing { .. } => "drawing",
         ServerMsg::DrawingDots { .. } => "drawing_dots",
         ServerMsg::Wallet { .. } => "wallet",
+        ServerMsg::Dagopdrachten { .. } => "dagopdrachten",
         ServerMsg::Bought { .. } => "bought",
         ServerMsg::Rugzak { .. } => "rugzak",
         ServerMsg::RugzakAdded { .. } => "rugzak_added",
@@ -1177,6 +1200,7 @@ const SERVER_KINDS: &[&str] = &[
     "drawing",
     "drawing_dots",
     "wallet",
+    "dagopdrachten",
     "bought",
     "rugzak",
     "rugzak_added",

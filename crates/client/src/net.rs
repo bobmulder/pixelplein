@@ -310,7 +310,9 @@ fn handle_incoming(
             | ServerMsg::ScoreCard { .. }
             // And the whiteboards these.
             | ServerMsg::Drawing { .. }
-            | ServerMsg::DrawingDots { .. } => {}
+            | ServerMsg::DrawingDots { .. }
+            // And the Markt the dagopdrachten.
+            | ServerMsg::Dagopdrachten { .. } => {}
             ServerMsg::Error { code, message } => {
                 if *code == ErrorCode::BannedEverywhere {
                     session.banned = true;
