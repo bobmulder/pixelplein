@@ -10,6 +10,7 @@
 
 use std::collections::HashSet;
 use std::path::Path;
+use std::sync::{Arc, RwLock};
 
 /// The list that comes with Pixelplein.
 pub const BUILTIN_LIST: &str = include_str!("../../../assets/data/woordfilter.txt");
@@ -23,10 +24,38 @@ pub const FILTER_ENV: &str = "PIXELPLEIN_WOORDFILTER";
 const MIN_HIDDEN_CHARS: usize = 4;
 
 /// A list of filtered words, ready to check text against.
+///
+/// Beheerders passen de lijst aan zonder uitrol: woorden erbij en woorden
+/// van de vaste lijst uit (zie [`WordFilter::pas_aan`]). Die aanpassing
+/// zit achter een slot dat alle klonen van dit filter delen.
 #[derive(Debug, Clone, Default)]
 pub struct WordFilter {
     exact: HashSet<String>,
     prefixes: Vec<String>,
+    aanpassing: Arc<RwLock<Aanpassing>>,
+}
+
+/// Wat beheerders aan de vaste lijst veranderden, genormaliseerd.
+#[derive(Debug, Default)]
+struct Aanpassing {
+    /// Woorden erbij, in het formaat van de lijst (`woord` of `begin*`).
+    erbij: Vec<String>,
+    erbij_exact: HashSet<String>,
+    erbij_prefixes: Vec<String>,
+    /// Regels van de vaste lijst die uit staan (`woord` of `begin*`).
+    uit: HashSet<String>,
+}
+
+/// Eén regel van de lijst genormaliseerd, met `*` erachter voor een begin;
+/// `None` als er niets van overblijft.
+pub fn lijstregel(regel: &str) -> Option<String> {
+    let regel = regel.trim();
+    let (kern, ster) = match regel.strip_suffix('*') {
+        Some(kern) => (kern, "*"),
+        None => (regel, ""),
+    };
+    let kern = normalize(kern);
+    (!kern.is_empty()).then(|| format!("{kern}{ster}"))
 }
 
 impl WordFilter {
@@ -81,8 +110,67 @@ impl WordFilter {
 
     fn matches(&self, word: &str) -> bool {
         let word = normalize(word);
-        !word.is_empty()
-            && (self.exact.contains(&word) || self.prefixes.iter().any(|p| word.starts_with(p)))
+        if word.is_empty() {
+            return false;
+        }
+        let a = self.aanpassing.read().unwrap_or_else(|e| e.into_inner());
+        (self.exact.contains(&word) && !a.uit.contains(&word))
+            || self
+                .prefixes
+                .iter()
+                .any(|p| word.starts_with(p.as_str()) && !a.uit.contains(&format!("{p}*")))
+            || a.erbij_exact.contains(&word)
+            || a.erbij_prefixes
+                .iter()
+                .any(|p| word.starts_with(p.as_str()))
+    }
+
+    /// Zet de aanpassing van beheerders: `erbij` zijn woorden bovenop de
+    /// vaste lijst, `uit` zijn regels van de vaste lijst die niet meer
+    /// gelden. Beide in het formaat van de lijst; een `*` achteraan maakt
+    /// er een begin van.
+    pub fn pas_aan(&self, erbij: &[String], uit: &[String]) {
+        let mut nieuw = Aanpassing::default();
+        for regel in erbij.iter().filter_map(|r| lijstregel(r)) {
+            match regel.strip_suffix('*') {
+                Some(begin) => nieuw.erbij_prefixes.push(begin.to_owned()),
+                None => {
+                    nieuw.erbij_exact.insert(regel.clone());
+                }
+            }
+            nieuw.erbij.push(regel);
+        }
+        nieuw.uit = uit.iter().filter_map(|r| lijstregel(r)).collect();
+        *self.aanpassing.write().unwrap_or_else(|e| e.into_inner()) = nieuw;
+    }
+
+    /// De regels van de vaste lijst, genormaliseerd en gesorteerd, met
+    /// `*` achter een begin.
+    pub fn vaste_regels(&self) -> Vec<String> {
+        let mut regels: Vec<String> = self
+            .exact
+            .iter()
+            .cloned()
+            .chain(self.prefixes.iter().map(|p| format!("{p}*")))
+            .collect();
+        regels.sort();
+        regels
+    }
+
+    /// Of een regel (`woord` of `begin*`) in de vaste lijst staat.
+    pub fn in_vaste_lijst(&self, regel: &str) -> bool {
+        match regel.strip_suffix('*') {
+            Some(begin) => self.prefixes.iter().any(|p| p == begin),
+            None => self.exact.contains(regel),
+        }
+    }
+
+    /// Welk woord in de tekst het filter raakt, als er een is: voor de
+    /// testknop in het beheerpaneel.
+    pub fn eerste_treffer(&self, text: &str) -> Option<String> {
+        text.split(|c: char| !is_word_char(c))
+            .find(|word| self.matches(word))
+            .map(str::to_owned)
     }
 
     /// The text with every filtered word replaced by stars.
@@ -122,9 +210,14 @@ impl WordFilter {
             return true;
         }
         let whole = normalize(name);
-        self.exact
-            .iter()
-            .chain(&self.prefixes)
+        let a = self.aanpassing.read().unwrap_or_else(|e| e.into_inner());
+        let vast = self.exact.iter().filter(|w| !a.uit.contains(*w)).chain(
+            self.prefixes
+                .iter()
+                .filter(|p| !a.uit.contains(&format!("{p}*"))),
+        );
+        vast.chain(&a.erbij_exact)
+            .chain(&a.erbij_prefixes)
             .filter(|w| w.chars().count() >= MIN_HIDDEN_CHARS)
             .any(|w| whole.contains(w.as_str()))
     }
@@ -194,6 +287,29 @@ mod tests {
             "three letters is too short to look for inside a name"
         );
         assert!(!f.catches_name("Tegelfan"));
+    }
+
+    #[test]
+    fn beheerders_passen_de_lijst_aan() {
+        let f = filter();
+        let kloon = f.clone();
+        f.pas_aan(&["sukkel".into(), "Domkop*".into()], &["kut".into()]);
+        assert!(
+            kloon.catches("wat een sukkel"),
+            "klonen delen de aanpassing"
+        );
+        assert!(f.catches("domkoppen"));
+        assert!(!f.catches("kut"), "uitgezet");
+        assert!(f.catches("kanker"), "de rest van de vaste lijst blijft");
+        assert!(f.catches_name("DeDomkopKoning"));
+        assert_eq!(f.eerste_treffer("hoi sukkel"), Some("sukkel".into()));
+        f.pas_aan(&[], &["kanker*".into()]);
+        assert!(!f.catches("kankerlijer"));
+        assert!(f.catches("kut"), "weer aan");
+        assert!(f.in_vaste_lijst("kanker*") && !f.in_vaste_lijst("sukkel"));
+        assert_eq!(lijstregel(" K4nk3r* "), Some("kanker*".into()));
+        assert_eq!(lijstregel("!!"), Some("i".into()));
+        assert_eq!(lijstregel("--"), None);
     }
 
     #[test]

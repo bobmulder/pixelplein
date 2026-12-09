@@ -10,7 +10,7 @@ use pixelplein_protocol::auth::{
     AuthError, AuthErrorCode, Credentials, LOGIN_PATH, LoggedIn, REGISTER_PATH, Registration,
 };
 use pixelplein_protocol::flags::{FLAGS_PATH, FLAGS_ZET_PATH, FlagsLijst, FlagsQuery, ZetFlag};
-use pixelplein_protocol::{ClientMsg, ErrorCode, Flag, FlagStand, ServerMsg};
+use pixelplein_protocol::{ClientMsg, ErrorCode, Flag, FlagStand, RoomTab, ServerMsg};
 use pixelplein_server::{AppState, Db, ServerConfig, app_with_state};
 use tokio::net::TcpListener;
 
@@ -79,10 +79,21 @@ async fn een_flag_uit_zetten_weigert_de_functie_en_vertelt_het_iedereen() -> Tes
     let token = register(&addr, "Mira").await;
     let mut mira = Bot::login_token(&ws(&addr), &token).await?;
     let aan = flags(&mut mira).await?;
-    assert_eq!(aan.len(), Flag::ALLE.len(), "alles staat aan: {aan:?}");
+    // Alles staat aan, behalve wat standaard alleen voor beheerders is.
+    let voor_spelers = Flag::ALLE
+        .into_iter()
+        .filter(|f| f.standaard() == FlagStand::Aan)
+        .count();
+    assert_eq!(aan.len(), voor_spelers, "{aan:?}");
+    assert!(!aan.contains(&"wat_is_nieuw".to_owned()), "{aan:?}");
 
     let mut beheer = Bot::login_token(&ws(&addr), &beheerder(&addr, &db).await).await?;
-    flags(&mut beheer).await?;
+    let aan = flags(&mut beheer).await?;
+    assert_eq!(
+        aan.len(),
+        Flag::ALLE.len(),
+        "voor beheerders alles: {aan:?}"
+    );
 
     // Een speler mag geen flags zetten.
     mira.send(&ClientMsg::Flag {
@@ -187,7 +198,7 @@ async fn het_beheerpaneel_zet_flags_via_de_api() -> TestResult {
     assert_eq!(status, 200, "{body}");
     let lijst: FlagsLijst = serde_json::from_str(&body).expect("lijst");
     assert_eq!(lijst.flags.len(), Flag::ALLE.len());
-    assert!(lijst.flags.iter().all(|f| f.stand == FlagStand::Aan));
+    assert!(lijst.flags.iter().all(|f| f.stand == f.standaard));
 
     let mut mira = Bot::login_token(&ws(&addr), &speler).await?;
     flags(&mut mira).await?;
@@ -263,6 +274,66 @@ async fn een_markt_die_uit_staat_verkoopt_niets() -> TestResult {
         key: 1,
     })
     .await?;
+    mira.expect_error(ErrorCode::FeatureOff).await?;
+    Ok(())
+}
+
+/// De plekken onder Mijn plekken, op naam.
+async fn mijn_plekken(bot: &mut Bot) -> Result<Vec<String>, BotError> {
+    bot.send(&ClientMsg::ListRooms { tab: RoomTab::Mine })
+        .await?;
+    bot.expect(WAIT, |msg| match msg {
+        ServerMsg::RoomList { rooms, .. } => Some(rooms.iter().map(|r| r.name.clone()).collect()),
+        _ => None,
+    })
+    .await
+}
+
+#[tokio::test]
+async fn met_de_startplek_uit_begint_een_nieuw_account_zonder_plek() -> TestResult {
+    let (addr, db) = server().await;
+    let token = register(&addr, "Mira").await;
+    let mut mira = Bot::login_token(&ws(&addr), &token).await?;
+    assert_eq!(mijn_plekken(&mut mira).await?, ["Plek van Mira"]);
+
+    let beheer = beheerder(&addr, &db).await;
+    let (status, body) = post_json(
+        &addr,
+        FLAGS_ZET_PATH,
+        &ZetFlag {
+            token: beheer,
+            flag: "startplek".into(),
+            stand: FlagStand::Uit,
+        },
+    )
+    .await?;
+    assert_eq!(status, 200, "{body}");
+
+    let token = register(&addr, "Noor").await;
+    let mut noor = Bot::login_token(&ws(&addr), &token).await?;
+    assert!(mijn_plekken(&mut noor).await?.is_empty());
+    // Wie er al een had, houdt hem.
+    assert_eq!(mijn_plekken(&mut mira).await?, ["Plek van Mira"]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn pluimen_die_uit_staan_worden_niet_gegeven() -> TestResult {
+    let (addr, db) = server().await;
+    let mut mira = Bot::login_token(&ws(&addr), &register(&addr, "Mira").await).await?;
+    let mut beheer = Bot::login_token(&ws(&addr), &beheerder(&addr, &db).await).await?;
+    let beheer_id = beheer.user().expect("welcome").id;
+    let aan = flags(&mut beheer).await?;
+    assert!(aan.contains(&"pluimen".to_owned()), "{aan:?}");
+    beheer
+        .send(&ClientMsg::Flag {
+            flag: "pluimen".into(),
+            stand: Some(FlagStand::Uit),
+        })
+        .await?;
+    let aan = flags(&mut beheer).await?;
+    assert!(!aan.contains(&"pluimen".to_owned()), "{aan:?}");
+    mira.send(&ClientMsg::GeefPluim { user: beheer_id }).await?;
     mira.expect_error(ErrorCode::FeatureOff).await?;
     Ok(())
 }

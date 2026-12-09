@@ -12,6 +12,22 @@ use crate::UserId;
 /// Longest zin, counted in characters.
 pub const MAX_ZIN_CHARS: usize = 60;
 
+/// Pluimen die een speler per dag aan anderen mag geven (UTC-dag).
+pub const PLUIMEN_PER_DAG: u32 = 3;
+
+/// Knopen die de ontvanger per pluim krijgt.
+pub const PLUIM_KNOPEN: u32 = 1;
+
+/// Hoeveel pluimen per dag de ontvanger Knopen opleveren. Daarboven telt
+/// de pluim wel op het kaartje, maar komt er geen Knoop meer bij: zo levert
+/// een stel extra accounts weinig op.
+pub const PLUIM_KNOPEN_PER_DAG: u32 = 10;
+
+/// Wat in `transactions` staat bij de Knoop voor een gekregen pluim. Het
+/// venster "Wat je verdiende" telt alles wat met `pluim` begint als
+/// bron Pluimen.
+pub const PLUIM_REDEN: &str = "pluim:gekregen";
+
 /// What the server tells about a player with an account.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Kaartje {
@@ -24,6 +40,23 @@ pub struct Kaartje {
     pub since: i64,
     /// How many Plekken they own.
     pub plekken: u32,
+    /// Hoeveel pluimen ze in totaal kregen.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub pluimen: u32,
+    /// Of wie het kaartje vroeg, hun vandaag al een pluim gaf.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub pluim_gegeven: bool,
+    /// Hoeveel pluimen wie het kaartje vroeg, vandaag nog mag geven.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub pluimen_over: u32,
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
 }
 
 /// `text` as a zin: control characters out, spaces trimmed, at most

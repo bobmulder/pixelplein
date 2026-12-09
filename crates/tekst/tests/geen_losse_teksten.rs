@@ -30,6 +30,7 @@ const MAG_LOS: &[&str] = &[
     "item {} has odd colours",
     "item {} has odd states",
     "gate {} must be one tile, walkable and take nothing on top",
+    "only teleporters come in pairs, not {}",
     "page {} is empty",
     "{} is not in the catalogue",
     "{} has an odd price",
@@ -107,6 +108,16 @@ const MAG_LOS: &[&str] = &[
 
 const MAPPEN: &[&str] = &["client/src", "server/src", "protocol/src"];
 
+/// Bestanden van het beheerpaneel en de AI-moderator: alleen beheerders (en
+/// de AI) lezen die teksten, in het Nederlands, net als de pagina's in
+/// `crates/server/beheer/`. Spelers zien ze nooit.
+const ALLEEN_BEHEER: &[&str] = &[
+    "server/src/beheer.rs",
+    "server/src/filterbeheer.rs",
+    "server/src/aimod.rs",
+    "server/src/mcp.rs",
+];
+
 const SQL: &[&str] = &[
     "SELECT ", "INSERT ", "UPDATE ", "DELETE ", "BEGIN ", "WHERE ", "CREATE ", "VACUUM ", "PRAGMA ",
 ];
@@ -133,6 +144,10 @@ fn alle_teksten_voor_spelers_staan_in_de_tabel() {
     let mut los = Vec::new();
     for map in MAPPEN {
         for bestand in rs_bestanden(&crates.join(map)) {
+            let pad = bestand.to_string_lossy().replace('\\', "/");
+            if ALLEEN_BEHEER.iter().any(|b| pad.ends_with(b)) {
+                continue;
+            }
             let bron = fs::read_to_string(&bestand).expect("bron leesbaar");
             let bron = bron.split("#[cfg(test)]").next().unwrap_or("");
             for (nr, regel) in bron.lines().enumerate() {

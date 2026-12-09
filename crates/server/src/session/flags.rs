@@ -28,7 +28,14 @@ pub(super) fn flag_voor(msg: &ClientMsg) -> Option<Flag> {
         ClientMsg::ListDagopdrachten => Flag::Dagopdrachten,
         ClientMsg::CreateRoom { .. } => Flag::PlekMaken,
         ClientMsg::SaveLayout { .. } => Flag::PlattegrondTekenen,
+        ClientMsg::GeefPluim { .. } => Flag::Pluimen,
         ClientMsg::SetFavorite { favorite: true, .. } => Flag::Favorieten,
+        ClientMsg::BuyDier { .. }
+        | ClientMsg::ListDieren
+        | ClientMsg::TakeDier { id: Some(_) }
+        | ClientMsg::CommandDier { .. }
+        | ClientMsg::StrokeDier { .. }
+        | ClientMsg::FeedDier { .. } => Flag::Huisdieren,
         _ => return None,
     })
 }

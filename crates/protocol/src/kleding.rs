@@ -337,14 +337,10 @@ impl Kleding {
                 width: 1,
                 length: 1,
                 height: 6,
-                sittable: false,
-                walkable: false,
-                stackable: false,
                 interaction: crate::catalogue::Interaction::Aantrekken,
-                wall: false,
                 colours: k.colours,
-                pool_only: false,
-                one_way: false,
+                // De rest zoals bij gewoon spul, ook velden die later komen.
+                ..ItemDef::default()
             })
             .collect()
     }

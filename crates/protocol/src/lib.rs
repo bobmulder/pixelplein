@@ -66,7 +66,10 @@ pub use markt::{Markt, RugzakItem};
 pub use messages::{ClientMsg, ServerMsg};
 pub use moderatie::{ModAction, Report, ReportReason};
 pub use quiz::{QuizPhase, QuizScore, QuizState};
-pub use rooms::{DoorMode, LAYOUTS, LayoutDef, ROOM_COLOURS, RoomSettings, RoomSummary, RoomTab};
+pub use rooms::{
+    DoorMode, FloorEdge, LAYOUTS, LayoutDef, ROOM_COLOURS, RoomOptions, RoomSettings, RoomSummary,
+    RoomTab,
+};
 pub use ruil::RuilView;
 pub use stoelendans::{StoelendansPhase, StoelendansState};
 pub use types::{
@@ -136,14 +139,12 @@ impl std::fmt::Display for VersionMismatch {
 impl std::error::Error for VersionMismatch {}
 
 impl From<VersionMismatch> for ServerMsg {
-    fn from(err: VersionMismatch) -> Self {
+    fn from(_: VersionMismatch) -> Self {
         ServerMsg::Error {
             code: ErrorCode::VersionMismatch,
-            message: format!(
-                "Je spel is niet de juiste versie (protocol {}, de server spreekt {PROTOCOL_VERSION}). \
-                 Ververs de pagina.",
-                err.client
-            ),
+            // For the player, without version numbers; the server's log
+            // has them (see the Display above).
+            message: pixelplein_tekst::Tekst::NieuweVersie.tekst().to_owned(),
         }
     }
 }
@@ -165,7 +166,8 @@ mod tests {
             match ServerMsg::from(err) {
                 ServerMsg::Error { code, message } => {
                     assert_eq!(code, ErrorCode::VersionMismatch);
-                    assert!(message.contains(&v.to_string()));
+                    assert!(message.contains("nieuwe versie"));
+                    assert!(!message.contains("protocol"));
                 }
                 other => panic!("version {v}: expected an error message, got {other:?}"),
             }
