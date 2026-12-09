@@ -2,7 +2,7 @@
 
 *Bijgewerkt 9 december 2026 · gecontroleerd tegen `main` op commit `19b5212`*
 
-Wat je kunt testen, wat in aanbouw is en wat gewenst is, staat ook op de [overzichtspagina](https://claude.ai/artifact/C4a7VYvW59DFqw68AmPjum), die bij elke merge wordt bijgewerkt.
+Wat je kunt testen, wat in aanbouw is en wat gewenst is, staat ook op de [overzichtspagina](https://claude.ai/artifact/C4a7VYvW59DFqw68AmPjum), die bij elke merge wordt bijgewerkt. Alle meubels, kleding en huisdieren met hun plaatjes, plus een bord voor nieuwe ontwerpen, staan in de [Pixelplein-catalogus](https://claude.ai/artifact/MRkzg6DUbBFQ6PJgaxiceV).
 
 Dit is de lijst van wat Pixelplein kan en wat het nog niet kan. Het ontwerp en de mijlpalen M0 t/m M16 staan in [ONTWERP.md](ONTWERP.md); die zijn allemaal gebouwd. Deze lijst kijkt verder: wat ontbreekt er nog aan wat er staat, en welke nieuwe features passen bij het spel.
 
