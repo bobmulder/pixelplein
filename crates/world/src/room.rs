@@ -504,6 +504,7 @@ mod tests {
             walkable: false,
             stackable: true,
             wall: false,
+            one_way: false,
         };
         let lamp = ItemShape {
             stackable: false,
@@ -692,6 +693,7 @@ mod tests {
             walkable: false,
             stackable: true,
             wall: false,
+            one_way: false,
         }
     }
 
@@ -710,6 +712,7 @@ mod tests {
             walkable: false,
             stackable: false,
             wall: false,
+            one_way: false,
         };
         r.place_item(11, chair, TilePos::new(4, 0), 0)
             .expect("chair fits");
@@ -805,6 +808,54 @@ mod tests {
             r.place_avatar(2, TilePos::new(0, 0)),
             Err(RoomError::UnknownAvatar)
         );
+        Ok(())
+    }
+
+    #[test]
+    fn a_gate_lets_you_through_one_way_only() -> Result<(), RoomError> {
+        // A wall of tables across the middle row with a gate in the gap,
+        // facing +y: from the top half to the bottom half only.
+        let mut r = room("d0000\n00000\n00000\n00000\n00000");
+        let wall = ItemShape {
+            width: 2,
+            length: 1,
+            ..table()
+        };
+        r.place_item(10, wall, p(0, 2), 0).expect("fits");
+        r.place_item(11, wall, p(3, 2), 0).expect("fits");
+        let gate = ItemShape {
+            width: 1,
+            length: 1,
+            height: 0,
+            sittable: false,
+            walkable: true,
+            stackable: false,
+            wall: false,
+            one_way: true,
+        };
+        r.place_item(12, gate, p(2, 2), 0).expect("fits");
+        r.add_avatar(1)?;
+        r.walk_to(1, p(2, 4))?;
+        let mut path = Vec::new();
+        for _ in 0..12 {
+            path.extend(r.tick().into_iter().map(|s| (s.from, s.to)));
+        }
+        assert_eq!(pos(&r, 1), Some(p(2, 4)), "{path:?}");
+        assert!(path.contains(&(p(2, 1), p(2, 2))), "straight in: {path:?}");
+        assert!(path.contains(&(p(2, 2), p(2, 3))), "straight out: {path:?}");
+        // And not back again.
+        assert_eq!(r.walk_to(1, p(0, 0)), Err(RoomError::NoRoute));
+        // Not in from the side or from the front either.
+        let floor = r.floor();
+        assert!(!can_step(&floor, p(2, 3), p(2, 2)));
+        assert!(!can_step(&floor, p(1, 1), p(2, 2)));
+        // Turned the other way round, the way back opens.
+        r.move_item(12, p(2, 2), 4).expect("turns");
+        r.walk_to(1, p(0, 0))?;
+        for _ in 0..12 {
+            r.tick();
+        }
+        assert_eq!(pos(&r, 1), Some(p(0, 0)));
         Ok(())
     }
 }

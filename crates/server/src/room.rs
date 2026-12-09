@@ -1657,11 +1657,37 @@ impl RoomActor {
             })
             .collect();
         self.broadcast(&ServerMsg::AvatarMoves { moves });
+        self.turn_gates();
         if !arrived.is_empty() {
             self.update_seated();
             for id in arrived {
                 self.arrive(id).await;
             }
+        }
+    }
+
+    /// Opens the arms of every one-way gate someone stands in (state 1)
+    /// and shuts them again behind them (0). Only for the eye: walking
+    /// through is decided by the room, so this is not saved.
+    fn turn_gates(&mut self) {
+        let mut changed = Vec::new();
+        for (id, item) in self.room.furniture().iter() {
+            if !item.shape.one_way {
+                continue;
+            }
+            let taken = self.room.avatars().any(|(_, a)| item.covers(a.pos()));
+            if let Some(placed) = self.items.get_mut(&id)
+                && placed.state != u8::from(taken)
+            {
+                placed.state = u8::from(taken);
+                changed.push((id, placed.state));
+            }
+        }
+        for (id, state) in changed {
+            self.broadcast(&ServerMsg::ItemChanged {
+                id: ItemId(id),
+                state,
+            });
         }
     }
 

@@ -1369,6 +1369,7 @@ mod tests {
             walkable: false,
             stackable: false,
             wall: false,
+            one_way: false,
         };
         spul.furniture.insert(
             7,

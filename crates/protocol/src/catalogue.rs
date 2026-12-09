@@ -131,6 +131,9 @@ pub struct ItemDef {
     /// rugzak of the Proefplek.
     #[serde(default)]
     pub pool_only: bool,
+    /// A one-way gate: walkable, but only towards its front.
+    #[serde(default)]
+    pub one_way: bool,
 }
 
 /// The most colours an item can come in, besides its own.
@@ -175,6 +178,7 @@ impl ItemDef {
             walkable: self.walkable,
             stackable: self.stackable,
             wall: self.wall,
+            one_way: self.one_way,
         }
     }
 }
@@ -215,6 +219,13 @@ impl Catalogue {
             );
             if stand_on && !(def.walkable && def.height == 0) {
                 return Err(format!("item {} must be flat and walkable", def.key));
+            }
+            if def.one_way && !(def.walkable && def.width == 1 && def.length == 1 && !def.stackable)
+            {
+                return Err(format!(
+                    "gate {} must be one tile, walkable and take nothing on top",
+                    def.key
+                ));
             }
             let floor_only = def.sittable || def.walkable || def.stackable || stand_on;
             if def.wall && (def.length != 1 || def.height != 0 || floor_only) {
@@ -306,6 +317,8 @@ mod tests {
         assert!(Catalogue::parse(seat).is_err());
         let hash = r#"[(key: "a#1", name: "A", width: 1, length: 1, height: 1)]"#;
         assert!(Catalogue::parse(hash).is_err());
+        let gate = r#"[(key: "a", name: "A", width: 1, length: 1, height: 0, one_way: true)]"#;
+        assert!(Catalogue::parse(gate).is_err(), "a gate is walkable");
         let many = r#"[(key: "a", name: "A", width: 1, length: 1, height: 1, colours: 9)]"#;
         assert!(Catalogue::parse(many).is_err());
     }

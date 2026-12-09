@@ -813,10 +813,58 @@ fn def_pieces(def: &ItemDef, state: u8) -> Groups {
     groups
 }
 
+/// A one-way gate facing `+v`: you go through from small `v` to large.
+/// Two posts with a lamp on top, a plate with an arrow on the floor, and
+/// arms that stand across the way (state 0) or swing open while someone
+/// goes through (1).
+fn draaihekje(state: u8) -> Groups {
+    const POST: Color = Color::srgb(0.231, 0.494, 0.808);
+    const GO: Color = Color::srgb(0.369, 0.851, 0.420);
+    const FLOOR: Color = Color::srgb(0.420, 0.435, 0.502);
+    let steel = blok::light(METAL, 0.45);
+    let mut p = vec![
+        b((0.06, 0.94), (0.06, 0.94), (0.0, 1.0), FLOOR),
+        // The arrow on the plate, pointing the way through.
+        b((0.44, 0.56), (0.18, 0.6), (1.0, 1.5), GO),
+        b((0.3, 0.7), (0.6, 0.68), (1.0, 1.5), GO),
+        b((0.36, 0.64), (0.68, 0.76), (1.0, 1.5), GO),
+        b((0.44, 0.56), (0.76, 0.84), (1.0, 1.5), GO),
+    ];
+    for u in [0.04, 0.8] {
+        p.push(b((u, u + 0.16), (0.32, 0.68), (1.0, 36.0), POST));
+        p.push(b(
+            (u - 0.02, u + 0.18),
+            (0.3, 0.7),
+            (36.0, 39.0),
+            blok::light(POST, 0.3),
+        ));
+        // The lamp is green on the side you come from, red ahead.
+        p.push(b((u + 0.04, u + 0.12), (0.34, 0.42), (39.0, 41.0), GO));
+        p.push(b((u + 0.04, u + 0.12), (0.58, 0.66), (39.0, 41.0), ROSE));
+        // A rail along the post, a hand to hold on to.
+        p.push(b((u + 0.06, u + 0.1), (0.12, 0.88), (24.0, 26.0), steel));
+    }
+    let arms = if state == 0 {
+        // Across the way, at the hips.
+        vec![
+            b((0.2, 0.8), (0.47, 0.53), (20.0, 23.0), steel),
+            b((0.2, 0.62), (0.47, 0.53), (12.0, 15.0), steel),
+        ]
+    } else {
+        // Swung ahead, along the posts.
+        vec![
+            b((0.2, 0.26), (0.5, 0.94), (20.0, 23.0), steel),
+            b((0.74, 0.8), (0.5, 0.94), (20.0, 23.0), steel),
+        ]
+    };
+    vec![p, arms]
+}
+
 /// The pieces of an item showing `state`, facing `+v` (rotation 0).
 fn pieces(key: &str, state: u8) -> Groups {
     let w = WOOD;
     match key {
+        "draaihekje" => draaihekje(state),
         "kleedhokje" => {
             // Three striped walls, a little bench, a roof and a curtain
             // drawn half open (design/stijl/zwembad.py).
@@ -1583,6 +1631,7 @@ pub fn is_flat(def: &ItemDef) -> bool {
     def.height == 0
         && def.walkable
         && def.interaction != pixelplein_protocol::Interaction::Kleedhokje
+        && !def.one_way
 }
 
 /// Marks every entity that draws spul.
@@ -2015,6 +2064,17 @@ mod tests {
             item_shape(pink, 0, 0).triangle_count()
         );
         assert_eq!(tint(WOOD, 0), WOOD, "colour 0 is the item's own");
+    }
+
+    #[test]
+    fn a_gate_opens_while_someone_goes_through() {
+        let def = catalogue().get("draaihekje").expect("a gate");
+        assert!(def.one_way && !is_flat(def), "drawn standing, not as a mat");
+        assert_ne!(
+            format!("{:?}", def_pieces(def, 0)),
+            format!("{:?}", def_pieces(def, 1)),
+            "the arms swing open"
+        );
     }
 
     #[test]
