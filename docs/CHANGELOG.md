@@ -6,6 +6,7 @@ Deze lijst wordt bij elke uitrol vanzelf aangevuld (zie `scripts/changelog.py`).
 
 ## Donderdag 10 december 2026
 
+- Je kunt je bot nu woorden leren met een antwoord: zegt iemand vlak bij hem "wc" of "hoe laat", dan antwoordt hij wat jij hem gaf, met de naam van wie het vroeg erin. (#181)
 - Op de Markt staat een voetbal: loop ertegenaan en hij rolt weg, en schiet je hem in een voetbaldoel, dan ziet iedereen in de plek de goal. (#182)
 - Op je paard stap je nu met één knop: klik je paard en kies Opstappen, ook als het nog in je plek woonde. (#179)
 
