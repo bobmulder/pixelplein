@@ -346,6 +346,11 @@ pub enum RoomCmd {
         id: u64,
         commando: pixelplein_protocol::Commando,
     },
+    /// `avatar` stapt op het eigen paard `id`, of met `None` eraf.
+    DierRijden {
+        avatar: AvatarId,
+        id: Option<u64>,
+    },
     DierAaien {
         avatar: AvatarId,
         id: u64,
@@ -821,6 +826,7 @@ impl RoomActor {
                 commando,
             } => self.dier_commando(avatar, id, commando).await,
             RoomCmd::DierAaien { avatar, id } => self.dier_aaien(avatar, id),
+            RoomCmd::DierRijden { avatar, id } => self.dier_rijden(avatar, id),
             RoomCmd::DierVoeren {
                 avatar,
                 id,

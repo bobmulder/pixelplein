@@ -26,6 +26,9 @@ impl Session {
                 Tekst::DierBestaatNiet.tekst().to_owned(),
             );
         }
+        if look.soort.rijdbaar() && !self.flag_aan(Flag::Paarden) {
+            return super::flags::staat_uit(Flag::Paarden);
+        }
         let naam = match clean_naam(naam) {
             Some(naam) if !self.state.filter.catches(&naam) => naam,
             _ => {
@@ -205,6 +208,15 @@ impl Session {
             return too_fast();
         }
         self.send_to_room(|avatar| RoomCmd::DierAaien { avatar, id })
+            .await
+    }
+
+    /// Stapt op paard `id`, of met `None` eraf.
+    pub(super) async fn rij_dier(&mut self, id: Option<u64>) -> Reply {
+        if !self.gesture_limit.allow(Instant::now()) {
+            return too_fast();
+        }
+        self.send_to_room(|avatar| RoomCmd::DierRijden { avatar, id })
             .await
     }
 

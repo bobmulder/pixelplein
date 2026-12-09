@@ -12,6 +12,7 @@ use pixelplein_protocol::ServerMsg;
 use pixelplein_protocol::dier::{DierActie, DierLook, DierState};
 use pixelplein_world::{Height, TilePos};
 
+use crate::avatar::{AvatarMotion, AvatarView, Facing};
 use crate::blok::INK;
 use crate::dier::{DierFrame, Houding, Kant, bakje_shape, dier_shape, kop_hoogte};
 use crate::figuur::{self, Emote};
@@ -60,6 +61,12 @@ impl RoomDieren {
                         dier.dir = stap.dir;
                         dier.pose = None;
                     }
+                }
+            }
+            ServerMsg::DierRijder { id, rijder } => {
+                if let Some(dier) = self.0.get_mut(id) {
+                    dier.rijder = *rijder;
+                    dier.pose = None;
                 }
             }
             ServerMsg::DierDoes { id, actie } => {
@@ -251,7 +258,9 @@ impl Plugin for DierenPlugin {
             .add_systems(Startup, load_assets)
             .add_systems(
                 Update,
-                (sync, animate).chain().in_set(room::RoomSystems::Views),
+                (sync, volg_ruiters, animate)
+                    .chain()
+                    .in_set(room::RoomSystems::Views),
             );
     }
 }
@@ -341,6 +350,28 @@ fn sync(
             }
             _ => {}
         }
+    }
+}
+
+/// Een paard waar iemand op rijdt, loopt precies onder de rijder: zelfde
+/// stap, zelfde kant op.
+fn volg_ruiters(
+    dieren: Res<RoomDieren>,
+    ruiters: Query<(&AvatarView, &AvatarMotion, &Facing), Without<DierView>>,
+    mut views: Query<(&DierView, &mut Doen), Without<AvatarView>>,
+) {
+    for (view, mut doen) in &mut views {
+        let Some(rijder) = dieren.0.get(&view.id).and_then(|d| d.rijder) else {
+            continue;
+        };
+        let Some((_, motion, facing)) = ruiters.iter().find(|(a, _, _)| a.id == rijder.0) else {
+            continue;
+        };
+        doen.van = motion.from;
+        doen.naar = motion.to;
+        doen.voortgang = if motion.glide { 1.0 } else { motion.progress };
+        doen.kant = Kant::van(facing.0);
+        doen.pose = None;
     }
 }
 
@@ -554,6 +585,7 @@ mod tests {
             z: 0,
             dir: Direction::SouthWest,
             pose: None,
+            rijder: None,
         }
     }
 

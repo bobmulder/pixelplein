@@ -13,7 +13,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::types::Direction;
-use crate::{RoomId, TilePos, UserId};
+use crate::{AvatarId, RoomId, TilePos, UserId};
 
 /// Zoveel dieren heeft één account hoogstens.
 pub const MAX_DIEREN: usize = 10;
@@ -40,28 +40,38 @@ pub enum Soort {
     Hond,
     Kat,
     Konijn,
+    /// Een paard: groot genoeg om op te rijden (flag `paarden`).
+    Paard,
 }
 
 impl Soort {
-    pub const ALL: [Self; 3] = [Self::Hond, Self::Kat, Self::Konijn];
+    pub const ALL: [Self; 4] = [Self::Hond, Self::Kat, Self::Konijn, Self::Paard];
 
     /// Wat een dier van deze soort kost, in Knopen.
     pub fn prijs(self) -> u32 {
         match self {
             Self::Hond | Self::Kat => 100,
             Self::Konijn => 60,
+            Self::Paard => 250,
         }
     }
 
     /// Hoeveel rassen deze soort heeft; [`DierLook::ras`] ligt eronder.
     /// Hond: straathond, tekkel, herder, poedel, mopshond. Kat: huiskat,
-    /// langhaar, siamees, lynx. Konijn: hangoor, staoor.
+    /// langhaar, siamees, lynx. Konijn: staoor, hangoor. Paard: rijpaard,
+    /// pony, trekpaard.
     pub fn rassen(self) -> u8 {
         match self {
             Self::Hond => 5,
             Self::Kat => 4,
             Self::Konijn => 2,
+            Self::Paard => 3,
         }
+    }
+
+    /// Of je erop kunt rijden.
+    pub fn rijdbaar(self) -> bool {
+        self == Self::Paard
     }
 }
 
@@ -336,6 +346,9 @@ pub struct DierState {
     /// Zitten, liggen of slapen, als het dat doet.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pose: Option<DierActie>,
+    /// Wie erop rijdt (de baas, op een paard).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rijder: Option<AvatarId>,
 }
 
 /// Eén stap van een dier in een tik.

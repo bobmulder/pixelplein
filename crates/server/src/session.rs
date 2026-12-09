@@ -573,6 +573,7 @@ impl Session {
             ClientMsg::TakeDier { id } => self.take_dier(id).await,
             ClientMsg::CommandDier { id, commando } => self.command_dier(id, commando).await,
             ClientMsg::StrokeDier { id } => self.stroke_dier(id).await,
+            ClientMsg::RijDier { id } => self.rij_dier(id).await,
             ClientMsg::FeedDier { id, voer } => self.feed_dier(id, voer).await,
             ClientMsg::BuyVoer { voer, key } => self.buy_voer(voer, key).await,
             ClientMsg::ZetDier { id } => self.zet_dier(id).await,
