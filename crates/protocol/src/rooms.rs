@@ -135,8 +135,9 @@ pub const MIN_DRAWN_TILES: usize = 4;
 
 /// Checks a floor plan an owner drew (the text format of
 /// `pixelplein-world`): at most [`MAX_DRAWN_SIZE`] by [`MAX_DRAWN_SIZE`]
-/// tiles, at least [`MIN_DRAWN_TILES`] of them, one door, every tile
-/// reachable from the door. Gives the plan, or why not in words for the
+/// tiles, at least [`MIN_DRAWN_TILES`] of them and one door. Parts that
+/// cannot be reached from the door are allowed: the owner connects them
+/// with teleport plates. Gives the plan, or why not in words for the
 /// player.
 pub fn check_drawn_layout(text: &str) -> Result<RoomLayout, String> {
     // Longer than the largest plan with line ends of two bytes: refused
@@ -144,7 +145,7 @@ pub fn check_drawn_layout(text: &str) -> Result<RoomLayout, String> {
     if text.len() > (MAX_DRAWN_SIZE + 2) * MAX_DRAWN_SIZE {
         return Err(tekst!(PlattegrondHoogstens, max = MAX_DRAWN_SIZE));
     }
-    let layout = RoomLayout::parse(text).map_err(|err| match err {
+    let layout = RoomLayout::parse_with_islands(text).map_err(|err| match err {
         LayoutError::Empty | LayoutError::NoDoor => Tekst::PlattegrondZonderDeur.tekst().to_owned(),
         LayoutError::MultipleDoors { .. } => Tekst::PlattegrondEenDeur.tekst().to_owned(),
         LayoutError::TooLarge { .. } => tekst!(PlattegrondHoogstens, max = MAX_DRAWN_SIZE),
@@ -372,14 +373,10 @@ mod tests {
             refused("d00d").as_deref(),
             Some(Tekst::PlattegrondEenDeur.tekst())
         );
-        assert_eq!(
-            refused("d02").as_deref(),
-            Some(Tekst::PlattegrondOnbereikbaar.tekst())
-        );
-        assert_eq!(
-            refused("d0x0").as_deref(),
-            Some(Tekst::PlattegrondOnbereikbaar.tekst())
-        );
+        // Loose parts, behind a hole or a cliff, are fine: teleport plates
+        // connect them.
+        assert!(check_drawn_layout("d0x0\n00x0").is_ok());
+        assert!(check_drawn_layout("d022").is_ok());
         assert_eq!(
             refused("d0?0").as_deref(),
             Some(Tekst::PlattegrondKanNiet.tekst())
