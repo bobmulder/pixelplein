@@ -963,7 +963,8 @@ crate::teksten! {
     FlagUitlegStartplek: "Een nieuw account krijgt meteen een eigen plek met wat spul. Uit: nieuwe accounts beginnen zonder plek; wie er al een heeft, houdt hem.",
     FlagPluimen: "Pluimen geven",
     FlagUitlegPluimen: "Pluimen geven op het visitekaartje. Uit: de knop is weg, het totaal blijft staan.",
-<<<<<<< HEAD
+    FlagPatronen: "Behang en vloerpatronen",
+    FlagUitlegPatronen: "Behang, vloerpatronen en uitzichten kopen op de Markt en kiezen in Plek aanpassen. Uit: kopen en wisselen kan niet, wat al gekozen is blijft staan.",
     FlagBots: "Bots",
     BotNaam: "{naam} (bot)",
     BotGroet: "Hoi {naam}, welkom!",
@@ -991,10 +992,6 @@ crate::teksten! {
     BotGroetNiet: "Groet niemand",
     BotAlleenOnline: "Een bot werkt alleen online.",
     FlagUitlegBots: "Bots bij hun laadpaal: ze lopen rond, praten en groeten. Uit: de laadpalen staan er nog, zonder bot.",
-=======
-    FlagPatronen: "Behang en vloerpatronen",
-    FlagUitlegPatronen: "Behang, vloerpatronen en uitzichten kopen op de Markt en kiezen in Plek aanpassen. Uit: kopen en wisselen kan niet, wat al gekozen is blijft staan.",
->>>>>>> origin/main
     FlagUitlegWatIsNieuw: "Het cadeautje rechtsboven met de laatste updates van Pixelplein.",
     FlagUitlegRegistreren: "Nieuwe accounts maken. Uit: wie al een account heeft, komt gewoon binnen.",
     FlagUitlegGastenboek: "Gastenboek van plekken. Uit: niet lezen of schrijven; wissen en melden kan wel.",
