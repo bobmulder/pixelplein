@@ -139,6 +139,7 @@ impl DierenUi {
         matches!(
             msg,
             ServerMsg::Welcome { .. }
+                | ServerMsg::Flags { .. }
                 | ServerMsg::RoomSnapshot { .. }
                 | ServerMsg::Dieren { .. }
                 | ServerMsg::DierBought { .. }
@@ -151,6 +152,15 @@ impl DierenUi {
     pub fn receive(&mut self, msg: &ServerMsg) {
         match msg {
             ServerMsg::Welcome { user, .. } => self.me = Some(user.id),
+            // Huisdieren uit: venster en kaartje dicht.
+            ServerMsg::Flags { aan } => {
+                if !pixelplein_protocol::ActieveFlags::uit_keys(aan)
+                    .aan(pixelplein_protocol::Flag::Huisdieren)
+                {
+                    self.open = false;
+                    self.kaart = None;
+                }
+            }
             ServerMsg::RoomSnapshot { .. } => self.kaart = None,
             ServerMsg::DierLeft { id } if self.kaart == Some(*id) => self.kaart = None,
             ServerMsg::Dieren { dieren } => {
@@ -492,11 +502,13 @@ fn spawn_ui(
         PixelIcon::Poot,
         DierenButton::Toggle,
     );
-    commands.entity(tool).insert(Part::Tool).with_child(text(
-        Tekst::Dieren.tekst(),
-        13.0,
-        uikit::INK,
-    ));
+    commands
+        .entity(tool)
+        .insert((
+            Part::Tool,
+            crate::net::FlagKnop(pixelplein_protocol::Flag::Huisdieren),
+        ))
+        .with_child(text(Tekst::Dieren.tekst(), 13.0, uikit::INK));
     if let Some(images) = images.as_mut() {
         plaatjes.voorbeeld = images.add(blank(VOORBEELD));
         plaatjes.rijen = (0..RIJEN).map(|_| images.add(blank(KLEIN))).collect();
