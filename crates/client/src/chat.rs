@@ -15,8 +15,9 @@ use bevy::input::keyboard::{Key, KeyboardInput};
 use bevy::prelude::*;
 
 use crate::avatar::{AvatarName, AvatarView, HEAD_TOP, Look, body_colour};
+use crate::melding::Melding;
 use crate::palette;
-use crate::room::{self, ChatSaid, ChatTyped, GestureChosen, StatusLine};
+use crate::room::{self, ChatSaid, ChatTyped, GestureChosen};
 use pixelplein_protocol::GestureKind;
 use pixelplein_tekst::{Tekst, tekst};
 
@@ -210,7 +211,7 @@ fn type_chat(
     mut input: ResMut<ChatInput>,
     mut typed: MessageWriter<ChatTyped>,
     mut gestures: MessageWriter<GestureChosen>,
-    mut status: ResMut<StatusLine>,
+    mut meldingen: MessageWriter<Melding>,
 ) {
     if taken.any() {
         keys.clear();
@@ -225,7 +226,12 @@ fn type_chat(
                 Some(Some(kind)) => {
                     gestures.write(GestureChosen(kind));
                 }
-                Some(None) => status.0 = tekst!(OnbekendGebaar, list = all_commands()),
+                Some(None) => {
+                    meldingen.write(Melding::let_op(tekst!(
+                        OnbekendGebaar,
+                        list = all_commands()
+                    )));
+                }
                 None => {
                     typed.write(ChatTyped(line));
                 }
@@ -327,12 +333,12 @@ fn age_balloons(
 fn spawn_chat_bar(mut commands: Commands) {
     commands
         .spawn((
-            // On a phone: above the buttons in the corners.
-            crate::mobiel::Verschuif::bottom(crate::mobiel::CHAT_BOTTOM_COMPACT),
+            // Never on the werkbalk: `mobiel` places the row.
+            crate::mobiel::ChatRow,
             crate::mobiel::StepsAside,
             Node {
                 position_type: PositionType::Absolute,
-                bottom: Val::Px(16.0),
+                bottom: Val::Px(crate::mobiel::CHAT_BOTTOM),
                 left: Val::Px(0.0),
                 right: Val::Px(0.0),
                 justify_content: JustifyContent::Center,
@@ -345,8 +351,8 @@ fn spawn_chat_bar(mut commands: Commands) {
                 crate::mobiel::ChatBar,
                 crate::uikit::Look::Field,
                 Node {
-                    width: Val::Px(520.0),
-                    max_width: Val::Percent(92.0),
+                    width: Val::Px(crate::mobiel::CHAT_WIDTH),
+                    max_width: Val::Percent(crate::mobiel::CHAT_SHARE * 100.0),
                     padding: UiRect::axes(Val::Px(18.0), Val::Px(10.0)),
                     column_gap: Val::Px(10.0),
                     align_items: AlignItems::Center,

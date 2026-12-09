@@ -26,10 +26,11 @@ use crate::buren::BurenUi;
 use crate::chat::{ChatInput, whisper_start};
 use crate::editor::gesture_label;
 use crate::input::{AvatarClicked, AvatarsClickable, TileClicked};
+use crate::melding::Melding;
 use crate::moderatie::ModUi;
 use crate::net::{Incoming, Outgoing};
 use crate::palette;
-use crate::room::{self, GestureChosen, KeyboardTaken, StatusLine};
+use crate::room::{self, GestureChosen, KeyboardTaken};
 use crate::ui_hit::{ButtonClicked, ClickButton, PointerOnUi, Solid, UiHitPlugin};
 use pixelplein_tekst::{Tekst, tekst};
 
@@ -702,7 +703,7 @@ fn press_buttons(
     mut mods: ResMut<ModUi>,
     mut buren: ResMut<BurenUi>,
     mut outgoing: MessageWriter<Outgoing>,
-    mut status: ResMut<StatusLine>,
+    mut meldingen: MessageWriter<Melding>,
     chat: Option<ResMut<ChatInput>>,
     mut gestures: MessageWriter<GestureChosen>,
 ) {
@@ -717,7 +718,7 @@ fn press_buttons(
         }
         if let Some(msg) = ui.press(*action, &mut mods, &mut buren) {
             if let ClientMsg::RuilAsk { .. } = msg {
-                status.0.clone_from(&ui.message);
+                meldingen.write(Melding::info(ui.message.clone()));
             }
             outgoing.write(Outgoing(msg));
         }
@@ -958,27 +959,24 @@ mod tests {
             protocol: PROTOCOL_VERSION,
             admin,
         };
-        mods.receive(&welcome, 0.0);
+        mods.receive(&welcome);
         buren.receive(&welcome);
-        mods.receive(
-            &ServerMsg::RoomSnapshot {
-                room: RoomInfo {
-                    id: RoomId(100),
-                    name: "Eva's kamer".into(),
-                    owner: Some("Eva".into()),
-                    is_owner,
-                    ..RoomInfo::default()
-                },
-                layout: String::new(),
-                avatars: vec![
-                    avatar(1, 1, "Eva"),
-                    avatar(2, 2, "Pim"),
-                    avatar(3, 3, "Noor"),
-                ],
-                items: Vec::new(),
+        mods.receive(&ServerMsg::RoomSnapshot {
+            room: RoomInfo {
+                id: RoomId(100),
+                name: "Eva's kamer".into(),
+                owner: Some("Eva".into()),
+                is_owner,
+                ..RoomInfo::default()
             },
-            0.0,
-        );
+            layout: String::new(),
+            avatars: vec![
+                avatar(1, 1, "Eva"),
+                avatar(2, 2, "Pim"),
+                avatar(3, 3, "Noor"),
+            ],
+            items: Vec::new(),
+        });
         (mods, buren)
     }
 

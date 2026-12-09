@@ -207,6 +207,20 @@ crate::teksten! {
     StoelendansWint: "{name} wint de stoelendans!",
     StoelendansGeenWinnaar: "Niemand vond een stoel: geen winnaar.",
 
+    // ── Quiz
+    QuizUitleg: "Quiz: loop naar het vak met het goede antwoord. Wie de meeste goed heeft, wint.",
+    QuizLoopNaarVak: "Sta in het vak van je antwoord als de tijd om is.",
+    QuizVraag: "Vraag {number}/{total}: {question}",
+    QuizAntwoord: "{kleur}: {antwoord}",
+    QuizAntwoorden: "{answers}  ({seconds})",
+    QuizGoedeAntwoord: "Het goede antwoord: {answer}",
+    QuizJijGoed: "Goed! Je score is nu {score}.",
+    QuizJijFout: "Helaas, fout. Je score is {score}.",
+    QuizAantalGoed: "Goed: {right} van de {players} spelers.",
+    QuizWint: "{names} wint de quiz met {score} goed!",
+    QuizWinnen: "{names} winnen de quiz met {score} goed!",
+    QuizGeenWinnaar: "Niemand had een vraag goed: geen winnaar.",
+
     // ── Markt
     Markt: "Markt",
     PrijsKnopen: "{price} Knopen",
@@ -308,6 +322,7 @@ crate::teksten! {
     VerbindenServer: "Verbinden met de server...",
     EenAanwezig: "1 aanwezig",
     Aanwezig: "{n} aanwezig",
+    KlikWeg: "Klik om weg te halen",
 
     // ── Zonder server
     ZonderServerHebGeen: "Zonder server heb je geen rugzak met eigen spul.",
@@ -480,6 +495,9 @@ crate::teksten! {
     StoelendansGenoegVandaag: "Gewonnen! Je kreeg vandaag al {most} keer Knopen voor Stoelendans; morgen weer.",
     StoelendansKijkMee: "Het spel is bezig: kijk mee vanaf de tribune en doe het volgende spel mee.",
     StoelendansJukebox: "Deze jukebox is van het spel: hij speelt als de stoelendans begint.",
+
+    // ── Quiz (server)
+    QuizGenoegVandaag: "Gewonnen! Je kreeg vandaag al {most} keer Knopen voor de Quiz; morgen weer.",
 
     // ── Weggooien (server)
     PlekBestaatMeer: "Die plek bestaat niet (meer).",
@@ -721,4 +739,25 @@ crate::teksten! {
     BordWeggeveegd: "Een whiteboard is schoongeveegd na meldingen van spelers.",
     BordAlleenOnline: "Op het whiteboard teken je alleen online.",
     BordMeldingRegel: "Gemeld: een tekening op een whiteboard, het laatst getekend door {name}.",
+    // ── Gastenboek
+    Gastenboek: "Gastenboek",
+    GastenboekVan: "Gastenboek van {room}",
+    GastenboekUitleg: "Laat een boodschap achter voor de eigenaar. Iedereen hier kan hem lezen.",
+    GastenboekEigenaar: "Wat bezoekers in je plek schreven. Wis wat je niet wilt houden.",
+    GastenboekLeeg: "Nog geen boodschappen.",
+    GastenboekSchrijfEerste: "Nog geen boodschappen. Schrijf de eerste!",
+    GastenboekTyp: "Typ hier je boodschap...",
+    GastenboekKop: "{name}, {day}",
+    GastenboekAlleenOnline: "Het gastenboek lees je alleen online.",
+    Schrijf: "Schrijf",
+    Wis: "Wis",
+    WaaromMeldBoodschap: "Waarom meld je de boodschap van {name}? De beheerders zien hem.",
+    PlekHeeftGeenGastenboek: "Deze plek heeft geen gastenboek.",
+    BoodschapNietGevonden: "Die boodschap staat niet meer in het gastenboek.",
+    BoodschapTotTekens: "Een boodschap is 1 tot {max} tekens lang.",
+    EigenGastenboek: "In je eigen gastenboek schrijven alleen bezoekers.",
+    SchreefInGastenboek: "{name} schreef in het gastenboek van {room}.",
+    VandaagAlInGastenboek: "Je schreef vandaag al {max} keer in dit gastenboek. Morgen mag het weer.",
+    AlleenEigenaarWist: "Alleen de eigenaar wist de boodschappen van anderen.",
+    GastenboekMeldingRegel: "Gastenboek, {name}: {text}",
 }

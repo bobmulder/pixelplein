@@ -29,12 +29,14 @@ pub mod buren;
 mod catalogue;
 mod codec;
 pub mod dagopdracht;
+pub mod gastenboek;
 mod ids;
 pub mod kaartje;
 pub mod kleurvlak;
 pub mod markt;
 mod messages;
 pub mod moderatie;
+pub mod quiz;
 pub mod rooms;
 pub mod ruil;
 pub mod stoelendans;
@@ -50,12 +52,14 @@ pub use catalogue::{
 };
 pub use codec::{DecodeError, MAX_FRAME_BYTES, decode, encode};
 pub use dagopdracht::{Dagopdracht, OpdrachtKind};
+pub use gastenboek::GastenboekEntry;
 pub use ids::{AvatarId, ItemId, RoomId, UserId};
 pub use kaartje::Kaartje;
 pub use kleurvlak::{ColouredTile, KleurvlakPhase, KleurvlakState, KleurvlakTeam};
 pub use markt::{Markt, RugzakItem};
 pub use messages::{ClientMsg, ServerMsg};
 pub use moderatie::{ModAction, Report, ReportReason};
+pub use quiz::{QuizPhase, QuizScore, QuizState};
 pub use rooms::{DoorMode, LAYOUTS, LayoutDef, ROOM_COLOURS, RoomSettings, RoomSummary, RoomTab};
 pub use ruil::RuilView;
 pub use stoelendans::{StoelendansPhase, StoelendansState};
@@ -67,7 +71,7 @@ pub use zwembad::{DiveMove, DiveResult, Judging, Springplank};
 
 /// Version of the wire protocol. The server refuses clients that speak
 /// another version.
-pub const PROTOCOL_VERSION: u32 = 24;
+pub const PROTOCOL_VERSION: u32 = 26;
 
 /// Longest chat message, counted in characters (Unicode scalar values).
 /// Shared so the client can stop typing at the same limit the server
@@ -87,6 +91,9 @@ pub const KLEURVLAK_ID: RoomId = RoomId(3);
 
 /// De plek van Stoelendans.
 pub const STOELENDANS_ID: RoomId = RoomId(10);
+
+/// De plek van de Quiz.
+pub const QUIZ_ID: RoomId = RoomId(11);
 
 /// Checks the version a client announced in [`ClientMsg::Hello`].
 ///

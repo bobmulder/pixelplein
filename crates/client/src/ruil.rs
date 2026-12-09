@@ -12,10 +12,11 @@ use crate::account::AccountForm;
 use crate::buren::BurenUi;
 use crate::icoon::{IconPlugin, ItemIcon};
 use crate::markt::MarktUi;
+use crate::melding::Melding;
 use crate::net::{Incoming, Outgoing};
 use crate::palette;
 use crate::plekken::Plekken;
-use crate::room::{self, MyRugzak, StatusLine};
+use crate::room::{self, MyRugzak};
 use crate::spul::catalogue;
 use crate::ui_hit::{ButtonClicked, ClickButton, Solid, UiHitPlugin};
 use pixelplein_tekst::{Tekst, tekst};
@@ -517,11 +518,11 @@ fn receive(
     mut incoming: MessageReader<Incoming>,
     mut ui: ResMut<RuilUi>,
     mut rugzak: ResMut<MyRugzak>,
-    mut status: ResMut<StatusLine>,
+    mut meldingen: MessageWriter<Melding>,
 ) {
     for Incoming(msg) in incoming.read() {
         if let Some(note) = ui.receive(msg, &mut rugzak) {
-            status.0 = note;
+            meldingen.write(Melding::info(note));
         }
     }
 }

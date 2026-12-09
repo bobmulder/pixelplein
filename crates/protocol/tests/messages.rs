@@ -306,6 +306,7 @@ fn client_samples() -> Vec<(&'static str, ClientMsg)> {
         ("ruil_stop", ClientMsg::RuilStop),
         ("kleurvlak_start", ClientMsg::KleurvlakStart),
         ("stoelendans_start", ClientMsg::StoelendansStart),
+        ("quiz_start", ClientMsg::QuizStart),
         ("dive_queue", ClientMsg::DiveQueue { join: true }),
         (
             "dive",
@@ -348,6 +349,21 @@ fn client_samples() -> Vec<(&'static str, ClientMsg)> {
             "set_zin",
             ClientMsg::SetZin {
                 zin: "Altijd in voor Kleurvlak".into(),
+            },
+        ),
+        ("gastenboek", ClientMsg::Gastenboek),
+        (
+            "write_gastenboek",
+            ClientMsg::WriteGastenboek {
+                text: "Wat een gezellige plek!".into(),
+            },
+        ),
+        ("wipe_gastenboek", ClientMsg::WipeGastenboek { id: 7 }),
+        (
+            "report_gastenboek",
+            ClientMsg::ReportGastenboek {
+                id: 7,
+                reason: ReportReason::Language,
             },
         ),
     ]
@@ -916,6 +932,38 @@ fn server_samples() -> Vec<(&'static str, ServerMsg)> {
             },
         ),
         (
+            "quiz",
+            ServerMsg::Quiz {
+                game: QuizState {
+                    phase: QuizPhase::Reveal,
+                    ticks_left: 6,
+                    number: 2,
+                    total: 6,
+                    question: "Hoeveel poten heeft een spin?".to_owned(),
+                    answers: vec!["Zes".to_owned(), "Acht".to_owned(), "Tien".to_owned()],
+                    correct: Some(1),
+                    right: vec![AvatarId(1)],
+                    scores: vec![
+                        QuizScore {
+                            avatar: AvatarId(1),
+                            score: 2,
+                        },
+                        QuizScore {
+                            avatar: AvatarId(3),
+                            score: 1,
+                        },
+                    ],
+                    winners: Vec::new(),
+                },
+            },
+        ),
+        (
+            "quiz_waiting",
+            ServerMsg::Quiz {
+                game: QuizState::default(),
+            },
+        ),
+        (
             "stoelendans_waiting",
             ServerMsg::Stoelendans {
                 game: StoelendansState::default(),
@@ -1021,6 +1069,19 @@ fn server_samples() -> Vec<(&'static str, ServerMsg)> {
             },
         ),
         (
+            "gastenboek",
+            ServerMsg::Gastenboek {
+                room: RoomId(101),
+                entries: vec![GastenboekEntry {
+                    id: 7,
+                    user: UserId(12),
+                    name: "Mira".into(),
+                    text: "Wat een gezellige plek!".into(),
+                    at: 1_700_000_000,
+                }],
+            },
+        ),
+        (
             "ruil_done",
             ServerMsg::RuilDone {
                 gave: vec![ItemId(40)],
@@ -1087,6 +1148,7 @@ fn client_kind(msg: &ClientMsg) -> &'static str {
         ClientMsg::RuilStop => "ruil_stop",
         ClientMsg::KleurvlakStart => "kleurvlak_start",
         ClientMsg::StoelendansStart => "stoelendans_start",
+        ClientMsg::QuizStart => "quiz_start",
         ClientMsg::DiveQueue { .. } => "dive_queue",
         ClientMsg::Dive { .. } => "dive",
         ClientMsg::DiveScore { .. } => "dive_score",
@@ -1098,6 +1160,10 @@ fn client_kind(msg: &ClientMsg) -> &'static str {
         ClientMsg::HandleReport { .. } => "handle_report",
         ClientMsg::Kaartje { .. } => "kaartje",
         ClientMsg::SetZin { .. } => "set_zin",
+        ClientMsg::Gastenboek => "gastenboek",
+        ClientMsg::WriteGastenboek { .. } => "write_gastenboek",
+        ClientMsg::WipeGastenboek { .. } => "wipe_gastenboek",
+        ClientMsg::ReportGastenboek { .. } => "report_gastenboek",
         ClientMsg::Ping { .. } => "ping",
     }
 }
@@ -1158,6 +1224,10 @@ const CLIENT_KINDS: &[&str] = &[
     "handle_report",
     "kaartje",
     "set_zin",
+    "gastenboek",
+    "write_gastenboek",
+    "wipe_gastenboek",
+    "report_gastenboek",
     "ping",
 ];
 
@@ -1209,6 +1279,7 @@ fn server_kind(msg: &ServerMsg) -> &'static str {
         ServerMsg::Kleurvlak { .. } => "kleurvlak",
         ServerMsg::TilesColoured { .. } => "tiles_coloured",
         ServerMsg::Stoelendans { .. } => "stoelendans",
+        ServerMsg::Quiz { .. } => "quiz",
         ServerMsg::Springplank { .. } => "springplank",
         ServerMsg::Dived { .. } => "dived",
         ServerMsg::ScoreCard { .. } => "score_card",
@@ -1216,6 +1287,7 @@ fn server_kind(msg: &ServerMsg) -> &'static str {
         ServerMsg::RoomBans { .. } => "room_bans",
         ServerMsg::Reports { .. } => "reports",
         ServerMsg::Kaartje { .. } => "kaartje",
+        ServerMsg::Gastenboek { .. } => "gastenboek",
         ServerMsg::Error { .. } => "error",
         ServerMsg::Pong { .. } => "pong",
     }
@@ -1271,6 +1343,7 @@ const SERVER_KINDS: &[&str] = &[
     "room_bans",
     "reports",
     "kaartje",
+    "gastenboek",
     "error",
     "pong",
 ];

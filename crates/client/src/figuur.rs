@@ -228,9 +228,42 @@ pub enum Posture {
     /// pixels above the origin (0 or below). The thighs go forward; the
     /// lower legs hang down if there is room, or lie on the floor.
     Sit { hip: i8, back: i8, floor: i8 },
-    /// Lying on its back on a bed turned `rot` (as spul), standing on the
+    /// Lying on its back on `bed` turned `rot` (as spul), standing on the
     /// tile `dx`, `dy` from the bed's first tile. See [`lie_shape`].
-    Lie { rot: u8, dx: i8, dy: i8 },
+    Lie { bed: Bed, rot: u8, dx: i8, dy: i8 },
+}
+
+/// What a figure lies on: each of one tile by two (a hangmat turned a
+/// quarter), with the head end at the first tile.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Bed {
+    /// A bed: the head on the pillow, the body on the mattress.
+    #[default]
+    Bed,
+    /// A ligbed by the pool: on the striped cushion, the head just past
+    /// the backrest.
+    Ligbed,
+    /// A ligstoel: on the striped cloth, the head just past the lowest
+    /// step of the backrest.
+    Ligstoel,
+    /// A hangmat, two half steps high: in the dip of the cloth between
+    /// the poles.
+    Hangmat,
+}
+
+impl Bed {
+    /// The top of the item (where the figure's origin is), the top of
+    /// what the body lies on and of what the head lies on, in pixels above
+    /// the floor, and where the crown of the head is (in tiles from the
+    /// head end), as drawn in `spul.rs` and `spul_ds.rs`.
+    fn measures(self) -> (f32, f32, f32, f32) {
+        match self {
+            Self::Bed => (16.0, 14.0, 15.0, 0.12),
+            Self::Ligbed => (16.0, 13.0, 13.0, 0.47),
+            Self::Ligstoel => (16.0, 10.0, 10.0, 0.73),
+            Self::Hangmat => (32.0, 17.0, 18.0, 0.32),
+        }
+    }
 }
 
 /// A box of the figure in its own pixels: `x` across, `y` forward (after
@@ -378,8 +411,8 @@ fn flat_order(boxes: &[Flat]) -> Vec<Flat> {
 
 /// The figure for `outfit` in `frame`, with its feet at the origin.
 pub fn figure_shape(outfit: &Outfit, frame: Frame) -> ShapeBuilder {
-    if let Posture::Lie { rot, dx, dy } = frame.posture {
-        return lie_shape(outfit, rot, (dx, dy));
+    if let Posture::Lie { bed, rot, dx, dy } = frame.posture {
+        return lie_shape(outfit, bed, rot, (dx, dy));
     }
     let view = frame.view;
     let flat = view != View::Diagonal;
@@ -1141,27 +1174,23 @@ fn sit_legs(
     }
 }
 
-/// The figure lying on its back on a bed turned `rot`, its head on the
+/// The figure lying on its back on `bed` turned `rot`, its head on the
 /// pillow and its feet towards the foot end, relative to the bed tile
 /// `tile` (from the bed's first tile) it stands on. Built in the bed's own
 /// measures (`u` across, `v` from the headboard, in tiles; heights in
 /// pixels above the bed's foot) and turned like the bed, so it fits every
 /// way the bed can stand. Hats come off in bed.
-pub fn lie_shape(outfit: &Outfit, rot: u8, tile: (i8, i8)) -> ShapeBuilder {
+pub fn lie_shape(outfit: &Outfit, bed: Bed, rot: u8, tile: (i8, i8)) -> ShapeBuilder {
     const BED_W: f32 = 1.0;
     const BED_L: f32 = 2.0;
-    /// The bed is one half step high: the figure's origin is its top.
-    const BED_TOP: f32 = 16.0;
-    const MATTRESS: f32 = 14.0;
+    let (bed_top, mattress, pillow, crown) = bed.measures();
     let px = |p: f32| p * S;
     let (hw, hl, hd) = (HEAD_HALF_X, HEAD, HEAD);
-    let crown = 0.12;
     let chin = crown + px(hl);
     let shoulders = chin;
     let hips = shoulders + px(TORSO);
     let mid = BED_W / 2.0;
     let (sk, tp, hc) = (outfit.skin, outfit.top, outfit.hair_colour);
-    let pillow = MATTRESS + 1.0;
     let face_up = pillow + hd;
     let mut parts: Vec<(f32, f32, f32, f32, f32, f32, Color)> = Vec::new();
     let mut add = |u0: f32, u1: f32, v0: f32, v1: f32, h0: f32, h1: f32, c: Color| {
@@ -1175,14 +1204,14 @@ pub fn lie_shape(outfit: &Outfit, rot: u8, tile: (i8, i8)) -> ShapeBuilder {
             (mid + px(0.5), mid + px(0.5 + LEG_WIDTH))
         };
         let ankle = hips + px(LEG - 3.0);
-        add(a, b, hips, ankle, MATTRESS, MATTRESS + LEG_WIDTH, TROUSERS);
+        add(a, b, hips, ankle, mattress, mattress + LEG_WIDTH, TROUSERS);
         add(
             a,
             b,
             ankle,
             ankle + px(3.0),
-            MATTRESS,
-            MATTRESS + 4.5,
+            mattress,
+            mattress + 4.5,
             SHOES,
         );
         add(
@@ -1190,8 +1219,8 @@ pub fn lie_shape(outfit: &Outfit, rot: u8, tile: (i8, i8)) -> ShapeBuilder {
             b,
             ankle + px(2.0),
             ankle + px(3.0),
-            MATTRESS,
-            MATTRESS + 4.5,
+            mattress,
+            mattress + 4.5,
             SOLE,
         );
     }
@@ -1201,8 +1230,8 @@ pub fn lie_shape(outfit: &Outfit, rot: u8, tile: (i8, i8)) -> ShapeBuilder {
         mid + px(TORSO_HALF),
         shoulders,
         hips,
-        MATTRESS,
-        MATTRESS + 8.0,
+        mattress,
+        mattress + 8.0,
         tp,
     );
     if outfit.pattern == Pattern::Stripes {
@@ -1211,8 +1240,8 @@ pub fn lie_shape(outfit: &Outfit, rot: u8, tile: (i8, i8)) -> ShapeBuilder {
             mid + px(TORSO_HALF),
             shoulders + px(TORSO * 0.4),
             shoulders + px(TORSO * 0.6),
-            MATTRESS,
-            MATTRESS + 8.05,
+            mattress,
+            mattress + 8.05,
             WHITE,
         );
     }
@@ -1223,8 +1252,8 @@ pub fn lie_shape(outfit: &Outfit, rot: u8, tile: (i8, i8)) -> ShapeBuilder {
             (mid + px(TORSO_HALF), mid + px(TORSO_HALF + ARM_WIDTH))
         };
         let wrist = shoulders + px(ARM);
-        add(a, b, shoulders, wrist, MATTRESS, MATTRESS + 4.0, tp);
-        add(a, b, wrist, wrist + px(3.0), MATTRESS, MATTRESS + 4.0, sk);
+        add(a, b, shoulders, wrist, mattress, mattress + 4.0, tp);
+        add(a, b, wrist, wrist + px(3.0), mattress, mattress + 4.0, sk);
     }
     // The head on the pillow, face up; the hair at the crown end.
     add(mid - px(hw), mid + px(hw), crown, chin, pillow, face_up, sk);
@@ -1243,7 +1272,7 @@ pub fn lie_shape(outfit: &Outfit, rot: u8, tile: (i8, i8)) -> ShapeBuilder {
             mid + px(hw + 2.0),
             crown - px(4.0),
             crown + px(1.0),
-            MATTRESS,
+            mattress,
             face_up + 1.0,
             hc,
         ),
@@ -1271,13 +1300,13 @@ pub fn lie_shape(outfit: &Outfit, rot: u8, tile: (i8, i8)) -> ShapeBuilder {
         .map(|&(u0, u1, v0, v1, h0, h1, c)| {
             let (ax, ay) = place(u0, v0);
             let (bx, by) = place(u1, v1);
-            blok((ax, bx), (ay, by), (h0 - BED_TOP, h1 - BED_TOP), c)
+            blok((ax, bx), (ay, by), (h0 - bed_top, h1 - bed_top), c)
         })
         .collect();
     let mut shape = ShapeBuilder::new();
     blok::draw(&mut shape, &boxes);
     // The face on top of the head: eyes, mouth and cheeks, looking up.
-    let up = face_up - BED_TOP;
+    let up = face_up - bed_top;
     let at = |u: f32, v: f32| {
         let (x, y) = place(u, v);
         blok::screen(x, y, up)
@@ -1791,21 +1820,29 @@ mod tests {
                 }
             }
         }
-        for rot in [0, 2, 4, 6] {
+        for (bed, rot) in [Bed::Bed, Bed::Ligbed, Bed::Ligstoel, Bed::Hangmat]
+            .into_iter()
+            .flat_map(|bed| [0, 2, 4, 6].map(|rot| (bed, rot)))
+        {
             for tile in [(0, 0), (0, 1), (1, 0)] {
-                let shape = lie_shape(&outfit, rot, tile);
+                let shape = lie_shape(&outfit, bed, rot, tile);
                 assert!(shape.triangle_count() > 40);
                 let (lo, hi) = shape.bounds().expect("drawn");
                 // Lying on a bed of two tiles: never further away than
                 // the bed reaches, and low.
-                assert!(hi.y - lo.y < 90.0, "{rot} {tile:?}");
-                assert!(lo.x > -110.0 && hi.x < 110.0, "{rot} {tile:?}");
+                assert!(hi.y - lo.y < 90.0, "{bed:?} {rot} {tile:?}");
+                assert!(lo.x > -110.0 && hi.x < 110.0, "{bed:?} {rot} {tile:?}");
             }
         }
         // Lying with the bed turned the other way is a different picture.
         assert_ne!(
-            lie_shape(&outfit, 0, (0, 0)).bounds(),
-            lie_shape(&outfit, 2, (0, 0)).bounds()
+            lie_shape(&outfit, Bed::Bed, 0, (0, 0)).bounds(),
+            lie_shape(&outfit, Bed::Bed, 2, (0, 0)).bounds()
+        );
+        // On a ligbed the head lies further down, past the backrest.
+        assert_ne!(
+            lie_shape(&outfit, Bed::Bed, 0, (0, 0)).bounds(),
+            lie_shape(&outfit, Bed::Ligbed, 0, (0, 0)).bounds()
         );
     }
 }

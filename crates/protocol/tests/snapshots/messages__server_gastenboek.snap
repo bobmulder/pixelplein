@@ -1,0 +1,5 @@
+---
+source: crates/protocol/tests/messages.rs
+expression: encode(&msg)
+---
+{"t":"gastenboek","room":101,"entries":[{"id":7,"user":12,"name":"Mira","text":"Wat een gezellige plek!","at":1700000000}]}
