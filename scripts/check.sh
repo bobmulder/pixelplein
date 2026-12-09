@@ -2,7 +2,7 @@
 # Controles voor Pixelplein. Draai vanaf elke plek in de repo.
 #
 #   scripts/check.sh --snel   migraties, fmt, clippy (ook voor wasm), tests en rooktest; tijdens het werk
-#   scripts/check.sh          alles, met de trunk-releasebuild; vlak voor het mergen
+#   scripts/check.sh          alles, met cargo audit en de trunk-releasebuild; vlak voor het mergen
 #
 # SKIP_TRUNK=1 betekent hetzelfde als --snel (voor oude gewoontes).
 # Staat er minder dan PIXELPLEIN_MIN_VRIJ_GB (standaard 4) GB vrij, dan
@@ -60,6 +60,15 @@ cargo build -p pixelplein-server
 scripts/rooktest.sh target/debug/pixelplein-server
 
 if [[ "$SNEL" != "1" ]]; then
+  # Bekende lekken (RustSec) in Cargo.lock. Een waarschuwing (bijvoorbeeld
+  # een crate zonder onderhoud) laat hem niet falen, een lek wel.
+  step "cargo audit"
+  if command -v cargo-audit >/dev/null; then
+    cargo audit --quiet
+  else
+    echo "cargo-audit ontbreekt (scripts/cloud-setup.sh installeert hem); overgeslagen."
+  fi
+
   # Bouwt de client echt naar wasm (met fat LTO en wasm-opt), precies zoals
   # de uitrol dat doet.
   step "trunk build --release"

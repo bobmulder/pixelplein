@@ -44,9 +44,11 @@ Bij elke automatische demping komt er een melding van **Pixelplein (automatisch)
 - Inloggen met een onbekende naam duurt even lang als met een bekende (geen namen raden via de tijd).
 - Knopen: kopen en ruilen gebeuren in één transactie met `BEGIN IMMEDIATE`; saldo kan niet onder nul; een aankoopsleutel rekent nooit twee keer af; een ruil controleert bij het ruilen opnieuw of alles nog in de rugzak zit.
 - Beheerdersberichten (`GlobalBan`, `ListReports`, `HandleReport`) controleren de beheerdersrol op de server.
+- Afhankelijkheden: `scripts/check.sh` (zonder `--snel`, dus vóór elke merge) draait `cargo audit` en faalt bij een bekend lek. `scripts/cloud-setup.sh` installeert cargo-audit.
 
 ## Rondes
 
+- 9 dec, 22:20 UTC: geen nieuwe code buiten de bot-melding. `cargo audit` schoon (alleen `ttf-parser`, unmaintained) en nu vast onderdeel van `scripts/check.sh`.
 - 9 dec, 21:20 UTC: bots, dierenvoer, teleporteren en paarden nagelopen. Gevonden: gedempt praten via een bot (opgelost). Daarna: een bot melden gebouwd.
 - 9 dec, 19:20 UTC: AI-moderator en MCP-endpoint nagelopen: grenzen in de server (dempen ≤ 1 dag, ban ≤ 7 dagen, 30 acties per uur, nooit beheerders), sleutels als SHA-256. Gevonden: sleutel van een oud-beheerder bleef geldig (opgelost). Let op: wat spelers schrijven komt bij de AI terecht (prompt-injectie); de grenzen hierboven houden de schade klein.
 - 9 dec, 18:20 UTC: beheerpaneel nagelopen: rol per route, strikte CSP, spelerstekst als tekst. Kleinigheid: de paneellimiet telt per token, dus verzonnen tokens worden niet afgeremd (raden kan niet).
@@ -59,6 +61,4 @@ Bij elke automatische demping komt er een melding van **Pixelplein (automatisch)
 
 ## Nog op de lijst
 
-| | Wat | Waarom |
-|---|---|---|
-| ⬜ | `cargo audit` in CI | Bekende lekken in afhankelijkheden vroeg zien. |
+Niets open. Elke ronde loopt de nieuwe code sinds de vorige na.

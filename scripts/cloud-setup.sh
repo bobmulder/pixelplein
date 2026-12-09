@@ -15,6 +15,7 @@ export PATH="$HOME/.cargo/bin:$PATH"
 
 TRUNK_VERSION=0.22.2
 BINARYEN_VERSION=131
+AUDIT_VERSION=0.23.0
 BIN=/usr/local/bin
 
 step() { printf '\n==> %s\n' "$*"; }
@@ -67,6 +68,14 @@ if ! wasm-opt --version 2>/dev/null | grep -q "version $BINARYEN_VERSION"; then
   rm -rf "$tmp"
 fi
 wasm-opt --version
+
+# Zoekt bekende lekken in de afhankelijkheden; scripts/check.sh draait hem.
+step "cargo-audit $AUDIT_VERSION"
+if ! cargo-audit --version 2>/dev/null | grep -q "$AUDIT_VERSION"; then
+  haal "https://github.com/rustsec/rustsec/releases/download/cargo-audit%2Fv${AUDIT_VERSION}/cargo-audit-x86_64-unknown-linux-musl-v${AUDIT_VERSION}.tgz" \
+    "cargo-audit-x86_64-unknown-linux-musl-v${AUDIT_VERSION}/cargo-audit" cargo-audit
+fi
+cargo-audit --version
 
 step "cargo fetch"
 cargo fetch --locked
