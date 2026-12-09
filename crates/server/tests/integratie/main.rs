@@ -29,6 +29,7 @@ mod plekken;
 mod quiz;
 mod rolpad;
 mod ruil;
+mod schaatsen;
 mod server;
 mod spaarpad;
 mod stoelendans;

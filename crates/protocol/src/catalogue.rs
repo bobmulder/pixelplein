@@ -82,6 +82,9 @@ pub enum Interaction {
     /// in de weg staat; rolt hij tegen een doel (zie [`ItemDef::doel`]),
     /// dan is het een goal.
     Bal,
+    /// Schaatsijs: wie erop stapt, glijdt door in de richting waarin hij
+    /// liep, tot hij van het ijs af is of iets raakt.
+    Ijs,
 }
 
 impl Interaction {

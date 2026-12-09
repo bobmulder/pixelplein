@@ -64,7 +64,7 @@ impl RoomActor {
 
     /// Een rolpad bracht `avatar` op een nieuwe tegel: een teleportplaat
     /// stuurt het door, een deurmat of kleedhokje doet wat het altijd doet.
-    async fn rolled_onto(&mut self, avatar: AvatarId) {
+    pub(super) async fn rolled_onto(&mut self, avatar: AvatarId) {
         let Some(pos) = self.room.avatar(avatar).map(|a| a.pos()) else {
             return;
         };

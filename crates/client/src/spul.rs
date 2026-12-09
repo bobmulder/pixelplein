@@ -2062,6 +2062,23 @@ pub fn flat_tile_shape(def: &ItemDef, w: i16, l: i16, dx: i16, dy: i16, rot: u8)
                 );
             }
         }
+    } else if def.base() == "schaatsijs" {
+        // Lichtblauw ijs zonder rand, zodat tegels samen één baan zijn,
+        // met witte krassen van schaatsen en een glimmer.
+        let ijs = Color::srgb(0.725, 0.886, 0.957);
+        shape.polygon(&corners(0.0), ijs);
+        let kras = |x0: f32, y0: f32, x1: f32, y1: f32| {
+            [
+                point(x0, y0, up),
+                point(x1, y1, up),
+                point(x1 + 0.05, y1, up),
+                point(x0 + 0.05, y0, up),
+            ]
+        };
+        let wit = blok::light(ijs, 0.6);
+        shape.polygon(&kras(-0.32, -0.2, 0.1, 0.3), wit);
+        shape.polygon(&kras(0.0, -0.36, 0.3, -0.04), wit);
+        shape.polygon(&corners(0.4), blok::light(ijs, 0.35));
     } else if def.base() == "teleportplaat" {
         // Flat squares, one inside the other: no rings, no glow lines.
         shape.polygon(&corners(0.04), PLATE);
