@@ -232,3 +232,58 @@ async fn met_de_flag_uit_geen_bot() -> TestResult {
     assert_eq!(code, ErrorCode::FeatureOff);
     Ok(())
 }
+
+/// Wie gedempt is, laat ook zijn bot niets nieuws zeggen: anders praat je
+/// via de bot gewoon door.
+#[tokio::test]
+async fn gedempt_geen_nieuwe_zinnen_voor_je_bot() -> TestResult {
+    let addr = server().await;
+    let mut owner = player(&addr, "Botdemper", REGISTER_PATH).await?;
+    let room = create(&mut owner, "Stille kamer").await?;
+    owner.join(room.id).await?;
+    let paal = place(&mut owner, "pleinbot#2", TilePos::new(3, 3), 0).await?;
+    bot_komt(&mut owner, paal.id).await?;
+    // Drie keer schelden: automatisch gedempt.
+    for line in ["kut", "echt kut", "zo kut dit"] {
+        owner
+            .send(&ClientMsg::Chat {
+                text: line.into(),
+                mode: ChatMode::Say,
+            })
+            .await?;
+    }
+    owner
+        .expect(WAIT, |msg| match msg {
+            ServerMsg::Notice { text } if text.contains("automatisch gedempt") => Some(()),
+            _ => None,
+        })
+        .await?;
+    owner
+        .send(&ClientMsg::BotBewaar {
+            item: paal.id.0,
+            instellingen: BotInstellingen {
+                naam: "Prater".into(),
+                zinnen: vec!["Ik zeg het wel voor hem".into()],
+                rondlopen: false,
+                groeten: true,
+            },
+        })
+        .await?;
+    let antwoord = owner
+        .expect(WAIT, |msg| match msg {
+            ServerMsg::BotInstellingen { item, .. } if *item == paal.id.0 => Some(()),
+            _ => None,
+        })
+        .await;
+    assert!(
+        matches!(
+            antwoord,
+            Err(BotError::Server {
+                code: ErrorCode::Muted,
+                ..
+            })
+        ),
+        "{antwoord:?}"
+    );
+    Ok(())
+}

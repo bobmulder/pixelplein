@@ -2045,6 +2045,10 @@ impl Session {
         if !self.build_limit.allow(Instant::now()) {
             return too_fast();
         }
+        // Gedempt is gedempt: ook niet via de zinnen van een bot.
+        if let Some(muted) = self.auto_muted() {
+            return muted;
+        }
         let Some(mut instellingen) = instellingen.opgeschoond() else {
             return Reply::error(ErrorCode::BadName, Tekst::BotNaamLeeg.tekst().to_owned());
         };

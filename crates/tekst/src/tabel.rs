@@ -894,6 +894,7 @@ crate::teksten! {
     BordLeeg: "Het bord is nog leeg.",
     BordLaatstDoor: "Het laatst getekend door {name}.",
     BordGedempt: "Je bent gedempt. Over {minutes} min mag je weer tekenen.",
+    BotGedempt: "Je bent gedempt. Over {minutes} min mag je je bot weer laten praten.",
     BordNietTekenen: "Op dit spul kun je niet tekenen.",
     BordTekeningKlopt: "Die tekening klopt niet.",
     BordAlleenBouwers: "Alleen wie hier mag bouwen, kan het bord schoonvegen.",
