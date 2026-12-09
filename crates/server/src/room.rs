@@ -234,6 +234,8 @@ pub enum RoomCmd {
         avatar: AvatarId,
         item: u64,
         instellingen: pixelplein_protocol::BotInstellingen,
+        /// Of de trefwoorden meegaan; anders blijven de oude staan.
+        trefwoorden: bool,
     },
     /// Draw dots on a whiteboard; the session checked them.
     Draw {
@@ -805,7 +807,11 @@ impl RoomActor {
                 avatar,
                 item,
                 instellingen,
-            } => self.bot_bewaar(avatar, item, instellingen).await,
+                trefwoorden,
+            } => {
+                self.bot_bewaar(avatar, item, instellingen, trefwoorden)
+                    .await
+            }
             RoomCmd::Draw { avatar, id, dots } => self.draw(avatar, id, &dots),
             RoomCmd::WipeDrawing { avatar, id, admin } => {
                 self.wipe_drawing(avatar, id, admin).await;
@@ -1791,7 +1797,7 @@ impl RoomActor {
             self.opdracht(from, OpdrachtKind::Praat);
         }
         if matches!(mode, ChatMode::Say | ChatMode::Shout) {
-            self.bots_horen(&text);
+            self.bots_horen(from, &text, mode);
         }
         let msg = ServerMsg::ChatMessage { from, text, mode };
         match mode {

@@ -9,7 +9,7 @@
 
 use std::collections::BTreeMap;
 
-use pixelplein_protocol::bot::BotInstellingen;
+use pixelplein_protocol::bot::{BotInstellingen, INVUL_AANTAL, INVUL_NAAM, INVUL_PLEK};
 use pixelplein_protocol::{
     Appearance, AvatarId, AvatarState, ChatMode, Direction, ErrorCode, Eyes, Flag, Hat,
     Interaction, Pattern, ServerMsg, TilePos, split_colour,
@@ -31,6 +31,9 @@ const WANDEL: (u16, u16) = (8, 30);
 const BEDENKTIJD: u16 = 3;
 /// Ticks dat een bot na een antwoord niet nog eens antwoordt.
 const RUST: u16 = 8;
+/// Zo dichtbij (in tegels) moet je staan voor een bot je trefwoord hoort,
+/// als je zijn naam niet noemt en niet roept.
+const OREN: i16 = 5;
 
 /// Een bot in de plek.
 pub(super) struct BotInPlek {
@@ -101,7 +104,19 @@ pub(super) fn standaard(soort: &str) -> BotInstellingen {
         zinnen: zinnen.iter().map(|t| t.tekst().to_owned()).collect(),
         rondlopen: !butler,
         groeten: true,
+        antwoorden: Vec::new(),
     }
+}
+
+/// `zin` met {naam}, {plek} en {aantal} ingevuld. Wat erin komt, ging al
+/// door het woordfilter: spelersnamen en de naam van de plek.
+pub(super) fn vul_in(zin: &str, naam: &str, plek: &str, aantal: usize) -> String {
+    if !zin.contains('{') {
+        return zin.to_owned();
+    }
+    zin.replace(INVUL_NAAM, naam)
+        .replace(INVUL_PLEK, plek)
+        .replace(INVUL_AANTAL, &aantal.to_string())
 }
 
 /// Een willekeurig getal tussen `van` en `tot`.
@@ -244,6 +259,9 @@ impl RoomActor {
     }
 
     fn bot_doet(&mut self, id: AvatarId, mensen: bool) {
+        let invullen = self.flags.voor_iedereen(Flag::BotTrefwoorden);
+        let plek = self.info.name.clone();
+        let aantal = self.members.len();
         let Some(paal) = self
             .bots
             .get(&id)
@@ -275,7 +293,12 @@ impl RoomActor {
             bot.praat = tussen(PRAAT);
             if mensen && !bot.inst.zinnen.is_empty() {
                 let n = usize::from(tussen((0, bot.inst.zinnen.len() as u16)));
-                zeg.push(bot.inst.zinnen[n].clone());
+                let zin = &bot.inst.zinnen[n];
+                zeg.push(if invullen {
+                    vul_in(zin, Tekst::BotIedereen.tekst(), &plek, aantal)
+                } else {
+                    zin.clone()
+                });
             }
         }
         // Rondlopen, of terug naar de laadpaal.
@@ -333,20 +356,57 @@ impl RoomActor {
         });
     }
 
-    /// Iemand zei iets: een bot wiens naam erin staat, antwoordt.
-    pub(super) fn bots_horen(&mut self, text: &str) {
-        for bot in self.bots.values_mut() {
-            if bot.rust > 0 || !noemt(text, &bot.inst.naam) {
+    /// Iemand zei iets. Een bot die een van zijn trefwoorden hoort (vlak
+    /// bij hem, met zijn naam erbij of geroepen) antwoordt daarop; noemt
+    /// iemand alleen zijn naam, dan zegt hij een van zijn zinnen.
+    pub(super) fn bots_horen(&mut self, from: AvatarId, text: &str, mode: ChatMode) {
+        let trefwoorden = self.flags.voor_iedereen(Flag::BotTrefwoorden);
+        let wie = self
+            .members
+            .get(&from)
+            .map(|m| m.user.name.clone())
+            .unwrap_or_default();
+        let waar = self.room.avatar(from).map(|a| a.pos());
+        let plek = self.info.name.clone();
+        let aantal = self.members.len();
+        let dichtbij: Vec<AvatarId> = self
+            .bots
+            .keys()
+            .copied()
+            .filter(|&id| {
+                matches!(mode, ChatMode::Shout)
+                    || waar
+                        .zip(self.room.avatar(id).map(|a| a.pos()))
+                        .is_some_and(|(a, b)| (a.x - b.x).abs().max((a.y - b.y).abs()) <= OREN)
+            })
+            .collect();
+        for (id, bot) in &mut self.bots {
+            if bot.rust > 0 {
                 continue;
             }
-            bot.rust = RUST;
-            let antwoord = if bot.inst.zinnen.is_empty() {
-                let naam = &bot.inst.naam;
-                tekst!(BotIkBen, naam)
-            } else {
-                let n = usize::from(tussen((0, bot.inst.zinnen.len() as u16)));
-                bot.inst.zinnen[n].clone()
+            let genoemd = noemt(text, &bot.inst.naam);
+            let op_woord = trefwoorden
+                .then(|| bot.inst.antwoord_op(text))
+                .flatten()
+                .filter(|_| genoemd || dichtbij.contains(id));
+            let antwoord = match op_woord {
+                Some(antwoord) => vul_in(antwoord, &wie, &plek, aantal),
+                None if !genoemd => continue,
+                None if bot.inst.zinnen.is_empty() => {
+                    let naam = &bot.inst.naam;
+                    tekst!(BotIkBen, naam)
+                }
+                None => {
+                    let n = usize::from(tussen((0, bot.inst.zinnen.len() as u16)));
+                    let zin = &bot.inst.zinnen[n];
+                    if trefwoorden {
+                        vul_in(zin, &wie, &plek, aantal)
+                    } else {
+                        zin.clone()
+                    }
+                }
             };
+            bot.rust = RUST;
             bot.straks.push((BEDENKTIJD, antwoord));
         }
     }
@@ -390,7 +450,13 @@ impl RoomActor {
 
     /// Bewaart wat de eigenaar instelde; de sessie schoonde het al op en
     /// haalde het door het woordfilter.
-    pub(super) async fn bot_bewaar(&mut self, avatar: AvatarId, item: u64, inst: BotInstellingen) {
+    pub(super) async fn bot_bewaar(
+        &mut self,
+        avatar: AvatarId,
+        item: u64,
+        mut inst: BotInstellingen,
+        trefwoorden: bool,
+    ) {
         if !self.mag_bot_instellen(avatar) {
             self.send_error(
                 avatar,
@@ -401,6 +467,13 @@ impl RoomActor {
         }
         if self.items.get(&item).map(|p| p.interaction) != Some(Interaction::Bot) {
             return;
+        }
+        if !trefwoorden {
+            // Met de flag uit blijven de trefwoorden die hij al kende.
+            inst.antwoorden = match self.bot_bij(item).and_then(|id| self.bots.get(&id)) {
+                Some(bot) => bot.inst.antwoorden.clone(),
+                None => Vec::new(),
+            };
         }
         // Wie hier gedempt is, praat ook niet via een bot.
         let user = self.members.get(&avatar).map(|m| m.user.id);
@@ -459,6 +532,20 @@ mod tests {
         assert!(noemt("BRAM, kom eens", "Bram"));
         assert!(!noemt("brambessen", "bram"));
         assert!(!noemt("hallo", ""));
+    }
+
+    #[test]
+    fn een_zin_invullen() {
+        assert_eq!(
+            vul_in(
+                "Hoi {naam}, welkom in {plek}! We zijn met {aantal}.",
+                "Noor",
+                "Het Kopje",
+                3
+            ),
+            "Hoi Noor, welkom in Het Kopje! We zijn met 3."
+        );
+        assert_eq!(vul_in("Gewoon een zin", "Noor", "x", 1), "Gewoon een zin");
     }
 
     #[test]

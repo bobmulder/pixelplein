@@ -11,6 +11,27 @@ pub const BOT_ZINNEN: usize = 5;
 pub const BOT_ZIN_LENGTE: usize = 80;
 /// Zo lang is de naam van een bot hoogstens, in tekens.
 pub const BOT_NAAM_LENGTE: usize = 16;
+/// Zoveel trefwoorden met een antwoord kent een bot hoogstens.
+pub const BOT_ANTWOORDEN: usize = 6;
+/// Zo lang is een trefwoord hoogstens, in tekens.
+pub const BOT_WOORD_LENGTE: usize = 24;
+
+/// Wat in een zin van een bot vervangen wordt: de naam van wie hij
+/// antwoordt of groet.
+pub const INVUL_NAAM: &str = "{naam}";
+/// ... de naam van de plek.
+pub const INVUL_PLEK: &str = "{plek}";
+/// ... hoeveel spelers er in de plek zijn.
+pub const INVUL_AANTAL: &str = "{aantal}";
+
+/// Een trefwoord en wat de bot dan zegt: valt het woord in de chat vlak
+/// bij hem, of noemt iemand zijn naam erbij, dan antwoordt hij.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct BotAntwoord {
+    /// Een woord of een paar woorden, zoals `wc` of `hoe laat`.
+    pub woord: String,
+    pub antwoord: String,
+}
 
 /// Wat de eigenaar van een bot instelt.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -22,6 +43,9 @@ pub struct BotInstellingen {
     pub rondlopen: bool,
     /// Zegt hallo tegen wie binnenkomt.
     pub groeten: bool,
+    /// Trefwoorden met hun antwoord (flag `bot_trefwoorden`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub antwoorden: Vec<BotAntwoord>,
 }
 
 impl BotInstellingen {
@@ -40,13 +64,80 @@ impl BotInstellingen {
             .filter(|z| !z.trim().is_empty())
             .take(BOT_ZINNEN)
             .collect();
+        let antwoorden = self
+            .antwoorden
+            .iter()
+            .map(|a| BotAntwoord {
+                woord: kort(&a.woord, BOT_WOORD_LENGTE).trim().to_owned(),
+                antwoord: kort(&a.antwoord, BOT_ZIN_LENGTE).trim().to_owned(),
+            })
+            .filter(|a| !woorden(&a.woord).is_empty() && !a.antwoord.is_empty())
+            .take(BOT_ANTWOORDEN)
+            .collect();
         Some(Self {
             naam: naam.trim().to_owned(),
             zinnen,
             rondlopen: self.rondlopen,
             groeten: self.groeten,
+            antwoorden,
         })
     }
+
+    /// Het antwoord bij het eerste trefwoord dat in `tekst` staat.
+    pub fn antwoord_op(&self, tekst: &str) -> Option<&str> {
+        let gezegd = woorden(tekst);
+        self.antwoorden
+            .iter()
+            .find(|a| bevat(&gezegd, &woorden(&a.woord)))
+            .map(|a| a.antwoord.as_str())
+    }
+}
+
+/// De woorden van `tekst`: kleine letters, zonder accenten en leestekens.
+pub fn woorden(tekst: &str) -> Vec<String> {
+    tekst
+        .chars()
+        .map(|c| zonder_accent(c.to_lowercase().next().unwrap_or(c)))
+        .collect::<String>()
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
+fn zonder_accent(c: char) -> char {
+    match c {
+        'á' | 'à' | 'â' | 'ä' | 'ã' | 'å' => 'a',
+        'é' | 'è' | 'ê' | 'ë' => 'e',
+        'í' | 'ì' | 'î' | 'ï' => 'i',
+        'ó' | 'ò' | 'ô' | 'ö' | 'õ' => 'o',
+        'ú' | 'ù' | 'û' | 'ü' => 'u',
+        'ç' => 'c',
+        'ñ' => 'n',
+        _ => c,
+    }
+}
+
+/// Of het woord `gezegd` het trefwoord `woord` is: precies, of met een
+/// meervoud of verkleinwoord erachter (`snack` past op `snacks`, `ijs` op
+/// `ijsje`), zolang het trefwoord minstens drie letters heeft.
+fn zelfde_woord(gezegd: &str, woord: &str) -> bool {
+    if gezegd == woord {
+        return true;
+    }
+    let extra = gezegd.chars().count().saturating_sub(woord.chars().count());
+    woord.chars().count() >= 3 && (1..=3).contains(&extra) && gezegd.starts_with(woord) && {
+        let staart = &gezegd[woord.len()..];
+        ["s", "en", "n", "je", "jes", "tje", "tjes", "es"].contains(&staart)
+    }
+}
+
+/// Of de woorden van `trefwoord` achter elkaar in `gezegd` staan.
+fn bevat(gezegd: &[String], trefwoord: &[String]) -> bool {
+    !trefwoord.is_empty()
+        && gezegd
+            .windows(trefwoord.len())
+            .any(|stuk| stuk.iter().zip(trefwoord).all(|(g, w)| zelfde_woord(g, w)))
 }
 
 #[cfg(test)]
@@ -69,6 +160,20 @@ mod tests {
             ],
             rondlopen: true,
             groeten: false,
+            antwoorden: vec![
+                BotAntwoord {
+                    woord: "  WC ".into(),
+                    antwoord: " Achter het podium. ".into(),
+                },
+                BotAntwoord {
+                    woord: "?!".into(),
+                    antwoord: "Geen woord, dus weg".into(),
+                },
+                BotAntwoord {
+                    woord: "koffie".into(),
+                    antwoord: "  ".into(),
+                },
+            ],
         };
         let schoon = ruw.opgeschoond().expect("een naam blijft over");
         assert_eq!(
@@ -78,10 +183,53 @@ mod tests {
         assert_eq!(schoon.zinnen.len(), BOT_ZINNEN);
         assert_eq!(schoon.zinnen[0], "hoi");
         assert_eq!(schoon.zinnen[1].chars().count(), BOT_ZIN_LENGTE);
+        assert_eq!(
+            schoon.antwoorden,
+            [BotAntwoord {
+                woord: "WC".into(),
+                antwoord: "Achter het podium.".into(),
+            }],
+            "zonder leeg woord of leeg antwoord"
+        );
         let leeg = BotInstellingen {
             naam: "   ".into(),
             ..ruw
         };
         assert_eq!(leeg.opgeschoond(), None);
+    }
+
+    #[test]
+    fn een_trefwoord_vinden() {
+        let bot = BotInstellingen {
+            antwoorden: vec![
+                BotAntwoord {
+                    woord: "hoe laat".into(),
+                    antwoord: "Om acht uur.".into(),
+                },
+                BotAntwoord {
+                    woord: "WC".into(),
+                    antwoord: "Links.".into(),
+                },
+                BotAntwoord {
+                    woord: "ijsje".into(),
+                    antwoord: "In de vriezer.".into(),
+                },
+                BotAntwoord {
+                    woord: "café".into(),
+                    antwoord: "Hiernaast.".into(),
+                },
+            ],
+            ..BotInstellingen::default()
+        };
+        assert_eq!(
+            bot.antwoord_op("Hoe laat begint het?"),
+            Some("Om acht uur.")
+        );
+        assert_eq!(bot.antwoord_op("waar is de wc!!"), Some("Links."));
+        assert_eq!(bot.antwoord_op("zijn er ijsjes?"), Some("In de vriezer."));
+        assert_eq!(bot.antwoord_op("naar het cafe"), Some("Hiernaast."));
+        assert_eq!(bot.antwoord_op("laat maar, hoe dan"), None, "op volgorde");
+        assert_eq!(bot.antwoord_op("wcpapier"), None, "een heel woord");
+        assert_eq!(bot.antwoord_op(""), None);
     }
 }

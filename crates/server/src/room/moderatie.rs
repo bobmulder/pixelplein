@@ -408,7 +408,19 @@ impl RoomActor {
                 BotMeldingRegel,
                 bot = bot.inst.naam,
                 name = gever_naam,
-                zinnen = bot.inst.zinnen.join(" | ")
+                zinnen = bot
+                    .inst
+                    .zinnen
+                    .iter()
+                    .cloned()
+                    .chain(
+                        bot.inst
+                            .antwoorden
+                            .iter()
+                            .map(|a| format!("{} → {}", a.woord, a.antwoord))
+                    )
+                    .collect::<Vec<_>>()
+                    .join(" | ")
             ));
         }
         chat.extend(self.chat_log.iter().cloned());

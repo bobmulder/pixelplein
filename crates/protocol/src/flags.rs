@@ -87,11 +87,13 @@ pub enum Flag {
     Paarden,
     /// Een voetbal die wegrolt als je ertegenaan loopt; het doel telt goals.
     Voetbal,
+    /// Bots antwoorden op trefwoorden die hun eigenaar instelde.
+    BotTrefwoorden,
 }
 
 impl Flag {
     /// Alle flags, in de volgorde van het beheerpaneel.
-    pub const ALLE: [Flag; 25] = [
+    pub const ALLE: [Flag; 26] = [
         Flag::Registreren,
         Flag::Markt,
         Flag::Ruilen,
@@ -117,6 +119,7 @@ impl Flag {
         Flag::Bots,
         Flag::Paarden,
         Flag::Voetbal,
+        Flag::BotTrefwoorden,
     ];
 
     /// De vaste sleutel, op de draad en in de database.
@@ -147,6 +150,7 @@ impl Flag {
             Flag::Bots => "bots",
             Flag::Paarden => "paarden",
             Flag::Voetbal => "voetbal",
+            Flag::BotTrefwoorden => "bot_trefwoorden",
         }
     }
 
@@ -187,6 +191,7 @@ impl Flag {
             Flag::Bots => Tekst::FlagBots,
             Flag::Paarden => Tekst::Paarden,
             Flag::Voetbal => Tekst::FlagVoetbal,
+            Flag::BotTrefwoorden => Tekst::FlagBotTrefwoorden,
         }
         .tekst()
     }
@@ -219,6 +224,7 @@ impl Flag {
             Flag::Bots => Tekst::FlagUitlegBots,
             Flag::Paarden => Tekst::FlagUitlegPaarden,
             Flag::Voetbal => Tekst::FlagUitlegVoetbal,
+            Flag::BotTrefwoorden => Tekst::FlagUitlegBotTrefwoorden,
         }
         .tekst()
     }
@@ -229,7 +235,7 @@ impl Flag {
             // Bob wil eerst zelf kijken of spelers dit moeten zien.
             Flag::WatIsNieuw => FlagStand::Beheerders,
             // Nieuw: eerst laten proberen door beheerders op de testserver.
-            Flag::Paarden => FlagStand::Beheerders,
+            Flag::Paarden | Flag::BotTrefwoorden => FlagStand::Beheerders,
             _ => FlagStand::Aan,
         }
     }
