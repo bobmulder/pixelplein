@@ -71,13 +71,15 @@ pub enum Flag {
     Startplek,
     /// Huisdieren kopen, meenemen, aaien, voeren en commando's geven.
     Huisdieren,
+    /// Pluimen geven op het visitekaartje.
+    Pluimen,
     /// Het venster "Wat is nieuw" (het cadeautje rechtsboven).
     WatIsNieuw,
 }
 
 impl Flag {
     /// Alle flags, in de volgorde van het beheerpaneel.
-    pub const ALLE: [Flag; 18] = [
+    pub const ALLE: [Flag; 19] = [
         Flag::Registreren,
         Flag::Markt,
         Flag::Ruilen,
@@ -95,6 +97,7 @@ impl Flag {
         Flag::Favorieten,
         Flag::Startplek,
         Flag::Huisdieren,
+        Flag::Pluimen,
         Flag::WatIsNieuw,
     ];
 
@@ -118,6 +121,7 @@ impl Flag {
             Flag::Favorieten => "favorieten",
             Flag::Startplek => "startplek",
             Flag::Huisdieren => "huisdieren",
+            Flag::Pluimen => "pluimen",
             Flag::WatIsNieuw => "wat_is_nieuw",
         }
     }
@@ -151,6 +155,7 @@ impl Flag {
             Flag::Favorieten => Tekst::Favorieten,
             Flag::Startplek => Tekst::FlagStartplek,
             Flag::Huisdieren => Tekst::FlagHuisdieren,
+            Flag::Pluimen => Tekst::FlagPluimen,
             Flag::WatIsNieuw => Tekst::WatIsNieuw,
         }
         .tekst()
@@ -176,6 +181,7 @@ impl Flag {
             Flag::Favorieten => Tekst::FlagUitlegFavorieten,
             Flag::Startplek => Tekst::FlagUitlegStartplek,
             Flag::Huisdieren => Tekst::FlagUitlegHuisdieren,
+            Flag::Pluimen => Tekst::FlagUitlegPluimen,
             Flag::WatIsNieuw => Tekst::FlagUitlegWatIsNieuw,
         }
         .tekst()
