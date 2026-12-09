@@ -822,6 +822,8 @@ crate::teksten! {
     FlagUitlegDagopdrachten: "Dagopdrachten met Knopen als beloning.",
     FlagUitlegPlekMaken: "Een nieuwe eigen plek maken. Uit: bestaande plekken blijven.",
     FlagUitlegPlattegrondTekenen: "De plattegrond van een eigen plek tekenen.",
+    FlagHuisdieren: "Huisdieren",
+    FlagUitlegHuisdieren: "Huisdieren kopen, meenemen, aaien, voeren en commando's geven. Uit: meegenomen dieren komen niet meer mee; thuislaten kan wel.",
     FlagUitlegFavorieten: "Een ster zetten bij een plek. Uit: sterren weghalen kan wel.",
     FlagUitlegRegistreren: "Nieuwe accounts maken. Uit: wie al een account heeft, komt gewoon binnen.",
     FlagUitlegGastenboek: "Gastenboek van plekken. Uit: niet lezen of schrijven; wissen en melden kan wel.",

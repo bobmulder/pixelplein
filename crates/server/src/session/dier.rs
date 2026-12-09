@@ -129,6 +129,9 @@ impl Session {
         let Some(me) = self.account() else {
             return;
         };
+        if !self.flag_aan(pixelplein_protocol::Flag::Huisdieren) {
+            return;
+        }
         match self.state.db.dier_mee(me).await {
             Ok(Some(dier)) => {
                 let _ = self
