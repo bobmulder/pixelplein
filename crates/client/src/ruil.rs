@@ -206,6 +206,8 @@ pub enum RuilButton {
     TakeBack(usize),
     Agree,
     Stop,
+    /// The close button of the window: "no" to an invitation, or stop.
+    Close,
 }
 
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
@@ -282,7 +284,10 @@ fn button(action: RuilButton, label: Option<Label>, caption: &str, width: f32) -
             border_radius: BorderRadius::all(Val::Px(8.0)),
             ..default()
         },
-        crate::uikit::Look::Button,
+        match action {
+            RuilButton::Yes | RuilButton::Agree => crate::uikit::Look::Primary,
+            _ => crate::uikit::Look::Button,
+        },
         children![(caption, LabelSlot(label))],
     )
 }
@@ -413,19 +418,18 @@ fn spawn_panel(mut commands: Commands) {
                 .spawn((
                     Part::Panel,
                     Solid,
-                    Node {
-                        display: Display::None,
-                        width: Val::Px(460.0),
-                        flex_direction: FlexDirection::Column,
-                        row_gap: Val::Px(8.0),
-                        padding: UiRect::all(Val::Px(14.0)),
-                        border_radius: BorderRadius::all(Val::Px(14.0)),
-                        ..default()
-                    },
+                    crate::uikit::window_node(460.0),
                     crate::uikit::Look::Panel,
                 ))
                 .with_children(|panel| {
-                    panel.spawn((Label::Title, text("", 16.0, palette::PANEL_TEXT)));
+                    crate::uikit::spawn_window_bar(
+                        panel,
+                        crate::uikit::Accent::Violet,
+                        crate::uikit::PixelIcon::Ruil,
+                        "",
+                        Label::Title,
+                        RuilButton::Close,
+                    );
                     panel
                         .spawn((Part::Invite, wrap_row(8.0)))
                         .with_children(|invite| {
@@ -555,6 +559,13 @@ fn press_buttons(
                 .and_then(|(def, _)| ui.take_back(def)),
             RuilButton::Agree => ui.view.is_some().then_some(ClientMsg::RuilAgree),
             RuilButton::Stop => ui.view.is_some().then_some(ClientMsg::RuilStop),
+            RuilButton::Close => match ui.asked_by.take() {
+                Some((user, _)) => Some(ClientMsg::RuilAnswer {
+                    user,
+                    accept: false,
+                }),
+                None => ui.view.is_some().then_some(ClientMsg::RuilStop),
+            },
         };
         if let Some(msg) = msg {
             ui.message.clear();
