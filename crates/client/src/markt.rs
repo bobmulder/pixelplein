@@ -2,6 +2,9 @@
 //! the spul for sale, by page, and what the player has in Knopen. A click
 //! on an offer buys one; it goes into the rugzak. Online only.
 //!
+//! Under the balance stand today's dagopdrachten: three small things to do
+//! for Knopen, with a star for each one done.
+//!
 //! Every click gets its own purchase key, and while a purchase waits for
 //! the server, further clicks are ignored: a double click buys once. The
 //! server would not charge the same key twice either.
@@ -9,8 +12,11 @@
 use std::sync::OnceLock;
 
 use bevy::prelude::*;
+use pixelplein_protocol::dagopdracht::{ALLES_KLAAR, BELONING, PER_DAG};
 use pixelplein_protocol::markt::{DAY_BONUS, PAY, PAY_INTERVAL_SECS, PAYS_PER_DAY};
-use pixelplein_protocol::{ClientMsg, ErrorCode, MAX_COLOURS, Markt, ServerMsg, colour_key};
+use pixelplein_protocol::{
+    ClientMsg, Dagopdracht, ErrorCode, MAX_COLOURS, Markt, ServerMsg, colour_key,
+};
 
 use crate::icoon::{IconPlugin, ItemIcon};
 use crate::net::{Incoming, Outgoing, Session};
@@ -134,6 +140,20 @@ struct EarnHint;
 #[derive(Component)]
 struct MarktMessage;
 
+/// Today's dagopdrachten, as the server last sent them.
+#[derive(Resource, Default, Debug, Clone, PartialEq, Eq)]
+pub struct MijnOpdrachten(pub Vec<Dagopdracht>);
+
+#[derive(Component)]
+struct OpdrachtenBlok;
+
+/// The icon before dagopdracht `n`: a Knoop while open, a star when done.
+#[derive(Component)]
+struct OpdrachtIcoon(usize);
+
+#[derive(Component)]
+struct OpdrachtTekst(usize);
+
 /// Clicks on offers closer together than this are one double click.
 pub const DOUBLE_CLICK: f64 = 0.45;
 
@@ -156,6 +176,7 @@ impl Plugin for MarktPlugin {
             .add_message::<Outgoing>()
             .add_message::<Toast>()
             .init_resource::<MarktUi>()
+            .init_resource::<MijnOpdrachten>()
             .add_systems(Startup, spawn_panel)
             .add_systems(
                 Update,
@@ -165,7 +186,7 @@ impl Plugin for MarktPlugin {
             )
             .add_systems(
                 Update,
-                (show_panel, colour_buttons).in_set(room::RoomSystems::Views),
+                (show_panel, colour_buttons, show_opdrachten).in_set(room::RoomSystems::Views),
             );
     }
 }
@@ -321,6 +342,7 @@ fn spawn_panel(mut commands: Commands, bars: Option<Res<uikit::Toolbars>>) {
                         },
                     );
                     panel.spawn((EarnHint, text(&earn_hint(), 13.0, uikit::MUTED)));
+                    spawn_opdrachten(panel);
                     // Tabs wrap onto a next row when there are many pages.
                     panel.spawn(uikit::tab_row()).with_children(|tabs| {
                         for (i, page) in markt().pages().iter().enumerate() {
@@ -385,6 +407,80 @@ fn spawn_panel(mut commands: Commands, bars: Option<Res<uikit::Toolbars>>) {
         });
 }
 
+fn spawn_opdrachten(panel: &mut ChildSpawnerCommands) {
+    panel
+        .spawn((
+            OpdrachtenBlok,
+            Look::Tile,
+            Node {
+                display: Display::None,
+                flex_direction: FlexDirection::Column,
+                row_gap: Val::Px(6.0),
+                padding: UiRect::all(Val::Px(10.0)),
+                ..default()
+            },
+        ))
+        .with_children(|blok| {
+            blok.spawn(uikit::bold(Tekst::Dagopdrachten.tekst(), 14.0, uikit::INK));
+            blok.spawn(text(&opdrachten_uitleg(), 12.0, uikit::MUTED));
+            for i in 0..PER_DAG {
+                blok.spawn(Node {
+                    column_gap: Val::Px(8.0),
+                    align_items: AlignItems::Center,
+                    ..default()
+                })
+                .with_children(|rij| {
+                    rij.spawn((OpdrachtIcoon(i), uikit::icon_node(PixelIcon::Knoop, 1.5)));
+                    rij.spawn((OpdrachtTekst(i), text("", 13.0, uikit::INK)));
+                });
+            }
+        });
+}
+
+/// What dagopdrachten are worth, under their heading.
+pub fn opdrachten_uitleg() -> String {
+    tekst!(
+        DagopdrachtenUitleg,
+        beloning = BELONING,
+        alles = ALLES_KLAAR
+    )
+}
+
+#[allow(clippy::type_complexity)]
+fn show_opdrachten(
+    opdrachten: Res<MijnOpdrachten>,
+    mut blok: Query<&mut Node, With<OpdrachtenBlok>>,
+    mut icons: Query<(&mut PixelIcon, &OpdrachtIcoon)>,
+    mut texts: Query<(&mut Text, &mut TextColor, &OpdrachtTekst)>,
+) {
+    if !opdrachten.is_changed() {
+        return;
+    }
+    for mut node in &mut blok {
+        node.display = if opdrachten.0.is_empty() {
+            Display::None
+        } else {
+            Display::Flex
+        };
+    }
+    for (mut icon, OpdrachtIcoon(i)) in &mut icons {
+        let done = opdrachten.0.get(*i).is_some_and(|o| o.done);
+        icon.set_if_neq(if done {
+            PixelIcon::Ster
+        } else {
+            PixelIcon::Knoop
+        });
+    }
+    for (mut text, mut colour, OpdrachtTekst(i)) in &mut texts {
+        let Some(o) = opdrachten.0.get(*i) else {
+            text.0.clear();
+            continue;
+        };
+        o.kind.tekst().clone_into(&mut text.0);
+        colour.set_if_neq(TextColor(if o.done { uikit::MUTED } else { uikit::INK }));
+    }
+}
+
 /// How many Knopen the player still needs for `price`; `None` if they can
 /// pay it, or if we do not know their balance (guests).
 pub fn shortfall(price: u32, knopen: Option<u32>) -> Option<u32> {
@@ -426,10 +522,14 @@ fn is_member(session: Option<&Session>) -> bool {
 fn receive(
     mut incoming: MessageReader<Incoming>,
     mut ui: ResMut<MarktUi>,
+    mut opdrachten: ResMut<MijnOpdrachten>,
     mut toasts: MessageWriter<Toast>,
 ) {
     for Incoming(msg) in incoming.read() {
         match msg {
+            ServerMsg::Dagopdrachten { opdrachten: lijst } => {
+                opdrachten.set_if_neq(MijnOpdrachten(lijst.clone()));
+            }
             ServerMsg::Bought { key, item } if ui.pending == Some(*key) => {
                 ui.pending = None;
                 let name = catalogue()
@@ -480,6 +580,10 @@ fn press_buttons(
         match *action {
             MarktButton::Toggle => {
                 ui.open = !ui.open;
+                // A new day may have begun since the list came.
+                if ui.open && is_member(session.as_deref()) {
+                    outgoing.write(Outgoing(ClientMsg::ListDagopdrachten));
+                }
                 if ui.pending.is_none() {
                     ui.message.clear();
                 }
@@ -686,5 +790,12 @@ mod tests {
         assert!(earn_hint().contains("25 per dag"), "{}", earn_hint());
         assert!(earn_hint().contains("5 per 10 minuten"), "{}", earn_hint());
         assert!(markt().pages().iter().all(|p| p.offers.len() <= MAX_OFFERS));
+    }
+
+    #[test]
+    fn dagopdrachten_say_what_they_are_worth() {
+        let uitleg = opdrachten_uitleg();
+        assert!(uitleg.contains(&format!("{BELONING} Knopen")), "{uitleg}");
+        assert!(uitleg.contains(&format!("{ALLES_KLAAR} extra")), "{uitleg}");
     }
 }

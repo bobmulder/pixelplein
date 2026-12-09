@@ -216,6 +216,20 @@ crate::teksten! {
     MeerKnopenVerdienen: "Meer Knopen: {day} per dag dat je langskomt, {pay} per {minutes} minuten in een plek (tot {most} per dag) en {win} als je team Kleurvlak wint (tot {wins} keer per dag).",
     SaldoKnopen: "{knopen} Knopen",
     EenKnoop: "1 Knoop",
+    // ── Dagopdrachten
+    Dagopdrachten: "Dagopdrachten",
+    DagopdrachtenUitleg: "Elke dag drie: {beloning} Knopen per opdracht, en {alles} extra als je ze alle drie haalt.",
+    DagopdrachtKlaar: "Dagopdracht gehaald: {wat} +{knopen} Knopen!",
+    DagopdrachtenAllemaal: "Alle dagopdrachten gehaald! Nog eens {knopen} Knopen erbij. Morgen weer nieuwe.",
+    OpdrachtBezoekPlek: "Bezoek een plek van een ander",
+    OpdrachtZwaai: "Zwaai naar iemand",
+    OpdrachtPraat: "Zeg iets tegen iemand",
+    OpdrachtDans: "Dans met iemand",
+    OpdrachtKleurvlak: "Speel een potje Kleurvlak",
+    OpdrachtDuik: "Spring van de springplank",
+    OpdrachtInrichten: "Zet spul uit je rugzak neer",
+    OpdrachtMarkt: "Koop iets op de Markt",
+    OpdrachtKaartje: "Bekijk iemands visitekaartje",
     BedanktBezoekKnopenErbij: "Bedankt voor je bezoek: {pay} Knopen erbij! Je hebt er nu {knopen}.",
 
     // ── Mensen en meldingen

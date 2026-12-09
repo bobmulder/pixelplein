@@ -326,6 +326,7 @@ fn spawn_sheet(mut commands: Commands, images: Option<ResMut<Assets<Image>>>) {
                     let mut canvas = panel.spawn((
                         ClickButton,
                         Canvas,
+                        crate::scrollen::EigenSleep,
                         Node {
                             width: Val::Px(WIDTH as f32 * 8.0),
                             height: Val::Px(HEIGHT as f32 * 8.0),
