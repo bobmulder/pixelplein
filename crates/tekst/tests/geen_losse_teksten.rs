@@ -56,6 +56,18 @@ const MAG_LOS: &[&str] = &[
     "gebruik: pixelplein-server knopen NAAM AANTAL",
     "{name} heeft nu {balance} Knopen.",
     "Er is geen account dat {name} heet.",
+    // Back-ups maken en controleren (deploy/README.md).
+    "gebruik: pixelplein-server backup MAP [AANTAL] [SOORT]",
+    "AANTAL moet een getal groter dan 0 zijn.",
+    "Back-up gemaakt: {} ({} kB)",
+    "Back-up mislukt: {err}",
+    "gebruik: pixelplein-server controleer BESTAND",
+    "In orde: {} accounts en {} plekken.",
+    "Niet in orde: {err}",
+    "soort {kind:?}: alleen kleine letters, cijfers en '-'",
+    "pad van de back-up is geen tekst",
+    "{} is geen bestand",
+    "database is beschadigd: {}",
     "gebruik: pixelplein-server knopen NAAM AANTAL",
     "{name} heeft nu {balance} Knopen.",
     // Namen en omschrijvingen van de Pleinplekken: die staan als gewone
@@ -83,7 +95,7 @@ const MAG_LOS: &[&str] = &[
 const MAPPEN: &[&str] = &["client/src", "server/src", "protocol/src"];
 
 const SQL: &[&str] = &[
-    "SELECT ", "INSERT ", "UPDATE ", "DELETE ", "BEGIN ", "WHERE ", "CREATE ",
+    "SELECT ", "INSERT ", "UPDATE ", "DELETE ", "BEGIN ", "WHERE ", "CREATE ", "VACUUM ", "PRAGMA ",
 ];
 
 /// Regels waarvan de tekst niet bij spelers komt.
