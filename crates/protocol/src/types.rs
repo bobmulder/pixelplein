@@ -234,6 +234,13 @@ pub struct RoomInfo {
     pub floor_pattern: u8,
     #[serde(default, skip_serializing_if = "is_default")]
     pub view: u8,
+    /// Sfeer en regels; de eigen filterwoorden alleen voor de eigenaar.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub options: crate::rooms::RoomOptions,
+    /// Of deze speler hier mag dempen, wegsturen en bannen: de eigenaar,
+    /// of een bouwer als de eigenaar dat toestaat.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub may_moderate: bool,
 }
 
 fn is_default<T: Default + PartialEq>(value: &T) -> bool {

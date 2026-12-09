@@ -249,6 +249,11 @@ pub enum ClientMsg {
     /// An empty zin clears it. The server answers with your new
     /// [`ServerMsg::Kaartje`].
     SetZin { zin: String },
+    /// Geef `user`, een speler met een account in dezelfde plek, een
+    /// pluim. Hoogstens [`PLUIMEN_PER_DAG`](crate::kaartje::PLUIMEN_PER_DAG)
+    /// per dag, niet aan jezelf en één per speler per dag. De server
+    /// antwoordt met hun nieuwe [`ServerMsg::Kaartje`].
+    GeefPluim { user: UserId },
     /// Vraag het gastenboek van de plek waar je bent; de server antwoordt
     /// met [`ServerMsg::Gastenboek`].
     Gastenboek,
@@ -536,6 +541,9 @@ pub enum ServerMsg {
     Reports { reports: Vec<Report> },
     /// The visitekaartje of a player with an account.
     Kaartje { kaartje: Kaartje },
+    /// `name` gaf je een pluim; `knopen` is wat je ervoor kreeg (0 als je
+    /// vandaag genoeg pluim-Knopen had).
+    PluimGekregen { name: String, knopen: u32 },
     /// Het gastenboek van plek `room`, nieuwste eerst; zonder boodschappen
     /// van spelers die jij of de eigenaar hebt geblokkeerd.
     Gastenboek {

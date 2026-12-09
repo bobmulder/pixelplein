@@ -269,7 +269,7 @@ pub fn voorbeeld_shape(patroon: &pixelplein_protocol::patroon::Patroon) -> Shape
                 Vec2::ZERO,
             );
             shape.append(
-                &floor_tile_mesh_at(0, TilePos::new(0, 0), 0, &palette::floor_colours(1)),
+                &floor_tile_mesh_at(0, TilePos::new(0, 0), 0, &palette::floor_colours(1), crate::render::SLAB),
                 Vec2::ZERO,
             );
         }
@@ -280,7 +280,7 @@ pub fn voorbeeld_shape(patroon: &pixelplein_protocol::patroon::Patroon) -> Shape
             for pos in [(0, 0), (1, 0), (0, 1), (1, 1)] {
                 let pos = TilePos::new(pos.0, pos.1);
                 shape.append(
-                    &floor_tile_mesh_at(0, pos, patroon.nr, &colours),
+                    &floor_tile_mesh_at(0, pos, patroon.nr, &colours, crate::render::SLAB),
                     at(pos) - origin,
                 );
             }
@@ -645,7 +645,7 @@ mod tests {
             }
             for (pos, z) in layout.tiles() {
                 let at = crate::iso::tile_translation(pos, z, 0.0).truncate();
-                shape.append(&floor_tile_mesh_at(z, pos, vloer, &fc), at);
+                shape.append(&floor_tile_mesh_at(z, pos, vloer, &fc, crate::render::SLAB), at);
             }
             let raam = catalogue().get("raam").expect("raam");
             let at = crate::iso::tile_translation(TilePos::new(1, 0), 0, 0.0).truncate();

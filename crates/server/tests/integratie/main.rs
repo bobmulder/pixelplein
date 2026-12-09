@@ -22,6 +22,7 @@ mod migraties;
 mod moderatie;
 mod patronen;
 mod plattegrond;
+mod plekinstellingen;
 mod plekken;
 mod quiz;
 mod rolpad;

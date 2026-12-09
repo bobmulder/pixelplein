@@ -15,7 +15,10 @@
 //! - "Plek aanpassen" shows up in your own plek: name, description, the
 //!   door (open, on slot, with a password), how many visitors fit, the
 //!   colours of wall and floor, and who else may build. At the bottom you
-//!   throw the plek away (a second click makes sure).
+//!   throw the plek away (a second click makes sure). The tab "Sfeer"
+//!   holds the sfeerlicht, the walls and the edge under the floor; the tab
+//!   "Regels" who may moderate, stilte, ruilen, walking through each
+//!   other and eigen filterwoorden.
 //!   "Plattegrond tekenen" opens the sheet to draw its floor plan (see
 //!   [`crate::tekenen`]).
 //! - A locked door offers "Aanbellen": whoever is inside and may build
@@ -28,12 +31,13 @@ use bevy::input::keyboard::{Key, KeyboardInput};
 use bevy::prelude::*;
 use pixelplein_protocol::patroon;
 use pixelplein_protocol::rooms::{
-    DEFAULT_ROOM_USERS, MAX_DESCRIPTION_CHARS, MAX_LISTED_ROOMS, MAX_ROOM_NAME_CHARS,
-    MAX_ROOM_PASSWORD_CHARS, MAX_ROOM_USERS, MAX_SEARCH_CHARS, settings_problem,
+    DEFAULT_ROOM_USERS, MAX_DESCRIPTION_CHARS, MAX_FILTER_WORD_CHARS, MAX_FILTER_WORDS,
+    MAX_LISTED_ROOMS, MAX_ROOM_NAME_CHARS, MAX_ROOM_PASSWORD_CHARS, MAX_ROOM_USERS,
+    MAX_SEARCH_CHARS, ROOM_LIGHTS, filter_words, settings_problem,
 };
 use pixelplein_protocol::{
-    ClientMsg, DoorMode, ErrorCode, ItemId, LAYOUTS, ROOM_COLOURS, RoomId, RoomInfo, RoomSettings,
-    RoomSummary, RoomTab, ServerMsg, UserId,
+    ClientMsg, DoorMode, ErrorCode, FloorEdge, ItemId, LAYOUTS, ROOM_COLOURS, RoomId, RoomInfo,
+    RoomOptions, RoomSettings, RoomSummary, RoomTab, ServerMsg, UserId,
 };
 
 use crate::net::{Incoming, Outgoing, Session};
@@ -139,7 +143,12 @@ pub enum Field {
     Description,
     NewPassword,
     RightsName,
+    FilterWords,
 }
+
+/// Longest text of eigen filterwoorden: all of them at their longest,
+/// with a `*` and a space each.
+const MAX_FILTER_TEXT: usize = MAX_FILTER_WORDS * (MAX_FILTER_WORD_CHARS + 2);
 
 impl Field {
     fn max_chars(self) -> usize {
@@ -149,6 +158,7 @@ impl Field {
             Field::DoorPassword | Field::NewPassword => MAX_ROOM_PASSWORD_CHARS,
             Field::Description => MAX_DESCRIPTION_CHARS,
             Field::RightsName => pixelplein_protocol::auth::MAX_NAME_CHARS,
+            Field::FilterWords => MAX_FILTER_TEXT,
         }
     }
 
@@ -159,7 +169,11 @@ impl Field {
     fn in_settings(self) -> bool {
         matches!(
             self,
-            Field::Name | Field::Description | Field::NewPassword | Field::RightsName
+            Field::Name
+                | Field::Description
+                | Field::NewPassword
+                | Field::RightsName
+                | Field::FilterWords
         )
     }
 }
@@ -179,6 +193,84 @@ pub struct Draft {
     pub wall_pattern: u8,
     pub floor_pattern: u8,
     pub view: u8,
+    /// Sfeer en regels; the filterwoorden are in `filter_text`.
+    pub options: RoomOptions,
+    /// The eigen filterwoorden as typed, with spaces between them.
+    pub filter_text: String,
+}
+
+/// A rule of the plek that is on or off.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Rule {
+    /// The walls along the back show.
+    Walls,
+    BuildersModerate,
+    Quiet,
+    /// Ruilen can.
+    Trade,
+    WalkThrough,
+}
+
+impl Rule {
+    /// The rules on the tab Regels, in order.
+    pub const REGELS: [Rule; 4] = [
+        Rule::BuildersModerate,
+        Rule::Quiet,
+        Rule::Trade,
+        Rule::WalkThrough,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Rule::Walls => Tekst::Muren.tekst(),
+            Rule::BuildersModerate => Tekst::RegelBouwersModereren.tekst(),
+            Rule::Quiet => Tekst::RegelStilte.tekst(),
+            Rule::Trade => Tekst::RegelRuilen.tekst(),
+            Rule::WalkThrough => Tekst::RegelDoorElkaarLopen.tekst(),
+        }
+    }
+}
+
+/// The tabs of the window Plek aanpassen.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum SettingsTab {
+    #[default]
+    Plek,
+    Sfeer,
+    Regels,
+}
+
+impl SettingsTab {
+    pub const ALL: [SettingsTab; 3] = [SettingsTab::Plek, SettingsTab::Sfeer, SettingsTab::Regels];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            SettingsTab::Plek => Tekst::TabPlek.tekst(),
+            SettingsTab::Sfeer => Tekst::TabSfeer.tekst(),
+            SettingsTab::Regels => Tekst::TabRegels.tekst(),
+        }
+    }
+}
+
+/// The name of a sfeerlicht.
+pub fn light_label(light: u8) -> &'static str {
+    match light {
+        1 => Tekst::LichtWarm.tekst(),
+        2 => Tekst::LichtKoel.tekst(),
+        3 => Tekst::LichtAvond.tekst(),
+        4 => Tekst::LichtNacht.tekst(),
+        _ => Tekst::Gewoon.tekst(),
+    }
+}
+
+/// The name of an edge under the floor.
+pub fn edge_label(edge: FloorEdge) -> &'static str {
+    match edge {
+        FloorEdge::None => Tekst::RandGeen.tekst(),
+        FloorEdge::Thin => Tekst::RandDun.tekst(),
+        FloorEdge::Normal => Tekst::Gewoon.tekst(),
+        FloorEdge::Thick => Tekst::BordDik.tekst(),
+    }
 }
 
 impl Default for Draft {
@@ -194,6 +286,8 @@ impl Default for Draft {
             wall_pattern: 0,
             floor_pattern: 0,
             view: 0,
+            options: RoomOptions::default(),
+            filter_text: String::new(),
         }
     }
 }
@@ -212,6 +306,32 @@ impl Draft {
             wall_pattern: info.wall_pattern,
             floor_pattern: info.floor_pattern,
             view: info.view,
+            options: info.options.clone(),
+            filter_text: info.options.filter_words.join(" "),
+        }
+    }
+
+    /// Whether `rule` is on.
+    pub fn rule(&self, rule: Rule) -> bool {
+        let o = &self.options;
+        match rule {
+            Rule::Walls => !o.hide_walls,
+            Rule::BuildersModerate => o.builders_moderate,
+            Rule::Quiet => o.quiet,
+            Rule::Trade => !o.no_trade,
+            Rule::WalkThrough => o.walk_through,
+        }
+    }
+
+    /// Turns `rule` on or off.
+    pub fn set_rule(&mut self, rule: Rule, on: bool) {
+        let o = &mut self.options;
+        match rule {
+            Rule::Walls => o.hide_walls = !on,
+            Rule::BuildersModerate => o.builders_moderate = on,
+            Rule::Quiet => o.quiet = on,
+            Rule::Trade => o.no_trade = !on,
+            Rule::WalkThrough => o.walk_through = on,
         }
     }
 
@@ -228,6 +348,10 @@ impl Draft {
             wall_pattern: self.wall_pattern,
             floor_pattern: self.floor_pattern,
             view: self.view,
+            options: RoomOptions {
+                filter_words: filter_words(&self.filter_text),
+                ..self.options.clone()
+            },
         };
         match settings_problem(&settings) {
             Some(problem) => Err(problem.to_owned()),
@@ -340,6 +464,7 @@ pub struct Plekken {
     pub just_made: Option<RoomId>,
 
     pub settings_open: bool,
+    pub settings_tab: SettingsTab,
     pub draft: Draft,
     pub rights_name: String,
     pub settings_message: String,
@@ -378,6 +503,7 @@ impl Plekken {
             Field::Description => &mut self.draft.description,
             Field::NewPassword => &mut self.draft.password,
             Field::RightsName => &mut self.rights_name,
+            Field::FilterWords => &mut self.draft.filter_text,
         }
     }
 
@@ -390,6 +516,7 @@ impl Plekken {
             Field::Description => &self.draft.description,
             Field::NewPassword => &self.draft.password,
             Field::RightsName => &self.rights_name,
+            Field::FilterWords => &self.draft.filter_text,
         }
     }
 
@@ -521,6 +648,14 @@ pub enum PlekButton {
     DrawLayout,
     /// Throw the plek away; asks once more first.
     Delete,
+    /// Show this tab of Plek aanpassen.
+    SettingsTab(SettingsTab),
+    /// Choose this sfeerlicht.
+    Light(u8),
+    /// Choose this edge under the floor.
+    Edge(FloorEdge),
+    /// Turn a rule on (`true`) or off.
+    Rule(Rule, bool),
     /// Ring the bell at the locked door.
     Ring,
     /// Open the door for whoever rang first, or not.
@@ -540,6 +675,8 @@ enum Part {
     NewPassword,
     BellRow,
     Doorbell,
+    /// One tab of Plek aanpassen.
+    Page(SettingsTab),
 }
 
 #[derive(Component)]
@@ -931,8 +1068,14 @@ fn spawn_settings(panel: &mut ChildSpawnerCommands) {
         (),
         PlekButton::CloseSettings,
     );
+    panel.spawn(crate::uikit::segment_row()).with_children(|r| {
+        for tab in SettingsTab::ALL {
+            button_as(r, tab.label(), PlekButton::SettingsTab(tab), 0.0, Look::Tab);
+        }
+    });
+    let page = |tab| (section(), Part::Page(tab));
     // Name and description.
-    panel.spawn(section()).with_children(|part| {
+    panel.spawn(page(SettingsTab::Plek)).with_children(|part| {
         for (label, which) in [
             (Tekst::Naam.tekst(), Field::Name),
             (Tekst::Omschrijving.tekst(), Field::Description),
@@ -942,7 +1085,7 @@ fn spawn_settings(panel: &mut ChildSpawnerCommands) {
         }
     });
     // Who may come in.
-    panel.spawn(section()).with_children(|part| {
+    panel.spawn(page(SettingsTab::Plek)).with_children(|part| {
         part.spawn(field_label(Tekst::WieBinnen.tekst()));
         part.spawn(segment_row()).with_children(|r| {
             for door in DoorMode::ALL {
@@ -964,7 +1107,7 @@ fn spawn_settings(panel: &mut ChildSpawnerCommands) {
             });
     });
     // The plek itself: how many, colours, floor plan.
-    panel.spawn(section()).with_children(|part| {
+    panel.spawn(page(SettingsTab::Plek)).with_children(|part| {
         part.spawn(row(6.0)).with_children(|r| {
             r.spawn(field_label(Tekst::Bezoekers.tekst()));
             button(r, "-", PlekButton::FewerUsers, 34.0);
@@ -1002,7 +1145,7 @@ fn spawn_settings(panel: &mut ChildSpawnerCommands) {
         ));
     });
     // Who may always come in or build.
-    panel.spawn(section()).with_children(|part| {
+    panel.spawn(page(SettingsTab::Plek)).with_children(|part| {
         part.spawn(field_label(Tekst::VasteGastenEnBouwers.tekst()));
         field(part, Field::RightsName, SECTION_INNER);
         part.spawn(segment_row()).with_children(|r| {
@@ -1033,6 +1176,38 @@ fn spawn_settings(panel: &mut ChildSpawnerCommands) {
         }
         part.spawn((MorePeople, text("", 12.0, palette::PANEL_HINT)));
     });
+    // Sfeer: the light, the walls and the edge under the floor.
+    panel.spawn(page(SettingsTab::Sfeer)).with_children(|part| {
+        part.spawn(field_label(Tekst::Sfeerlicht.tekst()));
+        part.spawn(segment_row()).with_children(|r| {
+            for light in 0..ROOM_LIGHTS {
+                button_as(
+                    r,
+                    light_label(light),
+                    PlekButton::Light(light),
+                    0.0,
+                    Look::Tab,
+                );
+            }
+        });
+        part.spawn(field_label(Tekst::RandOnderVloer.tekst()));
+        part.spawn(segment_row()).with_children(|r| {
+            for edge in FloorEdge::ALL {
+                button_as(r, edge_label(edge), PlekButton::Edge(edge), 0.0, Look::Tab);
+            }
+        });
+        spawn_rule(part, Rule::Walls);
+    });
+    // Regels: who moderates, stilte, ruilen, walking, filterwoorden.
+    panel
+        .spawn(page(SettingsTab::Regels))
+        .with_children(|part| {
+            for rule in Rule::REGELS {
+                spawn_rule(part, rule);
+            }
+            part.spawn(field_label(Tekst::EigenFilterwoorden.tekst()));
+            field(part, Field::FilterWords, SECTION_INNER);
+        });
     panel.spawn((
         SettingsMessage,
         text("", 13.0, palette::PANEL_HINT),
@@ -1056,6 +1231,34 @@ fn spawn_settings(panel: &mut ChildSpawnerCommands) {
                 Look::Primary,
             );
         });
+}
+
+/// A rule with its name and the choice Aan or Uit.
+fn spawn_rule(part: &mut ChildSpawnerCommands, rule: Rule) {
+    use crate::uikit::{Look, field_label, segment_row};
+    part.spawn(Node {
+        column_gap: Val::Px(8.0),
+        align_items: AlignItems::Center,
+        justify_content: JustifyContent::SpaceBetween,
+        ..default()
+    })
+    .with_children(|r| {
+        r.spawn((
+            field_label(rule.label()),
+            Node {
+                flex_shrink: 1.0,
+                ..default()
+            },
+        ));
+        r.spawn(segment_row()).with_children(|choice| {
+            for (on, label) in [
+                (true, Tekst::Aan.tekst()),
+                (false, Tekst::Uittrekken.tekst()),
+            ] {
+                button_as(choice, label, PlekButton::Rule(rule, on), 0.0, Look::Tab);
+            }
+        });
+    });
 }
 
 /// Widths of the two windows, and of what fits inside them.
@@ -1415,6 +1618,7 @@ fn press_buttons(
             }
             PlekButton::ToggleSettings => {
                 p.settings_open = !p.settings_open && details.info.is_owner;
+                p.settings_tab = SettingsTab::Plek;
                 p.confirm_delete = false;
                 p.map_open = false;
                 p.focus = None;
@@ -1567,6 +1771,13 @@ fn press_buttons(
                         .to_owned();
                 }
             }
+            PlekButton::SettingsTab(tab) => {
+                p.settings_tab = tab;
+                p.focus = None;
+            }
+            PlekButton::Light(light) => p.draft.options.light = light.min(ROOM_LIGHTS - 1),
+            PlekButton::Edge(edge) => p.draft.options.edge = edge,
+            PlekButton::Rule(rule, on) => p.draft.set_rule(rule, on),
             PlekButton::Ring => {
                 if let Some((room_id, name)) = p.locked.clone()
                     && !p.ringing
@@ -1612,7 +1823,7 @@ fn type_keys(
                 Field::NewName => create(&mut plekken, &mut outgoing),
                 Field::DoorPassword => enter_with_password(&mut plekken, &mut outgoing),
                 Field::RightsName => name_person(&mut plekken, true, &mut outgoing),
-                Field::Name | Field::Description | Field::NewPassword => {
+                Field::Name | Field::Description | Field::NewPassword | Field::FilterWords => {
                     save(&mut plekken, &mut outgoing);
                 }
             },
@@ -1653,6 +1864,7 @@ fn show_panels(plekken: Res<Plekken>, details: Res<PlekDetails>, mut nodes: Quer
                 Part::NewPassword => plekken.draft.door == DoorMode::Password,
                 Part::BellRow => plekken.locked.is_some() && !plekken.ringing,
                 Part::Doorbell => !plekken.bells.is_empty(),
+                Part::Page(tab) => plekken.settings_tab == *tab,
             },
             (None, _, _, Some(line)) => line.0 < plekken.rooms.len(),
             (None, _, Some(line), _) => line.0 < people,
@@ -1788,6 +2000,10 @@ fn colour_buttons(
             PlekButton::NewPlek => plekken.creating,
             PlekButton::Delete => plekken.confirm_delete,
             PlekButton::Door(door) => plekken.draft.door == *door,
+            PlekButton::SettingsTab(tab) => plekken.settings_tab == *tab,
+            PlekButton::Light(light) => plekken.draft.options.light == *light,
+            PlekButton::Edge(edge) => plekken.draft.options.edge == *edge,
+            PlekButton::Rule(rule, on) => plekken.draft.rule(*rule) == *on,
             _ => false,
         };
         on.set_if_neq(crate::uikit::On(active));
@@ -2022,6 +2238,39 @@ mod tests {
         );
         draft.name = "x".to_owned();
         assert!(draft.settings().is_err());
+    }
+
+    #[test]
+    fn sfeer_and_regels_go_along_with_the_settings() {
+        let info = RoomInfo {
+            id: RoomId(100),
+            name: "Kelderbar".to_owned(),
+            max_users: 10,
+            options: RoomOptions {
+                light: 3,
+                filter_words: vec!["taart".to_owned(), "koek*".to_owned()],
+                no_trade: true,
+                ..RoomOptions::default()
+            },
+            ..RoomInfo::default()
+        };
+        let mut draft = Draft::of(&info);
+        assert_eq!(draft.filter_text, "taart koek*");
+        assert!(!draft.rule(Rule::Trade));
+        assert!(draft.rule(Rule::Walls));
+        draft.set_rule(Rule::Trade, true);
+        draft.set_rule(Rule::Walls, false);
+        draft.set_rule(Rule::Quiet, true);
+        draft.filter_text = "Taart, ijs".to_owned();
+        let options = draft.settings().expect("valid").options;
+        assert_eq!(options.light, 3);
+        assert!(!options.no_trade && options.hide_walls && options.quiet);
+        assert_eq!(options.filter_words, vec!["taart", "ijs"]);
+        draft.filter_text = "x".to_owned();
+        assert!(draft.settings().is_err());
+        // Every light has a name of its own.
+        let names: std::collections::HashSet<_> = (0..ROOM_LIGHTS).map(light_label).collect();
+        assert_eq!(names.len(), usize::from(ROOM_LIGHTS));
     }
 
     #[test]

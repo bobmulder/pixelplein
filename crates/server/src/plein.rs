@@ -866,6 +866,7 @@ pub fn stored_room(loaded: LoadedRoom) -> Option<RoomDef> {
             wall_pattern: room.wall_pattern,
             floor_pattern: room.floor_pattern,
             view: room.view,
+            options: room.options,
             ..RoomInfo::default()
         },
         layout,

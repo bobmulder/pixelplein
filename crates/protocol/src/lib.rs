@@ -67,7 +67,10 @@ pub use markt::{Markt, RugzakItem};
 pub use messages::{ClientMsg, ServerMsg};
 pub use moderatie::{ModAction, Report, ReportReason};
 pub use quiz::{QuizPhase, QuizScore, QuizState};
-pub use rooms::{DoorMode, LAYOUTS, LayoutDef, ROOM_COLOURS, RoomSettings, RoomSummary, RoomTab};
+pub use rooms::{
+    DoorMode, FloorEdge, LAYOUTS, LayoutDef, ROOM_COLOURS, RoomOptions, RoomSettings, RoomSummary,
+    RoomTab,
+};
 pub use ruil::RuilView;
 pub use stoelendans::{StoelendansPhase, StoelendansState};
 pub use types::{
@@ -79,7 +82,7 @@ pub use zwembad::{DiveMove, DiveResult, Judging, Springplank};
 
 /// Version of the wire protocol. The server refuses clients that speak
 /// another version.
-pub const PROTOCOL_VERSION: u32 = 31;
+pub const PROTOCOL_VERSION: u32 = 32;
 
 /// Longest chat message, counted in characters (Unicode scalar values).
 /// Shared so the client can stop typing at the same limit the server
