@@ -251,6 +251,7 @@ fn client_samples() -> Vec<(&'static str, ClientMsg)> {
                     max_users: 12,
                     wall: 3,
                     floor: 1,
+                    ..RoomSettings::default()
                 },
             },
         ),
@@ -887,6 +888,7 @@ fn server_samples() -> Vec<(&'static str, ServerMsg)> {
                     door: DoorMode::Password,
                     wall: 2,
                     floor: 4,
+                    ..RoomInfo::default()
                 },
             },
         ),

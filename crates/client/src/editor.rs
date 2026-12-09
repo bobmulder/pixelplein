@@ -1,14 +1,19 @@
 //! The look editor (design M6) and the actions menu. A button
-//! "Uiterlijk" at the bottom left opens a window to change skin, body
-//! colour, pattern, hat and eyes. On the left of the window the avatar
-//! stands big on a floor tile, as it will look; two buttons turn it round
-//! and "Verras me" picks a whole new look. On the right every choice is
-//! there to click: colour dots for skin and clothes, and small pictures of
-//! the avatar itself for each pattern, hat and pair of eyes. On a phone
-//! the pictures move under the preview, so the window stays narrow. The button "Acties" next to it opens a
-//! panel with every gesture: waving, dancing, sitting, jumping, clapping,
-//! pointing, the faces and sleeping. The chat knows them too, as `/zwaai`
-//! and so on ([`crate::chat::gesture_command`]).
+//! "Uiterlijk" at the bottom left opens a window to change how your
+//! avatar looks. On the left of the window the avatar stands big on a
+//! floor tile, as it will look; two buttons turn it round and "Verras me"
+//! picks a whole new look. On the right three tabs hold every choice
+//! ([`crate::keuzes`]): **Lijf** (skin, hairstyle, hair colour, eyes),
+//! **Kleding** (shirt, jacket, trousers or dress, shoes, from your
+//! kledingkast) and **Extra** (hats and accessories). Colours are dots,
+//! everything else is a small picture of the avatar itself with that
+//! choice. Clothing you buy in the Markt shows up here by itself. On a
+//! phone the tabs go under the preview, so the window stays narrow.
+//!
+//! The button "Acties" next to it opens a panel with every gesture:
+//! waving, dancing, sitting, jumping, clapping, pointing, the faces and
+//! sleeping. The chat knows them too, as `/zwaai` and so on
+//! ([`crate::chat::gesture_command`]).
 //!
 //! A change shows on the player's own avatar at once. The new look goes to
 //! the server ([`LookChosen`]) a moment after the last click, so clicking
@@ -16,143 +21,20 @@
 //! is also saved, so it is still there next time.
 
 use bevy::prelude::*;
-use pixelplein_protocol::{Appearance, BODY_COLOURS, Eyes, GestureKind, Hat, Pattern, SKIN_TONES};
+use pixelplein_protocol::{Appearance, GestureKind};
 
+use crate::keuzes::{self, Beeld, Keuze, Rij, Tab};
+use crate::kleding::MijnKleding;
 use crate::mobiel::Compact;
 use crate::palette;
 use crate::portret::{self, Crop, TURNS};
 use crate::room::{self, CurrentRoom, GestureChosen, LookChosen, MyLook};
 use crate::ui_hit::{ButtonClicked, ClickButton, Solid, UiHitPlugin};
 use crate::uikit::{self, Accent, Corners, Look, On, PixelIcon, Tip};
-use pixelplein_tekst::{Tekst, tekst};
+use pixelplein_tekst::Tekst;
 
 /// Seconds without clicks before a new look is sent.
 pub const SEND_DELAY: f32 = 0.35;
-
-/// One property of the look.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Field {
-    Skin,
-    Body,
-    Pattern,
-    Hat,
-    Eyes,
-}
-
-impl Field {
-    pub const ALL: [Self; 5] = [Self::Skin, Self::Body, Self::Pattern, Self::Hat, Self::Eyes];
-
-    /// The label in the editor.
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Skin => Tekst::Huid.tekst(),
-            Self::Body => Tekst::Kleding.tekst(),
-            Self::Pattern => Tekst::Patroon.tekst(),
-            Self::Hat => Tekst::Hoofd.tekst(),
-            Self::Eyes => Tekst::Ogen.tekst(),
-        }
-    }
-
-    /// How many choices there are.
-    pub fn count(self) -> usize {
-        match self {
-            Self::Skin => usize::from(SKIN_TONES),
-            Self::Body => usize::from(BODY_COLOURS),
-            Self::Pattern => Pattern::ALL.len(),
-            Self::Hat => Hat::ALL.len(),
-            Self::Eyes => Eyes::ALL.len(),
-        }
-    }
-
-    /// Which picture shows a choice, or `None` for a colour dot.
-    pub fn crop(self) -> Option<Crop> {
-        match self {
-            Self::Skin | Self::Body => None,
-            Self::Pattern => Some(Crop::Body),
-            Self::Hat | Self::Eyes => Some(Crop::Head),
-        }
-    }
-}
-
-/// Which choice of `field` `appearance` has, counted from 0.
-pub fn chosen(appearance: &Appearance, field: Field) -> usize {
-    match field {
-        Field::Skin => usize::from(appearance.skin),
-        Field::Body => usize::from(appearance.body),
-        Field::Pattern => Pattern::ALL
-            .iter()
-            .position(|p| *p == appearance.pattern)
-            .unwrap_or(0),
-        Field::Hat => Hat::ALL
-            .iter()
-            .position(|h| *h == appearance.hat)
-            .unwrap_or(0),
-        Field::Eyes => Eyes::ALL
-            .iter()
-            .position(|e| *e == appearance.eyes)
-            .unwrap_or(0),
-    }
-}
-
-/// `appearance` with choice `index` of `field`; out of range wraps round.
-pub fn with_choice(appearance: Appearance, field: Field, index: usize) -> Appearance {
-    let index = index % field.count();
-    let mut next = appearance;
-    match field {
-        Field::Skin => next.skin = index as u8,
-        Field::Body => next.body = index as u8,
-        Field::Pattern => next.pattern = Pattern::ALL[index],
-        Field::Hat => next.hat = Hat::ALL[index],
-        Field::Eyes => next.eyes = Eyes::ALL[index],
-    }
-    next
-}
-
-impl Field {
-    /// The name of choice `index`, for its tooltip.
-    pub fn choice_name(self, index: usize) -> String {
-        value_name(&with_choice(Appearance::default(), self, index), self)
-    }
-}
-
-/// `appearance` with `field` moved `delta` choices on, wrapping around.
-pub fn step(appearance: Appearance, field: Field, delta: i32) -> Appearance {
-    let len = field.count() as i64;
-    let at = (chosen(&appearance, field) as i64 + i64::from(delta)).rem_euclid(len);
-    with_choice(appearance, field, at as usize)
-}
-
-/// What the editor shows as the current choice for `field`.
-pub fn value_name(appearance: &Appearance, field: Field) -> String {
-    match field {
-        Field::Skin => tekst!(Tint, n = appearance.skin + 1),
-        Field::Body => palette::BODY_NAMES
-            .get(usize::from(appearance.body))
-            .map_or("?", |name| name.tekst())
-            .to_owned(),
-        Field::Pattern => match appearance.pattern {
-            Pattern::Plain => Tekst::Effen.tekst(),
-            Pattern::Stripes => Tekst::Strepen.tekst(),
-            Pattern::Dots => Tekst::Stippen.tekst(),
-        }
-        .to_owned(),
-        Field::Hat => match appearance.hat {
-            Hat::None => Tekst::Niets.tekst(),
-            Hat::Cap => Tekst::Pet.tekst(),
-            Hat::Beanie => Tekst::Muts.tekst(),
-            Hat::Crown => Tekst::Kroontje.tekst(),
-            Hat::Headphones => Tekst::Koptelefoon.tekst(),
-        }
-        .to_owned(),
-        Field::Eyes => match appearance.eyes {
-            Eyes::Dots => Tekst::Stipjes.tekst(),
-            Eyes::Round => Tekst::Rond.tekst(),
-            Eyes::Sleepy => Tekst::Slaperig.tekst(),
-            Eyes::Happy => Tekst::Blij.tekst(),
-        }
-        .to_owned(),
-    }
-}
 
 /// What a button in the editor does.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
@@ -161,8 +43,10 @@ pub enum EditorButton {
     Toggle,
     /// Opens and closes the actions menu.
     Actions,
-    /// Choice `.1` of a field.
-    Choose(Field, usize),
+    /// Shows one tab of choices.
+    Tab(Tab),
+    /// One choice.
+    Choose(Keuze),
     /// Turns the preview a step: -1 or 1.
     Turn(i8),
     /// A whole new look at random.
@@ -212,6 +96,8 @@ const PREVIEW_SCALE_COMPACT: f32 = 2.0;
 const PREVIEW_PAD: f32 = 8.0;
 /// Width of the column with the choices on a wide screen: ten colour dots.
 const CHOICES_WIDTH: f32 = 424.0;
+/// Height of the rows under the tabs on a wide screen; more scrolls.
+const ROWS_HEIGHT: f32 = 420.0;
 /// A colour dot.
 const DOT: f32 = 34.0;
 /// Room between dots and between pictures.
@@ -225,18 +111,18 @@ struct Preview;
 #[derive(Component)]
 struct DotColour;
 
-/// The rows with pictures (pattern, hat, eyes): beside the preview on a
-/// wide screen, under it on a phone.
+/// The preview and the choices: side by side on a wide screen, the
+/// choices under the preview on a phone.
 #[derive(Component)]
-struct PictureRows;
+struct EditorBody;
 
-/// The column right of the preview.
+/// The column with the tabs and the choices.
 #[derive(Component)]
 struct ChoicesColumn;
 
-/// The words on "Verras me"; on a phone only its dice shows.
+/// The rows of the open tab; they are built again when they change.
 #[derive(Component)]
-struct SurpriseLabel;
+struct TabRows;
 
 /// Room the window leaves free beside it on a phone.
 const SCREEN_MARGIN: f32 = 16.0;
@@ -245,11 +131,28 @@ const SCREEN_MARGIN: f32 = 16.0;
 #[derive(Resource, Default)]
 struct Pictures {
     preview: Handle<Image>,
-    examples: Vec<(Field, usize, Handle<Image>)>,
+    /// The example pictures on the buttons of the open tab.
+    examples: Vec<(Keuze, Crop, Handle<Image>)>,
     /// Which of [`TURNS`] the preview looks.
     turn: usize,
     /// The look the pictures show, or `None` to paint them again.
     painted: Option<(Appearance, usize)>,
+}
+
+/// The open tab, and the rows its buttons were built from.
+#[derive(Resource)]
+struct Tabs {
+    open: Tab,
+    built: Option<(Tab, Vec<Rij>)>,
+}
+
+impl Default for Tabs {
+    fn default() -> Self {
+        Self {
+            open: Tab::Lijf,
+            built: None,
+        }
+    }
 }
 
 /// A look waiting to be sent, with the time since the last change.
@@ -267,6 +170,7 @@ impl Plugin for EditorPlugin {
         }
         app.init_resource::<PendingLook>()
             .init_resource::<Pictures>()
+            .init_resource::<Tabs>()
             .init_resource::<Compact>()
             .add_systems(Startup, spawn_editor)
             .add_systems(
@@ -275,6 +179,7 @@ impl Plugin for EditorPlugin {
                     press_buttons,
                     colour_tools,
                     send_when_settled,
+                    build_rows,
                     mark_choices,
                     paint_pictures,
                     fit_to_screen,
@@ -337,22 +242,14 @@ fn picture_node(size: UVec2, scale: f32) -> Node {
     }
 }
 
-/// The colour of dot `index` of `field`.
-fn dot_colour(field: Field, index: usize) -> Color {
-    match field {
-        Field::Skin => palette::SKIN_TONES[index % palette::SKIN_TONES.len()],
-        _ => palette::BODY_COLOURS[index % palette::BODY_COLOURS.len()],
-    }
-}
-
-/// One field: its name and a row with every choice.
-fn spawn_field(
+/// One row: its heading and a button for every choice.
+fn spawn_row(
     column: &mut ChildSpawnerCommands,
-    field: Field,
+    rij: &Rij,
     pictures: &mut Pictures,
     images: &mut Option<ResMut<Assets<Image>>>,
 ) {
-    column.spawn(uikit::bold(field.label(), 13.0, uikit::MUTED));
+    column.spawn(uikit::bold(rij.kop, 13.0, uikit::MUTED));
     column
         .spawn(Node {
             flex_wrap: FlexWrap::Wrap,
@@ -362,46 +259,49 @@ fn spawn_field(
             ..default()
         })
         .with_children(|row| {
-            for index in 0..field.count() {
-                let action = EditorButton::Choose(field, index);
-                let tip = Tip(field.choice_name(index));
-                let Some(crop) = field.crop() else {
-                    row.spawn((
-                        ClickButton,
-                        action,
-                        tip,
-                        Look::Tile,
-                        Node {
-                            width: Val::Px(DOT),
-                            // The shadow side of the tile is under the dot.
-                            height: Val::Px(DOT + 5.0),
-                            padding: UiRect::all(Val::Px(3.0)),
-                            ..default()
-                        },
-                        children![(
-                            DotColour,
+            for (keuze, beeld) in &rij.keuzes {
+                let action = EditorButton::Choose(*keuze);
+                let tip = Tip(keuzes::naam(*keuze));
+                match *beeld {
+                    Beeld::Rondje(colour) => {
+                        row.spawn((
+                            ClickButton,
+                            action,
+                            tip,
+                            Look::Tile,
                             Node {
-                                width: Val::Percent(100.0),
-                                height: Val::Percent(100.0),
-                                border_radius: BorderRadius::all(Val::Px(99.0)),
+                                width: Val::Px(DOT),
+                                // The shadow side of the tile is under the dot.
+                                height: Val::Px(DOT + 5.0),
+                                padding: UiRect::all(Val::Px(3.0)),
                                 ..default()
                             },
-                            BackgroundColor(dot_colour(field, index)),
-                        )],
-                    ));
-                    continue;
-                };
-                let size = crop.size();
-                let mut picture =
-                    row.spawn((ClickButton, action, tip, Look::Tile, Node::default()));
-                picture.with_children(|tile| {
-                    let mut inner = tile.spawn((Look::Picture, picture_node(size, 1.0)));
-                    if let Some(images) = images.as_mut() {
-                        let handle = images.add(blank(size));
-                        pictures.examples.push((field, index, handle.clone()));
-                        inner.insert(ImageNode::new(handle));
+                            children![(
+                                DotColour,
+                                Node {
+                                    width: Val::Percent(100.0),
+                                    height: Val::Percent(100.0),
+                                    border_radius: BorderRadius::all(Val::Px(99.0)),
+                                    ..default()
+                                },
+                                BackgroundColor(colour),
+                            )],
+                        ));
                     }
-                });
+                    Beeld::Plaatje(crop) => {
+                        let size = crop.size();
+                        let mut picture =
+                            row.spawn((ClickButton, action, tip, Look::Tile, Node::default()));
+                        picture.with_children(|tile| {
+                            let mut inner = tile.spawn((Look::Picture, picture_node(size, 1.0)));
+                            if let Some(images) = images.as_mut() {
+                                let handle = images.add(blank(size));
+                                pictures.examples.push((*keuze, crop, handle.clone()));
+                                inner.insert(ImageNode::new(handle));
+                            }
+                        });
+                    }
+                }
             }
         });
 }
@@ -483,11 +383,15 @@ fn spawn_editor(
                         },
                     );
                     window
-                        .spawn(Node {
-                            column_gap: Val::Px(12.0),
-                            margin: UiRect::top(Val::Px(6.0)),
-                            ..default()
-                        })
+                        .spawn((
+                            EditorBody,
+                            Node {
+                                column_gap: Val::Px(12.0),
+                                row_gap: Val::Px(12.0),
+                                margin: UiRect::top(Val::Px(6.0)),
+                                ..default()
+                            },
+                        ))
                         .with_children(|body| {
                             // The preview and the buttons under it.
                             body.spawn(Node {
@@ -536,7 +440,7 @@ fn spawn_editor(
                                         },
                                         children![
                                             uikit::icon_node(PixelIcon::Dobbel, 2.0),
-                                            (SurpriseLabel, uikit::label(Tekst::VerrasMe.tekst())),
+                                            uikit::label(Tekst::VerrasMe.tekst()),
                                         ],
                                     ));
                                     buttons.spawn(icon_button(
@@ -550,30 +454,36 @@ fn spawn_editor(
                                 ChoicesColumn,
                                 Node {
                                     flex_direction: FlexDirection::Column,
-                                    row_gap: Val::Px(6.0),
+                                    row_gap: Val::Px(8.0),
                                     width: Val::Px(CHOICES_WIDTH),
                                     flex_shrink: 1.0,
                                     ..default()
                                 },
                             ))
                             .with_children(|choices| {
-                                for field in [Field::Skin, Field::Body] {
-                                    spawn_field(choices, field, &mut pictures, &mut images);
-                                }
                                 choices
-                                    .spawn((
-                                        PictureRows,
-                                        Node {
-                                            flex_direction: FlexDirection::Column,
-                                            row_gap: Val::Px(6.0),
-                                            ..default()
-                                        },
-                                    ))
-                                    .with_children(|rows| {
-                                        for field in [Field::Pattern, Field::Hat, Field::Eyes] {
-                                            spawn_field(rows, field, &mut pictures, &mut images);
+                                    .spawn(Node {
+                                        column_gap: Val::Px(4.0),
+                                        ..default()
+                                    })
+                                    .with_children(|tabs| {
+                                        for tab in Tab::ALL {
+                                            tabs.spawn((
+                                                uikit::tab(tab.naam()),
+                                                EditorButton::Tab(tab),
+                                            ));
                                         }
                                     });
+                                choices.spawn((
+                                    TabRows,
+                                    Node {
+                                        flex_direction: FlexDirection::Column,
+                                        row_gap: Val::Px(6.0),
+                                        height: Val::Px(ROWS_HEIGHT),
+                                        overflow: Overflow::scroll_y(),
+                                        ..default()
+                                    },
+                                ));
                             });
                         });
                 });
@@ -632,22 +542,6 @@ type Panels<'w, 's> = Query<
     Or<(With<EditorPanel>, With<ActionsPanel>)>,
 >;
 
-/// A whole new look, keeping only what the server decides (swimwear).
-fn surprise(now: Appearance) -> Appearance {
-    // Never the same look twice in a row.
-    loop {
-        let seed = (u64::from(crate::random_below(u32::MAX)) << 16)
-            | u64::from(crate::random_below(1 << 16));
-        let next = Appearance {
-            swim: now.swim,
-            ..Appearance::from_seed(seed)
-        };
-        if next != now {
-            return next;
-        }
-    }
-}
-
 #[allow(clippy::too_many_arguments)]
 fn press_buttons(
     mut clicked: MessageReader<ButtonClicked>,
@@ -656,9 +550,13 @@ fn press_buttons(
     mut look: ResMut<MyLook>,
     mut pending: ResMut<PendingLook>,
     mut pictures: ResMut<Pictures>,
+    mut tabs: ResMut<Tabs>,
+    kast: Option<Res<MijnKleding>>,
     current: Res<CurrentRoom>,
     mut gestures: MessageWriter<GestureChosen>,
 ) {
+    let leeg = MijnKleding::default();
+    let kast = kast.as_deref().unwrap_or(&leeg);
     for ButtonClicked(entity) in clicked.read() {
         let Ok(action) = buttons.get(*entity) else {
             continue;
@@ -675,8 +573,9 @@ fn press_buttons(
                     };
                 }
             }
-            EditorButton::Choose(field, index) => {
-                let next = with_choice(look.0, field, index);
+            EditorButton::Tab(tab) => tabs.open = tab,
+            EditorButton::Choose(keuze) => {
+                let next = keuzes::kies(look.0, keuze, kast);
                 if next != look.0 {
                     look.0 = next;
                     pending.0 = Some(0.0);
@@ -687,7 +586,7 @@ fn press_buttons(
                 pictures.turn = (pictures.turn as i64 + i64::from(delta)).rem_euclid(len) as usize;
             }
             EditorButton::Surprise => {
-                look.0 = surprise(look.0);
+                look.0 = keuzes::verras(look.0, kast, crate::random_below);
                 pending.0 = Some(0.0);
             }
             EditorButton::Gesture(kind) => {
@@ -737,12 +636,63 @@ fn send_when_settled(
     }
 }
 
-/// The choices of the current look are lit.
-fn mark_choices(look: Res<MyLook>, mut choices: Query<(&EditorButton, &mut On)>) {
-    for (action, mut on) in &mut choices {
-        if let EditorButton::Choose(field, index) = *action {
-            on.set_if_neq(On(chosen(&look.0, field) == index));
+/// Builds the buttons of the open tab again when its rows change: another
+/// tab, new clothes in the kledingkast, or a piece with more colours on.
+fn build_rows(
+    mut commands: Commands,
+    look: Res<MyLook>,
+    kast: Option<Res<MijnKleding>>,
+    mut tabs: ResMut<Tabs>,
+    mut pictures: ResMut<Pictures>,
+    mut images: Option<ResMut<Assets<Image>>>,
+    container: Query<Entity, With<TabRows>>,
+) {
+    let Ok(container) = container.single() else {
+        return;
+    };
+    let leeg = MijnKleding::default();
+    let kast = kast.as_deref().unwrap_or(&leeg);
+    let open = tabs.open;
+    let rijen = keuzes::rijen(open, &look.0, kast);
+    if tabs
+        .built
+        .as_ref()
+        .is_some_and(|(tab, built)| *tab == open && *built == rijen)
+    {
+        return;
+    }
+    // The old example pictures go.
+    for (_, _, handle) in pictures.examples.drain(..) {
+        if let Some(images) = images.as_mut() {
+            images.remove(&handle);
         }
+    }
+    pictures.painted = None;
+    let mut entity = commands.entity(container);
+    entity.despawn_related::<Children>();
+    entity.with_children(|column| {
+        for rij in &rijen {
+            spawn_row(column, rij, &mut pictures, &mut images);
+        }
+        if open != Tab::Lijf {
+            column.spawn((
+                Text::new(Tekst::MeerKledingInMarkt.tekst()),
+                TextFont::from_font_size(12.0),
+                TextColor(palette::PANEL_HINT),
+            ));
+        }
+    });
+    tabs.built = Some((open, rijen));
+}
+
+/// The open tab and the choices of the current look are lit.
+fn mark_choices(look: Res<MyLook>, tabs: Res<Tabs>, mut choices: Query<(&EditorButton, &mut On)>) {
+    for (action, mut on) in &mut choices {
+        match *action {
+            EditorButton::Choose(keuze) => on.set_if_neq(On(keuzes::gekozen(&look.0, keuze))),
+            EditorButton::Tab(tab) => on.set_if_neq(On(tab == tabs.open)),
+            _ => false,
+        };
     }
 }
 
@@ -750,6 +700,7 @@ fn mark_choices(look: Res<MyLook>, mut choices: Query<(&EditorButton, &mut On)>)
 /// changed, while the window is open.
 fn paint_pictures(
     look: Res<MyLook>,
+    kast: Option<Res<MijnKleding>>,
     mut pictures: ResMut<Pictures>,
     images: Option<ResMut<Assets<Image>>>,
     panel: Query<&Node, With<EditorPanel>>,
@@ -771,48 +722,45 @@ fn paint_pictures(
     }
     // A turn alone leaves the examples as they are.
     if before.is_none_or(|(old, _)| old != look.0) {
-        for (field, index, handle) in &pictures.examples {
-            let Some(crop) = field.crop() else {
-                continue;
-            };
-            let example = with_choice(look.0, *field, *index);
+        let leeg = MijnKleding::default();
+        let kast = kast.as_deref().unwrap_or(&leeg);
+        for (keuze, crop, handle) in &pictures.examples {
+            let mut example = keuzes::kies(look.0, *keuze, kast);
+            // A hairstyle shows best without a hat.
+            if matches!(keuze, Keuze::Kapsel(_)) {
+                example.hat = pixelplein_protocol::Hat::None;
+                example.kleding.hoofd = None;
+            }
             if let Some(mut image) = images.get_mut(handle) {
-                image.data = Some(portret::paint_look(&example, TURNS[0], crop));
+                image.data = Some(portret::paint_look(&example, TURNS[0], *crop));
             }
         }
     }
     pictures.painted = Some(want);
 }
 
-/// On a phone the preview is smaller, the picture rows go under it and
-/// the window is as wide as the screen, so it fits a narrow screen.
-#[allow(clippy::type_complexity, clippy::too_many_arguments)]
+/// On a phone the preview is smaller, the choices go under it and the
+/// window is as wide as the screen, so it fits a narrow screen.
+#[allow(clippy::type_complexity)]
 fn fit_to_screen(
-    mut commands: Commands,
     compact: Res<Compact>,
     screens: Query<&Window, With<bevy::window::PrimaryWindow>>,
-    panel: Query<Entity, With<EditorPanel>>,
-    column: Query<Entity, With<ChoicesColumn>>,
-    rows: Query<Entity, With<PictureRows>>,
     mut nodes: ParamSet<(
         Query<&mut Node, With<Preview>>,
         Query<&mut Node, With<ChoicesColumn>>,
-        Query<&mut Node, With<SurpriseLabel>>,
         Query<&mut Node, With<EditorPanel>>,
+        Query<&mut Node, With<EditorBody>>,
+        Query<&mut Node, With<TabRows>>,
     )>,
     mut placed: Local<Option<bool>>,
 ) {
-    let (Ok(window), Ok(column), Ok(rows)) = (panel.single(), column.single(), rows.single())
-    else {
-        return;
-    };
     let small = compact.0;
     // As wide as the screen allows on a phone; on a wide screen it fits.
     let max_width = match screens.single() {
         Ok(screen) if small => Val::Px((screen.width() - SCREEN_MARGIN).max(0.0)),
         _ => Val::Auto,
     };
-    for mut node in &mut nodes.p3() {
+    for mut node in &mut nodes.p2() {
         if node.max_width != max_width {
             node.max_width = max_width;
         }
@@ -832,22 +780,28 @@ fn fit_to_screen(
         node.height = Val::Px(stage.y as f32 * scale);
     }
     for mut node in &mut nodes.p1() {
-        // On a phone the dots wrap beside the preview.
         node.width = if small {
             Val::Auto
         } else {
             Val::Px(CHOICES_WIDTH)
         };
-        node.flex_basis = if small { Val::Px(0.0) } else { Val::Auto };
-        node.flex_grow = if small { 1.0 } else { 0.0 };
         node.min_width = Val::Px(0.0);
     }
-    for mut node in &mut nodes.p2() {
-        node.display = if small { Display::None } else { Display::Flex };
+    for mut node in &mut nodes.p3() {
+        node.flex_direction = if small {
+            FlexDirection::Column
+        } else {
+            FlexDirection::Row
+        };
     }
-    commands
-        .entity(if small { window } else { column })
-        .add_child(rows);
+    // On a phone the whole window scrolls when it is too high.
+    for mut node in &mut nodes.p4() {
+        node.height = if small {
+            Val::Auto
+        } else {
+            Val::Px(ROWS_HEIGHT)
+        };
+    }
 }
 
 /// Colour dots are round or square, as the windows are.
@@ -864,22 +818,7 @@ fn round_dots(corners: Option<Res<Corners>>, mut dots: Query<(&mut Node, Ref<Dot
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn stepping_wraps_around() {
-        let start = Appearance::default();
-        assert_eq!(step(start, Field::Body, -1).body, BODY_COLOURS - 1);
-        assert_eq!(step(start, Field::Skin, 1).skin, 1);
-        assert_eq!(step(start, Field::Hat, -1).hat, Hat::Headphones);
-        assert_eq!(step(start, Field::Pattern, 3).pattern, Pattern::Plain);
-        assert_eq!(step(start, Field::Eyes, 1).eyes, Eyes::Round);
-        // Every step stays valid.
-        let mut look = start;
-        for i in 0..50 {
-            look = step(look, Field::ALL[i % 5], if i % 3 == 0 { -1 } else { 1 });
-            assert!(look.is_valid());
-        }
-    }
+    use pixelplein_protocol::Hat;
 
     #[test]
     fn every_gesture_has_a_button() {
@@ -891,28 +830,13 @@ mod tests {
         }
     }
 
-    #[test]
-    fn every_choice_has_a_name() {
-        for field in Field::ALL {
-            let mut look = Appearance::default();
-            let mut names = std::collections::HashSet::new();
-            for _ in 0..12 {
-                let name = value_name(&look, field);
-                assert!(!name.is_empty() && name != "?", "{field:?}");
-                assert!(name.is_ascii(), "{name} needs a character the font lacks");
-                names.insert(name);
-                look = step(look, field, 1);
-            }
-            assert!(names.len() >= 3, "{field:?}");
-        }
-    }
-
     fn editor_app() -> App {
         let mut app = App::new();
         app.add_plugins(MinimalPlugins)
             .init_resource::<ButtonInput<MouseButton>>()
             .init_resource::<ButtonInput<KeyCode>>()
             .init_resource::<Assets<Image>>()
+            .init_resource::<MijnKleding>()
             .add_plugins(EditorPlugin);
         app.update();
         app
@@ -924,9 +848,14 @@ mod tests {
             .iter(app.world())
             .find(|(_, a)| **a == action)
             .map(|(e, _)| e)
-            .expect("the button exists");
+            .unwrap_or_else(|| panic!("the button {action:?} exists"));
         app.world_mut().write_message(ButtonClicked(button));
         app.update();
+    }
+
+    fn has_button(app: &mut App, action: EditorButton) -> bool {
+        let mut buttons = app.world_mut().query::<&EditorButton>();
+        buttons.iter(app.world()).any(|a| *a == action)
     }
 
     fn preview_bytes(app: &App) -> Vec<u8> {
@@ -944,14 +873,24 @@ mod tests {
         let plain = preview_bytes(&app);
         assert!(plain.iter().any(|b| *b != 0), "the preview is painted");
 
-        press(&mut app, EditorButton::Choose(Field::Hat, 3));
+        // Hats are on the tab Extra.
+        assert!(!has_button(
+            &mut app,
+            EditorButton::Choose(Keuze::Hoed(Hat::Crown))
+        ));
+        press(&mut app, EditorButton::Tab(Tab::Extra));
+        press(&mut app, EditorButton::Choose(Keuze::Hoed(Hat::Crown)));
         assert_eq!(app.world().resource::<MyLook>().0.hat, Hat::Crown);
         assert_ne!(preview_bytes(&app), plain);
-        // The crown is lit, the other hats are not.
+        // The crown and the tab are lit, the other hats and tabs are not.
         let mut choices = app.world_mut().query::<(&EditorButton, &On)>();
         for (action, on) in choices.iter(app.world()) {
-            if let EditorButton::Choose(Field::Hat, index) = *action {
-                assert_eq!(on.0, index == 3, "hat {index}");
+            match *action {
+                EditorButton::Choose(Keuze::Hoed(hat)) => {
+                    assert_eq!(on.0, hat == Hat::Crown, "{hat:?}");
+                }
+                EditorButton::Tab(tab) => assert_eq!(on.0, tab == Tab::Extra, "{tab:?}"),
+                _ => {}
             }
         }
 
@@ -969,24 +908,53 @@ mod tests {
     }
 
     #[test]
-    fn on_a_phone_the_pictures_go_under_the_preview() {
+    fn hair_stays_when_the_clothes_change_and_new_clothes_show_up() {
+        use pixelplein_protocol::kleding::{Stuk, Vak, kleding};
         let mut app = editor_app();
-        let parent_of_rows = |app: &mut App| {
-            let mut rows = app
-                .world_mut()
-                .query_filtered::<&ChildOf, With<PictureRows>>();
-            rows.single(app.world()).expect("one set of rows").parent()
+        app.world_mut().resource_mut::<MyLook>().0 = Appearance::default();
+        press(&mut app, EditorButton::Toggle);
+        press(&mut app, EditorButton::Choose(Keuze::Kapsel(4)));
+        press(&mut app, EditorButton::Choose(Keuze::Haarkleur(6)));
+        let haar = app.world().resource::<MyLook>().0.haar;
+        press(&mut app, EditorButton::Tab(Tab::Kleding));
+        press(&mut app, EditorButton::Choose(Keuze::Kleur(7)));
+        press(&mut app, EditorButton::Tab(Tab::Lijf));
+        press(&mut app, EditorButton::Choose(Keuze::Huid(2)));
+        assert_eq!(app.world().resource::<MyLook>().0.haar, haar);
+
+        // A bought jacket appears on the tab Kleding by itself.
+        let jas = kleding()
+            .iter()
+            .find(|k| k.vak() == Vak::Jas && !k.is_gratis())
+            .expect("a jacket for sale");
+        let keuze = EditorButton::Choose(Keuze::Stuk(Vak::Jas, Some(jas.id)));
+        press(&mut app, EditorButton::Tab(Tab::Kleding));
+        assert!(!has_button(&mut app, keuze));
+        app.world_mut().resource_mut::<MijnKleding>().0.push(Stuk {
+            id: jas.id,
+            kleur: 0,
+        });
+        app.update();
+        press(&mut app, keuze);
+        assert_eq!(
+            app.world().resource::<MyLook>().0.kleding.jas.map(|s| s.id),
+            Some(jas.id)
+        );
+    }
+
+    #[test]
+    fn on_a_phone_the_choices_go_under_the_preview() {
+        let mut app = editor_app();
+        let direction = |app: &mut App| {
+            let mut body = app.world_mut().query_filtered::<&Node, With<EditorBody>>();
+            body.single(app.world()).expect("one body").flex_direction
         };
-        let mut panel = app
-            .world_mut()
-            .query_filtered::<Entity, With<EditorPanel>>();
-        let window = panel.single(app.world()).expect("one window");
-        assert_ne!(parent_of_rows(&mut app), window);
+        assert_eq!(direction(&mut app), FlexDirection::Row);
         app.world_mut().resource_mut::<Compact>().0 = true;
         app.update();
-        assert_eq!(parent_of_rows(&mut app), window);
+        assert_eq!(direction(&mut app), FlexDirection::Column);
         app.world_mut().resource_mut::<Compact>().0 = false;
         app.update();
-        assert_ne!(parent_of_rows(&mut app), window);
+        assert_eq!(direction(&mut app), FlexDirection::Row);
     }
 }

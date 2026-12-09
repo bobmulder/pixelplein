@@ -5,6 +5,7 @@
 //! 2.2): flat tones only, no seams, no light lines.
 
 use bevy::prelude::*;
+use pixelplein_protocol::FloorEdge;
 use pixelplein_world::{HALF_STEP_PIXELS, Height, RoomLayout, TILE_HEIGHT, TILE_WIDTH, TilePos};
 
 use crate::input::HoveredTile;
@@ -17,8 +18,19 @@ const HALF_W: f32 = (TILE_WIDTH / 2) as f32;
 const HALF_H: f32 = (TILE_HEIGHT / 2) as f32;
 const STEP: f32 = HALF_STEP_PIXELS as f32;
 
-/// Thickness of the floor slab below a tile at height 0.
+/// Thickness of the floor slab below a tile at height 0, as most plekken
+/// have it.
 const SLAB: f32 = 8.0;
+
+/// Thickness of the floor slab for the edge the owner chose.
+pub fn slab(edge: FloorEdge) -> f32 {
+    match edge {
+        FloorEdge::None => 0.0,
+        FloorEdge::Thin => 4.0,
+        FloorEdge::Normal => SLAB,
+        FloorEdge::Thick => 20.0,
+    }
+}
 /// Height of the walls above the highest floor.
 const WALL_HEIGHT: f32 = 96.0;
 /// The lighter cap along the top of a wall.
@@ -53,12 +65,17 @@ pub fn diamond(scale: f32) -> [Vec2; 4] {
 
 /// A floor tile at height `z`: a top face of two by two flat squares in
 /// two tones, and the two front sides of its slab, reaching down to height
-/// 0. Every `odd` tile (by `x + y`) starts with the other tone, so the
-/// squares run on across tiles.
-pub fn floor_tile_mesh(z: Height, odd: bool, colours: &palette::FloorColours) -> ShapeBuilder {
+/// 0 and `slab` below it. Every `odd` tile (by `x + y`) starts with the
+/// other tone, so the squares run on across tiles.
+pub fn floor_tile_mesh(
+    z: Height,
+    odd: bool,
+    colours: &palette::FloorColours,
+    slab: f32,
+) -> ShapeBuilder {
     let mut shape = ShapeBuilder::new();
     let [top, right, bottom, left] = diamond(1.0);
-    let down = Vec2::new(0.0, -(SLAB + f32::from(z.max(0)) * STEP));
+    let down = Vec2::new(0.0, -(slab + f32::from(z.max(0)) * STEP));
     shape.quad(left, bottom, bottom + down, left + down, colours.side_left);
     shape.quad(
         bottom,
@@ -91,10 +108,16 @@ pub fn floor_tile_mesh(z: Height, odd: bool, colours: &palette::FloorColours) ->
 /// inside wall along each back edge whose neighbour is no water. The
 /// floor in front covers the lower front edges, so the water looks
 /// sunken. `light` tiles are a tone lighter, `glint` ones catch the sun.
-pub fn water_tile_mesh(z: Height, inside: Walls, light: bool, glint: bool) -> ShapeBuilder {
+pub fn water_tile_mesh(
+    z: Height,
+    inside: Walls,
+    light: bool,
+    glint: bool,
+    slab: f32,
+) -> ShapeBuilder {
     let mut shape = ShapeBuilder::new();
     let [top, right, bottom, left] = diamond(1.0);
-    let down = Vec2::new(0.0, -(SLAB + f32::from(z.max(0)) * STEP));
+    let down = Vec2::new(0.0, -(slab + f32::from(z.max(0)) * STEP));
     let sink = Vec2::new(0.0, -WATER_SINK);
     shape.quad(left, bottom, bottom + down, left + down, POOL_WALL_LEFT);
     shape.quad(bottom, right, right + down, bottom + down, POOL_WALL_RIGHT);
@@ -244,16 +267,24 @@ fn rebuild_room(
     mut commands: Commands,
     current: Res<CurrentRoom>,
     details: Res<PlekDetails>,
-    mut drawn: Local<Option<(u8, u8)>>,
+    mut drawn: Local<Option<(u8, u8, bool, FloorEdge)>>,
     pieces: Query<Entity, With<RoomPiece>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<ColorMaterial>>,
 ) {
-    let colours = (details.info.wall, details.info.floor);
-    if !current.is_changed() && *drawn == Some(colours) {
+    let options = &details.info.options;
+    let look = (
+        details.info.wall,
+        details.info.floor,
+        options.hide_walls,
+        options.edge,
+    );
+    if !current.is_changed() && *drawn == Some(look) {
         return;
     }
-    *drawn = Some(colours);
+    *drawn = Some(look);
+    let colours = (look.0, look.1);
+    let slab = slab(options.edge);
     let floor_colours = palette::floor_colours(colours.1);
     let wall_colours = palette::wall_colours(colours.0);
     for piece in &pieces {
@@ -278,9 +309,9 @@ fn rebuild_room(
                 right: dry(x, y - 1),
             };
             let glint = (x * 7 + y * 3) % 5 == 0;
-            meshes.add(water_tile_mesh(z, inside, (x * 3 + y) % 5 == 0, glint).build())
+            meshes.add(water_tile_mesh(z, inside, (x * 3 + y) % 5 == 0, glint, slab).build())
         } else {
-            meshes.add(floor_tile_mesh(z, odd, &floor_colours).build())
+            meshes.add(floor_tile_mesh(z, odd, &floor_colours, slab).build())
         };
         commands.spawn((
             RoomPiece,
@@ -290,7 +321,7 @@ fn rebuild_room(
         ));
 
         let walls = walls_for(layout, pos);
-        if walls != Walls::default() {
+        if walls != Walls::default() && !look.2 {
             let mut at = tile_translation(pos, z, 0.0);
             at.z = WALL_DEPTH;
             commands.spawn((
@@ -388,10 +419,18 @@ mod tests {
     }
 
     #[test]
+    fn the_edge_under_the_floor_grows_from_none_to_thick() {
+        let slabs: Vec<f32> = FloorEdge::ALL.into_iter().map(slab).collect();
+        assert_eq!(slabs[0], 0.0);
+        assert!(slabs.windows(2).all(|w| w[0] < w[1]), "{slabs:?}");
+        assert_eq!(slab(FloorEdge::default()), SLAB);
+    }
+
+    #[test]
     fn meshes_have_the_expected_faces() {
         // Two sides and four squares on top: 6 quads.
         assert_eq!(
-            floor_tile_mesh(0, false, &palette::floor_colours(0)).triangle_count(),
+            floor_tile_mesh(0, false, &palette::floor_colours(0), SLAB).triangle_count(),
             12
         );
         let both = Walls {
