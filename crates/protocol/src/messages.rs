@@ -97,6 +97,11 @@ pub enum ClientMsg {
     /// so a double click buys once. The server answers
     /// [`ServerMsg::Bought`] and [`ServerMsg::Wallet`].
     Buy { def: String, key: u32 },
+    /// Koop een patroon voor muur of vloer, of een uitzicht (sleutel uit
+    /// [`crate::patroon`], zoals `behang:strepen`). `key` werkt als bij
+    /// [`ClientMsg::Buy`]. De server antwoordt
+    /// [`ServerMsg::PatroonGekocht`] en [`ServerMsg::Wallet`].
+    KoopPatroon { patroon: String, key: u32 },
     /// Trek kledingstuk `item` uit je rugzak aan: het gaat naar je
     /// kledingkast. De server antwoordt [`ServerMsg::KledingErbij`].
     Aantrekken { item: ItemId },
@@ -291,6 +296,11 @@ pub enum ClientMsg {
     StrokeDier { id: u64 },
     /// Voer je eigen dier `id`, dat met je mee is.
     FeedDier { id: u64 },
+    /// Laat je dier `id` wonen in de plek waar je bent (alleen een eigen
+    /// plek). Daar loopt het rond, ook als je er niet bent; het gaat niet
+    /// meer mee. [`ClientMsg::TakeDier`] haalt het weer op. De server
+    /// antwoordt met [`ServerMsg::Dieren`].
+    ZetDier { id: u64 },
     /// Alleen beheerders: zet feature flag `flag` (een sleutel als
     /// `gastenboek`) op `stand`. Zonder `stand`, of met een lege `flag`,
     /// zet de server niets en vertelt hij de standen. Het antwoord is een
@@ -411,6 +421,11 @@ pub enum ServerMsg {
     },
     /// The purchase `key` went through; `item` is in your rugzak now.
     Bought { key: u32, item: RugzakItem },
+    /// Alle patronen die je gekocht hebt (sleutels uit [`crate::patroon`]);
+    /// komt na het inloggen.
+    Patronen { patronen: Vec<String> },
+    /// De aankoop `key` is gelukt: `patroon` is nu van je.
+    PatroonGekocht { key: u32, patroon: String },
     /// Everything in your rugzak.
     Rugzak { items: Vec<RugzakItem> },
     /// Alle kleding in je kledingkast; komt na het inloggen.

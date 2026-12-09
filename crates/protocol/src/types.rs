@@ -227,6 +227,13 @@ pub struct RoomInfo {
     pub wall: u8,
     #[serde(default, skip_serializing_if = "is_default")]
     pub floor: u8,
+    /// Behang, vloerpatroon en uitzicht (zie [`crate::patroon`]).
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub wall_pattern: u8,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub floor_pattern: u8,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub view: u8,
     /// Sfeer en regels; de eigen filterwoorden alleen voor de eigenaar.
     #[serde(default, skip_serializing_if = "is_default")]
     pub options: crate::rooms::RoomOptions,

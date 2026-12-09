@@ -6,6 +6,15 @@ Deze lijst wordt bij elke uitrol vanzelf aangevuld (zie `scripts/changelog.py`).
 
 ## Woensdag 9 december 2026
 
+- Achter de schermen: het beheerpaneel werkt nu ook op de telefoon. (#159)
+- Het visitekaartje heeft dezelfde stijl als de andere vensters, met een titelbalk in de kleur van iemands kleding. (#160)
+- Achter de schermen: een catalogus met alle meubels, kleding en huisdieren en een bord om samen nieuw spul te ontwerpen. (#156)
+- Je huisdier kan nu in je eigen plek wonen: het loopt daar rond, ook als je er niet bent, en bezoekers kunnen het aaien. (#155)
+- Gaat het spel bij het laden mis, dan zegt het laadscherm nu in gewone taal wat er aan de hand is, zonder technische woorden. (#151)
+- Behang, vloerpatronen en uitzicht, te koop op de Markt (#136)
+- Achter de schermen: het beheerpaneel houdt op de testserver zijn eigen strenge beveiligingskop, en een fout in de webserverinstelling kan een uitrol niet meer platleggen. (#157)
+- Het spel start weer; het crashte bij het opstarten. (#154)
+- In de Markt kun je nu snel achter elkaar klikken; elke klik koopt er één, en je saldo en de teller lopen meteen mee. (#142)
 - Het cadeautje Wat is nieuw is voorlopig alleen voor beheerders (#149)
 - Teleporters per paar: een cabine, deur en kast die je per twee koopt en die je van de ene plek naar de andere brengen; de Markt heeft nu aparte pagina's Vloer en Onderweg. (#150)
 - Meldingen minder technisch: nieuwe versie met knop Vernieuwen (#153)

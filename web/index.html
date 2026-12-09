@@ -186,6 +186,8 @@
       #hint { margin: 6px 0 0; font-weight: 400; font-size: 13px; opacity: 0.75; min-height: 1.4em; }
       #fout { margin-top: 16px; }
       #fout p { margin: 0 0 6px; }
+      #fout details { margin: 0 0 10px; font-size: 0.8em; }
+      #fout summary { cursor: pointer; margin-bottom: 6px; }
       #fout code {
         display: block;
         margin: 8px 0 14px;
@@ -229,7 +231,10 @@
         <div id="fout" hidden>
           <p><strong>Pixelplein kon niet starten.</strong></p>
           <p id="fout-uitleg"></p>
-          <code id="fout-detail"></code>
+          <details id="fout-details">
+            <summary>Details voor de makers</summary>
+            <code id="fout-detail"></code>
+          </details>
           <button type="button" id="opnieuw">Opnieuw proberen</button>
         </div>
       </div>
@@ -333,7 +338,12 @@
             laden.classList.add("mis");
             const tekst = String(reden?.message || reden || "onbekende fout");
             let uitleg = "Het laden is mislukt. Controleer je internetverbinding en probeer het opnieuw.";
-            if (/webgl|webgpu|adapter|gpu|canvas/i.test(tekst)) {
+            // Een crash in het spel zelf (een Rust-panic wordt in de browser
+            // "unreachable" of een RuntimeError): dat ligt niet aan de speler.
+            const crash = /unreachable|RuntimeError|panicked/i.test(tekst);
+            if (crash) {
+              uitleg = "Er ging iets mis in het spel zelf. Dat ligt niet aan jou. Probeer het over een paar minuten opnieuw.";
+            } else if (/webgl|webgpu|adapter|gpu|canvas/i.test(tekst)) {
               uitleg = "Je browser kan de graphics van het spel niet tekenen. Probeer een recente versie van Chrome, Firefox of Safari, of zet hardwareversnelling aan.";
             } else if (/memory|geheugen|allocation/i.test(tekst)) {
               uitleg = "Je apparaat had niet genoeg geheugen vrij. Sluit wat tabbladen en probeer het opnieuw.";
@@ -341,6 +351,8 @@
             zet("");
             $("hint").textContent = "";
             $("fout-uitleg").textContent = uitleg;
+            // De technische melding alleen als iemand erom vraagt: handig om
+            // door te geven, maar geen woord voor spelers.
             $("fout-detail").textContent = tekst;
             $("fout").hidden = false;
           },

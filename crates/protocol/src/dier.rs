@@ -13,10 +13,12 @@
 use serde::{Deserialize, Serialize};
 
 use crate::types::Direction;
-use crate::{TilePos, UserId};
+use crate::{RoomId, TilePos, UserId};
 
 /// Zoveel dieren heeft één account hoogstens.
 pub const MAX_DIEREN: usize = 10;
+/// Zoveel dieren wonen hoogstens in één plek.
+pub const MAX_DIEREN_IN_PLEK: usize = 5;
 /// Langste naam van een dier, in tekens.
 pub const MAX_DIER_NAAM: usize = 16;
 /// Zoveel kleuren heeft elke soort; [`DierLook::kleur`] ligt eronder.
@@ -211,6 +213,12 @@ pub struct Huisdier {
     /// Gaat met de baas mee.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub mee: bool,
+    /// De plek waar het woont, als het in een plek van de baas woont.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plek: Option<RoomId>,
+    /// De naam van die plek.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plek_naam: Option<String>,
 }
 
 impl Huisdier {

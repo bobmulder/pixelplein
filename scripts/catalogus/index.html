@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pixelplein-catalogus</title>
+<meta name="claude:search" content="Een catalogus van al het spul, de kleding en de huisdieren uit het spel Pixelplein, met de echte pixelplaatjes uit het spel. Je bladert per Markt-pagina, draait elk meubel rond, bekijkt alle kleuren en standen, prijs en wat je ermee kunt. Onderaan staat een gedeeld bord met ideeën en ontwerpen voor nieuw spul, waar je op kunt reageren. Lijkt op een webshopcatalogus of een sprite-overzicht van een isometrisch spel.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;800&family=Pixelify+Sans:wght@500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: speels en precies, zoals de Markt in het spel zelf.
+   IDEA: een postorder-catalogus van Pixelplein, met de panelen van de UI-kit (crème, inktrand, harde schaduw).
+   PICTURE: de echte sprites uit het spel, twee keer zo groot, op een kamerblauwe vloer.
+   COLOUR and TYPE: kamerblauw, crème en inkt met oranje accent; Pixelify Sans voor koppen, Nunito voor tekst.
+   LAYOUT: kop met zoeken en tabs, chips per Markt-pagina, raster van kaartjes, detailpaneel met draaien en kleuren. */
+:root{color-scheme:light dark;--bg:light-dark(#d5e7ed,#1b1828);--vloer:light-dark(#c4dbe3,#24203a);--paneel:light-dark(#fff4c9,#2e2945);--kaart:light-dark(#fffdf3,#3a3456);--ink:light-dark(#2b2340,#f3eefc);--muted:light-dark(#5a5470,#b8b0cc);--rand:#2b2340;--oranje:#f0a030;--groen:#3fa85a;--roze:#ff6a8a;--blauw:#4f8fe0}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Nunito,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,.px{font-family:"Pixelify Sans",Nunito,sans-serif;font-weight:700;line-height:1.05;margin:0}
+h1{font-size:clamp(32px,5vw,48px);text-wrap:balance}h2{font-size:26px}h3{font-size:19px}
+.band{padding:clamp(20px,3vw,40px) max(4vw,16px)}.wrap{max-width:1240px;margin:0 auto}
+.paneel{background:var(--paneel);border:3px solid var(--rand);border-radius:10px;box-shadow:5px 5px 0 var(--rand)}
+header .wrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:18px 32px;align-items:end}
+header p{margin:8px 0 0;color:var(--muted);max-width:62ch}
+.etalage{display:flex;align-items:flex-end;justify-content:center;flex-wrap:wrap;overflow:hidden;gap:6px;padding:14px 18px;min-height:150px}
+.tabs{display:flex;flex-wrap:wrap;gap:8px;margin-top:22px}
+button,select,input,textarea{font:inherit;color:inherit}
+.tab,.chip,.knop{border:2px solid var(--rand);background:var(--kaart);border-radius:8px;cursor:pointer;min-height:44px;padding:8px 14px;font-weight:800;box-shadow:3px 3px 0 var(--rand)}
+.tab[aria-selected=true],.chip[aria-pressed=true]{background:var(--oranje);color:#2b2340}
+.chip{min-height:38px;padding:5px 12px;font-weight:600;box-shadow:2px 2px 0 var(--rand)}
+.knop:active,.tab:active,.chip:active{transform:translate(2px,2px);box-shadow:1px 1px 0 var(--rand)}
+:focus-visible{outline:3px solid var(--blauw);outline-offset:2px}
+.balk{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:18px 0 10px}
+.zoek{flex:1 1 220px;min-height:44px;border:2px solid var(--rand);border-radius:8px;padding:8px 12px;background:var(--kaart);font-size:16px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:18px}
+.raster{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:14px}
+.kaartje{background:var(--kaart);border:2px solid var(--rand);border-radius:8px;padding:10px;cursor:pointer;text-align:left;display:flex;flex-direction:column;gap:4px;box-shadow:3px 3px 0 var(--rand)}
+.kaartje:hover{transform:translate(-1px,-1px);box-shadow:4px 4px 0 var(--rand)}
+.kaartje .vak{height:150px;display:flex;align-items:flex-end;justify-content:center;background:var(--vloer);border-radius:5px;overflow:hidden}
+.kaartje b{font-weight:800}.klein{font-size:13px;color:var(--muted)}
+.prijs{font-weight:800;white-space:nowrap}.prijs::after{content:" Knopen";font-weight:600;color:var(--muted)}
+.sp{image-rendering:pixelated;background-repeat:no-repeat;flex:none}
+.leeg{padding:40px;text-align:center;color:var(--muted)}
+dialog{border:3px solid var(--rand);border-radius:12px;padding:0;background:var(--paneel);color:var(--ink);width:min(860px,94vw);max-height:92vh;box-shadow:8px 8px 0 var(--rand)}
+dialog::backdrop{background:rgba(27,24,40,.55)}
+.det{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:22px;padding:22px}
+.podium{background:var(--vloer);border:2px solid var(--rand);border-radius:8px;min-height:300px;display:flex;align-items:center;justify-content:center;position:relative}
+.rij{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+.mini{border:2px solid transparent;border-radius:6px;background:var(--vloer);padding:3px;cursor:pointer;display:flex;flex-direction:column;align-items:center;min-width:44px;min-height:44px;justify-content:flex-end;font-size:12px}
+.mini[aria-pressed=true]{border-color:var(--oranje);background:var(--kaart)}
+table{border-collapse:collapse;width:100%}td{padding:5px 0;border-bottom:1px dashed color-mix(in srgb,var(--ink) 25%,transparent);vertical-align:top}td:first-child{color:var(--muted);width:42%}
+.sluit{position:absolute;right:10px;top:10px}
+.label{font-size:13px;font-weight:800;margin-top:14px}
+code{font-size:13px;background:var(--vloer);padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+.idee{background:var(--kaart);border:2px solid var(--rand);border-radius:8px;padding:14px;box-shadow:3px 3px 0 var(--rand);display:flex;flex-direction:column;gap:8px}
+.ideeen{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:16px}
+.status{display:inline-block;border:2px solid var(--rand);border-radius:99px;padding:0 10px;font-size:13px;font-weight:800;color:#2b2340}
+.s-idee{background:#fff4c9}.s-ontwerp{background:#9cc8f5}.s-goedgekeurd{background:#8fd6b4}.s-gebouwd{background:#3fa85a;color:#fff}.s-afgewezen{background:#d9d4e2}
+.idee img{max-width:100%;image-rendering:pixelated;border-radius:6px;background:var(--vloer)}
+form.nieuw{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;padding:18px;margin-bottom:22px}
+form.nieuw label{display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:800}
+form.nieuw input,form.nieuw select,form.nieuw textarea{min-height:44px;border:2px solid var(--rand);border-radius:8px;padding:8px 10px;background:var(--kaart);font-size:16px;font-weight:400}
+form.nieuw .breed{grid-column:1/-1}
+.melding{color:var(--muted);font-size:14px}
+footer{color:var(--muted);font-size:13px}
+@media(max-width:700px){header .wrap{grid-template-columns:1fr}.etalage{min-height:110px;flex-wrap:nowrap;justify-content:flex-start}.det{grid-template-columns:1fr}.raster{grid-template-columns:repeat(auto-fill,minmax(130px,1fr))}}
+@media(prefers-reduced-motion:no-preference){.kaartje{transition:transform .12s,box-shadow .12s}}
+</style>
+</head>
+<body>
+<header class="band"><div class="wrap">
+  <div>
+    <h1>Pixelplein-catalogus</h1>
+    <p id="intro">Al het spul, alle kleding en de huisdieren, getekend met de code van het spel zelf. Klik op een ding om het rond te draaien en alle kleuren en standen te zien.</p>
+  </div>
+  <div class="paneel etalage" id="etalage" aria-hidden="true"></div>
+  <nav class="tabs" role="tablist" style="grid-column:1/-1">
+    <button class="tab" role="tab" data-tab="spul">Spul</button>
+    <button class="tab" role="tab" data-tab="kleding">Kleding</button>
+    <button class="tab" role="tab" data-tab="huisdieren">Huisdieren</button>
+    <button class="tab" role="tab" data-tab="ideeen">Ideeën en ontwerpen</button>
+  </nav>
+</div></header>
+
+<main class="band" style="padding-top:0"><div class="wrap" id="inhoud"><p class="leeg">Catalogus laden…</p></div></main>
+
+<footer class="band"><div class="wrap" id="voet">Gemaakt met <code>python3 scripts/catalogus.py</code> uit de repo.</div></footer>
+
+<dialog id="detail"></dialog>
+
+<script>
+{
+const $ = s => document.querySelector(s);
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let D = null, tab = 'spul', pagina = 'alles', zoek = '';
+
+const INTERACTIE = {
+  None: ['Geen', 'Om neer te zetten.'],
+  Toggle: ['Aan en uit', 'Dubbelklik zet hem aan of uit.'],
+  Dice: ['Dobbelen', 'Dubbelklik gooit: hij rolt even en valt op 1 tot 6.'],
+  Cycle: ['Standen', 'Elke dubbelklik een stand verder; 0 is uit.'],
+  Play: ['Spelen', 'Elke dubbelklik speelt hij iets af, telkens een ander.'],
+  Fridge: ['Pakken', 'Wie hem gebruikt, pakt er iets uit om vast te houden.'],
+  IceCart: ['IJsje', 'Wie hem gebruikt, krijgt een ijsje.'],
+  Teleport: ['Teleporteren', 'Stap erop en je gaat naar de gekoppelde plaat, ook in een andere plek.'],
+  Doormat: ['Deurmat', 'Stap erop en je gaat naar de plek die erop staat.'],
+  Kleedhokje: ['Omkleden', 'Stap erin en je komt er in zwemkleding uit, of weer aangekleed.'],
+  Springplank: ['Springen', 'In de rij om eraf het water in te springen.'],
+  Draw: ['Tekenen', 'Er opent een tekenvel; iedereen in de plek tekent mee.'],
+  Throw: ['Gooien', 'Je loopt erheen en gooit; de bal vliegt door de ring.'],
+  Punch: ['Slaan', 'Je loopt erheen en slaat; de zak zwaait heen en weer.'],
+  Rolpad: ['Rolpad', 'Wie stilstaat en spul erop gaat elke tik een tegel verder. Een rij is een lopende band.'],
+  Aantrekken: ['Aantrekken', 'Een paspop: dubbelklik en je hebt het aan.'],
+};
+const VAK = {Hoofd:'Hoofd',Extra:'Accessoire',Boven:'Bovenlijf',Jas:'Jas',Onder:'Onderlijf',Schoenen:'Schoenen'};
+const RICHTING = ['linksvoor','linksachter','rechtsachter','rechtsvoor'];
+const KLEURNAAM = ['eigen kleur','roze','groen','geel','paars','kleur 5','kleur 6','kleur 7','kleur 8'];
+const VACHT = ['zand','bruin','chocola','zwart','grijs','wit','rood','roze','blauw','mint'];
+
+function sp(reeks, i, schaal = 2, max = 0) {
+  if (!reeks || !reeks.w) return '';
+  const [v, x, y] = reeks.beelden[i] ?? reeks.beelden[0];
+  let s = schaal;
+  if (max) s = Math.max(1, Math.min(schaal, Math.floor(max / Math.max(reeks.w, reeks.h))));
+  const vel = D.vellen[v];
+  return `<span class="sp" style="width:${reeks.w*s}px;height:${reeks.h*s}px;background-image:url(${vel.naam});background-size:${vel.w*s}px ${vel.h*s}px;background-position:-${x*s}px -${y*s}px"></span>`;
+}
+const interactie = s => { const m = /^(\w+)(?:\((\d+)\))?$/.exec(s || 'None'); return {soort: m[1], n: m[2]}; };
+const groep = () => tab === 'kleding' ? D.kleding : tab === 'huisdieren' ? D.dieren : D.spul;
+
+function render() {
+  for (const t of document.querySelectorAll('.tab')) t.setAttribute('aria-selected', t.dataset.tab === tab);
+  if (tab === 'ideeen') return renderIdeeen();
+  if (tab === 'huisdieren') return renderDieren();
+  const lijst = groep();
+  const paginas = tab === 'kleding'
+    ? [...new Set(lijst.map(d => d.pagina))]
+    : D.paginas.filter(p => !p.kleding).map(p => p.naam);
+  const extra = tab === 'kleding' ? ['Gratis basis'] : ['Niet in de Markt'];
+  const past = d => {
+    if (zoek && !(d.naam + ' ' + d.key).toLowerCase().includes(zoek)) return false;
+    if (pagina === 'alles') return true;
+    if (pagina === 'Gratis basis') return d.gratis;
+    if (pagina === 'Niet in de Markt') return !d.pagina;
+    return d.pagina === pagina && !d.gratis;
+  };
+  const tel = p => lijst.filter(d => p === 'Gratis basis' ? d.gratis : p === 'Niet in de Markt' ? !d.pagina : d.pagina === p && !d.gratis).length;
+  const zicht = lijst.filter(past);
+  $('#inhoud').innerHTML = `
+    <div class="balk"><input class="zoek" id="zoek" type="search" placeholder="Zoek op naam" value="${esc(zoek)}" aria-label="Zoeken">
+      <span class="klein">${zicht.length} van ${lijst.length}</span></div>
+    <div class="chips">${['alles', ...paginas, ...extra].filter(p => p === 'alles' || tel(p)).map(p =>
+      `<button class="chip" data-pagina="${esc(p)}" aria-pressed="${p === pagina}">${p === 'alles' ? 'Alles' : esc(p)} <span class="klein">${p === 'alles' ? lijst.length : tel(p)}</span></button>`).join('')}</div>
+    <div class="raster">${zicht.map(d => `
+      <button class="kaartje" data-key="${esc(d.key)}">
+        <span class="vak">${sp(d.kleuren[0], 0, 2, 150)}</span>
+        <b>${esc(d.naam)}</b>
+        <span class="klein">${d.gratis ? 'Gratis' : d.prijs != null ? `<span class="prijs">${d.prijs}</span>` : 'Niet te koop'} · ${d.kleuren.length > 1 ? d.kleuren.length + ' kleuren' : '1 kleur'}</span>
+        <span class="klein">${esc(tab === 'kleding' ? VAK[d.vak] : d.pagina || (d.zwembad ? 'Zwembad' : 'Alleen in het zwembad'))}</span>
+      </button>`).join('') || '<p class="leeg">Niets gevonden.</p>'}</div>`;
+  const z = $('#zoek'); z.oninput = () => { zoek = z.value.toLowerCase().trim(); render(); const n = $('#zoek'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); };
+}
+
+function renderDieren() {
+  $('#inhoud').innerHTML = `<p class="klein" style="margin:18px 0">Huisdieren koop je in het venster Huisdieren. Ze lopen mee, leren commando's en groeien in niveau.</p>
+    <div class="raster" style="grid-template-columns:repeat(auto-fill,minmax(260px,1fr))">${D.dieren.map(d => `
+      <button class="kaartje" data-key="${esc(d.key)}"><span class="vak">${sp(d.kleuren[0], 0, 4, 140)}</span>
+        <b>${esc(d.naam)}</b><span class="klein"><span class="prijs">${d.prijs}</span> · ${d.kleuren.length} vachtkleuren · ${d.commandos.length} commando's</span></button>`).join('')}</div>`;
+}
+
+let open = null, kleur = 0, richting = 0, stand = -1, draaiTimer = 0;
+function toon(key) {
+  const d = groep().find(x => x.key === key); if (!d) return;
+  open = d; kleur = 0; richting = 0; stand = -1;
+  tekenDetail();
+  const dlg = $('#detail'); if (!dlg.open) dlg.showModal();
+  history.replaceState(null, '', '#ding-' + key);
+}
+function tekenDetail() {
+  const d = open, dier = tab === 'huisdieren', kleren = tab === 'kleding';
+  const reeks = d.kleuren[kleur];
+  const groot = stand >= 0 ? sp(d.standen, stand, 4, 280) : sp(reeks, richting, 4, 280);
+  const it = interactie(d.interactie), uitleg = INTERACTIE[it.soort] || [it.soort, ''];
+  const ja = b => b ? 'ja' : 'nee';
+  const feiten = dier ? [
+    ['Prijs', `<span class="prijs">${d.prijs}</span>`], ['Vachtkleuren', d.kleuren.length], ['Sleutel', `<code>${esc(d.key)}</code>`]
+  ] : kleren ? [
+    ['Prijs', d.gratis ? 'Gratis basisstuk' : `<span class="prijs">${d.prijs}</span>`], ['Markt-pagina', esc(d.pagina)], ['Zit op', VAK[d.vak]],
+    ['Kleuren', d.kleuren.length], ['Wat je ermee doet', 'Zet de paspop neer en dubbelklik, of kies Aantrekken in je rugzak'], ['Sleutel', `<code>kleding/${esc(d.key)}</code>`]
+  ] : [
+    ['Prijs', d.prijs != null ? `<span class="prijs">${d.prijs}</span>` : 'Niet in de Markt'], ['Markt-pagina', esc(d.pagina || '—')],
+    ['Grootte', `${d.breed} × ${d.lang} tegel${d.breed * d.lang > 1 ? 's' : ''}, ${d.hoog} halve stap${d.hoog === 1 ? '' : 'pen'} hoog`],
+    ['Interactie', `<b>${esc(uitleg[0])}</b>${it.n ? ` (${it.n})` : ''}<br><span class="klein">${esc(uitleg[1])}</span>`],
+    ['Zitten / lopen / stapelen', `${ja(d.zitten)} / ${ja(d.lopen)} / ${ja(d.stapelen)}`],
+    ...(d.muur ? [['Hangt', 'aan de muur']] : []), ...(d.eenrichting ? [['Eenrichting', 'alleen door de voorkant']] : []),
+    ...(d.zwembad ? [['Zwembad', 'alleen in het zwembad']] : []),
+    ['Kleuren', d.kleuren.length], ['Sleutel', `<code>${esc(d.key)}</code>`]
+  ];
+  const namen = dier ? VACHT : KLEURNAAM;
+  $('#detail').innerHTML = `<div style="position:relative">
+    <button class="knop sluit" id="sluit" aria-label="Sluiten">✕</button>
+    <div class="det">
+      <div>
+        <div class="podium" id="podium">${groot}</div>
+        <div class="rij">
+          <button class="knop" id="draai" ${stand >= 0 ? 'disabled' : ''}>Draai ↻</button>
+          <button class="knop" id="auto">${draaiTimer ? 'Stop' : 'Rond laten draaien'}</button>
+        </div>
+        <div class="label">Alle richtingen</div>
+        <div class="rij">${reeks.beelden.map((_, i) => `<button class="mini" data-richting="${i}" aria-pressed="${stand < 0 && i === richting}" title="${RICHTING[i] || ''}">${sp(reeks, i, 1)}</button>`).join('')}</div>
+      </div>
+      <div>
+        <h2 style="padding-right:50px">${esc(d.naam)}</h2>
+        <table style="margin-top:12px">${feiten.map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join('')}</table>
+        ${d.kleuren.length > 1 ? `<div class="label">${dier ? 'Vachtkleuren' : 'Kleuren'}</div>
+          <div class="rij">${d.kleuren.map((k, i) => `<button class="mini" data-kleur="${i}" aria-pressed="${i === kleur}" title="${esc(namen[i] || '')}">${sp(k, richting, 1, 44)}</button>`).join('')}</div>` : ''}
+        ${d.standen ? `<div class="label">${dier ? 'Houdingen' : 'Standen'}</div>
+          <div class="rij">${d.standen.beelden.map((_, i) => `<button class="mini" data-stand="${i}" aria-pressed="${i === stand}">${sp(d.standen, i, 1, 50)}<span>${esc(d.standen.namen[i])}</span></button>`).join('')}</div>` : ''}
+        ${dier ? `<div class="label">Commando's</div><table>${d.commandos.map(c => `<tr><td>${esc(c.naam)} <span class="klein">vanaf niveau ${c.niveau}</span></td><td class="klein">${c.woorden.map(esc).join(', ')}</td></tr>`).join('')}</table>` : ''}
+      </div>
+    </div></div>`;
+}
+function stopDraai() { clearInterval(draaiTimer); draaiTimer = 0; }
+
+document.addEventListener('click', e => {
+  const t = e.target.closest('button'); if (!t) return;
+  if (t.dataset.tab) { location.hash = t.dataset.tab; return; }
+  if (t.dataset.pagina) { pagina = t.dataset.pagina; render(); return; }
+  if (t.classList.contains('kaartje')) { toon(t.dataset.key); return; }
+  if (t.id === 'sluit') { $('#detail').close(); return; }
+  if (t.id === 'draai') { richting = (richting + 1) % open.kleuren[kleur].beelden.length; tekenDetail(); return; }
+  if (t.id === 'auto') {
+    if (draaiTimer) stopDraai(); else { stand = -1; draaiTimer = setInterval(() => { richting = (richting + 1) % open.kleuren[kleur].beelden.length; tekenDetail(); }, 700); }
+    tekenDetail(); return;
+  }
+  if (t.dataset.richting) { stand = -1; richting = +t.dataset.richting; tekenDetail(); return; }
+  if (t.dataset.kleur) { kleur = +t.dataset.kleur; richting = Math.min(richting, open.kleuren[kleur].beelden.length - 1); stand = -1; tekenDetail(); return; }
+  if (t.dataset.stand) { stopDraai(); stand = +t.dataset.stand; tekenDetail(); return; }
+});
+$('#detail').addEventListener('close', () => { stopDraai(); history.replaceState(null, '', '#' + tab); });
+document.addEventListener('keydown', e => {
+  if (!$('#detail').open || !open || e.target.matches('input,textarea')) return;
+  const n = open.kleuren[kleur].beelden.length;
+  if (e.key === 'ArrowRight') { stand = -1; richting = (richting + 1) % n; tekenDetail(); }
+  if (e.key === 'ArrowLeft') { stand = -1; richting = (richting + n - 1) % n; tekenDetail(); }
+});
+
+/* ---------- Ideeën en ontwerpen: gedeeld via db ---------- */
+const STATUS = ['idee', 'ontwerp', 'goedgekeurd', 'gebouwd', 'afgewezen'];
+const SOORT = {meubel: 'Meubel', kleding: 'Kleding', huisdier: 'Huisdier', anders: 'Anders'};
+let db = null, comments = null, assets = null, user = null, ideeen = null, ideeFout = '';
+async function startDb() {
+  try {
+    [db, comments, assets, user] = await Promise.all(['db', 'comments', 'assets', 'user'].map(n => claude.use(n).catch(() => null)));
+  } catch { db = null; }
+  if (!db) { ideeFout = 'Het gedeelde bord is hier niet beschikbaar. Open de catalogus op claude.ai, ingelogd.'; if (tab === 'ideeen') render(); return; }
+  const wacht = setTimeout(() => { if (!ideeen) { ideeFout = 'Het bord laadt traag. Probeer het straks nog eens.'; if (tab === 'ideeen') render(); } }, 10000);
+  db.collection('ideeen').onSnapshot(snap => {
+    clearTimeout(wacht); ideeFout = '';
+    ideeen = snap.docs.map(s => ({id: s.id, ...s.data()})).sort((a, b) => (b.gemaakt || 0) - (a.gemaakt || 0));
+    if (tab === 'ideeen' && !document.activeElement?.closest('form.nieuw')) render();
+  }, err => { clearTimeout(wacht); ideeFout = 'Het bord kon niet laden.'; if (tab === 'ideeen') render(); });
+}
+let schetsBezig = false;
+async function renderIdeeen() {
+  const magStatus = (await user?.canEdit?.().catch(() => false)) ?? false;
+  const paginaOpties = D.paginas.map(p => `<option>${esc(p.naam)}</option>`).join('');
+  const lijst = ideeen || [];
+  $('#inhoud').innerHTML = `
+    <p style="margin:18px 0 14px;max-width:70ch">Voorstellen voor nieuw spul, kleding en dieren. Zet er een idee bij, met een schets als je wilt, en reageer met <b>Reageer</b> op een kaartje (dat opent de opmerkingen van deze pagina). Wat goedgekeurd is, wordt in het spel gebouwd en komt daarna vanzelf in de catalogus.</p>
+    ${db ? `<form class="paneel nieuw" id="nieuw">
+      <label>Naam<input name="titel" required maxlength="60" placeholder="Bijvoorbeeld Hangmat"></label>
+      <label>Soort<select name="soort">${Object.entries(SOORT).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label>
+      <label>Markt-pagina<select name="pagina"><option value="">Nieuwe pagina of weet niet</option>${paginaOpties}</select></label>
+      <label>Grootte in tegels<input name="maat" maxlength="20" placeholder="2 × 1"></label>
+      <label>Wat doet het?<select name="interactie">${Object.entries(INTERACTIE).filter(([k]) => k !== 'Aantrekken').map(([k, v]) => `<option value="${k}">${v[0]}</option>`).join('')}</select></label>
+      <label>Prijsvoorstel (Knopen)<input name="prijs" type="number" min="0" max="999" inputmode="numeric"></label>
+      <label class="breed">Beschrijving<textarea name="tekst" rows="3" maxlength="800" placeholder="Hoe ziet het eruit, in welke kleuren, wat gebeurt er als je erop dubbelklikt?"></textarea></label>
+      ${assets ? `<label>Schets (plaatje, mag)<input name="schets" type="file" accept="image/png,image/jpeg,image/gif,image/webp"></label>` : ''}
+      <div class="breed" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap"><button class="knop" type="submit">Idee toevoegen</button><span class="melding" id="melding"></span></div>
+    </form>` : ''}
+    ${ideeFout ? `<p class="leeg">${esc(ideeFout)}</p>` : !ideeen && db ? '<p class="leeg">Ideeën laden…</p>' : ''}
+    <div class="ideeen">${lijst.map(i => `
+      <article class="idee" id="idee-${esc(i.id)}" data-comment-target>
+        <div style="display:flex;justify-content:space-between;gap:8px;align-items:start"><h3>${esc(i.titel)}</h3><span class="status s-${esc(i.status || 'idee')}">${esc(i.status || 'idee')}</span></div>
+        <span class="klein">${esc(SOORT[i.soort] || 'Anders')}${i.pagina ? ' · ' + esc(i.pagina) : ''}${i.maat ? ' · ' + esc(i.maat) + ' tegels' : ''}${i.prijs ? ' · ' + esc(i.prijs) + ' Knopen' : ''}${i.interactie && i.interactie !== 'None' ? ' · ' + esc((INTERACTIE[i.interactie] || [i.interactie])[0]) : ''}</span>
+        ${i.schets && /^[\w-]+$/.test(i.schets) ? `<img alt="Schets van ${esc(i.titel)}" src="/_blob/${esc(i.schets)}">` : ''}
+        <p style="margin:0;white-space:pre-line">${esc(i.tekst)}</p>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:auto">
+          <button class="knop" data-reageer="${esc(i.id)}">Reageer</button>
+          ${magStatus ? `<select class="knop" data-status="${esc(i.id)}" aria-label="Status">${STATUS.map(s => `<option ${s === (i.status || 'idee') ? 'selected' : ''}>${s}</option>`).join('')}</select>` : ''}
+        </div>
+      </article>`).join('')}</div>
+    ${ideeen && !lijst.length ? '<p class="leeg">Nog geen ideeën. Zet het eerste erbij!</p>' : ''}`;
+  const f = $('#nieuw');
+  if (f) f.onsubmit = async e => {
+    e.preventDefault(); if (schetsBezig) return;
+    const m = $('#melding'), v = Object.fromEntries(new FormData(f));
+    schetsBezig = true; m.textContent = 'Opslaan…';
+    try {
+      let schets = '';
+      const file = f.schets?.files?.[0];
+      if (file && assets) schets = (await assets.upload(file)).id;
+      const door = (await user?.id?.().catch(() => '')) || '';
+      await db.collection('ideeen').doc('i' + Date.now().toString(36)).set({
+        titel: v.titel.trim(), soort: v.soort, pagina: v.pagina, maat: v.maat.trim(), interactie: v.interactie,
+        prijs: v.prijs ? +v.prijs : null, tekst: v.tekst.trim(), schets, status: 'idee', door, gemaakt: Date.now()
+      });
+      f.reset(); m.textContent = 'Toegevoegd.';
+    } catch (err) { m.textContent = 'Niet opgeslagen: ' + (err?.message || 'onbekende fout'); }
+    schetsBezig = false;
+  };
+  for (const s of document.querySelectorAll('[data-status]')) s.onchange = async () => {
+    try { await db.collection('ideeen').doc(s.dataset.status).update({status: s.value}); } catch { s.value = s.dataset.oud || s.value; }
+  };
+}
+document.addEventListener('click', async e => {
+  const b = e.target.closest('[data-reageer]'); if (!b) return;
+  const kaart = document.getElementById('idee-' + b.dataset.reageer);
+  const r = comments ? await comments.openComposer({element: kaart}).catch(() => null) : null;
+  if (!r?.opened) b.textContent = 'Gebruik de opmerkingenknop bovenaan';
+});
+
+function route() {
+  const h = location.hash.slice(1);
+  if (h.startsWith('ding-')) {
+    const key = h.slice(5);
+    tab = D.spul.some(d => d.key === key) ? 'spul' : D.kleding.some(d => d.key === key) ? 'kleding' : D.dieren.some(d => d.key === key) ? 'huisdieren' : tab;
+    render(); toon(key); return;
+  }
+  if ($('#detail').open) $('#detail').close();
+  const nieuw = ['spul', 'kleding', 'huisdieren', 'ideeen'].includes(h) ? h : 'spul';
+  if (nieuw !== tab) { pagina = 'alles'; zoek = ''; }
+  tab = nieuw; render();
+}
+
+fetch('data.json').then(r => r.json()).then(data => {
+  D = data;
+  const n = D.spul.length, k = D.kleding.length;
+  const reeksen = [...D.spul, ...D.kleding].reduce((s, d) => s + d.kleuren.length, 0);
+  $('#intro').textContent = `${n} soorten spul, ${k} kledingstukken en ${D.dieren.length} huisdieren, in ${reeksen} kleurvarianten, getekend met de code van het spel zelf. Klik op een ding om het rond te draaien en alle kleuren en standen te zien.`;
+  const kies = ['bank', 'lamp', 'fauteuil', 'plant', 'jukebox', 'boom'].map(k => D.spul.find(d => d.key === k)).filter(Boolean);
+  $('#etalage').innerHTML = kies.map(d => sp(d.kleuren[0], 0, 2)).join('') + sp(D.dieren[0].kleuren[0], 0, 2);
+  $('#voet').innerHTML = `Bijgewerkt uit de repo op commit <code>${esc(D.bron?.commit)}</code> (${esc(D.bron?.datum)}) met <code>python3 scripts/catalogus.py</code>. Nieuw spul komt erin zodra die opnieuw draait.`;
+  route();
+  window.addEventListener('hashchange', route);
+}).catch(() => { $('#inhoud').innerHTML = '<p class="leeg">De catalogus kon niet laden.</p>'; });
+startDb();
+}
+</script>
+</body>
+</html>

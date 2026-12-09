@@ -43,6 +43,7 @@ use bevy::prelude::*;
 
 pub mod account;
 pub mod avatar;
+pub mod bekleding;
 pub mod blok;
 pub mod build;
 pub mod buren;

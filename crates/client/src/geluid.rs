@@ -525,10 +525,23 @@ pub const RECORDS: u8 = 3;
 /// Tunes a piano plays, one per use.
 pub const PIANO_TUNES: u8 = 4;
 
+/// Records ("platen") you buy on the Markt and lay on a jukebox: catalogue
+/// key `plaat-1` and on. Each is its own song, made by [`plaat_recipe`].
+pub const PLATEN: u8 = 8;
+
+/// The record number (0 and up) of catalogue key `key`, if it is one.
+pub fn plaat_number(key: &str) -> Option<u8> {
+    let n: u8 = key.strip_prefix("plaat-")?.parse().ok()?;
+    (1..=PLATEN).contains(&n).then(|| n - 1)
+}
+
 /// Music: songs that play over and over while a jukebox, record player or
 /// arcade cabinet is on, and the short tunes of a piano.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Tune {
+    /// Record `n` from the Markt, on a jukebox: goes before everything
+    /// else, as someone chose it.
+    Plaat(u8),
     /// Song `n` of the jukebox: bright and bouncy, with a bass line.
     Jukebox(u8),
     /// Record `n`: slower, with crackle, like an old record.
@@ -537,6 +550,9 @@ pub enum Tune {
     Arcade,
     /// Tune `n` of a piano, played once.
     Piano(u8),
+    /// A wood fire crackling softly, under the music, while an open
+    /// fireplace or a campfire burns.
+    Vuur,
 }
 
 impl Tune {
@@ -546,6 +562,8 @@ impl Tune {
         all.extend((0..RECORDS).map(Tune::Platenspeler));
         all.push(Tune::Arcade);
         all.extend((0..PIANO_TUNES).map(Tune::Piano));
+        all.extend((0..PLATEN).map(Tune::Plaat));
+        all.push(Tune::Vuur);
         all
     }
 
@@ -610,6 +628,77 @@ fn ticks(beats: usize, beat: f32, gain: f32) -> Vec<Note> {
         .collect()
 }
 
+/// Four seconds of a wood fire: a soft low rumble and pops and snaps at
+/// uneven moments, some louder than others.
+fn fire() -> Vec<Note> {
+    let mut notes: Vec<Note> = (0..8)
+        .map(|i| note(i as f32 * 0.5, 0.5, 0.0, 0.0, Wave::Noise, 0.025))
+        .collect();
+    let mut seed: u32 = 0x5EED_F1E5;
+    let mut at = 0.05;
+    while at < 3.9 {
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        let loud = 0.06 + (seed % 100) as f32 / 100.0 * 0.22;
+        let len = 0.006 + (seed % 7) as f32 * 0.003;
+        notes.push(note(at, len, 0.0, 0.0, Wave::Noise, loud));
+        at += 0.04 + (seed % 23) as f32 * 0.012;
+    }
+    notes
+}
+
+/// Whether a fire burns in the plek: an open fireplace or a campfire on.
+pub fn fire_burns(spul: &RoomSpul) -> bool {
+    spul.defs.iter().any(|(id, key)| {
+        matches!(
+            pixelplein_protocol::split_colour(key).0,
+            "openhaard" | "kampvuur"
+        ) && spul.state(*id) > 0
+    })
+}
+
+/// The entity playing the crackle of a fire, while one burns.
+#[derive(Resource, Default)]
+pub struct Fire(pub Option<Entity>);
+
+/// Marks the entity that plays the crackle of a fire.
+#[derive(Component, Debug)]
+pub struct FirePlayer;
+
+/// How loud a fire crackles: under the music.
+const FIRE_VOLUME: f32 = 0.5;
+
+/// Starts or stops the crackle of a fire to match the spul in the plek.
+fn fire_sound(
+    spul: Res<RoomSpul>,
+    on: Res<SoundOn>,
+    bank: Res<TuneBank>,
+    mut playing: ResMut<Fire>,
+    mut commands: Commands,
+) {
+    if !spul.is_changed() && !on.is_changed() {
+        return;
+    }
+    let wanted = on.0 && fire_burns(&spul);
+    if wanted == playing.0.is_some() {
+        return;
+    }
+    if let Some(entity) = playing.0.take() {
+        commands.entity(entity).despawn();
+    }
+    if wanted {
+        let mut player = commands.spawn(FirePlayer);
+        if let Some(handle) = bank.0.get(&Tune::Vuur) {
+            player.insert((
+                AudioPlayer(handle.clone()),
+                PlaybackSettings::LOOP.with_volume(Volume::Linear(FIRE_VOLUME)),
+            ));
+        }
+        playing.0 = Some(player.id());
+    }
+}
+
 /// Crackle of an old record over `secs` seconds.
 fn crackle(secs: f32) -> Vec<Note> {
     let n = (secs / 0.51) as usize;
@@ -624,6 +713,151 @@ fn melody(line: &[(f32, f32, f32)], beat: f32, wave: Wave, gain: f32) -> Vec<Not
         .filter(|(_, _, hz)| *hz > 0.0)
         .map(|&(at, len, hz)| note(at * beat, len * beat * 0.92, hz, hz, wave, gain))
         .collect()
+}
+
+/// How record `n` goes: tempo (seconds a beat), the roots of its eight
+/// chords (semitones above middle C), minor or major, the wave of the
+/// tune, the bass pattern and a seed for the tune itself.
+struct Plaat {
+    beat: f32,
+    roots: [i32; 8],
+    minor: bool,
+    lead: Wave,
+    bass: &'static [(f32, i32)],
+    seed: u32,
+}
+
+const PLATEN_SPEC: [Plaat; PLATEN as usize] = [
+    // 1 Zomer op het Plein: bright and bouncy.
+    Plaat {
+        beat: 0.22,
+        roots: [0, 5, 7, 0, 9, 5, 7, 7],
+        minor: false,
+        lead: Wave::Square,
+        bass: &[(0.0, 0), (1.0, 7), (2.0, 12), (3.0, 7)],
+        seed: 11,
+    },
+    // 2 Neonnacht: minor, quick, with a jumping bass.
+    Plaat {
+        beat: 0.19,
+        roots: [9, 5, 0, 7, 9, 5, 0, 4],
+        minor: true,
+        lead: Wave::Square,
+        bass: &[
+            (0.0, 0),
+            (0.5, 12),
+            (1.0, 0),
+            (1.5, 12),
+            (2.0, 0),
+            (2.5, 12),
+            (3.0, 0),
+            (3.5, 12),
+        ],
+        seed: 23,
+    },
+    // 3 Regen op het Raam: slow and soft.
+    Plaat {
+        beat: 0.34,
+        roots: [2, 7, 0, 9, 2, 7, 0, 0],
+        minor: false,
+        lead: Wave::Sine,
+        bass: &[(0.0, 0), (2.0, 7)],
+        seed: 37,
+    },
+    // 4 Knopenkoorts: a boogie.
+    Plaat {
+        beat: 0.21,
+        roots: [0, 0, 5, 0, 7, 5, 0, 7],
+        minor: false,
+        lead: Wave::Triangle,
+        bass: &[(0.0, 0), (1.0, 4), (2.0, 7), (3.0, 9)],
+        seed: 41,
+    },
+    // 5 Zandkastelen: easy, swaying.
+    Plaat {
+        beat: 0.27,
+        roots: [5, 0, 7, 9, 5, 0, 7, 7],
+        minor: false,
+        lead: Wave::Triangle,
+        bass: &[(0.0, 0), (1.5, 7), (2.0, 12)],
+        seed: 53,
+    },
+    // 6 Late Lounge: minor and slow.
+    Plaat {
+        beat: 0.31,
+        roots: [2, 7, 0, 5, 2, 10, 9, 9],
+        minor: true,
+        lead: Wave::Sine,
+        bass: &[(0.0, 0), (1.0, 7), (2.5, 10)],
+        seed: 67,
+    },
+    // 7 Pixelpolka: oom-pah.
+    Plaat {
+        beat: 0.2,
+        roots: [0, 7, 7, 0, 0, 7, 7, 0],
+        minor: false,
+        lead: Wave::Square,
+        bass: &[(0.0, 0), (2.0, 7)],
+        seed: 71,
+    },
+    // 8 Ruimtewandeling: spacey, minor.
+    Plaat {
+        beat: 0.29,
+        roots: [9, 9, 5, 5, 0, 0, 7, 4],
+        minor: true,
+        lead: Wave::Sine,
+        bass: &[(0.0, 0), (0.75, 7), (1.5, 12), (3.0, 7)],
+        seed: 89,
+    },
+];
+
+/// The notes of record `n`: eight bars of four beats, twice (the second
+/// time an octave up), over a bass and soft ticks. The tune is made from
+/// the chord tones with a little random walk, the same every time.
+pub fn plaat_recipe(n: u8) -> Vec<Note> {
+    let spec = &PLATEN_SPEC[usize::from(n % PLATEN)];
+    let third = if spec.minor { 3 } else { 4 };
+    let mut seed = spec.seed.wrapping_mul(2_654_435_761);
+    let mut next = move |below: u32| {
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        seed % below.max(1)
+    };
+    // One phrase of eight bars, sung twice: the second an octave up.
+    let mut phrase = Vec::new();
+    for (bar, &root) in spec.roots.iter().enumerate() {
+        let chord = [root, root + third, root + 7, root + 12];
+        let mut at = 0.0;
+        while at < 4.0 {
+            let len = [0.5_f32, 1.0, 1.0, 1.5, 2.0][next(5) as usize].min(4.0 - at);
+            let tone = chord[next(4) as usize] + 12;
+            // A rest now and then, never on the first beat.
+            if at == 0.0 || next(6) != 0 {
+                phrase.push((bar as f32 * 4.0 + at, len, tone));
+            }
+            at += len;
+        }
+    }
+    let mut lead: Vec<(f32, f32, i32)> = phrase.clone();
+    lead.extend(phrase.iter().map(|&(at, len, s)| (at + 32.0, len, s + 12)));
+    let mut notes = line(&lead, spec.beat, spec.lead, 0.16);
+    let roots: Vec<i32> = spec
+        .roots
+        .iter()
+        .chain(&spec.roots)
+        .map(|r| r - 24)
+        .collect();
+    notes.extend(bass(
+        &roots,
+        4.0,
+        spec.bass,
+        spec.beat,
+        Wave::Triangle,
+        0.38,
+    ));
+    notes.extend(ticks(64, spec.beat, 0.05));
+    notes
 }
 
 /// The notes of `tune`, one round; it is played over and over.
@@ -643,6 +877,8 @@ pub fn tune_recipe(tune: Tune) -> Vec<Note> {
     const D5: f32 = 587.33;
     const BOOGIE: [(f32, i32); 4] = [(0.0, 0), (1.0, 4), (2.0, 7), (3.0, 9)];
     match tune {
+        Tune::Plaat(n) => plaat_recipe(n),
+        Tune::Vuur => fire(),
         Tune::Jukebox(0) => {
             // Four bars of four beats.
             let beat = 0.25;
@@ -1102,6 +1338,7 @@ impl Plugin for GeluidPlugin {
             .init_resource::<HeardPhase>()
             .init_resource::<TuneBank>()
             .init_resource::<Music>()
+            .init_resource::<Fire>()
             .add_systems(Startup, (make_sounds, spawn_button))
             .add_systems(
                 Update,
@@ -1114,7 +1351,7 @@ impl Plugin for GeluidPlugin {
                         .in_set(room::RoomSystems::Views),
                     (press_button, show_button),
                     (play, play_tunes).after(room::RoomSystems::Overlays),
-                    music.after(room::RoomSystems::Overlays),
+                    (music, fire_sound).after(room::RoomSystems::Overlays),
                 ),
             );
     }
@@ -1128,7 +1365,11 @@ fn make_sounds(
     let Some(mut audio) = audio else {
         return;
     };
-    for tune in Tune::all() {
+    // Records are long: they are made when one first plays (see [`music`]).
+    for tune in Tune::all()
+        .into_iter()
+        .filter(|t| !matches!(t, Tune::Plaat(_)))
+    {
         let bytes = wav(&synth(&tune_recipe(tune)), SAMPLE_RATE);
         let handle = audio.add(AudioSource {
             bytes: Arc::from(bytes),
@@ -1195,12 +1436,48 @@ pub struct Music(pub Option<(Tune, Entity)>);
 pub struct MusicPlayer(pub Tune);
 
 /// The tune the plek should play: a jukebox that is on goes before a
-/// record player, and that before an arcade cabinet.
+/// record player, and that before an arcade cabinet. A jukebox with
+/// records on it plays those instead of its own songs, one further with
+/// every use.
 pub fn wanted_tune(spul: &RoomSpul) -> Option<Tune> {
     spul.defs
         .iter()
-        .filter_map(|(id, key)| Tune::of(pixelplein_protocol::split_colour(key).0, spul.state(*id)))
+        .filter_map(|(id, key)| {
+            let base = pixelplein_protocol::split_colour(key).0;
+            let state = spul.state(*id);
+            let records = if base == "jukebox" && state > 0 {
+                records_on(spul, *id)
+            } else {
+                Vec::new()
+            };
+            if records.is_empty() {
+                Tune::of(base, state)
+            } else {
+                let n = usize::from(state - 1) % records.len();
+                Some(Tune::Plaat(records[n]))
+            }
+        })
         .min()
+}
+
+/// The records lying on item `id` (a jukebox), lowest and oldest first.
+pub fn records_on(spul: &RoomSpul, id: u64) -> Vec<u8> {
+    let Some(under) = spul.furniture.get(id) else {
+        return Vec::new();
+    };
+    let mut records: Vec<(i16, u64, u8)> = spul
+        .furniture
+        .iter()
+        .filter(|&(other, item)| {
+            other != id && item.z >= under.top() && item.tiles().iter().any(|&t| under.covers(t))
+        })
+        .filter_map(|(other, item)| {
+            let key = spul.defs.get(&other)?;
+            Some((item.z, other, plaat_number(key)?))
+        })
+        .collect();
+    records.sort_unstable();
+    records.into_iter().map(|(_, _, n)| n).collect()
 }
 
 /// How loud music plays, under the other sounds.
@@ -1210,7 +1487,8 @@ const MUSIC_VOLUME: f32 = 0.45;
 fn music(
     spul: Res<RoomSpul>,
     on: Res<SoundOn>,
-    bank: Res<TuneBank>,
+    mut bank: ResMut<TuneBank>,
+    audio: Option<ResMut<Assets<AudioSource>>>,
     mut playing: ResMut<Music>,
     mut commands: Commands,
 ) {
@@ -1225,6 +1503,15 @@ fn music(
         commands.entity(entity).despawn();
     }
     if let Some(tune) = wanted {
+        if let (Tune::Plaat(_), Some(mut audio)) = (tune, audio)
+            && !bank.0.contains_key(&tune)
+        {
+            let bytes = wav(&synth(&tune_recipe(tune)), SAMPLE_RATE);
+            let handle = audio.add(AudioSource {
+                bytes: Arc::from(bytes),
+            });
+            bank.0.insert(tune, handle);
+        }
         let mut player = commands.spawn(MusicPlayer(tune));
         if let Some(handle) = bank.0.get(&tune) {
             player.insert((
@@ -1664,7 +1951,11 @@ mod tests {
         for &tune in &all {
             let notes = tune_recipe(tune);
             let len = length(&notes);
-            let fits = if tune.loops() { 3.0..=6.0 } else { 1.5..=3.5 };
+            let fits = match tune {
+                Tune::Plaat(_) => 12.0..=24.0,
+                _ if tune.loops() => 3.0..=6.0,
+                _ => 1.5..=3.5,
+            };
             assert!(fits.contains(&len), "{tune:?} lasts {len} s");
             let samples = synth(&notes);
             let peak = samples.iter().fold(0.0f32, |m, s| m.max(s.abs()));
@@ -1680,7 +1971,7 @@ mod tests {
                 all[i]
             );
         }
-        assert_eq!(all.len(), 12);
+        assert_eq!(all.len(), 21);
     }
 
     #[test]
@@ -1791,6 +2082,44 @@ mod tests {
         app.world_mut().resource_mut::<SoundOn>().0 = true;
         app.update();
         assert_eq!(music(&mut app), [Tune::Jukebox(2)]);
+        // A fire crackles beside the music, not instead of it.
+        app.world_mut()
+            .resource_mut::<RoomSpul>()
+            .defs
+            .insert(9, "openhaard".into());
+        app.world_mut().resource_mut::<RoomSpul>().set_state(9, 1);
+        app.update();
+        assert_eq!(music(&mut app), [Tune::Jukebox(2)]);
+        {
+            let world = app.world_mut();
+            let mut fires = world.query::<&FirePlayer>();
+            assert_eq!(fires.iter(world).count(), 1, "the fire crackles");
+        }
+        // A record on the jukebox: it plays that instead.
+        {
+            let mut spul = app.world_mut().resource_mut::<RoomSpul>();
+            let shape = |height| pixelplein_world::ItemShape {
+                width: 1,
+                length: 1,
+                height,
+                sittable: false,
+                walkable: false,
+                stackable: true,
+                wall: false,
+                one_way: false,
+            };
+            let at = |height, z| pixelplein_world::Item {
+                shape: shape(height),
+                pos: pixelplein_world::TilePos::new(1, 1),
+                rot: 0,
+                z,
+            };
+            spul.furniture.insert(2, at(4, 0));
+            spul.furniture.insert(3, at(0, 4));
+            spul.defs.insert(3, "plaat-5".into());
+        }
+        app.update();
+        assert_eq!(music(&mut app), [Tune::Plaat(4)]);
         // All off: silence.
         {
             let mut spul = app.world_mut().resource_mut::<RoomSpul>();
