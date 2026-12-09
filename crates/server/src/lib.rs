@@ -22,6 +22,7 @@ pub mod blokkeren;
 pub mod buren;
 pub mod dagopdracht;
 pub mod db;
+pub mod dier;
 pub mod filter;
 pub mod flags;
 pub mod gastenboek;

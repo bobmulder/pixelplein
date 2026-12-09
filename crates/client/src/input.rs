@@ -20,6 +20,7 @@ use pixelplein_world::TilePos;
 
 use crate::avatar::{AvatarTile, AvatarView, HEAD_TOP};
 use crate::camera::WorldCamera;
+use crate::dieren::{DierHoogte, DierView, dier_at};
 use crate::iso::world_to_screen;
 use crate::room::{self, BuildRequest, CurrentRoom, RoomSpul};
 use crate::touch::{TouchPointer, pointer};
@@ -47,6 +48,13 @@ pub struct BuildClicked(pub TilePos);
 #[derive(Message, Clone, Copy, Debug, PartialEq)]
 pub struct AvatarClicked {
     pub id: u32,
+    pub cursor: Vec2,
+}
+
+/// Een klik op een huisdier in de plek, net als [`AvatarClicked`].
+#[derive(Message, Clone, Copy, Debug, PartialEq)]
+pub struct DierClicked {
+    pub id: u64,
     pub cursor: Vec2,
 }
 
@@ -144,6 +152,7 @@ impl Plugin for InputPlugin {
             .add_message::<TileClicked>()
             .add_message::<BuildClicked>()
             .add_message::<AvatarClicked>()
+            .add_message::<DierClicked>()
             .add_systems(
                 PreUpdate,
                 (hover_tile, click_tile)
@@ -203,6 +212,10 @@ fn hover_tile(
 /// The avatars on screen and where their feet are.
 type AvatarSpots<'w, 's> = Query<'w, 's, (&'static AvatarView, &'static Transform)>;
 
+/// Waar de huisdieren staan, en hoe hoog ze zijn.
+type DierSpots<'w, 's> =
+    Query<'w, 's, (&'static DierView, &'static Transform, &'static DierHoogte)>;
+
 /// What [`click_tile`] needs to find a clicked avatar.
 type AvatarClicking<'w, 's> = (
     Query<'w, 's, (&'static GlobalTransform, &'static Projection), WorldCamera>,
@@ -213,6 +226,7 @@ type AvatarClicking<'w, 's> = (
         Res<'w, CurrentRoom>,
         Query<'w, 's, (&'static AvatarView, &'static AvatarTile)>,
     ),
+    (DierSpots<'w, 's>, MessageWriter<'w, DierClicked>),
 );
 
 #[allow(clippy::too_many_arguments)]
@@ -220,7 +234,7 @@ fn click_tile(
     ui: Option<Res<PointerOnUi>>,
     buttons: Res<ButtonInput<MouseButton>>,
     windows: Query<&Window, With<PrimaryWindow>>,
-    (cameras, clickable, avatars, mut avatar_clicks, (current, tiles)): AvatarClicking,
+    (cameras, clickable, avatars, mut avatar_clicks, (current, tiles), (dieren, mut dier_clicks)): AvatarClicking,
     touch: Option<Res<TouchPointer>>,
     hovered: Res<HoveredTile>,
     mut press: ResMut<PressStart>,
@@ -249,6 +263,40 @@ fn click_tile(
         let on_ui = ui.is_some_and(|ui| ui.any);
         let building = building.is_some_and(|b| b.open);
         let mut clicked_tile = None;
+        // A click on a huisdier in front of every avatar shows its kaartje,
+        // and does not walk.
+        if is_click
+            && !on_ui
+            && !building
+            && clickable.is_some()
+            && let Some(cursor) = cursor
+            && let Some(world) = windows
+                .single()
+                .ok()
+                .zip(cameras.single().ok())
+                .and_then(|(window, camera)| cursor_world(window, touch.as_deref(), camera))
+            && let Some((id, voor)) = dier_at(
+                world,
+                dieren
+                    .iter()
+                    .map(|(view, at, hoog)| (view.id, at.translation, hoog.0)),
+            )
+            .and_then(|id| {
+                dieren
+                    .iter()
+                    .find(|(view, _, _)| view.id == id)
+                    .map(|(_, at, _)| (id, at.translation.z))
+            })
+            && avatar_at(
+                world,
+                avatars.iter().map(|(view, at)| (view.id, at.translation)),
+            )
+            .and_then(|a| avatars.iter().find(|(view, _)| view.id == a))
+            .is_none_or(|(_, at)| at.translation.z < voor)
+        {
+            dier_clicks.write(DierClicked { id, cursor });
+            return;
+        }
         // A click on an avatar shows who that is, and does not walk.
         if is_click
             && !on_ui
