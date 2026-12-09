@@ -715,9 +715,11 @@ fn show_panel(
     for (mut text, BeloningPrijs(i)) in &mut texts.p3() {
         text.0 = beloningen
             .get(*i)
+            // Spul toont zijn plaatje; een naam past niet op de tegel en
+            // staat al boven de balk als het de volgende is.
             .map(|b| match b.prijs {
                 Prijs::Knopen(n) => n.to_string(),
-                Prijs::Spul(_) => prijs_tekst(b.prijs),
+                Prijs::Spul(_) => String::new(),
             })
             .unwrap_or_default();
     }
