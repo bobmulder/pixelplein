@@ -433,7 +433,7 @@ type Bakjes<'w, 's> = Query<
     (Without<DierView>, Without<Lijf>, Without<TekenView>),
 >;
 
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn animate(
     mut commands: Commands,
     time: Res<Time>,
