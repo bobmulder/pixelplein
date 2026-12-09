@@ -192,6 +192,9 @@ impl LocalRoom {
             }
             Interaction::Draw => return Ok(SpulChange::Refused(Tekst::BordAlleenOnline.tekst())),
             Interaction::Bot => return Ok(SpulChange::Refused(Tekst::BotAlleenOnline.tekst())),
+            Interaction::Ijs => {
+                return Ok(SpulChange::Refused(Tekst::SchaatsenAlleenOnline.tekst()));
+            }
             Interaction::Bal => return Ok(SpulChange::Refused(Tekst::VoetbalAlleenOnline.tekst())),
             Interaction::Aantrekken => {
                 return Ok(SpulChange::Refused(Tekst::AlleenEigenKledingAan.tekst()));

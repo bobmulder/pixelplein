@@ -18,8 +18,10 @@ use crate::path::{Terrain, find_path};
 use crate::{Height, RoomLayout, TilePos};
 
 mod bal;
+mod ijs;
 mod rolpad;
 pub use bal::BalStap;
+pub use ijs::{GLIJ_PARTS, Glij};
 pub use rolpad::{Rolled, roll_offset};
 
 /// Ticks an avatar waits for a blocked tile before it drops its route.

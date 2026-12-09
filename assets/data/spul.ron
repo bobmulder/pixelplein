@@ -159,6 +159,8 @@
     (key: "pingpongtafel", name: "Pingpongtafel", width: 2, length: 1, height: 2, interaction: Play(3)),
     (key: "voetbaldoel", name: "Voetbaldoel", width: 2, length: 1, height: 4, interaction: Play(2), doel: true),
     // Loop ertegenaan en hij rolt weg; plat, zodat je erover loopt en hem zo schopt.
+    // Glad: wie erop stapt, glijdt door tot hij van het ijs af is of iets raakt.
+    (key: "schaatsijs", name: "Schaatsijs", width: 1, length: 1, height: 0, walkable: true, stackable: true, interaction: Ijs),
     (key: "voetbal", name: "Voetbal", width: 1, length: 1, height: 0, walkable: true, interaction: Bal),
     (key: "halters", name: "Halters", width: 1, length: 1, height: 2, colours: 4),
     // Ronde 3: ruimte.
