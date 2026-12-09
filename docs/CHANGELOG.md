@@ -6,6 +6,9 @@ Deze lijst wordt bij elke uitrol vanzelf aangevuld (zie `scripts/changelog.py`).
 
 ## Woensdag 9 december 2026
 
+- Douche en bad: erin gaan, en pas dan loopt het water (#134)
+- Scrolt een lang venster zoals de Markt, dan blijft de titelbalk met het kruisje bovenaan staan. (#139)
+- Afscheidingen: zuil, balustrade, muurtje, afzetkoord en sokkel in negen kleuren (#138)
 - Feature flags: functies aan en uit zetten zonder uitrol (#131)
 - Ingerichte eerste plek voor nieuwe spelers (#128)
 - Plattegrond: Net bezocht, Vaak hier, Bij buren en Zomaar ergens heen (#126)
