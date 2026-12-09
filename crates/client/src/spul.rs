@@ -816,10 +816,58 @@ fn def_pieces(def: &ItemDef, state: u8) -> Groups {
     groups
 }
 
+/// A one-way gate facing `+v`: you go through from small `v` to large.
+/// Two posts with a lamp on top, a plate with an arrow on the floor, and
+/// arms that stand across the way (state 0) or swing open while someone
+/// goes through (1).
+fn draaihekje(state: u8) -> Groups {
+    const POST: Color = Color::srgb(0.231, 0.494, 0.808);
+    const GO: Color = Color::srgb(0.369, 0.851, 0.420);
+    const FLOOR: Color = Color::srgb(0.420, 0.435, 0.502);
+    let steel = blok::light(METAL, 0.45);
+    let mut p = vec![
+        b((0.06, 0.94), (0.06, 0.94), (0.0, 1.0), FLOOR),
+        // The arrow on the plate, pointing the way through.
+        b((0.44, 0.56), (0.18, 0.6), (1.0, 1.5), GO),
+        b((0.3, 0.7), (0.6, 0.68), (1.0, 1.5), GO),
+        b((0.36, 0.64), (0.68, 0.76), (1.0, 1.5), GO),
+        b((0.44, 0.56), (0.76, 0.84), (1.0, 1.5), GO),
+    ];
+    for u in [0.04, 0.8] {
+        p.push(b((u, u + 0.16), (0.32, 0.68), (1.0, 36.0), POST));
+        p.push(b(
+            (u - 0.02, u + 0.18),
+            (0.3, 0.7),
+            (36.0, 39.0),
+            blok::light(POST, 0.3),
+        ));
+        // The lamp is green on the side you come from, red ahead.
+        p.push(b((u + 0.04, u + 0.12), (0.34, 0.42), (39.0, 41.0), GO));
+        p.push(b((u + 0.04, u + 0.12), (0.58, 0.66), (39.0, 41.0), ROSE));
+        // A rail along the post, a hand to hold on to.
+        p.push(b((u + 0.06, u + 0.1), (0.12, 0.88), (24.0, 26.0), steel));
+    }
+    let arms = if state == 0 {
+        // Across the way, at the hips.
+        vec![
+            b((0.2, 0.8), (0.47, 0.53), (20.0, 23.0), steel),
+            b((0.2, 0.62), (0.47, 0.53), (12.0, 15.0), steel),
+        ]
+    } else {
+        // Swung ahead, along the posts.
+        vec![
+            b((0.2, 0.26), (0.5, 0.94), (20.0, 23.0), steel),
+            b((0.74, 0.8), (0.5, 0.94), (20.0, 23.0), steel),
+        ]
+    };
+    vec![p, arms]
+}
+
 /// The pieces of an item showing `state`, facing `+v` (rotation 0).
 fn pieces(key: &str, state: u8) -> Groups {
     let w = WOOD;
     match key {
+        "draaihekje" => draaihekje(state),
         "kleedhokje" => {
             // Three striped walls, a little bench, a roof and a curtain
             // drawn half open (design/stijl/zwembad.py).
@@ -1383,7 +1431,7 @@ fn near_side(p: &Piece, w: f32, l: f32, rot: u8) -> bool {
 /// avatar on its tiles, and what lies in front of it ([`near_side`]).
 pub fn item_shape_split(def: &ItemDef, rot: u8, state: u8) -> (ShapeBuilder, ShapeBuilder) {
     let (w, l) = (f32::from(def.width), f32::from(def.length));
-    if def.wall || def.base() == "dobbelsteen" {
+    if def.wall || def.base() == "dobbelsteen" || def.is_kleding() {
         return (item_shape(def, rot, state), ShapeBuilder::new());
     }
     let groups = def_pieces(def, state);
@@ -1408,6 +1456,9 @@ pub fn item_shape(def: &ItemDef, rot: u8, state: u8) -> ShapeBuilder {
     if def.wall {
         return wall_item_shape(def, rot, state);
     }
+    if let Some((_, stuk)) = pixelplein_protocol::kleding::kleding().van_spul(&def.key) {
+        return paspop_shape(stuk, rot);
+    }
     let mut groups = def_pieces(def, state);
     if groups.is_empty() {
         let top = f32::from(def.height.max(1)) * STEP;
@@ -1429,6 +1480,31 @@ pub fn item_shape(def: &ItemDef, rot: u8, state: u8) -> ShapeBuilder {
             );
         }
     }
+    shape
+}
+
+/// Een paspop op een voet met kledingstuk `stuk` aan, die de kant van
+/// draaiing `rot` op kijkt: de figuur van een avatar in paspopkleur.
+pub fn paspop_shape(stuk: pixelplein_protocol::kleding::Stuk, rot: u8) -> ShapeBuilder {
+    use crate::avatar::Facing;
+    use crate::figuur::{Frame, Outfit, figure_shape};
+    const VOET: f32 = 3.0;
+    let (view, back, mirror) = Facing(pixelplein_protocol::Direction::from_rotation(rot)).drawn();
+    let frame = Frame {
+        view,
+        back,
+        mirror,
+        ..Frame::default()
+    };
+    let foot = vec![vec![
+        b((0.18, 0.82), (0.18, 0.82), (0.0, VOET - 1.0), METAL),
+        b((0.22, 0.78), (0.22, 0.78), (VOET - 1.0, VOET), PLINTH),
+    ]];
+    let mut shape = turned_shape(&foot, 1.0, 1.0, rot);
+    shape.append(
+        &figure_shape(&Outfit::paspop(stuk), frame),
+        Vec2::new(0.0, VOET),
+    );
     shape
 }
 
@@ -1642,6 +1718,7 @@ pub fn is_flat(def: &ItemDef) -> bool {
     def.height == 0
         && def.walkable
         && def.interaction != pixelplein_protocol::Interaction::Kleedhokje
+        && !def.one_way
 }
 
 /// Marks every entity that draws spul.
@@ -1839,8 +1916,9 @@ mod tests {
                 let shape = flat_tile_shape(def, 2, 2, 0, 0, 0);
                 assert!(shape.triangle_count() >= 2, "{}", def.key);
             } else {
+                // Kleding is een paspop: die tekent item_shape zelf, zonder stukken.
                 assert!(
-                    pieces(&def.key, 0).iter().any(|g| !g.is_empty()),
+                    def.is_kleding() || pieces(&def.key, 0).iter().any(|g| !g.is_empty()),
                     "{} has no drawing",
                     def.key
                 );
@@ -2038,6 +2116,8 @@ mod tests {
             if is_flat(def) {
                 let shape = flat_tile_shape(def, 2, 2, 0, 0, 0);
                 vec![format!("{shape:?}")]
+            } else if def.is_kleding() {
+                vec![format!("{:?}", item_shape(def, 0, state))]
             } else {
                 def_pieces(def, state)
                     .into_iter()
@@ -2074,6 +2154,17 @@ mod tests {
             item_shape(pink, 0, 0).triangle_count()
         );
         assert_eq!(tint(WOOD, 0), WOOD, "colour 0 is the item's own");
+    }
+
+    #[test]
+    fn a_gate_opens_while_someone_goes_through() {
+        let def = catalogue().get("draaihekje").expect("a gate");
+        assert!(def.one_way && !is_flat(def), "drawn standing, not as a mat");
+        assert_ne!(
+            format!("{:?}", def_pieces(def, 0)),
+            format!("{:?}", def_pieces(def, 1)),
+            "the arms swing open"
+        );
     }
 
     #[test]
