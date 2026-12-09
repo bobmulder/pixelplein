@@ -593,6 +593,9 @@ impl Plugin for UiKitPlugin {
         if !app.is_plugin_added::<crate::ui_hit::UiHitPlugin>() {
             app.add_plugins(crate::ui_hit::UiHitPlugin);
         }
+        if !app.is_plugin_added::<crate::slepen::SlepenPlugin>() {
+            app.add_plugins(crate::slepen::SlepenPlugin);
+        }
         app.init_resource::<UiFonts>()
             .init_resource::<IconImages>()
             .init_resource::<Corners>()
@@ -1214,6 +1217,7 @@ pub fn window_node(width: f32) -> Node {
 /// The title bar of a window: `icon`, `title` (with `title_extra`, such as
 /// a marker for a title that changes) and a close button that carries
 /// `close`, the module's own action. Spawn it first in a [`window_node`].
+/// The window can be dragged by this bar ([`crate::slepen`]).
 pub fn spawn_window_bar(
     window: &mut ChildSpawnerCommands,
     accent: Accent,
@@ -1264,31 +1268,36 @@ fn spawn_bar(
     close: impl Bundle,
 ) {
     let pad = Val::Px(WINDOW_PADDING);
-    window
-        .spawn((
-            Look::TitleBar(accent),
-            Node {
-                margin,
-                padding: UiRect::new(pad, Val::Px(10.0), Val::Px(6.0), Val::Px(8.0)),
-                justify_content: JustifyContent::SpaceBetween,
-                align_items: AlignItems::Center,
-                column_gap: Val::Px(10.0),
-                ..default()
-            },
-        ))
-        .with_children(|bar| {
-            bar.spawn(Node {
-                align_items: AlignItems::Center,
-                column_gap: Val::Px(10.0),
-                flex_shrink: 1.0,
-                ..default()
-            })
-            .with_children(|left| {
-                left.spawn(icon_node(icon, 2.0));
-                left.spawn((heading(title, 20.0), title_extra));
-            });
-            bar.spawn((close_button(), close));
+    // Een venster versleep je aan zijn balk; een lade aan de rand niet.
+    let flush = margin == UiRect::ZERO;
+    let mut bar = window.spawn((
+        Look::TitleBar(accent),
+        Node {
+            margin,
+            padding: UiRect::new(pad, Val::Px(10.0), Val::Px(6.0), Val::Px(8.0)),
+            justify_content: JustifyContent::SpaceBetween,
+            align_items: AlignItems::Center,
+            column_gap: Val::Px(10.0),
+            ..default()
+        },
+    ));
+    // Een venster versleep je aan zijn balk; een lade aan de rand niet.
+    if !flush {
+        bar.insert(crate::slepen::DragBar);
+    }
+    bar.with_children(|bar| {
+        bar.spawn(Node {
+            align_items: AlignItems::Center,
+            column_gap: Val::Px(10.0),
+            flex_shrink: 1.0,
+            ..default()
+        })
+        .with_children(|left| {
+            left.spawn(icon_node(icon, 2.0));
+            left.spawn((heading(title, 20.0), title_extra));
         });
+        bar.spawn((close_button(), close));
+    });
 }
 
 /// A [`Look::Section`]: a white block of things that belong together.
@@ -1376,6 +1385,10 @@ pub fn panel(node: Node) -> impl Bundle {
 /// The padding inside a window; the title bar reaches past it to the rim.
 pub const WINDOW_PADDING: f32 = 16.0;
 
+/// From the outside of a window to its inside on one side: the padding and
+/// the ink rim, which lies inside the node as a border.
+pub const WINDOW_EDGE: f32 = WINDOW_PADDING + RIM;
+
 /// The bar at the top of a window: an icon, the title, and on the right
 /// whatever `right` spawns (a close button, a balance). Spawn it as the
 /// first child of a [`panel`] with [`WINDOW_PADDING`].
@@ -1390,6 +1403,7 @@ pub fn spawn_title_bar(
     window
         .spawn((
             Look::TitleBar(accent),
+            crate::slepen::DragBar,
             Node {
                 margin: UiRect {
                     left: -pad,
