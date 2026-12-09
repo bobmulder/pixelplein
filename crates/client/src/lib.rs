@@ -90,6 +90,7 @@ pub mod toetsenbord;
 pub mod touch;
 pub mod ui_hit;
 pub mod uikit;
+pub mod verdiensten;
 pub mod whiteboard;
 pub mod zwembad;
 
