@@ -85,11 +85,13 @@ pub enum Flag {
     Bots,
     /// Paarden kopen en erop rijden.
     Paarden,
+    /// Bots antwoorden op trefwoorden die hun eigenaar instelde.
+    BotTrefwoorden,
 }
 
 impl Flag {
     /// Alle flags, in de volgorde van het beheerpaneel.
-    pub const ALLE: [Flag; 24] = [
+    pub const ALLE: [Flag; 25] = [
         Flag::Registreren,
         Flag::Markt,
         Flag::Ruilen,
@@ -114,6 +116,7 @@ impl Flag {
         Flag::Dierenvoer,
         Flag::Bots,
         Flag::Paarden,
+        Flag::BotTrefwoorden,
     ];
 
     /// De vaste sleutel, op de draad en in de database.
@@ -143,6 +146,7 @@ impl Flag {
             Flag::Dierenvoer => "dierenvoer",
             Flag::Bots => "bots",
             Flag::Paarden => "paarden",
+            Flag::BotTrefwoorden => "bot_trefwoorden",
         }
     }
 
@@ -182,6 +186,7 @@ impl Flag {
             Flag::Dierenvoer => Tekst::Dierenvoer,
             Flag::Bots => Tekst::FlagBots,
             Flag::Paarden => Tekst::Paarden,
+            Flag::BotTrefwoorden => Tekst::FlagBotTrefwoorden,
         }
         .tekst()
     }
@@ -213,6 +218,7 @@ impl Flag {
             Flag::Dierenvoer => Tekst::FlagUitlegDierenvoer,
             Flag::Bots => Tekst::FlagUitlegBots,
             Flag::Paarden => Tekst::FlagUitlegPaarden,
+            Flag::BotTrefwoorden => Tekst::FlagUitlegBotTrefwoorden,
         }
         .tekst()
     }
@@ -223,7 +229,7 @@ impl Flag {
             // Bob wil eerst zelf kijken of spelers dit moeten zien.
             Flag::WatIsNieuw => FlagStand::Beheerders,
             // Nieuw: eerst laten proberen door beheerders op de testserver.
-            Flag::Paarden => FlagStand::Beheerders,
+            Flag::Paarden | Flag::BotTrefwoorden => FlagStand::Beheerders,
             _ => FlagStand::Aan,
         }
     }
