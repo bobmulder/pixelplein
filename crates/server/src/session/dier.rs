@@ -6,7 +6,7 @@
 use std::time::Instant;
 
 use pixelplein_protocol::dier::{Commando, DierLook, clean_naam};
-use pixelplein_protocol::{ErrorCode, OpdrachtKind, ServerMsg};
+use pixelplein_protocol::{ErrorCode, OpdrachtKind, RoomId, ServerMsg};
 use pixelplein_tekst::Tekst;
 
 use super::{Reply, Session, internal, needs_account, too_fast};
@@ -103,8 +103,12 @@ impl Session {
             return too_fast();
         }
         match self.state.db.neem_dier_mee(me, id).await {
-            Ok(true) => {}
-            Ok(false) => {
+            Ok(Some(woonde)) => {
+                if let (Some(plek), Some(id)) = (woonde, id) {
+                    self.dier_weg_uit(plek, id).await;
+                }
+            }
+            Ok(None) => {
                 return Reply::error(
                     ErrorCode::CannotUse,
                     Tekst::DierNietVanJou.tekst().to_owned(),
@@ -122,6 +126,39 @@ impl Session {
             self.dier_meebrengen().await;
         }
         self.dieren_lijst().await
+    }
+
+    /// Dier `id` woont niet meer in `plek`: als die plek draait, gaat het
+    /// daar weg.
+    async fn dier_weg_uit(&self, plek: RoomId, id: u64) {
+        if let Some(handle) = self.state.registry.running_handle(plek) {
+            let _ = handle.send(RoomCmd::DierWeg { id }).await;
+        }
+    }
+
+    /// Laat dier `id` wonen in de plek waar we zijn.
+    pub(super) async fn zet_dier(&mut self, id: u64) -> Reply {
+        if self.account().is_none() {
+            return needs_account();
+        }
+        if !self.look_limit.allow(Instant::now()) {
+            return too_fast();
+        }
+        let (reply, answer) = tokio::sync::oneshot::channel();
+        let sent = self
+            .send_to_room(|avatar| RoomCmd::DierZetten { avatar, id, reply })
+            .await;
+        if !sent.msgs.is_empty() {
+            return sent;
+        }
+        // De plek zegt zelf wat er mis was; anders woont het daar nu.
+        if let Ok(Some(woonde)) = answer.await {
+            if let Some(plek) = woonde {
+                self.dier_weg_uit(plek, id).await;
+            }
+            return self.dieren_lijst().await;
+        }
+        Reply::none()
     }
 
     /// Ons meegenomen dier komt de plek in waar we net zijn.
