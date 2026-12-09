@@ -35,6 +35,7 @@ mod messages;
 pub mod moderatie;
 pub mod rooms;
 pub mod ruil;
+pub mod stoelendans;
 pub mod tekening;
 mod types;
 pub mod zwembad;
@@ -53,6 +54,7 @@ pub use messages::{ClientMsg, ServerMsg};
 pub use moderatie::{ModAction, Report, ReportReason};
 pub use rooms::{DoorMode, LAYOUTS, LayoutDef, ROOM_COLOURS, RoomSettings, RoomSummary, RoomTab};
 pub use ruil::RuilView;
+pub use stoelendans::{StoelendansPhase, StoelendansState};
 pub use types::{
     Appearance, AvatarState, AvatarStep, BODY_COLOURS, ChatMode, Direction, ErrorCode, Eyes,
     GestureKind, Hat, ItemState, Pattern, RoomInfo, SKIN_TONES, Snack, TilePos, UserInfo,
@@ -61,7 +63,7 @@ pub use zwembad::{DiveMove, DiveResult, Judging, Springplank};
 
 /// Version of the wire protocol. The server refuses clients that speak
 /// another version.
-pub const PROTOCOL_VERSION: u32 = 19;
+pub const PROTOCOL_VERSION: u32 = 20;
 
 /// Longest chat message, counted in characters (Unicode scalar values).
 /// Shared so the client can stop typing at the same limit the server
@@ -78,6 +80,9 @@ pub const PROEFPLEK_ID: RoomId = RoomId(2);
 
 /// Kleurvlak, the plek of the minigame (milestone M14).
 pub const KLEURVLAK_ID: RoomId = RoomId(3);
+
+/// De plek van Stoelendans.
+pub const STOELENDANS_ID: RoomId = RoomId(10);
 
 /// Checks the version a client announced in [`ClientMsg::Hello`].
 ///

@@ -9,7 +9,7 @@ use pixelplein_protocol::{DoorMode, RoomId, RoomInfo, TilePos, UserId};
 use crate::store::LoadedRoom;
 
 /// Id of the Plein, the big public Plek.
-pub use pixelplein_protocol::{KLEURVLAK_ID, PLEIN_ID, PROEFPLEK_ID};
+pub use pixelplein_protocol::{KLEURVLAK_ID, PLEIN_ID, PROEFPLEK_ID, STOELENDANS_ID};
 
 /// Most players in the Plein at once.
 pub const PLEIN_MAX_USERS: u16 = 100;
@@ -68,6 +68,51 @@ x0000000000x
 x0000000000x
 xxxxxxxxxxxx
 ";
+
+/// Meeste spelers tegelijk in Stoelendans.
+pub const STOELENDANS_MAX_USERS: u16 = 16;
+
+/// Plattegrond van Stoelendans: links een verhoogde tribune met de deur,
+/// rechts het speelveld van negen bij acht tegels.
+pub const STOELENDANS_LAYOUT: &str = "\
+xxxxxxxxxxxxx
+x11000000000x
+x11000000000x
+x11000000000x
+x11000000000x
+d11000000000x
+x11000000000x
+x11000000000x
+x11000000000x
+xxxxxxxxxxxxx
+";
+
+/// Waar de stoelen van Stoelendans het liefst komen: om de tegel, zodat
+/// er altijd een weg tussen de stoelen door is.
+pub const STOELENDANS_PLEKKEN: [TilePos; 16] = {
+    let mut spots = [TilePos::new(0, 0); 16];
+    let mut i = 0;
+    while i < 16 {
+        spots[i] = TilePos::new(4 + 2 * (i % 4) as i16, 2 + 2 * (i / 4) as i16);
+        i += 1;
+    }
+    spots
+};
+
+/// De jukebox van Stoelendans, die de muziek van het spel speelt.
+pub const STOELENDANS_JUKEBOX: TilePos = TilePos::new(1, 1);
+
+/// Spul in Stoelendans: de jukebox en twee planten op de tribune.
+pub const STOELENDANS_SPUL: &[(&str, TilePos, u8)] = &[
+    ("jukebox", STOELENDANS_JUKEBOX, 2),
+    ("grote-plant", TilePos::new(2, 1), 0),
+    ("grote-plant", TilePos::new(2, 8), 0),
+];
+
+/// Of `pos` bij het speelveld van Stoelendans hoort: de lage vloer.
+pub fn stoelendans_veld(layout: &pixelplein_world::RoomLayout, pos: TilePos) -> bool {
+    layout.height(pos) == Some(0) && pos != layout.door()
+}
 
 /// Spul the Proefplek starts with: catalogue key, tile and rotation.
 pub const PROEFPLEK_SPUL: &[(&str, TilePos, u8)] = &[
@@ -315,7 +360,7 @@ xxxxxxxxxxxx
     PublicPlek {
         id: SPEELHAL_ID,
         name: "De Speelhal",
-        description: "Kasten vol spelletjes, muziek, en de ingang van Kleurvlak.",
+        description: "Kasten vol spelletjes, muziek, en de ingangen van Kleurvlak en Stoelendans.",
         max_users: 40,
         layout: "\
 xxxxxxxxxxxx
@@ -350,6 +395,7 @@ xxxxxxxxxxxx
         mats: &[
             (TilePos::new(1, 6), PLEIN_ID),
             (TilePos::new(10, 8), KLEURVLAK_ID),
+            (TilePos::new(10, 6), STOELENDANS_ID),
         ],
     },
     PublicPlek {
@@ -575,6 +621,8 @@ pub struct RoomDef {
     pub stored: bool,
     /// The plek of the minigame Kleurvlak.
     pub game: bool,
+    /// De plek van Stoelendans.
+    pub stoelendans: bool,
 }
 
 /// Looks up one of Pixelplein's own Plekken by id.
@@ -596,6 +644,7 @@ pub fn builtin_room(id: RoomId) -> Option<RoomDef> {
                 .collect(),
             stored: false,
             game: false,
+            stoelendans: false,
         }),
         PROEFPLEK_ID => Some(RoomDef {
             info: RoomInfo {
@@ -616,6 +665,7 @@ pub fn builtin_room(id: RoomId) -> Option<RoomDef> {
                 .collect(),
             stored: false,
             game: false,
+            stoelendans: false,
         }),
         KLEURVLAK_ID => Some(RoomDef {
             info: RoomInfo {
@@ -630,6 +680,27 @@ pub fn builtin_room(id: RoomId) -> Option<RoomDef> {
             spul: Vec::new(),
             stored: false,
             game: true,
+            stoelendans: false,
+        }),
+        STOELENDANS_ID => Some(RoomDef {
+            info: RoomInfo {
+                id: STOELENDANS_ID,
+                name: "Stoelendans".to_owned(),
+                description: "Als de muziek stopt, zoek een stoel. Wie er geen heeft, valt af."
+                    .to_owned(),
+                max_users: STOELENDANS_MAX_USERS,
+                wall: 4,
+                floor: 5,
+                ..RoomInfo::default()
+            },
+            layout: STOELENDANS_LAYOUT.to_owned(),
+            access: Access::default(),
+            spul: start_spul(STOELENDANS_SPUL)
+                .chain([mat(TilePos::new(1, 8), SPEELHAL_ID)])
+                .collect(),
+            stored: false,
+            game: false,
+            stoelendans: true,
         }),
         _ => public_plek(id).map(|plek| RoomDef {
             info: RoomInfo {
@@ -648,13 +719,14 @@ pub fn builtin_room(id: RoomId) -> Option<RoomDef> {
                 .collect(),
             stored: false,
             game: false,
+            stoelendans: false,
         }),
     }
 }
 
 /// Pixelplein's own Plekken, in the order of the Plattegrond: the Plein,
-/// the Pleinplekken, Kleurvlak and the Proefplek.
-pub const BUILTIN_ROOMS: [RoomId; 9] = [
+/// the Pleinplekken, Kleurvlak, Stoelendans and the Proefplek.
+pub const BUILTIN_ROOMS: [RoomId; 10] = [
     PLEIN_ID,
     CAFE_ID,
     PARK_ID,
@@ -663,6 +735,7 @@ pub const BUILTIN_ROOMS: [RoomId; 9] = [
     LEESZAAL_ID,
     ZWEMBAD_ID,
     KLEURVLAK_ID,
+    STOELENDANS_ID,
     PROEFPLEK_ID,
 ];
 
@@ -719,6 +792,7 @@ pub fn stored_room(loaded: LoadedRoom) -> Option<RoomDef> {
             .collect(),
         stored: true,
         game: false,
+        stoelendans: false,
     })
 }
 
@@ -731,6 +805,20 @@ mod tests {
     fn plein_layout_is_valid() {
         let layout = RoomLayout::parse(PLEIN_LAYOUT).expect("valid layout");
         assert!(layout.tiles().count() > 150);
+    }
+
+    #[test]
+    fn stoelendans_has_a_tribune_and_room_for_every_chair() {
+        let layout = RoomLayout::parse(STOELENDANS_LAYOUT).expect("valid layout");
+        for spot in STOELENDANS_PLEKKEN {
+            assert!(stoelendans_veld(&layout, spot), "{spot:?} ligt op het veld");
+        }
+        // Een stoel voor elke speler op één na.
+        assert!(STOELENDANS_PLEKKEN.len() >= usize::from(STOELENDANS_MAX_USERS) - 1);
+        assert!(!stoelendans_veld(&layout, layout.door()));
+        assert!(!stoelendans_veld(&layout, STOELENDANS_JUKEBOX), "tribune");
+        let def = builtin_room(STOELENDANS_ID).expect("Stoelendans bestaat");
+        assert!(def.stoelendans && !def.game && !def.info.may_build);
     }
 
     #[test]
@@ -778,7 +866,7 @@ mod tests {
         assert!(builtin_room(PLEIN_ID).is_some_and(|d| !d.info.may_build));
         assert!(builtin_room(PROEFPLEK_ID).is_some_and(|d| d.info.may_build));
         assert!(builtin_room(KLEURVLAK_ID).is_some_and(|d| d.game && !d.info.may_build));
-        assert!(builtin_room(RoomId(10)).is_none());
+        assert!(builtin_room(RoomId(11)).is_none());
     }
 
     /// Builds the world of one of Pixelplein's own Plekken with all its

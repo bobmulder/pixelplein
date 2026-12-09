@@ -186,6 +186,22 @@ crate::teksten! {
     ZoMeteenNieuwSpel: "Zo meteen kan er een nieuw spel beginnen.",
     StartSpel: "Start spel",
 
+    // ── Stoelendans
+    StoelendansUitleg: "Stoelendans: als de muziek stopt, zoek een stoel. Wie er geen heeft, valt af.",
+    StoelendansLoopRond: "Loop rond op het veld; als de muziek stopt, zoek je een stoel.",
+    StoelendansMuziek: "Ronde {round}: de muziek speelt!  |  nog {players} spelers",
+    StoelendansLoopTot: "Loop rond tot de muziek stopt...",
+    StoelendansKijktMee: "Je kijkt mee vanaf de tribune.",
+    StoelendansZoek: "De muziek is gestopt! Zoek een stoel!  ({seconds})",
+    StoelendansStoelen: "Stoelen: {chairs}  |  spelers: {players}",
+    StoelendansValtAf: "Ronde {round}: {names} valt af.",
+    StoelendansVallenAf: "Ronde {round}: {names} vallen af.",
+    StoelendansNiemandAf: "Ronde {round}: niemand valt af.",
+    StoelendansJijBentAf: "Je bent af. Kijk mee vanaf de tribune.",
+    StoelendansJeZit: "Je zit! Door naar de volgende ronde.",
+    StoelendansWint: "{name} wint de stoelendans!",
+    StoelendansGeenWinnaar: "Niemand vond een stoel: geen winnaar.",
+
     // ── Markt
     Markt: "Markt",
     PrijsKnopen: "{price} Knopen",
@@ -440,6 +456,11 @@ crate::teksten! {
     SpelAlBegonnen: "Het spel is al begonnen.",
     WachtEvenVolgendeSpel: "Wacht even, het volgende spel kan zo beginnen.",
     KleurvlakGenoegVandaag: "Gewonnen! Je kreeg vandaag al {most} keer Knopen voor Kleurvlak; morgen weer.",
+
+    // ── Stoelendans (server)
+    StoelendansGenoegVandaag: "Gewonnen! Je kreeg vandaag al {most} keer Knopen voor Stoelendans; morgen weer.",
+    StoelendansKijkMee: "Het spel is bezig: kijk mee vanaf de tribune en doe het volgende spel mee.",
+    StoelendansJukebox: "Deze jukebox is van het spel: hij speelt als de stoelendans begint.",
 
     // ── Weggooien (server)
     PlekBestaatMeer: "Die plek bestaat niet (meer).",

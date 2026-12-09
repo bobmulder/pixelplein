@@ -13,5 +13,6 @@ mod moderatie;
 mod plekken;
 mod ruil;
 mod server;
+mod stoelendans;
 mod whiteboard;
 mod zwembad;

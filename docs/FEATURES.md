@@ -1,6 +1,6 @@
 # Pixelplein — featurelijst
 
-*Bijgewerkt 8 december 2026 · gecontroleerd tegen `main` op commit `ace448e`*
+*Bijgewerkt 9 december 2026 · gecontroleerd tegen `main` op commit `246892b`*
 
 Wat je kunt testen, wat in aanbouw is en wat gewenst is, staat ook op de [overzichtspagina](https://claude.ai/artifact/C4a7VYvW59DFqw68AmPjum), die bij elke merge wordt bijgewerkt.
 
@@ -67,7 +67,7 @@ Maat van een idee: **S** is een middag, **M** is een mijlpaal van gewone grootte
 | ✅ | Bouwrechten geven en afnemen | M9 |
 | ✅ | **Privé en vaste gasten**: de deur kies je in **Plek aanpassen** met vier knoppen (Open, Op slot, Wachtwoord, Privé) en een regel uitleg. Een privéplek staat niet bij Populair of Zoeken en alleen de eigenaar, bouwers en vaste gasten komen binnen; aanbellen kan daar niet. **Vaste gasten** (naam typen, **Altijd binnen**) komen door elke deur zonder bellen of wachtwoord, maar bouwen niet; hoogstens 50 per plek. Onder *Mijn plekken* staan ook de plekken waar je vaste gast bent of mag bouwen. Na het maken van een plek gaan de instellingen meteen open | PR #56 |
 | ✅ | Plattegrond: Pleinplekken, populair, mijn plekken, zoeken | M9 |
-| ✅ | **Pleinplekken**: vijf publieke plekken die Pixelplein zelf inricht en die er altijd zijn: Koffiehuis Het Kopje, Het Stadspark, De Lounge, De Speelhal (met de mat naar Kleurvlak) en De Leeszaal. Ze staan in de Plattegrond onder *Het Plein*; op het terras van Het Plein ligt een deurmat naar elk van hen, en in elke plek een mat terug | PR #25 |
+| ✅ | **Pleinplekken**: vijf publieke plekken die Pixelplein zelf inricht en die er altijd zijn: Koffiehuis Het Kopje, Het Stadspark, De Lounge, De Speelhal (met de matten naar Kleurvlak en Stoelendans) en De Leeszaal. Ze staan in de Plattegrond onder *Het Plein*; op het terras van Het Plein ligt een deurmat naar elk van hen, en in elke plek een mat terug | PR #25 |
 | ✅ | Plek weggooien (met een tweede klik): iedereen gaat naar Het Plein, spul gaat terug naar de rugzak van wie het neerzette | PR #22 |
 | ✅ | Aanbellen bij een deur op slot: wie binnen is en mag bouwen, doet open (één keer naar binnen) of niet; is er niemand, dan hoor je dat meteen | PR #22 |
 | ✅ | Interactief spul: lamp aan/uit, dobbelsteen (server kiest), teleportplaten die vanzelf koppelen, deurmat naar een andere plek | M13 |
@@ -112,6 +112,7 @@ Maat van een idee: **S** is een middag, **M** is een mijlpaal van gewone grootte
 | ✅ | Chatvenster: elk gesprek een eigen venster rechtsonder in de kleur van de vriend, klein te maken tot een tegeltje; knop **Chats** met alle gesprekken en ongelezen tellers. De server bewaart gesprekken (500 berichten per vriend), ook aan wie offline is; **Oudere berichten** laadt verder terug; gelezen blijft gelezen; gesprek **melden** stuurt de laatste berichten mee naar de beheerders | M11, PR #62 |
 | ✅ | Ruilen met iedereen met een account in dezelfde plek (vanaf het visitekaartje of de vriendenlade): akkoord en bevestigen door beiden, alles of niets | M12, PR #39 |
 | ✅ | Minispel Kleurvlak: 2–4 teams, 90 s, scorebord, 15 Knopen voor het winnende team | M14 |
+| ✅ | **Stoelendans**: een eigen plek (mat in De Speelhal) met een verhoogde tribune en een speelveld. Na de startknop speelt de jukebox een willekeurige tijd (4 tot 11 s, geheim); als de muziek stopt, zet de server één stoel minder neer dan er spelers zijn, op willekeurige vrije plekken. Wie na 7 s niet stil op een stoel zit, valt af en loopt naar de tribune; wie afviel of later binnenkwam, mag het veld niet op tot het spel klaar is. Elke ronde een ander liedje. De laatste wint 15 Knopen (tot 6 keer per dag). Bord met ronde, aftelling en wie er afviel | `crates/server/src/stoelendans.rs`, `crates/client/src/stoelendans.rs` |
 | ✅ | **Buitenbad De Plons**: een Pleinplek met een zwembad (mat op het Plein). Water is een eigen soort tegel (`w`) en wie zwemkleding aanheeft, zwemt erin; omkleden doe je in een kleedhokje. De springplank heeft een rij die de server bijhoudt (niemand kan de ingang blokkeren, hoogstens 10 s op de plank, anders een bommetje). Je kiest tot drie bewegingen (bommetje, salto, schroef, spreidsprong) en springt; iedereen in het bad geeft een cijfer van 1 tot 10 en vanaf vier cijfers tellen het hoogste en laagste niet. Met paneel, cijferkaartjes boven de hoofden, plons en applaus. Nieuw spul: kleedhokje, springplank, ligbed, reddingsboei (alleen voor het bad) | PR #80, `crates/server/src/zwembad.rs`, `crates/client/src/zwembad.rs` |
 
 ### Moderatie en beheer
@@ -229,7 +230,7 @@ Gegroepeerd per thema. Elk idee heeft een maat en de mijlpalen waar het op leunt
 | ⬜ | **Ranglijst** | Wie won de meeste potjes Kleurvlak deze week. | S | M14 |
 | ⬜ | **Zwembad, ronde 2** | Pool-spul op de Markt en water in je eigen plek tekenen; een badmeester-rol; een week-ranglijst van de beste sprongen; meer bewegingen. | M | zwembad |
 | ⬜ | **Kleurvlak-varianten** | Ander veld (met hoogte of gaten), kortere potjes, één-tegen-één. | S | M14 |
-| ⬜ | **Stoelendans** | Muziek (of aftelling) stopt, iedereen zoekt een stoel, wie er geen heeft, valt af. Gebruikt zitten en lopen die er al zijn. | M | M7, M14 |
+| ✅ | **Stoelendans** | Gebouwd: zie *Stoelendans* bij Economie en sociaal. | M | M7, M14 |
 | ⬜ | **Quiz** | De eigenaar of de server stelt vragen; spelers lopen naar het vak met het goede antwoord. | M | M14 |
 | ⬜ | **Doolhofrace** | Wie het eerst bij de uitgang is. Kan later ook met Schakelaars door spelers zelf gebouwd worden. | M | M14 |
 | ⬜ | **Stempelkaart** | Stempels voor dingen die je gedaan hebt (eerste plek, tien vrienden, Kleurvlak gewonnen), te zien op je visitekaartje. Eigen naam en eigen vormgeving. | M | M8 |

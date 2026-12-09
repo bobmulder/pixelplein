@@ -482,6 +482,16 @@ impl Session {
                 self.send_to_room(|avatar| RoomCmd::KleurvlakStart { avatar })
                     .await
             }
+            ClientMsg::StoelendansStart => {
+                if self.room.is_none() {
+                    return not_in_room();
+                }
+                if !self.build_limit.allow(Instant::now()) {
+                    return too_fast();
+                }
+                self.send_to_room(|avatar| RoomCmd::StoelendansStart { avatar })
+                    .await
+            }
             ClientMsg::DiveQueue { join } => {
                 if self.room.is_none() {
                     return not_in_room();

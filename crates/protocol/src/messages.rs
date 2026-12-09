@@ -10,6 +10,7 @@ use crate::markt::RugzakItem;
 use crate::moderatie::{ModAction, Report, ReportReason};
 use crate::rooms::{RoomSettings, RoomSummary, RoomTab};
 use crate::ruil::RuilView;
+use crate::stoelendans::StoelendansState;
 use crate::tekening::Dot;
 use crate::types::{
     Appearance, AvatarState, AvatarStep, ChatMode, ErrorCode, GestureKind, ItemState, RoomInfo,
@@ -166,6 +167,8 @@ pub enum ClientMsg {
     RuilStop,
     /// Start a game of Kleurvlak in the Kleurvlak plek.
     KleurvlakStart,
+    /// Start een spel Stoelendans in de plek van Stoelendans.
+    StoelendansStart,
     /// Join (or leave) the queue for the springplank in the zwembad.
     /// Needs swimwear.
     DiveQueue { join: bool },
@@ -372,6 +375,9 @@ pub enum ServerMsg {
     /// Tiles that took a team's colour this tick. Sent with all coloured
     /// tiles on entering during a game. A new game starts uncoloured.
     TilesColoured { tiles: Vec<ColouredTile> },
+    /// Hoe het spel Stoelendans staat; bij binnenkomen in de plek, bij elke
+    /// nieuwe fase en ongeveer elke seconde tijdens het zoeken.
+    Stoelendans { game: StoelendansState },
     /// How the springplank in the zwembad stands; sent on entering the
     /// zwembad and whenever it changes.
     Springplank { plank: Springplank },

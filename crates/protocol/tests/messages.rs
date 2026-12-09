@@ -301,6 +301,7 @@ fn client_samples() -> Vec<(&'static str, ClientMsg)> {
         ("ruil_agree", ClientMsg::RuilAgree),
         ("ruil_stop", ClientMsg::RuilStop),
         ("kleurvlak_start", ClientMsg::KleurvlakStart),
+        ("stoelendans_start", ClientMsg::StoelendansStart),
         ("dive_queue", ClientMsg::DiveQueue { join: true }),
         (
             "dive",
@@ -858,6 +859,26 @@ fn server_samples() -> Vec<(&'static str, ServerMsg)> {
             },
         ),
         (
+            "stoelendans",
+            ServerMsg::Stoelendans {
+                game: StoelendansState {
+                    phase: StoelendansPhase::RoundOver,
+                    ticks_left: 4,
+                    round: 2,
+                    chairs: 2,
+                    players: vec![AvatarId(1), AvatarId(3)],
+                    out: vec![AvatarId(2)],
+                    winner: None,
+                },
+            },
+        ),
+        (
+            "stoelendans_waiting",
+            ServerMsg::Stoelendans {
+                game: StoelendansState::default(),
+            },
+        ),
+        (
             "tiles_coloured",
             ServerMsg::TilesColoured {
                 tiles: vec![ColouredTile {
@@ -1018,6 +1039,7 @@ fn client_kind(msg: &ClientMsg) -> &'static str {
         ClientMsg::RuilAgree => "ruil_agree",
         ClientMsg::RuilStop => "ruil_stop",
         ClientMsg::KleurvlakStart => "kleurvlak_start",
+        ClientMsg::StoelendansStart => "stoelendans_start",
         ClientMsg::DiveQueue { .. } => "dive_queue",
         ClientMsg::Dive { .. } => "dive",
         ClientMsg::DiveScore { .. } => "dive_score",
@@ -1134,6 +1156,7 @@ fn server_kind(msg: &ServerMsg) -> &'static str {
         ServerMsg::RuilDone { .. } => "ruil_done",
         ServerMsg::Kleurvlak { .. } => "kleurvlak",
         ServerMsg::TilesColoured { .. } => "tiles_coloured",
+        ServerMsg::Stoelendans { .. } => "stoelendans",
         ServerMsg::Springplank { .. } => "springplank",
         ServerMsg::Dived { .. } => "dived",
         ServerMsg::ScoreCard { .. } => "score_card",
