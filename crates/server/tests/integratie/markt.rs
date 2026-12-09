@@ -1,6 +1,6 @@
 //! Integration tests for Knopen, the Markt and the rugzak (M10): the daily
-//! bonus, buying (a double click buys once, the balance never goes below
-//! zero) and putting spul down from the rugzak and picking it up again.
+//! bonus, buying (a double click buys once, quick clicks each buy one up
+//! to the limit, the balance never goes below zero) and putting spul down from the rugzak and picking it up again.
 
 use std::net::SocketAddr;
 use std::time::Duration;
@@ -181,6 +181,39 @@ async fn a_double_click_buys_once() -> TestResult {
 }
 
 #[tokio::test]
+async fn snel_achter_elkaar_kopen_lukt_tot_de_limiet() -> TestResult {
+    use pixelplein_server::limits::BUY_LIMIT;
+
+    let addr = server().await;
+    let (mut bot, (start, _), _) = player(&addr, "Snelle", REGISTER_PATH).await?;
+    // Alle aankopen meteen achter elkaar, zonder op een antwoord te wachten.
+    let limit = u32::try_from(BUY_LIMIT).expect("klein");
+    for key in 1..=limit + 1 {
+        buy(&mut bot, "stoel", key).await?;
+    }
+    for key in 1..=limit {
+        bought(&mut bot, key).await?;
+        assert_eq!(wallet(&mut bot).await?.0, start - 10 * key);
+    }
+    // Eén te veel: niet afgerekend.
+    bot.expect_error(ErrorCode::RateLimited).await?;
+    assert_eq!(rugzak(&mut bot).await?.len(), BUY_LIMIT);
+
+    // Kopen telt niet mee voor het bouwen: zetten mag meteen.
+    let room = create(&mut bot, "Snelle kamer").await?;
+    bot.join(room.id).await?;
+    let stoel = rugzak(&mut bot).await?[0].id;
+    bot.send(&ClientMsg::PlaceOwned {
+        id: stoel,
+        pos: TilePos::new(3, 3),
+        rot: 0,
+    })
+    .await?;
+    placed(&mut bot, stoel).await?;
+    Ok(())
+}
+
+#[tokio::test]
 async fn odd_purchases_are_refused_and_knopen_never_go_below_zero() -> TestResult {
     let addr = server().await;
 
@@ -209,7 +242,7 @@ async fn odd_purchases_are_refused_and_knopen_never_go_below_zero() -> TestResul
                 break;
             }
         }
-        // Stay under the rate limit for building.
+        // Stay under the rate limit for buying.
         tokio::time::sleep(Duration::from_millis(120)).await;
     }
     assert!(left < 30);
