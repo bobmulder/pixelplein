@@ -326,13 +326,13 @@ Ideeën na een middag rondkijken in een bestaand spel uit hetzelfde genre: wat d
 
 | | Idee | Wat | Waarde | Maat | Leunt op |
 |---|---|---|---|---|---|
-| ⬜ | **Wie mag modereren** | De eigenaar kiest in Plek aanpassen of zijn bouwers ook mogen dempen, wegsturen en bannen. Grote plekken worden zo niet alleen door de eigenaar bewaakt. | hoog | S | M9, M15 |
-| ⬜ | **Eigen woorden in het filter** | De eigenaar zet een paar extra woorden op het filter van alleen zijn plek. | midden | S | M15 |
-| ⬜ | **Stilte in de plek** | Knop die de chat voor iedereen zonder bouwrechten even uitzet, voor een uitleg, een quiz of een uitvoering. | midden | S | M15 |
-| ⬜ | **Ruilen aan of uit** | Per plek instellen of er geruild mag worden (aan, alleen met bouwrechten, uit). Fijn voor rustige plekken en voor ruilmarkten die zich willen laten zien. | laag | S | M12 |
-| ⬜ | **Door elkaar lopen** | Instelling of avatars door elkaar heen mogen lopen. Uit maakt spelletjes als tikkertje en doolhoven mogelijk. | midden | S | M1, M9 |
-| ⬜ | **Muren verbergen en dikte** | Muren uit (zwevende vloer, mooi voor een eiland of een podium) en een dunnere of dikkere vloerrand. | midden | S | M9 |
-| ⬜ | **Sfeerlicht** | Eén lamp per plek waarmee de eigenaar kleur en helderheid van de hele plek kiest (avond, disco, onderwater). Een kleurfilter over de plek, zonder echte belichting. | hoog | S | M13 |
+| ✅ | **Wie mag modereren** | Gebouwd (PR #135), in het tabblad Regels; een bouwer laat andere bouwers met rust. De eigenaar kiest in Plek aanpassen of zijn bouwers ook mogen dempen, wegsturen en bannen. Grote plekken worden zo niet alleen door de eigenaar bewaakt. | hoog | S | M9, M15 |
+| ✅ | **Eigen woorden in het filter** | Gebouwd (PR #135): tot 20 woorden, `koek*` vangt ook koekje, alleen de eigenaar ziet de lijst. De eigenaar zet een paar extra woorden op het filter van alleen zijn plek. | midden | S | M15 |
+| ✅ | **Stilte in de plek** | Gebouwd (PR #135) als instelling in het tabblad Regels. Knop die de chat voor iedereen zonder bouwrechten even uitzet, voor een uitleg, een quiz of een uitvoering. | midden | S | M15 |
+| ✅ | **Ruilen aan of uit** | Gebouwd (PR #135), zonder de tussenstand *alleen met bouwrechten*. Per plek instellen of er geruild mag worden (aan, alleen met bouwrechten, uit). Fijn voor rustige plekken en voor ruilmarkten die zich willen laten zien. | laag | S | M12 |
+| ✅ | **Door elkaar lopen** | Gebouwd (PR #135); standaard uit, zoals het altijd was. Instelling of avatars door elkaar heen mogen lopen. Uit maakt spelletjes als tikkertje en doolhoven mogelijk. | midden | S | M1, M9 |
+| ✅ | **Muren verbergen en dikte** | Gebouwd (PR #135), in het tabblad Sfeer; rand geen, dun, gewoon of dik. Muren uit (zwevende vloer, mooi voor een eiland of een podium) en een dunnere of dikkere vloerrand. | midden | S | M9 |
+| ✅ | **Sfeerlicht** | Gebouwd (PR #135) met gewoon, warm, koel, avond en nacht; disco en onderwater kunnen later. Eén lamp per plek waarmee de eigenaar kleur en helderheid van de hele plek kiest (avond, disco, onderwater). Een kleurfilter over de plek, zonder echte belichting. | hoog | S | M13 |
 
 **Spul**
 
