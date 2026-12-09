@@ -409,6 +409,17 @@ fn spawn(commands: &mut Commands, dier: &DierState, assets: Option<&DierAssets>)
         });
 }
 
+type Dieren<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static mut Doen,
+        &'static mut Transform,
+        &'static DierHoogte,
+        &'static Children,
+    ),
+    (With<DierView>, Without<Lijf>),
+>;
 type Lijven<'w, 's> = Query<
     'w,
     's,
@@ -439,10 +450,7 @@ fn animate(
     time: Res<Time>,
     mut assets: Option<ResMut<DierAssets>>,
     mut meshes: Option<ResMut<Assets<Mesh>>>,
-    mut dieren: Query<
-        (&mut Doen, &mut Transform, &DierHoogte, &Children),
-        (With<DierView>, Without<Lijf>),
-    >,
+    mut dieren: Dieren,
     mut lijven: Lijven,
     mut tekens: Tekens,
     mut bakjes: Bakjes,
