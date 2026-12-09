@@ -18,7 +18,7 @@ use crate::room::ChatTyped;
 use crate::ui_hit::{ButtonClicked, Solid, UiHitPlugin};
 use crate::uikit::{self, Accent, Bar, Look, On, PixelIcon, slot};
 
-const VENSTER_BREEDTE: f32 = 500.0;
+const VENSTER_BREEDTE: f32 = 640.0;
 
 /// De standen in de volgorde van de schakelaar.
 const SCHAKELAAR: [FlagStand; 3] = [FlagStand::Aan, FlagStand::Beheerders, FlagStand::Uit];
@@ -121,7 +121,7 @@ fn spawn(mut commands: Commands, bars: Option<Res<uikit::Toolbars>>) {
         bars.as_deref(),
         Bar::Corner,
         slot::FLAGS,
-        PixelIcon::Sleutel,
+        PixelIcon::Schakelaar,
         FlagKnop::Toggle,
     );
     commands.entity(tool).with_child(uikit::text(
@@ -155,7 +155,7 @@ fn spawn(mut commands: Commands, bars: Option<Res<uikit::Toolbars>>) {
             uikit::spawn_window_bar(
                 venster,
                 Accent::Violet,
-                PixelIcon::Sleutel,
+                PixelIcon::Schakelaar,
                 Tekst::FlagsVenster.tekst(),
                 (),
                 FlagKnop::Sluit,
@@ -177,25 +177,53 @@ fn spawn(mut commands: Commands, bars: Option<Res<uikit::Toolbars>>) {
                 })
                 .with_children(|lijst| {
                     for flag in Flag::ALLE {
-                        lijst.spawn(uikit::section()).with_children(|blok| {
-                            blok.spawn(uikit::bold(flag.naam(), 15.0, palette::PANEL_TEXT));
-                            blok.spawn((
-                                uikit::text(flag.omschrijving(), 13.0, palette::PANEL_HINT),
+                        lijst
+                            .spawn((
+                                Look::Section,
                                 Node {
-                                    max_width: Val::Px(VENSTER_BREEDTE - 72.0),
+                                    flex_direction: FlexDirection::Row,
+                                    align_items: AlignItems::Center,
+                                    justify_content: JustifyContent::SpaceBetween,
+                                    column_gap: Val::Px(12.0),
+                                    padding: UiRect::axes(Val::Px(12.0), Val::Px(8.0)),
                                     ..default()
                                 },
-                            ));
-                            blok.spawn(uikit::segment_row()).with_children(|rij| {
-                                for stand in SCHAKELAAR {
-                                    rij.spawn((
-                                        uikit::tab(stand.naam()),
-                                        On::default(),
-                                        FlagKnop::Zet(flag, stand),
+                            ))
+                            .with_children(|blok| {
+                                blok.spawn(Node {
+                                    flex_direction: FlexDirection::Column,
+                                    row_gap: Val::Px(2.0),
+                                    flex_grow: 1.0,
+                                    flex_shrink: 1.0,
+                                    ..default()
+                                })
+                                .with_children(|links| {
+                                    links.spawn(uikit::bold(
+                                        flag.naam(),
+                                        15.0,
+                                        palette::PANEL_TEXT,
                                     ));
-                                }
+                                    links.spawn(uikit::text(
+                                        flag.omschrijving(),
+                                        12.0,
+                                        palette::PANEL_HINT,
+                                    ));
+                                });
+                                blok.spawn(Node {
+                                    column_gap: Val::Px(4.0),
+                                    flex_shrink: 0.0,
+                                    ..default()
+                                })
+                                .with_children(|rij| {
+                                    for stand in SCHAKELAAR {
+                                        rij.spawn((
+                                            uikit::tab(stand.naam()),
+                                            On::default(),
+                                            FlagKnop::Zet(flag, stand),
+                                        ));
+                                    }
+                                });
                             });
-                        });
                     }
                 });
         });
