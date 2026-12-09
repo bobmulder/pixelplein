@@ -23,6 +23,7 @@ dashmap = "6"
 ehttp = { version = "0.8", default-features = false, features = ["rustls-ring"] }
 ewebsock = "0.8"
 getrandom = "0.4"
+sha2 = "0.11"
 js-sys = "0.3"
 ron = "0.12"
 tower-http = { version = "0.7", features = ["fs"] }

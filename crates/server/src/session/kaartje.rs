@@ -1,14 +1,16 @@
-//! What a session does for the visitekaartje: looks one up, and writes
-//! the player's own zin.
+//! What a session does for the visitekaartje: looks one up, writes the
+//! player's own zin, and gives someone a pluim.
 
 use std::time::Instant;
 
 use pixelplein_protocol::dagopdracht::OpdrachtKind;
-use pixelplein_protocol::kaartje::{MAX_ZIN_CHARS, clean_zin};
+use pixelplein_protocol::kaartje::{MAX_ZIN_CHARS, PLUIMEN_PER_DAG, clean_zin};
 use pixelplein_protocol::{ErrorCode, ServerMsg, UserId};
 use pixelplein_tekst::{Tekst, tekst};
 
 use super::{Reply, Session, internal, needs_account, too_fast};
+use crate::knopen::today;
+use crate::pluim::Gegeven;
 
 fn unknown() -> Reply {
     Reply::error(
@@ -33,10 +35,95 @@ impl Session {
 
     async fn look_up(&self, user: UserId) -> Reply {
         match self.state.db.kaartje(user).await {
-            Ok(Some(kaartje)) => Reply::send(ServerMsg::Kaartje { kaartje }),
+            Ok(Some(mut kaartje)) => {
+                let viewer = self.account().filter(|&me| me != user);
+                match self.state.db.pluim_stand(user, viewer, today()).await {
+                    Ok(stand) => {
+                        kaartje.pluimen = stand.totaal;
+                        kaartje.pluim_gegeven = stand.gegeven;
+                        kaartje.pluimen_over = stand.over;
+                    }
+                    // Zonder pluimen is het kaartje er nog steeds.
+                    Err(err) => tracing::error!(%err, "pluimen opzoeken mislukt"),
+                }
+                Reply::send(ServerMsg::Kaartje { kaartje })
+            }
             Ok(None) => unknown(),
             Err(err) => {
                 tracing::error!(%err, "visitekaartje opzoeken mislukt");
+                internal()
+            }
+        }
+    }
+
+    /// Geeft `user` een pluim: alleen met een account, niet aan jezelf,
+    /// alleen aan iemand in dezelfde plek en niet als een van beiden de
+    /// ander blokkeerde.
+    pub(super) async fn geef_pluim(&mut self, user: UserId) -> Reply {
+        let Some((me, my_name)) = self.account_name() else {
+            return needs_account();
+        };
+        if me == user {
+            return Reply::error(
+                ErrorCode::BadTarget,
+                Tekst::PluimNietAanJezelf.tekst().to_owned(),
+            );
+        }
+        if !self.room_users.values().any(|&u| u == user) {
+            return Reply::error(
+                ErrorCode::BadTarget,
+                Tekst::PluimAlleenInPlek.tekst().to_owned(),
+            );
+        }
+        if !self.slow_limit.allow(Instant::now()) {
+            return too_fast();
+        }
+        if self.blocked.contains(&user) || self.blocked_by(user).await {
+            return Reply::error(ErrorCode::BadTarget, Tekst::PluimKanNiet.tekst().to_owned());
+        }
+        match self.state.db.kaartje(user).await {
+            Ok(Some(_)) => {}
+            Ok(None) => return unknown(),
+            Err(err) => {
+                tracing::error!(%err, "visitekaartje opzoeken mislukt");
+                return internal();
+            }
+        }
+        match self.state.db.geef_pluim(me, user, today()).await {
+            Ok(Gegeven::Ja { knopen }) => {
+                tracing::info!(%me, %user, "pluim gegeven");
+                if let Some(saldo) = knopen {
+                    self.state.presence.send(
+                        user,
+                        ServerMsg::Wallet {
+                            knopen: saldo,
+                            bonus: 0,
+                        },
+                    );
+                }
+                self.state.presence.send(
+                    user,
+                    ServerMsg::PluimGekregen {
+                        name: my_name,
+                        knopen: if knopen.is_some() {
+                            pixelplein_protocol::kaartje::PLUIM_KNOPEN
+                        } else {
+                            0
+                        },
+                    },
+                );
+                self.look_up(user).await
+            }
+            Ok(Gegeven::AlGegeven) => Reply::error(
+                ErrorCode::RateLimited,
+                Tekst::PluimAlGegeven.tekst().to_owned(),
+            ),
+            Ok(Gegeven::OpVoorVandaag) => Reply::error(
+                ErrorCode::RateLimited,
+                tekst!(PluimenOpVandaag, max = PLUIMEN_PER_DAG),
+            ),
+            Err(err) => {
+                tracing::error!(%err, "pluim geven mislukt");
                 internal()
             }
         }
