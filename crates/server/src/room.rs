@@ -237,6 +237,8 @@ pub enum RoomCmd {
         instellingen: pixelplein_protocol::BotInstellingen,
         /// Of de trefwoorden meegaan; anders blijven de oude staan.
         trefwoorden: bool,
+        /// Of "ober" meegaat; anders blijft de oude stand.
+        ober: bool,
     },
     /// Draw dots on a whiteboard; the session checked them.
     Draw {
@@ -812,8 +814,9 @@ impl RoomActor {
                 item,
                 instellingen,
                 trefwoorden,
+                ober,
             } => {
-                self.bot_bewaar(avatar, item, instellingen, trefwoorden)
+                self.bot_bewaar(avatar, item, instellingen, trefwoorden, ober)
                     .await
             }
             RoomCmd::Draw { avatar, id, dots } => self.draw(avatar, id, &dots),

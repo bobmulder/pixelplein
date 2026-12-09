@@ -140,6 +140,7 @@ async fn een_bot_groet_antwoordt_en_krijgt_een_eigen_naam() -> TestResult {
                 rondlopen: false,
                 groeten: true,
                 antwoorden: Vec::new(),
+                ober: false,
             },
         })
         .await?;
@@ -268,6 +269,7 @@ async fn gedempt_geen_nieuwe_zinnen_voor_je_bot() -> TestResult {
                 rondlopen: false,
                 groeten: true,
                 antwoorden: Vec::new(),
+                ober: false,
             },
         })
         .await?;
@@ -309,6 +311,7 @@ async fn een_bot_melden_komt_bij_wie_de_zinnen_gaf() -> TestResult {
                 rondlopen: false,
                 groeten: false,
                 antwoorden: Vec::new(),
+                ober: false,
             },
         })
         .await?;
@@ -418,6 +421,7 @@ async fn een_bot_antwoordt_op_een_trefwoord() -> TestResult {
                         antwoord: "Dit mag niet blijven".into(),
                     },
                 ],
+                ober: false,
             },
         })
         .await?;
@@ -480,6 +484,7 @@ async fn met_de_flag_uit_geen_trefwoorden() -> TestResult {
                     woord: "wc".into(),
                     antwoord: "Achter het podium.".into(),
                 }],
+                ober: false,
             },
         })
         .await?;
@@ -592,5 +597,82 @@ async fn met_de_flag_uit_zwaait_een_bot_niet() -> TestResult {
         })
         .await?;
     assert_eq!(gebaar_of_zin(&mut owner, bot).await?, None);
+    Ok(())
+}
+
+/// Zet de flag `bot_ober` op `stand`.
+async fn ober(state: &AppState, stand: FlagStand) {
+    state
+        .flags
+        .zet(&state.db, Flag::BotOber, stand, None)
+        .await
+        .expect("flag");
+}
+
+/// Een butler brengt je een cola als er een koelkast staat, en zegt sorry
+/// als er niets is om het uit te pakken.
+#[tokio::test]
+async fn een_ober_bot_brengt_een_cola() -> TestResult {
+    let (addr, state) = server_met_state().await;
+    ober(&state, FlagStand::Aan).await;
+    let mut owner = player(&addr, "Dorstig", REGISTER_PATH).await?;
+    let room = create(&mut owner, "Barretje").await?;
+    owner.join(room.id).await?;
+    let ik = owner.avatar().expect("binnen");
+    let paal = place(&mut owner, "butlerbot", TilePos::new(1, 1), 0).await?;
+    let (bot, _) = bot_komt(&mut owner, paal.id).await?;
+
+    // Nog geen koelkast: sorry.
+    owner
+        .send(&ClientMsg::Chat {
+            text: "Butlerbot, een cola graag".into(),
+            mode: ChatMode::Shout,
+        })
+        .await?;
+    let sorry = zegt(&mut owner, bot).await?;
+    assert!(sorry.starts_with("Sorry Dorstig"), "{sorry}");
+
+    place(&mut owner, "koelkast", TilePos::new(5, 1), 0).await?;
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    owner
+        .send(&ClientMsg::Chat {
+            text: "Butlerbot, een cola graag".into(),
+            mode: ChatMode::Shout,
+        })
+        .await?;
+    assert_eq!(zegt(&mut owner, bot).await?, "Komt eraan, Dorstig!");
+    let snack = owner
+        .expect(WAIT, |msg| match msg {
+            ServerMsg::AvatarHolds { id, snack } if *id == ik => Some(*snack),
+            _ => None,
+        })
+        .await?;
+    assert_eq!(snack, Some(pixelplein_protocol::Snack::Cola));
+    assert_eq!(
+        zegt(&mut owner, bot).await?,
+        "Alsjeblieft, een cola. Smakelijk!"
+    );
+    Ok(())
+}
+
+/// Met de flag uit brengt een bot niets: hij antwoordt op zijn naam.
+#[tokio::test]
+async fn met_de_flag_uit_brengt_een_bot_niets() -> TestResult {
+    let (addr, state) = server_met_state().await;
+    ober(&state, FlagStand::Uit).await;
+    let mut owner = player(&addr, "Dorstig2", REGISTER_PATH).await?;
+    let room = create(&mut owner, "Dichte bar").await?;
+    owner.join(room.id).await?;
+    place(&mut owner, "koelkast", TilePos::new(5, 1), 0).await?;
+    let paal = place(&mut owner, "butlerbot", TilePos::new(1, 1), 0).await?;
+    let (bot, _) = bot_komt(&mut owner, paal.id).await?;
+    owner
+        .send(&ClientMsg::Chat {
+            text: "Butlerbot, een cola graag".into(),
+            mode: ChatMode::Shout,
+        })
+        .await?;
+    let zin = zegt(&mut owner, bot).await?;
+    assert!(!zin.starts_with("Komt eraan"), "{zin}");
     Ok(())
 }
