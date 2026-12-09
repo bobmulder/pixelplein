@@ -1,7 +1,11 @@
-//! A room with avatars walking on it, advanced one step per [`Room::tick`].
+//! A room with avatars walking on it, advanced one part of a tick per
+//! [`Room::walk_part`].
 //!
-//! The server calls `tick()` every 500 ms. Each walking avatar moves at most
-//! one tile per tick. Routes are planned without looking at other avatars;
+//! The server calls `walk_part()` [`WALK_PARTS`] times per tick of 500 ms.
+//! A straight step takes [`STRAIGHT_PARTS`] parts (one tick), a diagonal
+//! step [`DIAGONAL_PARTS`]: a diagonal step is about `√2` times as long
+//! over the floor, so it takes that much longer too, and everyone walks
+//! equally fast in every direction. Routes are planned without looking at other avatars;
 //! an avatar only checks for others when it is about to enter a tile. If the
 //! tile is taken, it plans around the avatars standing there, and if that
 //! fails it waits a few ticks before giving up.
@@ -19,6 +23,22 @@ pub use rolpad::{Rolled, roll_offset};
 /// Ticks an avatar waits for a blocked tile before it drops its route.
 const MAX_WAIT_TICKS: u8 = 4;
 
+/// Parts in one tick: [`Room::walk_part`] runs this often per tick.
+pub const WALK_PARTS: u8 = 5;
+/// Parts a straight step takes: one tick.
+pub const STRAIGHT_PARTS: u8 = WALK_PARTS;
+/// Parts a diagonal step takes: `5 × 1.4`, close to `5 × √2`.
+pub const DIAGONAL_PARTS: u8 = 7;
+
+/// Parts a step from `from` to the neighbouring tile `to` takes.
+pub fn step_parts(from: TilePos, to: TilePos) -> u8 {
+    if from.x != to.x && from.y != to.y {
+        DIAGONAL_PARTS
+    } else {
+        STRAIGHT_PARTS
+    }
+}
+
 /// An avatar in a room.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Avatar {
@@ -26,6 +46,8 @@ pub struct Avatar {
     z: Height,
     goal: Option<TilePos>,
     route: VecDeque<TilePos>,
+    /// Parts it is still busy waiting or with the step it took.
+    rest: u8,
     waited: u8,
     /// May go into water.
     swims: bool,
@@ -297,6 +319,7 @@ impl<K: Copy + Ord> Room<K> {
             z: self.layout.height(door).unwrap_or(0),
             goal: None,
             route: VecDeque::new(),
+            rest: 0,
             waited: 0,
             swims: false,
         };
@@ -361,10 +384,20 @@ impl<K: Copy + Ord> Room<K> {
         Ok(())
     }
 
-    /// Moves every walking avatar at most one tile, in id order, and returns
-    /// the moves. A tile left earlier in the same tick is free for avatars
-    /// later in the order, so a queue of avatars walks as one.
+    /// One whole tick: [`WALK_PARTS`] times [`Room::walk_part`]. Every
+    /// walking avatar moves at most one tile in it.
     pub fn tick(&mut self) -> Vec<Step<K>> {
+        (0..WALK_PARTS).flat_map(|_| self.walk_part()).collect()
+    }
+
+    /// One part of a tick: moves every walking avatar whose last step is
+    /// done one tile further, in id order, and returns the moves. A tile
+    /// left earlier in the same part is free for avatars later in the
+    /// order, so a queue of avatars walks as one.
+    pub fn walk_part(&mut self) -> Vec<Step<K>> {
+        for a in self.avatars.values_mut() {
+            a.rest = a.rest.saturating_sub(1);
+        }
         let mut occupied: BTreeMap<TilePos, usize> = BTreeMap::new();
         for a in self.avatars.values() {
             *occupied.entry(a.pos).or_default() += 1;
@@ -373,7 +406,7 @@ impl<K: Copy + Ord> Room<K> {
         let walking: Vec<K> = self
             .avatars
             .iter()
-            .filter(|(_, a)| a.is_walking())
+            .filter(|(_, a)| a.is_walking() && a.rest == 0)
             .map(|(&id, _)| id)
             .collect();
 
@@ -432,6 +465,8 @@ impl<K: Copy + Ord> Room<K> {
                         avatar.route.front().copied()
                     }
                     _ => {
+                        // Wait until the next tick and try again.
+                        avatar.rest = WALK_PARTS;
                         avatar.waited += 1;
                         if avatar.waited >= MAX_WAIT_TICKS {
                             avatar.stop();
@@ -445,6 +480,7 @@ impl<K: Copy + Ord> Room<K> {
             avatar.route.pop_front();
             avatar.waited = 0;
             let from = avatar.pos;
+            avatar.rest = step_parts(from, next);
             let z = floor.height(next).unwrap_or(avatar.z);
             avatar.pos = next;
             avatar.z = z;
@@ -486,6 +522,44 @@ mod tests {
         r.avatar(id).map(Avatar::pos)
     }
 
+    /// Hoeveel delen van een tick `id` erover doet om naar `goal` te lopen,
+    /// tot en met de laatste stap.
+    fn parts_to(r: &mut Room<u32>, id: u32, goal: TilePos) -> u32 {
+        let mut parts = 0;
+        let busy = |r: &Room<u32>| r.avatar(id).is_some_and(|a| a.is_walking() || a.rest > 0);
+        r.walk_part();
+        while busy(r) {
+            r.walk_part();
+            parts += 1;
+            assert!(parts < 500, "komt niet aan");
+        }
+        assert_eq!(pos(r, id), Some(goal));
+        parts
+    }
+
+    #[test]
+    fn diagonal_and_straight_walk_equally_fast_over_the_floor() -> Result<(), RoomError> {
+        // Vier tegels recht en vier tegels schuin: schuin is de weg
+        // wortel 2 keer zo lang, dus moet het ook zoveel langer duren.
+        let mut r = room("d000000000\n0000000000\n0000000000\n0000000000\n0000000000");
+        r.add_avatar(1)?;
+        r.place_avatar(1, p(0, 0))?;
+        r.walk_to(1, p(4, 0))?;
+        let straight = parts_to(&mut r, 1, p(4, 0));
+        r.place_avatar(1, p(0, 0))?;
+        r.walk_to(1, p(4, 4))?;
+        let diagonal = parts_to(&mut r, 1, p(4, 4));
+        let speed_straight = 4.0 / f64::from(straight);
+        let speed_diagonal = 4.0 * std::f64::consts::SQRT_2 / f64::from(diagonal);
+        let ratio = speed_diagonal / speed_straight;
+        assert!(
+            (0.95..=1.05).contains(&ratio),
+            "schuin {speed_diagonal:.3} tegels per deel, recht {speed_straight:.3}: \
+             schuin is {ratio:.2} keer zo snel"
+        );
+        Ok(())
+    }
+
     #[test]
     fn only_swimmers_go_into_the_water() -> Result<(), RoomError> {
         // A pool in the middle: walking round it takes longer.
@@ -521,6 +595,7 @@ mod tests {
             walkable: false,
             stackable: true,
             wall: false,
+            one_way: false,
         };
         let lamp = ItemShape {
             stackable: false,
@@ -729,6 +804,7 @@ mod tests {
             walkable: false,
             stackable: true,
             wall: false,
+            one_way: false,
         }
     }
 
@@ -747,6 +823,7 @@ mod tests {
             walkable: false,
             stackable: false,
             wall: false,
+            one_way: false,
         };
         r.place_item(11, chair, TilePos::new(4, 0), 0)
             .expect("chair fits");
@@ -842,6 +919,54 @@ mod tests {
             r.place_avatar(2, TilePos::new(0, 0)),
             Err(RoomError::UnknownAvatar)
         );
+        Ok(())
+    }
+
+    #[test]
+    fn a_gate_lets_you_through_one_way_only() -> Result<(), RoomError> {
+        // A wall of tables across the middle row with a gate in the gap,
+        // facing +y: from the top half to the bottom half only.
+        let mut r = room("d0000\n00000\n00000\n00000\n00000");
+        let wall = ItemShape {
+            width: 2,
+            length: 1,
+            ..table()
+        };
+        r.place_item(10, wall, p(0, 2), 0).expect("fits");
+        r.place_item(11, wall, p(3, 2), 0).expect("fits");
+        let gate = ItemShape {
+            width: 1,
+            length: 1,
+            height: 0,
+            sittable: false,
+            walkable: true,
+            stackable: false,
+            wall: false,
+            one_way: true,
+        };
+        r.place_item(12, gate, p(2, 2), 0).expect("fits");
+        r.add_avatar(1)?;
+        r.walk_to(1, p(2, 4))?;
+        let mut path = Vec::new();
+        for _ in 0..12 {
+            path.extend(r.tick().into_iter().map(|s| (s.from, s.to)));
+        }
+        assert_eq!(pos(&r, 1), Some(p(2, 4)), "{path:?}");
+        assert!(path.contains(&(p(2, 1), p(2, 2))), "straight in: {path:?}");
+        assert!(path.contains(&(p(2, 2), p(2, 3))), "straight out: {path:?}");
+        // And not back again.
+        assert_eq!(r.walk_to(1, p(0, 0)), Err(RoomError::NoRoute));
+        // Not in from the side or from the front either.
+        let floor = r.floor();
+        assert!(!can_step(&floor, p(2, 3), p(2, 2)));
+        assert!(!can_step(&floor, p(1, 1), p(2, 2)));
+        // Turned the other way round, the way back opens.
+        r.move_item(12, p(2, 2), 4).expect("turns");
+        r.walk_to(1, p(0, 0))?;
+        for _ in 0..12 {
+            r.tick();
+        }
+        assert_eq!(pos(&r, 1), Some(p(0, 0)));
         Ok(())
     }
 }

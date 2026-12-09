@@ -1,0 +1,5 @@
+---
+source: crates/protocol/tests/messages.rs
+expression: encode(&msg)
+---
+{"t":"set_appearance","appearance":{"skin":5,"body":9,"pattern":"plain","hat":"headphones","eyes":"sleepy","kleding":{"hoofd":{"id":20,"kleur":2},"schoenen":{"id":140}},"haar":{"stijl":4,"kleur":2}}}

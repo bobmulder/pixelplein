@@ -32,6 +32,7 @@ pub mod dagopdracht;
 pub mod gastenboek;
 mod ids;
 pub mod kaartje;
+pub mod kleding;
 pub mod kleurvlak;
 pub mod markt;
 mod messages;
@@ -47,7 +48,7 @@ pub mod zwembad;
 pub use blokkeren::BlockedPlayer;
 pub use buren::{Buur, BuurPlace, BuurRequest, ChatSummary, PrivateMessage};
 pub use catalogue::{
-    Catalogue, DICE_ROLLING, Interaction, ItemDef, MAX_COLOURS, SPUL_RON, colour_key,
+    Catalogue, DICE_ROLLING, Interaction, ItemDef, MAX_COLOURS, SPUL_RON, TRAMPOLINE, colour_key,
     place_error_text, split_colour,
 };
 pub use codec::{DecodeError, MAX_FRAME_BYTES, decode, encode};
@@ -68,13 +69,14 @@ pub use ruil::RuilView;
 pub use stoelendans::{StoelendansPhase, StoelendansState};
 pub use types::{
     Appearance, AvatarState, AvatarStep, BODY_COLOURS, ChatMode, Direction, ErrorCode, Eyes,
-    GestureKind, Hat, ItemState, Pattern, RoomInfo, SKIN_TONES, Snack, TilePos, UserInfo,
+    GestureKind, HAARKLEUREN, HAARSTIJLEN, Haar, Hat, ItemState, Pattern, RoomInfo, SKIN_TONES,
+    Snack, TilePos, UserInfo,
 };
 pub use zwembad::{DiveMove, DiveResult, Judging, Springplank};
 
 /// Version of the wire protocol. The server refuses clients that speak
 /// another version.
-pub const PROTOCOL_VERSION: u32 = 27;
+pub const PROTOCOL_VERSION: u32 = 28;
 
 /// Longest chat message, counted in characters (Unicode scalar values).
 /// Shared so the client can stop typing at the same limit the server

@@ -177,4 +177,7 @@
         (def: "meteoriet", price: 16),
         (def: "ruimtepak", price: 25),
     ]),
+    (name: "Afscheiding", offers: [
+        (def: "draaihekje", price: 14),
+    ]),
 ]

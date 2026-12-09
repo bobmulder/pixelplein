@@ -8,6 +8,7 @@ use crate::dagopdracht::Dagopdracht;
 use crate::gastenboek::GastenboekEntry;
 use crate::ids::{AvatarId, ItemId, RoomId, UserId};
 use crate::kaartje::Kaartje;
+use crate::kleding::Stuk;
 use crate::kleurvlak::{ColouredTile, KleurvlakState};
 use crate::markt::RugzakItem;
 use crate::moderatie::{ModAction, Report, ReportReason};
@@ -93,6 +94,9 @@ pub enum ClientMsg {
     /// so a double click buys once. The server answers
     /// [`ServerMsg::Bought`] and [`ServerMsg::Wallet`].
     Buy { def: String, key: u32 },
+    /// Trek kledingstuk `item` uit je rugzak aan: het gaat naar je
+    /// kledingkast. De server antwoordt [`ServerMsg::KledingErbij`].
+    Aantrekken { item: ItemId },
     /// Ask for today's dagopdrachten; the server answers
     /// [`ServerMsg::Dagopdrachten`]. Needs an account.
     ListDagopdrachten,
@@ -107,6 +111,12 @@ pub enum ClientMsg {
     /// [`MAX_FAVORITES`](crate::rooms::MAX_FAVORITES) stars. The server
     /// answers [`ServerMsg::Favorite`].
     SetFavorite { room_id: RoomId, favorite: bool },
+    /// Go somewhere at random ("Zomaar ergens heen"): a Plek with people,
+    /// whose door is open to everyone and that is not full. The server
+    /// answers as for [`ClientMsg::JoinRoom`], or with
+    /// [`ErrorCode::RoomNotFound`](crate::ErrorCode::RoomNotFound) when
+    /// there is no such Plek but the one you are in.
+    RandomRoom,
     /// Make a new Plek of your own from one of the
     /// [`LAYOUTS`](crate::LAYOUTS); the server answers
     /// [`ServerMsg::RoomCreated`]. Needs an account.
@@ -338,6 +348,12 @@ pub enum ServerMsg {
     Bought { key: u32, item: RugzakItem },
     /// Everything in your rugzak.
     Rugzak { items: Vec<RugzakItem> },
+    /// Alle kleding in je kledingkast; komt na het inloggen.
+    Kledingkast { stukken: Vec<Stuk> },
+    /// Je trok een kledingstuk aan: het zit nu in je kledingkast. `item`
+    /// is het spul uit je rugzak dat daarvoor op is; `None` als het een
+    /// paspop in de plek was (die verdwijnt met [`ServerMsg::ItemRemoved`]).
+    KledingErbij { stuk: Stuk, item: Option<ItemId> },
     /// Spul of yours was picked up in the Plek you are in and went back
     /// into your rugzak.
     RugzakAdded { item: RugzakItem },

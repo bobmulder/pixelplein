@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::ids::{AvatarId, ItemId, RoomId, UserId};
+use crate::kleding::Gedragen;
 use crate::rooms::DoorMode;
 
 /// A floor tile in a Plek's grid: the same type as in `pixelplein-world`,
@@ -263,12 +264,59 @@ pub struct Appearance {
     /// sets it, and only for as long as the player is in that plek.
     #[serde(default, skip_serializing_if = "is_false")]
     pub swim: bool,
+    /// Kleding uit de Markt die het account aanheeft, per vak. De server
+    /// laat alleen kleding uit de eigen kledingkast toe.
+    #[serde(default, skip_serializing_if = "Gedragen::is_leeg")]
+    pub kleding: Gedragen,
+    /// Kapsel en haarkleur, vrij te kiezen. `None` bij accounts van vóór
+    /// deze keuze: die houden het haar dat uit de rest volgde
+    /// ([`Appearance::haar_of_afgeleid`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub haar: Option<Haar>,
+}
+
+/// Zoveel kapsels zijn er (`Haar::stijl`).
+pub const HAARSTIJLEN: u8 = 9;
+
+/// Zoveel haarkleuren zijn er (`Haar::kleur`).
+pub const HAARKLEUREN: u8 = 8;
+
+/// Het haar van een avatar: welk kapsel en welke kleur, elk een nummer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+pub struct Haar {
+    /// Onder [`HAARSTIJLEN`].
+    pub stijl: u8,
+    /// Onder [`HAARKLEUREN`].
+    pub kleur: u8,
 }
 
 impl Appearance {
     /// Whether every colour index is in range.
     pub fn is_valid(&self) -> bool {
-        self.skin < SKIN_TONES && self.body < BODY_COLOURS
+        self.skin < SKIN_TONES
+            && self.body < BODY_COLOURS
+            && self.kleding.is_valid()
+            && self
+                .haar
+                .is_none_or(|h| h.stijl < HAARSTIJLEN && h.kleur < HAARKLEUREN)
+    }
+
+    /// Het haar: het gekozen, of voor oude accounts het haar dat uit huid,
+    /// kleur, patroon en ogen volgde (zo zagen ze er altijd uit).
+    pub fn haar_of_afgeleid(&self) -> Haar {
+        if let Some(haar) = self.haar {
+            return haar;
+        }
+        let pattern = Pattern::ALL
+            .iter()
+            .position(|p| *p == self.pattern)
+            .unwrap_or(0);
+        let eyes = Eyes::ALL.iter().position(|e| *e == self.eyes).unwrap_or(0);
+        let mix = usize::from(self.skin) * 7 + usize::from(self.body) * 3 + pattern * 5 + eyes * 2;
+        Haar {
+            stijl: (mix % usize::from(HAARSTIJLEN)) as u8,
+            kleur: ((mix / 3 + usize::from(self.skin)) % usize::from(HAARKLEUREN)) as u8,
+        }
     }
 
     /// A varied look for a new account, the same for the same `seed`.
@@ -287,6 +335,11 @@ impl Appearance {
             hat: Hat::ALL[usize::from(pick(Hat::ALL.len() as u64))],
             eyes: Eyes::ALL[usize::from(pick(Eyes::ALL.len() as u64))],
             swim: false,
+            kleding: Gedragen::default(),
+            haar: Some(Haar {
+                stijl: pick(u64::from(HAARSTIJLEN)),
+                kleur: pick(u64::from(HAARKLEUREN)),
+            }),
         }
     }
 }
@@ -415,4 +468,39 @@ pub struct ItemState {
     /// Where a deurmat sends you, once chosen.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target: Option<RoomId>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn haar_is_vrij_en_oude_accounts_houden_hun_haar() {
+        let oud = Appearance {
+            skin: 3,
+            body: 5,
+            ..Appearance::default()
+        };
+        let afgeleid = oud.haar_of_afgeleid();
+        assert!(afgeleid.stijl < HAARSTIJLEN && afgeleid.kleur < HAARKLEUREN);
+        let gekozen = Haar { stijl: 2, kleur: 7 };
+        let nieuw = Appearance {
+            haar: Some(gekozen),
+            ..oud
+        };
+        assert_eq!(nieuw.haar_of_afgeleid(), gekozen);
+        let andere_kleur = Appearance { body: 1, ..nieuw };
+        assert_eq!(
+            andere_kleur.haar_of_afgeleid(),
+            gekozen,
+            "kleding laat het haar"
+        );
+        assert!(nieuw.is_valid());
+        let te_veel = Appearance {
+            haar: Some(Haar { stijl: 9, kleur: 0 }),
+            ..oud
+        };
+        assert!(!te_veel.is_valid());
+        assert!(Appearance::from_seed(7).haar.is_some());
+    }
 }

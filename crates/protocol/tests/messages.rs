@@ -5,6 +5,7 @@
 //! snapshot tests pin the exact JSON on the wire, so a change to the wire
 //! format shows up in review (and should raise `PROTOCOL_VERSION`).
 
+use pixelplein_protocol::kleding::{Gedragen, Stuk};
 use pixelplein_protocol::*;
 
 fn avatar(id: u32, name: &str) -> AvatarState {
@@ -24,6 +25,8 @@ fn avatar(id: u32, name: &str) -> AvatarState {
             hat: Hat::Beanie,
             eyes: Eyes::Happy,
             swim: false,
+            kleding: Gedragen::default(),
+            haar: None,
         },
     }
 }
@@ -151,6 +154,7 @@ fn client_samples() -> Vec<(&'static str, ClientMsg)> {
             },
         ),
         ("list_rugzak", ClientMsg::ListRugzak),
+        ("aantrekken", ClientMsg::Aantrekken { item: ItemId(31) }),
         ("list_dagopdrachten", ClientMsg::ListDagopdrachten),
         (
             "set_item_target",
@@ -179,6 +183,25 @@ fn client_samples() -> Vec<(&'static str, ClientMsg)> {
                 tab: RoomTab::Favorites,
             },
         ),
+        (
+            "list_rooms_recent",
+            ClientMsg::ListRooms {
+                tab: RoomTab::Recent,
+            },
+        ),
+        (
+            "list_rooms_frequent",
+            ClientMsg::ListRooms {
+                tab: RoomTab::Frequent,
+            },
+        ),
+        (
+            "list_rooms_buren",
+            ClientMsg::ListRooms {
+                tab: RoomTab::Buren,
+            },
+        ),
+        ("random_room", ClientMsg::RandomRoom),
         (
             "set_favorite",
             ClientMsg::SetFavorite {
@@ -267,6 +290,27 @@ fn client_samples() -> Vec<(&'static str, ClientMsg)> {
                     hat: Hat::Headphones,
                     eyes: Eyes::Sleepy,
                     swim: false,
+                    kleding: Gedragen::default(),
+                    haar: None,
+                },
+            },
+        ),
+        (
+            "set_appearance_kleding",
+            ClientMsg::SetAppearance {
+                appearance: Appearance {
+                    skin: 5,
+                    body: 9,
+                    pattern: Pattern::Plain,
+                    hat: Hat::Headphones,
+                    eyes: Eyes::Sleepy,
+                    swim: false,
+                    kleding: Gedragen {
+                        hoofd: Some(Stuk { id: 20, kleur: 2 }),
+                        schoenen: Some(Stuk { id: 140, kleur: 0 }),
+                        ..Gedragen::default()
+                    },
+                    haar: Some(Haar { stijl: 4, kleur: 2 }),
                 },
             },
         ),
@@ -559,6 +603,8 @@ fn server_samples() -> Vec<(&'static str, ServerMsg)> {
                     hat: Hat::Crown,
                     eyes: Eyes::Round,
                     swim: false,
+                    kleding: Gedragen::default(),
+                    haar: None,
                 },
             },
         ),
@@ -634,6 +680,26 @@ fn server_samples() -> Vec<(&'static str, ServerMsg)> {
             },
         ),
         (
+            "kledingkast",
+            ServerMsg::Kledingkast {
+                stukken: vec![Stuk { id: 20, kleur: 0 }, Stuk { id: 41, kleur: 3 }],
+            },
+        ),
+        (
+            "kleding_erbij",
+            ServerMsg::KledingErbij {
+                stuk: Stuk { id: 41, kleur: 3 },
+                item: Some(ItemId(31)),
+            },
+        ),
+        (
+            "kleding_erbij_paspop",
+            ServerMsg::KledingErbij {
+                stuk: Stuk { id: 20, kleur: 0 },
+                item: None,
+            },
+        ),
+        (
             "rugzak",
             ServerMsg::Rugzak {
                 items: vec![RugzakItem {
@@ -687,6 +753,7 @@ fn server_samples() -> Vec<(&'static str, ServerMsg)> {
                         max_users: 12,
                         door: DoorMode::Locked,
                         favorite: true,
+                        buren: vec!["Noor".into(), "Sem".into()],
                     },
                     RoomSummary {
                         id: RoomId(1),
@@ -696,6 +763,7 @@ fn server_samples() -> Vec<(&'static str, ServerMsg)> {
                         max_users: 100,
                         door: DoorMode::Open,
                         favorite: false,
+                        buren: Vec::new(),
                     },
                 ],
             },
@@ -711,6 +779,7 @@ fn server_samples() -> Vec<(&'static str, ServerMsg)> {
                     max_users: 25,
                     door: DoorMode::Open,
                     favorite: false,
+                    buren: Vec::new(),
                 },
             },
         ),
@@ -1158,10 +1227,12 @@ fn client_kind(msg: &ClientMsg) -> &'static str {
         ClientMsg::ReportDrawing { .. } => "report_drawing",
         ClientMsg::PlaceOwned { .. } => "place_owned",
         ClientMsg::Buy { .. } => "buy",
+        ClientMsg::Aantrekken { .. } => "aantrekken",
         ClientMsg::ListRugzak => "list_rugzak",
         ClientMsg::ListDagopdrachten => "list_dagopdrachten",
         ClientMsg::ListRooms { .. } => "list_rooms",
         ClientMsg::SetFavorite { .. } => "set_favorite",
+        ClientMsg::RandomRoom => "random_room",
         ClientMsg::CreateRoom { .. } => "create_room",
         ClientMsg::UpdateRoom { .. } => "update_room",
         ClientMsg::SaveLayout { .. } => "save_layout",
@@ -1233,6 +1304,7 @@ const CLIENT_KINDS: &[&str] = &[
     "list_dagopdrachten",
     "list_rooms",
     "set_favorite",
+    "random_room",
     "create_room",
     "update_room",
     "save_layout",
@@ -1295,6 +1367,8 @@ fn server_kind(msg: &ServerMsg) -> &'static str {
         ServerMsg::Dagopdrachten { .. } => "dagopdrachten",
         ServerMsg::Bought { .. } => "bought",
         ServerMsg::Rugzak { .. } => "rugzak",
+        ServerMsg::Kledingkast { .. } => "kledingkast",
+        ServerMsg::KledingErbij { .. } => "kleding_erbij",
         ServerMsg::RugzakAdded { .. } => "rugzak_added",
         ServerMsg::RoomList { .. } => "room_list",
         ServerMsg::Favorite { .. } => "favorite",
