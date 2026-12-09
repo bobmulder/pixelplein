@@ -539,6 +539,20 @@ fn server_samples() -> Vec<(&'static str, ServerMsg)> {
             },
         ),
         (
+            "flag_standen",
+            ServerMsg::FlagStanden {
+                flags: vec![pixelplein_protocol::flags::FlagInfo {
+                    flag: "markt".into(),
+                    naam: "De Markt".into(),
+                    omschrijving: "Kopen op de Markt.".into(),
+                    stand: FlagStand::Uit,
+                    standaard: FlagStand::Aan,
+                    door: Some("Bob".into()),
+                    op: Some(1_796_000_000),
+                }],
+            },
+        ),
+        (
             "room_snapshot",
             ServerMsg::RoomSnapshot {
                 room: RoomInfo {
@@ -1575,6 +1589,7 @@ fn server_kind(msg: &ServerMsg) -> &'static str {
     match msg {
         ServerMsg::Welcome { .. } => "welcome",
         ServerMsg::Flags { .. } => "flags",
+        ServerMsg::FlagStanden { .. } => "flag_standen",
         ServerMsg::RoomSnapshot { .. } => "room_snapshot",
         ServerMsg::AvatarJoined { .. } => "avatar_joined",
         ServerMsg::AvatarLeft { .. } => "avatar_left",
@@ -1651,6 +1666,7 @@ fn server_kind(msg: &ServerMsg) -> &'static str {
 const SERVER_KINDS: &[&str] = &[
     "welcome",
     "flags",
+    "flag_standen",
     "room_snapshot",
     "avatar_joined",
     "avatar_left",

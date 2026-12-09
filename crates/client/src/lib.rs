@@ -53,6 +53,7 @@ pub mod dier;
 pub mod dieren;
 pub mod editor;
 pub mod figuur;
+pub mod flagvenster;
 pub mod gastenboek;
 pub mod geluid;
 pub mod hud;
@@ -236,7 +237,8 @@ impl Plugin for PixelpleinPlugin {
                         whiteboard::WhiteboardPlugin,
                     ))
                     .add_plugins(kleding::KledingPlugin)
-                    .add_plugins(huisdieren::HuisdierenPlugin);
+                    .add_plugins(huisdieren::HuisdierenPlugin)
+                    .add_plugins(flagvenster::FlagVensterPlugin);
             }
         }
     }

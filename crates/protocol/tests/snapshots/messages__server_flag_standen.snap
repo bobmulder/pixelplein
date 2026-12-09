@@ -1,0 +1,5 @@
+---
+source: crates/protocol/tests/messages.rs
+expression: encode(&msg)
+---
+{"t":"flag_standen","flags":[{"flag":"markt","naam":"De Markt","omschrijving":"Kopen op de Markt.","stand":"uit","standaard":"aan","door":"Bob","op":1796000000}]}

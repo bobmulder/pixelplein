@@ -241,6 +241,16 @@ impl FlagStand {
         }
     }
 
+    /// De naam in het venster van beheerders.
+    pub fn naam(self) -> &'static str {
+        match self {
+            FlagStand::Aan => Tekst::Aan,
+            FlagStand::Uit => Tekst::Uit,
+            FlagStand::Beheerders => Tekst::AlleenBeheerders,
+        }
+        .tekst()
+    }
+
     /// De stand bij een sleutel; ook `on`, `off` en `admin`.
     pub fn uit_key(key: &str) -> Option<FlagStand> {
         match key.trim().to_ascii_lowercase().as_str() {
