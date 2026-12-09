@@ -285,8 +285,9 @@ fn chat_becomes_balloons_and_actions_become_messages() {
         pos: TilePos::new(4, 1)
     }));
 
-    // Balloons fade and go after ten seconds (80 updates of 125 ms).
-    for _ in 0..85 {
+    // Without a screen nothing leaves the top, so the clouds go after
+    // the longest time a cloud stays (updates of 125 ms).
+    for _ in 0..(pixelplein_client::chat::BALLOON_SECONDS / 0.125) as usize + 5 {
         app.update();
     }
     assert!(balloon_texts(&mut app).is_empty());
@@ -374,6 +375,7 @@ fn crowned() -> Appearance {
         hat: Hat::Crown,
         eyes: Eyes::Happy,
         swim: false,
+        ..Appearance::default()
     }
 }
 

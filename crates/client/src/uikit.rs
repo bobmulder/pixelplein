@@ -593,6 +593,9 @@ impl Plugin for UiKitPlugin {
         if !app.is_plugin_added::<crate::ui_hit::UiHitPlugin>() {
             app.add_plugins(crate::ui_hit::UiHitPlugin);
         }
+        if !app.is_plugin_added::<crate::slepen::SlepenPlugin>() {
+            app.add_plugins(crate::slepen::SlepenPlugin);
+        }
         app.init_resource::<UiFonts>()
             .init_resource::<IconImages>()
             .init_resource::<Corners>()
@@ -870,6 +873,7 @@ pub mod slot {
     pub const MENSEN: u8 = 60;
     pub const UITERLIJK: u8 = 70;
     pub const ACTIES: u8 = 80;
+    pub const NIEUWS: u8 = 5;
     pub const GELUID: u8 = 10;
     pub const HOEKEN: u8 = 20;
     pub const ACCOUNT: u8 = 30;
@@ -1213,6 +1217,7 @@ pub fn window_node(width: f32) -> Node {
 /// The title bar of a window: `icon`, `title` (with `title_extra`, such as
 /// a marker for a title that changes) and a close button that carries
 /// `close`, the module's own action. Spawn it first in a [`window_node`].
+/// The window can be dragged by this bar ([`crate::slepen`]).
 pub fn spawn_window_bar(
     window: &mut ChildSpawnerCommands,
     accent: Accent,
@@ -1263,31 +1268,36 @@ fn spawn_bar(
     close: impl Bundle,
 ) {
     let pad = Val::Px(WINDOW_PADDING);
-    window
-        .spawn((
-            Look::TitleBar(accent),
-            Node {
-                margin,
-                padding: UiRect::new(pad, Val::Px(10.0), Val::Px(6.0), Val::Px(8.0)),
-                justify_content: JustifyContent::SpaceBetween,
-                align_items: AlignItems::Center,
-                column_gap: Val::Px(10.0),
-                ..default()
-            },
-        ))
-        .with_children(|bar| {
-            bar.spawn(Node {
-                align_items: AlignItems::Center,
-                column_gap: Val::Px(10.0),
-                flex_shrink: 1.0,
-                ..default()
-            })
-            .with_children(|left| {
-                left.spawn(icon_node(icon, 2.0));
-                left.spawn((heading(title, 20.0), title_extra));
-            });
-            bar.spawn((close_button(), close));
+    // Een venster versleep je aan zijn balk; een lade aan de rand niet.
+    let flush = margin == UiRect::ZERO;
+    let mut bar = window.spawn((
+        Look::TitleBar(accent),
+        Node {
+            margin,
+            padding: UiRect::new(pad, Val::Px(10.0), Val::Px(6.0), Val::Px(8.0)),
+            justify_content: JustifyContent::SpaceBetween,
+            align_items: AlignItems::Center,
+            column_gap: Val::Px(10.0),
+            ..default()
+        },
+    ));
+    // Een venster versleep je aan zijn balk; een lade aan de rand niet.
+    if !flush {
+        bar.insert(crate::slepen::DragBar);
+    }
+    bar.with_children(|bar| {
+        bar.spawn(Node {
+            align_items: AlignItems::Center,
+            column_gap: Val::Px(10.0),
+            flex_shrink: 1.0,
+            ..default()
+        })
+        .with_children(|left| {
+            left.spawn(icon_node(icon, 2.0));
+            left.spawn((heading(title, 20.0), title_extra));
         });
+        bar.spawn((close_button(), close));
+    });
 }
 
 /// A [`Look::Section`]: a white block of things that belong together.
@@ -1375,6 +1385,10 @@ pub fn panel(node: Node) -> impl Bundle {
 /// The padding inside a window; the title bar reaches past it to the rim.
 pub const WINDOW_PADDING: f32 = 16.0;
 
+/// From the outside of a window to its inside on one side: the padding and
+/// the ink rim, which lies inside the node as a border.
+pub const WINDOW_EDGE: f32 = WINDOW_PADDING + RIM;
+
 /// The bar at the top of a window: an icon, the title, and on the right
 /// whatever `right` spawns (a close button, a balance). Spawn it as the
 /// first child of a [`panel`] with [`WINDOW_PADDING`].
@@ -1389,6 +1403,7 @@ pub fn spawn_title_bar(
     window
         .spawn((
             Look::TitleBar(accent),
+            crate::slepen::DragBar,
             Node {
                 margin: UiRect {
                     left: -pad,
@@ -1510,10 +1525,11 @@ pub enum PixelIcon {
     DraaiRechts,
     Dobbel,
     Boek,
+    Cadeau,
 }
 
 impl PixelIcon {
-    pub const ALL: [PixelIcon; 23] = [
+    pub const ALL: [PixelIcon; 24] = [
         Self::Markt,
         Self::Rugzak,
         Self::Ruil,
@@ -1537,6 +1553,7 @@ impl PixelIcon {
         Self::DraaiRechts,
         Self::Dobbel,
         Self::Boek,
+        Self::Cadeau,
     ];
 
     /// The grid: `#` ink, `a` accent, `l` light accent, `w` white.
@@ -1851,6 +1868,20 @@ impl PixelIcon {
                 "............",
             ],
             // Een open boek met regels op beide bladzijden.
+            Self::Cadeau => [
+                "...##..##...",
+                "..#ll##ll#..",
+                "...#l##l#...",
+                "############",
+                "#aaaawwaaaa#",
+                "############",
+                ".#lllwwlll#.",
+                ".#lllwwlll#.",
+                ".#lllwwlll#.",
+                ".#lllwwlll#.",
+                ".##########.",
+                "............",
+            ],
             Self::Boek => [
                 "............",
                 ".####..####.",
@@ -1894,6 +1925,7 @@ impl PixelIcon {
             Self::DraaiLinks | Self::DraaiRechts => (hex("3A6AB0"), hex("68ABCB")),
             Self::Dobbel => (hex("B3A7A3"), hex("F6F2EA")),
             Self::Boek => (hex("B07A50"), hex("C39F80")),
+            Self::Cadeau => (hex("D04A5A"), hex("F29AA0")),
         }
     }
 
@@ -2016,11 +2048,21 @@ pub fn tip_position(centre_x: f32, top: f32, bottom: f32, size: Vec2, screen: Ve
     Vec2::new(x, y)
 }
 
+/// Whether a tooltip may show: always with a mouse; with a finger
+/// (`touching`: the pointer is a finger) only while it is down.
+pub fn tip_allowed(touching: bool, finger_down: bool) -> bool {
+    !touching || finger_down
+}
+
 #[allow(clippy::type_complexity)]
 fn show_tip(
     mut commands: Commands,
     time: Res<Time>,
     pointer: Option<Res<PointerOnUi>>,
+    touch: (
+        Option<Res<crate::touch::TouchPointer>>,
+        Option<Res<bevy::input::touch::Touches>>,
+    ),
     mut state: ResMut<TipState>,
     windows: Query<&Window>,
     tipped: Query<(
@@ -2030,9 +2072,18 @@ fn show_tip(
         &InheritedVisibility,
     )>,
 ) {
+    // Op een touchscherm blijft de vinger na een tik 'boven' de knop
+    // hangen; daar is er alleen een tip zolang de vinger erop ligt (lang
+    // drukken), en gaat hij weg zodra de vinger loslaat.
+    let (touch_pointer, touches) = touch;
+    let allowed = tip_allowed(
+        touch_pointer.is_some_and(|t| t.0.is_some()),
+        touches.is_some_and(|t| t.iter().next().is_some()),
+    );
     let over = pointer
         .and_then(|p| p.button)
-        .filter(|e| tipped.contains(*e));
+        .filter(|e| tipped.contains(*e))
+        .filter(|_| allowed);
     let now = time.elapsed_secs();
     if state.over.map(|(e, _)| e) != over {
         state.over = over.map(|e| (e, now));
@@ -2223,6 +2274,13 @@ mod tests {
         let bar = visual(Look::TitleBar(Accent::Violet), State::default());
         assert_eq!(bar.background, colour::VIOLET.base);
         assert_eq!(bar.edge_colours.bottom, INK);
+    }
+
+    #[test]
+    fn a_tip_goes_away_when_the_finger_lifts() {
+        assert!(tip_allowed(false, false), "muis");
+        assert!(tip_allowed(true, true), "vinger ligt op de knop");
+        assert!(!tip_allowed(true, false), "vinger is los");
     }
 
     #[test]

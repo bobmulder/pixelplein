@@ -18,11 +18,15 @@ mod room;
 
 pub use iso::{ScreenPos, screen_to_tile, tile_to_screen};
 pub use items::{
-    Floor, Furniture, Item, ItemShape, MAX_STACK_HEIGHT, PlaceError, footprint, valid_rotation,
+    Floor, Furniture, Item, ItemShape, MAX_STACK_HEIGHT, PlaceError, footprint, front,
+    valid_rotation,
 };
 pub use layout::{LayoutError, MAX_LAYOUT_SIZE, RoomLayout};
 pub use path::{Terrain, can_step, find_path, neighbours};
-pub use room::{Avatar, Rolled, Room, RoomError, Step, roll_offset};
+pub use room::{
+    Avatar, DIAGONAL_PARTS, Rolled, Room, RoomError, STRAIGHT_PARTS, Step, WALK_PARTS, roll_offset,
+    step_parts,
+};
 
 /// Width of one floor tile on screen, in pixels (2:1 isometric projection).
 pub const TILE_WIDTH: u32 = 64;
