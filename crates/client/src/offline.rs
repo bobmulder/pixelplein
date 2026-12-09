@@ -1,7 +1,8 @@
 //! Offline mode: the client runs its own [`Room`] without a server (design
 //! 3.7). A click on a tile plans a route with the world crate's A*, and the
-//! room moves the avatar one tile every [`TICK_SECONDS`], just like the
-//! server does. Start it with `--offline` (native) or `?offline` (browser).
+//! room walks the avatar in parts of [`TICK_SECONDS`], just like the
+//! server does: a straight step in one tick, a diagonal one a bit longer.
+//! Start it with `--offline` (native) or `?offline` (browser).
 //! The offline plek has some spul, and the player may build in it.
 
 use std::time::Duration;
@@ -233,7 +234,7 @@ pub const PLAYER_NAME: Tekst = Tekst::Jij;
 #[derive(Resource)]
 struct RoomTick(Timer);
 
-/// Runs the local room: walks on clicks, ticks every [`TICK_SECONDS`].
+/// Runs the local room: walks on clicks, in parts of [`TICK_SECONDS`].
 pub struct OfflinePlugin;
 
 impl Plugin for OfflinePlugin {
@@ -244,7 +245,7 @@ impl Plugin for OfflinePlugin {
         room::register(app);
         app.add_message::<TileClicked>()
             .insert_resource(RoomTick(Timer::from_seconds(
-                TICK_SECONDS,
+                TICK_SECONDS / f32::from(pixelplein_world::WALK_PARTS),
                 TimerMode::Repeating,
             )))
             .add_systems(PreStartup, show_room)
@@ -418,18 +419,14 @@ fn tick_room(
 ) {
     tick.0.tick(time.delta());
     for _ in 0..tick.0.times_finished_this_tick() {
-        stepped.write_batch(
-            local
-                .room
-                .tick()
-                .into_iter()
-                .map(|step: Step<u32>| AvatarStepped {
-                    id: step.id,
-                    to: step.to,
-                    z: step.z,
-                    rolled: false,
-                }),
-        );
+        stepped.write_batch(local.room.walk_part().into_iter().map(|step: Step<u32>| {
+            AvatarStepped {
+                id: step.id,
+                to: step.to,
+                z: step.z,
+                rolled: false,
+            }
+        }));
         if let Some(kind) = local.update_seat() {
             gestured.write(AvatarGestured { id: PLAYER, kind });
         }
