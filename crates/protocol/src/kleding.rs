@@ -342,6 +342,7 @@ impl Kleding {
                 stackable: false,
                 interaction: crate::catalogue::Interaction::Aantrekken,
                 wall: false,
+                one_way: false,
                 colours: k.colours,
                 pool_only: false,
             })
