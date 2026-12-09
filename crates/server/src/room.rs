@@ -7,6 +7,7 @@
 
 mod deur;
 mod moderatie;
+mod quiz;
 mod stoelendans;
 mod tekening;
 
@@ -81,6 +82,9 @@ pub type Outbox = mpsc::Sender<RoomEvent>;
 const DICE_TICKS: u8 = 2;
 /// Ticks a fridge door stays open.
 const DOOR_TICKS: u8 = 3;
+/// The catalogue key of the hometrainer, whose pedals turn while someone
+/// sits on it.
+const HOMETRAINER: &str = "hometrainer";
 /// How long an avatar holds what it took from a fridge.
 pub const HOLD_TIME: Duration = Duration::from_secs(60);
 
@@ -241,6 +245,10 @@ pub enum RoomCmd {
     },
     /// Start een spel Stoelendans.
     StoelendansStart {
+        avatar: AvatarId,
+    },
+    /// Start een Quiz.
+    QuizStart {
         avatar: AvatarId,
     },
     /// Join or leave the queue for the springplank.
@@ -434,9 +442,12 @@ pub fn spawn(
         rolling: BTreeMap::new(),
         boards: BTreeMap::new(),
         open_doors: BTreeMap::new(),
+        swings: BTreeMap::new(),
+        pedalling: BTreeMap::new(),
         db,
         game: def.game.then(Kleurvlak::default),
         stoelendans: def.stoelendans.then(stoelendans::Spel::default),
+        quiz: def.quiz.then(crate::quiz::Quiz::default),
         bad,
         muted: BTreeMap::new(),
         chat_log: VecDeque::new(),
@@ -513,6 +524,11 @@ struct RoomActor {
     rolling: BTreeMap<u64, (u8, u8)>,
     /// Fridges with the door open, with the ticks until it shuts.
     open_doors: BTreeMap<u64, u8>,
+    /// Hoops and punching bags that were hit, with the states still to
+    /// come, one each tick.
+    swings: BTreeMap<u64, VecDeque<u8>>,
+    /// Hometrainers someone pedals on.
+    pedalling: BTreeMap<u64, u8>,
     /// The drawings on whiteboards, by item id.
     boards: BTreeMap<u64, tekening::Board>,
     /// For Knopen won in a game.
@@ -521,6 +537,8 @@ struct RoomActor {
     game: Option<Kleurvlak>,
     /// Het spel van de plek van Stoelendans.
     stoelendans: Option<stoelendans::Spel>,
+    /// De Quiz van de plek van de Quiz.
+    quiz: Option<crate::quiz::Quiz>,
     /// The springplank of a plek with water.
     bad: Option<Bad>,
     /// Players who may not chat here, until when.
@@ -660,6 +678,7 @@ impl RoomActor {
             }
             RoomCmd::KleurvlakStart { avatar } => self.start_game(avatar),
             RoomCmd::StoelendansStart { avatar } => self.start_stoelendans(avatar),
+            RoomCmd::QuizStart { avatar } => self.start_quiz(avatar),
             RoomCmd::DiveQueue { avatar, join } => self.dive_queue(avatar, join),
             RoomCmd::Dive { avatar, moves } => self.dive(avatar, moves),
             RoomCmd::DiveScore { avatar, score } => self.dive_score(avatar, score),
@@ -969,6 +988,8 @@ impl RoomActor {
             Ok(_) => {
                 self.items.remove(&id.0);
                 self.rolling.remove(&id.0);
+                self.swings.remove(&id.0);
+                self.pedalling.remove(&id.0);
                 self.put_away_board(id.0).await;
                 for member in self.members.values_mut() {
                     if member.pending_use == Some(id.0) {
@@ -1102,6 +1123,7 @@ impl RoomActor {
             }
         }
         self.stoelendans_on_join(id);
+        self.quiz_on_join(id);
         if let Some(bad) = &self.bad {
             let plank = bad.state();
             self.send_to(id, ServerMsg::Springplank { plank });
@@ -1597,10 +1619,13 @@ impl RoomActor {
         self.save_boards().await;
         self.roll_dice().await;
         self.shut_doors().await;
+        self.swing().await;
+        self.pedal().await;
         self.finish_snacks();
         self.walk().await;
         self.play().await;
         self.play_stoelendans().await;
+        self.play_quiz().await;
         self.springplank();
         self.doze();
     }
@@ -1723,6 +1748,69 @@ impl RoomActor {
         }
     }
 
+    /// Hoops and punching bags that were hit move on to their next state.
+    async fn swing(&mut self) {
+        let mut next = Vec::new();
+        self.swings.retain(|&id, states| match states.pop_front() {
+            Some(state) => {
+                next.push((id, state));
+                true
+            }
+            None => false,
+        });
+        for (id, state) in next {
+            if state == 0 {
+                self.set_state(id, state).await;
+            } else {
+                self.show_state(id, state);
+            }
+        }
+    }
+
+    /// Hometrainers turn their pedals while someone sits on them, and stop
+    /// when they get up.
+    async fn pedal(&mut self) {
+        let seated: Vec<u64> = self
+            .members
+            .iter()
+            .filter(|(_, m)| m.on_seat)
+            .filter_map(|(&id, _)| self.room.avatar(id).map(|a| a.pos()))
+            .filter_map(|pos| self.room.floor().seat(pos).map(|_| pos))
+            .filter_map(|pos| {
+                self.items
+                    .iter()
+                    .filter(|(_, p)| p.def == HOMETRAINER)
+                    .map(|(&id, _)| id)
+                    .find(|&id| {
+                        self.room
+                            .furniture()
+                            .get(id)
+                            .is_some_and(|item| item.covers(pos))
+                    })
+            })
+            .collect();
+        let stopped: Vec<u64> = self
+            .pedalling
+            .keys()
+            .copied()
+            .filter(|id| !seated.contains(id))
+            .collect();
+        for id in stopped {
+            self.pedalling.remove(&id);
+            if self.items.contains_key(&id) {
+                self.set_state(id, 0).await;
+            }
+        }
+        for id in seated {
+            let state = match self.pedalling.get(&id) {
+                Some(1) => 2,
+                _ => 1,
+            };
+            self.pedalling.insert(id, state);
+            self.show_state(id, state);
+        }
+    }
+
     /// Snacks held long enough are eaten up.
     fn finish_snacks(&mut self) {
         let now = Instant::now();
@@ -1769,6 +1857,12 @@ impl RoomActor {
             self.teleport(avatar, plate).await;
             return;
         }
+        if let Some(target) = pending
+            && self.next_to(avatar, target)
+        {
+            self.hit(avatar, target).await;
+            return;
+        }
         let on = self
             .room
             .furniture()
@@ -1792,6 +1886,104 @@ impl RoomActor {
         {
             self.depart(avatar, room, None);
         }
+    }
+
+    /// Whether the avatar stands still on a tile beside the item.
+    fn next_to(&self, avatar: AvatarId, id: u64) -> bool {
+        let Some(pos) = self
+            .room
+            .avatar(avatar)
+            .filter(|a| !a.is_walking())
+            .map(|a| a.pos())
+        else {
+            return false;
+        };
+        self.room.furniture().get(id).is_some_and(|item| {
+            !item.covers(pos) && item.tiles().iter().any(|t| t.is_adjacent(pos))
+        })
+    }
+
+    /// The free tile beside the item that the avatar reaches in the fewest
+    /// steps.
+    fn spot_next_to(&mut self, avatar: AvatarId, id: u64) -> Option<TilePos> {
+        let item = *self.room.furniture().get(id)?;
+        let tiles = item.tiles();
+        let mut spots: Vec<TilePos> = tiles
+            .iter()
+            .flat_map(|t| {
+                (-1..=1).flat_map(move |dx| (-1..=1).filter_map(move |dy| t.offset(dx, dy)))
+            })
+            .filter(|t| !item.covers(*t) && self.room.layout().is_tile(*t))
+            .collect();
+        spots.sort_by_key(|t| (t.y, t.x));
+        spots.dedup();
+        let taken: Vec<TilePos> = self
+            .room
+            .avatars()
+            .filter(|&(other, _)| other != avatar)
+            .map(|(_, a)| a.goal().unwrap_or(a.pos()))
+            .collect();
+        let best = spots
+            .into_iter()
+            .filter(|t| !taken.contains(t) && !self.room.layout().is_water(*t))
+            .collect::<Vec<_>>()
+            .into_iter()
+            .filter_map(|t| self.room.walk_to(avatar, t).ok().map(|steps| (steps, t)))
+            .min_by_key(|&(steps, _)| steps)
+            .map(|(_, t)| t);
+        // The probes planned routes; the real walk plans its own.
+        let _ = self.room.stop(avatar);
+        best
+    }
+
+    /// The avatar beside a hoop or punching bag turns to it and throws or
+    /// punches, and the ball flies or the bag swings.
+    async fn hit(&mut self, avatar: AvatarId, id: u64) {
+        let Some(interaction) = self.items.get(&id).map(|p| p.interaction) else {
+            return;
+        };
+        let (kind, states): (GestureKind, &[u8]) = match interaction {
+            Interaction::Throw => (GestureKind::Throw, &[1, 2, 3, 0]),
+            Interaction::Punch => (GestureKind::Punch, &[1, 2, 1, 0]),
+            _ => return,
+        };
+        if self.swings.contains_key(&id) {
+            // Still flying or swinging: wait for it.
+            return;
+        }
+        let (Some(me), Some(item)) = (
+            self.room.avatar(avatar).map(|a| (a.pos(), a.z())),
+            self.room.furniture().get(id).copied(),
+        ) else {
+            return;
+        };
+        let (pos, z) = me;
+        let target = item
+            .tiles()
+            .into_iter()
+            .min_by_key(|t| {
+                (i32::from(t.x) - i32::from(pos.x)).abs()
+                    + (i32::from(t.y) - i32::from(pos.y)).abs()
+            })
+            .unwrap_or(item.pos);
+        let dir = facing(pos, target);
+        if let Some(member) = self.members.get_mut(&avatar) {
+            member.dir = dir;
+        }
+        self.broadcast(&ServerMsg::AvatarMoves {
+            moves: vec![AvatarStep {
+                id: avatar,
+                pos,
+                z,
+                dir,
+            }],
+        });
+        self.gesture(avatar, kind);
+        let mut states: VecDeque<u8> = states.iter().copied().collect();
+        if let Some(first) = states.pop_front() {
+            self.show_state(id, first);
+        }
+        self.swings.insert(id, states);
     }
 
     /// Whether the avatar stands still on the item.
@@ -1861,6 +2053,19 @@ impl RoomActor {
     }
 
     /// Changes what an item shows, keeps it and tells everyone.
+    /// Shows a passing state of an item (a ball in flight, a pedal turned)
+    /// without saving it: the item ends in a state that is saved.
+    fn show_state(&mut self, id: u64, state: u8) {
+        let Some(placed) = self.items.get_mut(&id) else {
+            return;
+        };
+        placed.state = state;
+        self.broadcast(&ServerMsg::ItemChanged {
+            id: ItemId(id),
+            state,
+        });
+    }
+
     async fn set_state(&mut self, id: u64, state: u8) {
         let Some(placed) = self.items.get_mut(&id) else {
             return;
@@ -1930,6 +2135,27 @@ impl RoomActor {
                 self.set_state(id, DICE_ROLLING).await;
             }
             Interaction::Springplank => self.dive_queue(avatar, true),
+            Interaction::Throw | Interaction::Punch => {
+                if self.next_to(avatar, id) {
+                    self.hit(avatar, id).await;
+                } else if let Some(spot) = self.spot_next_to(avatar, id) {
+                    self.walk_to(avatar, spot);
+                    if self
+                        .room
+                        .avatar(avatar)
+                        .is_some_and(|a| a.goal() == Some(spot))
+                        && let Some(member) = self.members.get_mut(&avatar)
+                    {
+                        member.pending_use = Some(id);
+                    }
+                } else {
+                    self.send_error(
+                        avatar,
+                        ErrorCode::BadTile,
+                        Tekst::DaarNaartoeLopen.tekst().to_owned(),
+                    );
+                }
+            }
             Interaction::Teleport | Interaction::Doormat | Interaction::Kleedhokje => {
                 let teleport = placed.interaction == Interaction::Teleport;
                 if teleport && self.stands_on(avatar, id) {
@@ -2296,8 +2522,13 @@ fn roll_die() -> u8 {
 /// The direction an avatar faces after a step, in screen terms: `x` grows
 /// to the bottom right, `y` to the bottom left.
 pub fn direction<K>(step: &Step<K>) -> Direction {
-    let dx = (step.to.x - step.from.x).signum();
-    let dy = (step.to.y - step.from.y).signum();
+    facing(step.from, step.to)
+}
+
+/// The direction from tile `from` towards tile `to`.
+pub fn facing(from: TilePos, to: TilePos) -> Direction {
+    let dx = (to.x - from.x).signum();
+    let dy = (to.y - from.y).signum();
     match (dx, dy) {
         (1, 1) => Direction::South,
         (1, 0) => Direction::SouthEast,

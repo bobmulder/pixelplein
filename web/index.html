@@ -92,6 +92,16 @@
       @media (max-width: 699.98px) {
         #toetsenbord { bottom: 60px; }
       }
+      /* The game tells the page where the chat bar is (it moves aside for
+         the werkbalk): the field lies exactly over it. */
+      #toetsenbord.geplaatst {
+        left: var(--balk-links);
+        top: var(--balk-boven);
+        bottom: auto;
+        width: var(--balk-breedte);
+        height: var(--balk-hoogte);
+        transform: none;
+      }
       /* A form with text fields is open (login, Plattegrond, Buren): the
          field covers the whole screen, so every tap lands on it and the
          phone opens its keyboard by itself. The page passes the tap on to
@@ -406,6 +416,12 @@
           neemToetsen: function () { var t = toetsen; toetsen = []; return t; },
           leeg: function () { veld.value = ""; },
           neemTikken: function () { var t = tikken; tikken = []; return t; },
+          plaats: function (r) {
+            // [links, boven, breedte, hoogte] in CSS-pixels.
+            var namen = ["--balk-links", "--balk-boven", "--balk-breedte", "--balk-hoogte"];
+            for (var i = 0; i < 4; i++) veld.style.setProperty(namen[i], r[i] + "px");
+            veld.classList.add("geplaatst");
+          },
           balk: function (zichtbaar) {
             // Never hidden: a hidden field cannot get the focus.
             veld.classList.toggle("opzij", !zichtbaar);

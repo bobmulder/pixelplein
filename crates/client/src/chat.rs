@@ -116,6 +116,8 @@ pub fn command_of(kind: GestureKind) -> &'static str {
         GestureKind::Sad => "/huil",
         GestureKind::Angry => "/boos",
         GestureKind::Sleep => "/slaap",
+        GestureKind::Throw => "/gooi",
+        GestureKind::Punch => "/stoot",
     }
 }
 
@@ -138,6 +140,8 @@ pub fn gesture_command(line: &str) -> Option<Option<GestureKind>> {
         "huil" | "huilen" | "verdrietig" | "sad" | "cry" => GestureKind::Sad,
         "boos" | "angry" | "grr" => GestureKind::Angry,
         "slaap" | "slapen" | "zzz" | "sleep" => GestureKind::Sleep,
+        "gooi" | "gooien" | "throw" => GestureKind::Throw,
+        "stoot" | "stoten" | "boks" | "punch" => GestureKind::Punch,
         _ => return Some(None),
     };
     Some(Some(kind))
@@ -323,12 +327,12 @@ fn age_balloons(
 fn spawn_chat_bar(mut commands: Commands) {
     commands
         .spawn((
-            // On a phone: above the buttons in the corners.
-            crate::mobiel::Verschuif::bottom(crate::mobiel::CHAT_BOTTOM_COMPACT),
+            // Never on the werkbalk: `mobiel` places the row.
+            crate::mobiel::ChatRow,
             crate::mobiel::StepsAside,
             Node {
                 position_type: PositionType::Absolute,
-                bottom: Val::Px(16.0),
+                bottom: Val::Px(crate::mobiel::CHAT_BOTTOM),
                 left: Val::Px(0.0),
                 right: Val::Px(0.0),
                 justify_content: JustifyContent::Center,
@@ -341,8 +345,8 @@ fn spawn_chat_bar(mut commands: Commands) {
                 crate::mobiel::ChatBar,
                 crate::uikit::Look::Field,
                 Node {
-                    width: Val::Px(520.0),
-                    max_width: Val::Percent(92.0),
+                    width: Val::Px(crate::mobiel::CHAT_WIDTH),
+                    max_width: Val::Percent(crate::mobiel::CHAT_SHARE * 100.0),
                     padding: UiRect::axes(Val::Px(18.0), Val::Px(10.0)),
                     column_gap: Val::Px(10.0),
                     align_items: AlignItems::Center,
