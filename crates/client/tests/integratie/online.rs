@@ -858,6 +858,7 @@ fn the_plattegrond_and_the_plek_settings_become_messages() {
         max_users: 25,
         door: DoorMode::Password,
         favorite: false,
+        buren: Vec::new(),
     };
     click(&mut app, PlekButton::Tab(Tab::Search));
     receive(
@@ -1109,6 +1110,7 @@ fn spul_states_follow_the_server_and_use_becomes_messages() {
         max_users: 25,
         door: DoorMode::Open,
         favorite: false,
+        buren: Vec::new(),
     };
     receive(
         &mut app,
@@ -1134,6 +1136,76 @@ fn spul_states_follow_the_server_and_use_becomes_messages() {
     );
     let plekken = app.world().resource::<Plekken>();
     assert!(!plekken.map_open && plekken.picking.is_none());
+}
+
+#[test]
+fn vorige_plek_and_zomaar_ergens_heen_become_messages() {
+    use pixelplein_client::plekken::{PlekButton, Plekken, PlekkenPlugin, Tab};
+    use pixelplein_protocol::{RoomId, RoomTab};
+
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(
+            TICK_SECONDS / 4.0,
+        )))
+        .add_plugins((
+            NetLogicPlugin,
+            AvatarPlugin,
+            ChatPlugin,
+            PlekkenPlugin,
+            pixelplein_client::hud::HudPlugin,
+        ));
+    app.update();
+    enter_room(&mut app);
+    app.update();
+    click(&mut app, PlekButton::ToggleMap);
+
+    // The lists about you ask for themselves.
+    for (tab, request) in [
+        (Tab::Recent, RoomTab::Recent),
+        (Tab::Frequent, RoomTab::Frequent),
+        (Tab::Buren, RoomTab::Buren),
+    ] {
+        click(&mut app, PlekButton::Tab(tab));
+        assert!(sent(&mut app).contains(&ClientMsg::ListRooms { tab: request }));
+    }
+
+    // Nowhere to go back to yet.
+    click(&mut app, PlekButton::Previous);
+    assert!(
+        !sent(&mut app)
+            .iter()
+            .any(|m| matches!(m, ClientMsg::JoinRoom { .. }))
+    );
+
+    // Somewhere at random: the server picks.
+    click(&mut app, PlekButton::Random);
+    assert!(sent(&mut app).contains(&ClientMsg::RandomRoom));
+    let cafe = RoomId(4);
+    receive(
+        &mut app,
+        ServerMsg::RoomSnapshot {
+            room: RoomInfo {
+                id: cafe,
+                name: "Café".to_owned(),
+                max_users: 10,
+                ..RoomInfo::default()
+            },
+            layout: LAYOUT.to_owned(),
+            avatars: vec![avatar(1, 10, "Mira", TilePos::new(0, 2), 0)],
+            items: Vec::new(),
+        },
+    );
+    app.update();
+    assert!(!app.world().resource::<Plekken>().map_open);
+
+    // Back to the Plein.
+    click(&mut app, PlekButton::ToggleMap);
+    click(&mut app, PlekButton::Previous);
+    assert!(sent(&mut app).contains(&ClientMsg::JoinRoom {
+        room_id: PLEIN_ID,
+        password: None,
+    }));
 }
 
 #[test]

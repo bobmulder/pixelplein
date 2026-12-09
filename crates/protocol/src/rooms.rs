@@ -198,6 +198,13 @@ pub const MAX_LISTED_ROOMS: usize = 30;
 /// Favorieten.
 pub const MAX_FAVORITES: usize = MAX_LISTED_ROOMS;
 
+/// Plekken the server remembers per account for the tabs Net bezocht and
+/// Vaak hier; the oldest visit goes first.
+pub const MAX_REMEMBERED_VISITS: usize = 100;
+
+/// Visits it takes before a Plek is in the tab Vaak hier.
+pub const MIN_FREQUENT_VISITS: u32 = 2;
+
 /// Whether `name` can be the name of a Plek: 3–30 characters, not only
 /// spaces, no control characters.
 pub fn valid_room_name(name: &str) -> bool {
@@ -335,6 +342,14 @@ pub enum RoomTab {
     Search { query: String },
     /// The player's favoriete plekken, last starred first.
     Favorites,
+    /// The Plekken the player was in lately, last visited first.
+    Recent,
+    /// The Plekken the player comes to most often (at least
+    /// [`MIN_FREQUENT_VISITS`] times), most often first.
+    Frequent,
+    /// The Plekken where Buren of the player are right now, the most Buren
+    /// first.
+    Buren,
 }
 
 /// One line on the Plattegrond.
@@ -353,6 +368,9 @@ pub struct RoomSummary {
     /// The player who asked has a star on this Plek.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub favorite: bool,
+    /// Buren of the player who asked who are here right now.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub buren: Vec<String>,
 }
 
 fn is_open(door: &DoorMode) -> bool {

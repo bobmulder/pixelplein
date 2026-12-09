@@ -44,6 +44,7 @@ impl StoredRoom {
             max_users: self.max_users,
             door: self.door,
             favorite: false,
+            buren: Vec::new(),
         }
     }
 }
@@ -541,6 +542,97 @@ impl Db {
         rows.iter().map(room_from_row).collect()
     }
 
+    /// `user` came into Plek `room`: it is their last visit now, and one
+    /// more. Only the last `keep` Plekken are remembered.
+    pub async fn record_visit(
+        &self,
+        user: UserId,
+        room: RoomId,
+        keep: usize,
+    ) -> Result<(), DbError> {
+        let mut tx = self.pool.begin().await?;
+        sqlx::query(
+            "INSERT INTO visits (user_id, room_id, nr, times) \
+             VALUES (?1, ?2, (SELECT COALESCE(MAX(nr), 0) + 1 FROM visits WHERE user_id = ?1), 1) \
+             ON CONFLICT (user_id, room_id) DO UPDATE SET \
+             nr = (SELECT MAX(nr) + 1 FROM visits WHERE user_id = ?1), times = times + 1",
+        )
+        .bind(user_db_id(user))
+        .bind(room_db_id(room))
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query(
+            "DELETE FROM visits WHERE user_id = ?1 AND nr <= \
+             (SELECT nr FROM visits WHERE user_id = ?1 ORDER BY nr DESC LIMIT 1 OFFSET ?2)",
+        )
+        .bind(user_db_id(user))
+        .bind(i64::try_from(keep).unwrap_or(i64::MAX))
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// The Plekken `user` came into lately, last first, each with how
+    /// often: at most `limit`, and with `min_times` visits or more. Sorted
+    /// by visits instead when `by_times`.
+    pub async fn visits(
+        &self,
+        user: UserId,
+        min_times: u32,
+        by_times: bool,
+        limit: usize,
+    ) -> Result<Vec<(RoomId, u32)>, DbError> {
+        let query = if by_times {
+            "SELECT room_id, times FROM visits WHERE user_id = ? AND times >= ? \
+             ORDER BY times DESC, nr DESC LIMIT ?"
+        } else {
+            "SELECT room_id, times FROM visits WHERE user_id = ? AND times >= ? \
+             ORDER BY nr DESC LIMIT ?"
+        };
+        let rows: Vec<(i64, i64)> = sqlx::query_as(query)
+            .bind(user_db_id(user))
+            .bind(i64::from(min_times))
+            .bind(i64::try_from(limit).unwrap_or(i64::MAX))
+            .fetch_all(&self.pool)
+            .await?;
+        Ok(rows
+            .into_iter()
+            .map(|(room, times)| (room_id(room), u32::try_from(times).unwrap_or(u32::MAX)))
+            .collect())
+    }
+
+    /// Of the stored Plekken among `ids`, those `user` may see in a list:
+    /// a private Plek only while they own it, may build there or are a
+    /// guest. In any order.
+    pub async fn listed_rooms_for(
+        &self,
+        user: UserId,
+        ids: &[RoomId],
+    ) -> Result<Vec<StoredRoom>, DbError> {
+        let mut rooms = Vec::with_capacity(ids.len());
+        for &id in ids {
+            let Some(room) = self.room(id).await? else {
+                continue;
+            };
+            if room.door == DoorMode::Private && room.owner != user {
+                let (welcome,): (bool,) = sqlx::query_as(
+                    "SELECT EXISTS (SELECT 1 FROM room_guests WHERE room_id = ?1 AND user_id = ?2) \
+                     OR EXISTS (SELECT 1 FROM room_rights WHERE room_id = ?1 AND user_id = ?2)",
+                )
+                .bind(room_db_id(id))
+                .bind(user_db_id(user))
+                .fetch_one(&self.pool)
+                .await?;
+                if !welcome {
+                    continue;
+                }
+            }
+            rooms.push(room);
+        }
+        Ok(rooms)
+    }
+
     /// Stores new spul standing in a Plek; returns its id.
     pub async fn insert_item(
         &self,
@@ -764,6 +856,86 @@ mod tests {
         assert_eq!(
             db.favorite_order(owner).await.expect("order"),
             [a.id, plein]
+        );
+    }
+
+    #[tokio::test]
+    async fn visits_count_keep_the_last_and_go_with_the_plek() {
+        let (db, owner) = db_with_owner().await;
+        let a = db
+            .create_room(owner, "Kelder", "kamertje", 25)
+            .await
+            .expect("room");
+        let plein = RoomId(1);
+        let b = RoomId(3);
+        for room in [plein, a.id, plein, b, plein] {
+            db.record_visit(owner, room, 3).await.expect("visit");
+        }
+        assert_eq!(
+            db.visits(owner, 1, false, 10).await.expect("recent"),
+            [(plein, 3), (b, 1), (a.id, 1)]
+        );
+        assert_eq!(
+            db.visits(owner, 2, true, 10).await.expect("often"),
+            [(plein, 3)]
+        );
+        // Only the last three are kept: a fourth Plek pushes the oldest out.
+        db.record_visit(owner, RoomId(4), 3).await.expect("visit");
+        assert_eq!(
+            db.visits(owner, 1, false, 10).await.expect("recent"),
+            [(RoomId(4), 1), (plein, 3), (b, 1)]
+        );
+        db.record_visit(owner, a.id, 3).await.expect("visit");
+        db.delete_room(a.id).await.expect("delete");
+        assert_eq!(
+            db.visits(owner, 1, false, 10).await.expect("recent"),
+            [(RoomId(4), 1), (plein, 3)]
+        );
+    }
+
+    #[tokio::test]
+    async fn private_plekken_are_only_listed_for_who_is_welcome() {
+        let (db, owner) = db_with_owner().await;
+        let other = db
+            .register("Ander", "ander@example.nl", "geheimpje")
+            .await
+            .expect("account")
+            .account
+            .id;
+        let open = db
+            .create_room(owner, "Open hok", "kamertje", 25)
+            .await
+            .expect("room");
+        let private = db
+            .create_room(owner, "Geheim hok", "kamertje", 25)
+            .await
+            .expect("room");
+        let settings = RoomSettings {
+            name: "Geheim hok".into(),
+            description: String::new(),
+            door: DoorMode::Private,
+            password: None,
+            max_users: 25,
+            wall: 0,
+            floor: 0,
+        };
+        db.save_room_settings(private.id, &settings, None)
+            .await
+            .expect("save");
+        let ids = [open.id, private.id, RoomId(999)];
+        let ids_of = |rooms: Vec<StoredRoom>| rooms.iter().map(|r| r.id).collect::<Vec<_>>();
+        assert_eq!(
+            ids_of(db.listed_rooms_for(owner, &ids).await.expect("owner")),
+            [open.id, private.id]
+        );
+        assert_eq!(
+            ids_of(db.listed_rooms_for(other, &ids).await.expect("other")),
+            [open.id]
+        );
+        db.add_guest(private.id, other).await.expect("guest");
+        assert_eq!(
+            ids_of(db.listed_rooms_for(other, &ids).await.expect("guest")),
+            [open.id, private.id]
         );
     }
 

@@ -22,6 +22,12 @@ pub trait Terrain {
     /// The height an avatar stands at on `pos`, or `None` if it cannot stand
     /// there.
     fn height(&self, pos: TilePos) -> Option<Height>;
+
+    /// Whether anything on the tiles, such as a one-way gate, forbids
+    /// stepping from `from` to `to`. Only asked about neighbours.
+    fn passes(&self, _from: TilePos, _to: TilePos) -> bool {
+        true
+    }
 }
 
 const DIRECTIONS: [(i16, i16); 8] = [
@@ -51,6 +57,9 @@ pub fn can_step<T: Terrain + ?Sized>(terrain: &T, from: TilePos, to: TilePos) ->
         return false;
     };
     if i32::from(h_to) - i32::from(h_from) > i32::from(MAX_STEP_UP) {
+        return false;
+    }
+    if !terrain.passes(from, to) {
         return false;
     }
     if from.x != to.x && from.y != to.y {

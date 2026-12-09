@@ -10,7 +10,9 @@
 // (stap erin en je komt er in zwemkleding uit, of weer aangekleed),
 // Springplank (in de rij om eraf te springen). pool_only: alleen voor het
 // zwembad, niet op de Markt. wall: hangt aan een achterste muur in plaats van
-// op de vloer te staan (lengte 1, hoogte 0).
+// op de vloer te staan (lengte 1, hoogte 0). one_way: een draaihekje; je
+// loopt er alleen in de richting van de voorkant doorheen, recht van achteren
+// erin en recht vooruit eruit.
 [
     (key: "stoel", name: "Stoel", width: 1, length: 1, height: 1, sittable: true, colours: 4),
     (key: "kruk", name: "Kruk", width: 1, length: 1, height: 1, sittable: true, colours: 4),
@@ -162,4 +164,6 @@
     (key: "ufo", name: "Ufo", width: 1, length: 1, height: 4, interaction: Toggle),
     (key: "meteoriet", name: "Meteoriet", width: 1, length: 1, height: 2, interaction: Toggle),
     (key: "ruimtepak", name: "Ruimtepak", width: 1, length: 1, height: 5),
+    // Doorgangen en afscheidingen.
+    (key: "draaihekje", name: "Draaihekje", width: 1, length: 1, height: 0, walkable: true, one_way: true, colours: 4),
 ]
