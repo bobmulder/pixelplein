@@ -44,6 +44,8 @@ Bij elke automatische demping komt er een melding van **Pixelplein (automatisch)
 
 ## Rondes
 
+- 9 dec, 02:20 UTC: `cargo audit`: serde 1.0.229 was teruggetrokken (yanked), bijgewerkt naar 1.0.230. Alleen `ttf-parser` (client, unmaintained) blijft over.
+- 9 dec, 01:20 UTC: account-API nagelopen (e-mail, wachtwoord, verwijderen): vraagt het wachtwoord en is begrensd. Geen problemen.
 - 9 dec, 00:20 UTC: geen nieuwe servercode; workflows vastgepind.
 - 8 dec, 23:20 UTC: zwembad nagelopen: begrensd, gecontroleerd, geen Knopen. Geen problemen.
 - 8 dec, 22:20 UTC: nieuwe code nagelopen (gastenlijst en privé-plekken, bewaarde chats, chat melden, whiteboard). Privé-plekken blijven uit de lijsten en zijn dicht voor wie niet op de gastenlijst staat; tekenen is begrensd en gecontroleerd. Gevonden: meldingen over privéchats telden niet mee voor automatisch dempen (opgelost).
