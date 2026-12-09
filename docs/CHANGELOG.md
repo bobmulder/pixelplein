@@ -6,6 +6,7 @@ Deze lijst wordt bij elke uitrol vanzelf aangevuld (zie `scripts/changelog.py`).
 
 ## Donderdag 10 december 2026
 
+- Op de Markt onder Winter ligt schaatsijs: leg een ijsbaan en glij erover tot je iets raakt, of maak er een glijpuzzel van. (#184)
 - Bots zijn levendiger: ze zwaaien terug, kijken je aan als je tegen ze praat, dansen als de jukebox aan staat en dutten in als het lang stil is. (#185)
 - Je kunt je bot nu woorden leren met een antwoord: zegt iemand vlak bij hem "wc" of "hoe laat", dan antwoordt hij wat jij hem gaf, met de naam van wie het vroeg erin. (#181)
 - Op de Markt staat een voetbal: loop ertegenaan en hij rolt weg, en schiet je hem in een voetbaldoel, dan ziet iedereen in de plek de goal. (#182)
