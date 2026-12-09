@@ -56,12 +56,12 @@ async fn cards_and_zinnen() -> TestResult {
     let (mut mira, mira_id) = account(&addr, "Mira").await?;
     let (mut noor, _) = account(&addr, "Noor").await?;
 
-    // A new account: no zin, no plekken, made just now.
+    // A new account: no zin, only its ingerichte eerste plek, made just now.
     noor.send(&ClientMsg::Kaartje { user: mira_id }).await?;
     let card = kaartje(&mut noor).await?;
     assert_eq!(card.name, "Mira");
     assert_eq!(card.zin, "");
-    assert_eq!(card.plekken, 0);
+    assert_eq!(card.plekken, 1);
     assert!(card.since > 1_700_000_000);
 
     // Mira writes her zin; the filter has the last word.

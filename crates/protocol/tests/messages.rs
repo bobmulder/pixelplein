@@ -108,6 +108,13 @@ fn client_samples() -> Vec<(&'static str, ClientMsg)> {
         ),
         ("ping", ClientMsg::Ping { nonce: 99 }),
         (
+            "flag",
+            ClientMsg::Flag {
+                flag: "gastenboek".into(),
+                stand: Some(FlagStand::Beheerders),
+            },
+        ),
+        (
             "place_item",
             ClientMsg::PlaceItem {
                 def: "stoel".into(),
@@ -185,6 +192,25 @@ fn client_samples() -> Vec<(&'static str, ClientMsg)> {
                 tab: RoomTab::Favorites,
             },
         ),
+        (
+            "list_rooms_recent",
+            ClientMsg::ListRooms {
+                tab: RoomTab::Recent,
+            },
+        ),
+        (
+            "list_rooms_frequent",
+            ClientMsg::ListRooms {
+                tab: RoomTab::Frequent,
+            },
+        ),
+        (
+            "list_rooms_buren",
+            ClientMsg::ListRooms {
+                tab: RoomTab::Buren,
+            },
+        ),
+        ("random_room", ClientMsg::RandomRoom),
         (
             "set_favorite",
             ClientMsg::SetFavorite {
@@ -448,6 +474,12 @@ fn server_samples() -> Vec<(&'static str, ServerMsg)> {
                 },
                 protocol: PROTOCOL_VERSION,
                 admin: true,
+            },
+        ),
+        (
+            "flags",
+            ServerMsg::Flags {
+                aan: vec!["markt".into(), "gastenboek".into()],
             },
         ),
         (
@@ -765,6 +797,7 @@ fn server_samples() -> Vec<(&'static str, ServerMsg)> {
                         max_users: 12,
                         door: DoorMode::Locked,
                         favorite: true,
+                        buren: vec!["Noor".into(), "Sem".into()],
                     },
                     RoomSummary {
                         id: RoomId(1),
@@ -774,6 +807,7 @@ fn server_samples() -> Vec<(&'static str, ServerMsg)> {
                         max_users: 100,
                         door: DoorMode::Open,
                         favorite: false,
+                        buren: Vec::new(),
                     },
                 ],
             },
@@ -789,6 +823,7 @@ fn server_samples() -> Vec<(&'static str, ServerMsg)> {
                     max_users: 25,
                     door: DoorMode::Open,
                     favorite: false,
+                    buren: Vec::new(),
                 },
             },
         ),
@@ -1241,6 +1276,7 @@ fn client_kind(msg: &ClientMsg) -> &'static str {
         ClientMsg::ListVerdiensten => "list_verdiensten",
         ClientMsg::ListRooms { .. } => "list_rooms",
         ClientMsg::SetFavorite { .. } => "set_favorite",
+        ClientMsg::RandomRoom => "random_room",
         ClientMsg::CreateRoom { .. } => "create_room",
         ClientMsg::UpdateRoom { .. } => "update_room",
         ClientMsg::SaveLayout { .. } => "save_layout",
@@ -1286,6 +1322,7 @@ fn client_kind(msg: &ClientMsg) -> &'static str {
         ClientMsg::WipeGastenboek { .. } => "wipe_gastenboek",
         ClientMsg::ReportGastenboek { .. } => "report_gastenboek",
         ClientMsg::Ping { .. } => "ping",
+        ClientMsg::Flag { .. } => "flag",
     }
 }
 const CLIENT_KINDS: &[&str] = &[
@@ -1312,6 +1349,7 @@ const CLIENT_KINDS: &[&str] = &[
     "list_dagopdrachten",
     "list_rooms",
     "set_favorite",
+    "random_room",
     "create_room",
     "update_room",
     "save_layout",
@@ -1351,11 +1389,13 @@ const CLIENT_KINDS: &[&str] = &[
     "wipe_gastenboek",
     "report_gastenboek",
     "ping",
+    "flag",
 ];
 
 fn server_kind(msg: &ServerMsg) -> &'static str {
     match msg {
         ServerMsg::Welcome { .. } => "welcome",
+        ServerMsg::Flags { .. } => "flags",
         ServerMsg::RoomSnapshot { .. } => "room_snapshot",
         ServerMsg::AvatarJoined { .. } => "avatar_joined",
         ServerMsg::AvatarLeft { .. } => "avatar_left",
@@ -1420,6 +1460,7 @@ fn server_kind(msg: &ServerMsg) -> &'static str {
 }
 const SERVER_KINDS: &[&str] = &[
     "welcome",
+    "flags",
     "room_snapshot",
     "avatar_joined",
     "avatar_left",

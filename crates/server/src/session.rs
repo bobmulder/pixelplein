@@ -4,6 +4,7 @@
 mod blokkeren;
 mod dagopdracht;
 mod deur;
+mod flags;
 mod gastenboek;
 mod kaartje;
 mod moderatie;
@@ -20,21 +21,23 @@ use pixelplein_protocol::buren::{MAX_PRIVATE_CHARS, clean_private};
 use pixelplein_protocol::dagopdracht::OpdrachtKind;
 use pixelplein_protocol::markt::PAY;
 use pixelplein_protocol::rooms::{
-    DEFAULT_ROOM_USERS, MAX_FAVORITES, MAX_LISTED_ROOMS, MAX_OWN_ROOMS, MAX_SEARCH_CHARS,
-    check_drawn_layout, layout, settings_problem, valid_room_name,
+    DEFAULT_ROOM_USERS, MAX_FAVORITES, MAX_LISTED_ROOMS, MAX_OWN_ROOMS, MAX_REMEMBERED_VISITS,
+    MAX_SEARCH_CHARS, MIN_FREQUENT_VISITS, check_drawn_layout, layout, settings_problem,
+    valid_room_name,
 };
 use pixelplein_protocol::ruil::MAX_RUIL_ITEMS;
 use pixelplein_protocol::{
     Appearance, AvatarId, BuurPlace, BuurRequest, ChatMode, ClientMsg, DoorMode, ErrorCode,
-    GestureKind, ItemId, PROTOCOL_VERSION, PrivateMessage, RoomId, RoomSettings, RoomSummary,
-    RoomTab, ServerMsg, TilePos, UserId, UserInfo, check_version, decode, encode,
+    GestureKind, ItemId, PLEIN_ID, PROTOCOL_VERSION, PrivateMessage, RoomId, RoomSettings,
+    RoomSummary, RoomTab, ServerMsg, TilePos, UserId, UserInfo, check_version, decode, encode,
 };
 use std::sync::atomic::{AtomicU64, Ordering};
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot, watch};
 
 use crate::AppState;
 use crate::automod::Strike;
 use crate::buren::{Asked, DIRECT_CAPACITY};
+use crate::flags::Standen;
 use crate::knopen::{BuyError, today};
 use crate::limits::{RateLimit, Repeats, clean_chat};
 use crate::plein::{BUILTIN_ROOMS, Entry as Door, builtin_room};
@@ -64,6 +67,7 @@ pub async fn run(mut socket: WebSocket, state: AppState) {
                 Event::HelloTimeout
             }
             () = recv_kick(&mut session.kicked) => Event::Kicked,
+            Ok(()) = session.flags_rx.changed(), if !waiting_for_hello => Event::Flags,
         };
         let reply = match event {
             Event::Frame(Some(Ok(Message::Text(_) | Message::Binary(_))))
@@ -134,6 +138,10 @@ pub async fn run(mut socket: WebSocket, state: AppState) {
                 Reply::none()
             }
             Event::Pay => session.pay().await,
+            Event::Flags => match session.flags_bericht() {
+                Some(msg) => Reply::send(msg),
+                None => Reply::none(),
+            },
             Event::Bell(Some(msg)) => session.bell_answered(msg).await,
             Event::Bell(None) => session.bell_gone(),
             Event::Room(Some(RoomEvent::MoveTo { room, arrive })) => {
@@ -181,6 +189,8 @@ enum Event {
     /// Time for the pay of an account in a plek.
     Pay,
     Kicked,
+    /// Een beheerder zette een feature flag om.
+    Flags,
     Frame(Option<Result<Message, axum::Error>>),
     Room(Option<RoomEvent>),
     Direct(Option<ServerMsg>),
@@ -307,6 +317,10 @@ struct Session {
     /// Dagopdrachten die al gehaald zijn of niet meetellen, per dag: die
     /// hoeven niet opnieuw naar de database.
     gehaald: HashSet<(i64, OpdrachtKind)>,
+    /// Hoort wanneer een feature flag verandert.
+    flags_rx: watch::Receiver<Standen>,
+    /// Wat we de client het laatst over de flags vertelden.
+    flags_gestuurd: Option<pixelplein_protocol::ActieveFlags>,
 }
 
 struct LoggedIn {
@@ -325,7 +339,10 @@ struct InRoom {
 
 impl Session {
     fn new(state: AppState) -> Self {
+        let flags_rx = state.flags.subscribe();
         Self {
+            flags_rx,
+            flags_gestuurd: None,
             state,
             user: None,
             room: None,
@@ -393,6 +410,13 @@ impl Session {
     }
 
     async fn handle(&mut self, msg: ClientMsg) -> Reply {
+        // Een functie die uit staat, weigeren we voor alles.
+        if self.user.is_some()
+            && let Some(flag) = flags::flag_voor(&msg)
+            && !self.flag_aan(flag)
+        {
+            return flags::staat_uit(flag);
+        }
         match msg {
             ClientMsg::Hello { version, token } => self.hello(version, token).await,
             ClientMsg::Ping { nonce } => Reply::send(ServerMsg::Pong { nonce }),
@@ -400,6 +424,7 @@ impl Session {
                 ErrorCode::NotLoggedIn,
                 Tekst::StuurEerstHelloBericht.tekst().to_owned(),
             ),
+            ClientMsg::Flag { flag, stand } => self.zet_flag(&flag, stand).await,
             ClientMsg::JoinRoom { room_id, password } => {
                 if !self.join_limit.allow(Instant::now()) {
                     return too_fast();
@@ -447,6 +472,13 @@ impl Session {
             ClientMsg::ListRooms { tab } => self.list_rooms(tab).await,
             ClientMsg::SetFavorite { room_id, favorite } => {
                 self.set_favorite(room_id, favorite).await
+            }
+            ClientMsg::RandomRoom => {
+                if !self.join_limit.allow(Instant::now()) {
+                    return too_fast();
+                }
+                self.stop_ringing().await;
+                self.random_room().await
             }
             ClientMsg::CreateRoom { name, layout } => self.create_room(name, &layout).await,
             ClientMsg::UpdateRoom { settings } => self.update_room(settings).await,
@@ -660,6 +692,7 @@ impl Session {
             protocol: PROTOCOL_VERSION,
             admin,
         });
+        reply.msgs.extend(self.flags_bericht());
         match self.state.db.day_bonus(info.id, today()).await {
             Ok((knopen, bonus)) => reply.msgs.push(ServerMsg::Wallet { knopen, bonus }),
             Err(err) => tracing::error!(%err, "dagbonus mislukt"),
@@ -1506,6 +1539,18 @@ impl Session {
                         inbox,
                     });
                     self.count_pay_from_now();
+                    // For the tabs Net bezocht and Vaak hier; going in
+                    // does not wait for it.
+                    let db = self.state.db.clone();
+                    let user_id = user.id;
+                    tokio::spawn(async move {
+                        if let Err(err) = db
+                            .record_visit(user_id, room_id, MAX_REMEMBERED_VISITS)
+                            .await
+                        {
+                            tracing::error!(%err, "bezoek bewaren mislukt");
+                        }
+                    });
                     return Reply::none();
                 }
                 Ok(Err(code)) => return Reply::error(code, room_error_text(code)),
@@ -1541,8 +1586,56 @@ impl Session {
                 max_users: def.info.max_users,
                 door: DoorMode::Open,
                 favorite: favorites.contains(&id),
+                buren: Vec::new(),
             })
         };
+        if let Some(order) = self.personal_order(&tab).await {
+            let order = match order {
+                Ok(order) => order,
+                Err(err) => {
+                    tracing::error!(%err, "plekken opzoeken mislukt");
+                    return internal();
+                }
+            };
+            let Some(me) = self.account() else {
+                return Reply::send(ServerMsg::RoomList {
+                    tab,
+                    rooms: Vec::new(),
+                });
+            };
+            let ids: Vec<RoomId> = order
+                .iter()
+                .map(|(id, _)| *id)
+                .filter(|id| !BUILTIN_ROOMS.contains(id))
+                .collect();
+            let mut players: HashMap<RoomId, StoredRoom> = match db.listed_rooms_for(me, &ids).await
+            {
+                Ok(rooms) => rooms.into_iter().map(|r| (r.id, r)).collect(),
+                Err(err) => {
+                    tracing::error!(%err, "plekken opzoeken mislukt");
+                    return internal();
+                }
+            };
+            // Pixelplein's own Plekken between the players', in the
+            // order of the list.
+            let rooms = order
+                .into_iter()
+                .filter_map(|(id, buren)| {
+                    let summary = if BUILTIN_ROOMS.contains(&id) {
+                        builtin_summary(id)?
+                    } else {
+                        let room = players.remove(&id)?;
+                        RoomSummary {
+                            favorite: favorites.contains(&id),
+                            ..room.summary(registry.users(id))
+                        }
+                    };
+                    Some(RoomSummary { buren, ..summary })
+                })
+                .take(MAX_LISTED_ROOMS)
+                .collect();
+            return Reply::send(ServerMsg::RoomList { tab, rooms });
+        }
         let stored = match &tab {
             RoomTab::Plein => {
                 let rooms = BUILTIN_ROOMS
@@ -1587,6 +1680,8 @@ impl Session {
                 Some(user) => db.favorite_rooms(user.info.id, MAX_FAVORITES).await,
                 None => Ok(Vec::new()),
             },
+            // Answered above by `personal_order`.
+            RoomTab::Recent | RoomTab::Frequent | RoomTab::Buren => Ok(Vec::new()),
         };
         let stored = match stored {
             Ok(rooms) => rooms,
@@ -1629,6 +1724,122 @@ impl Session {
             rooms.sort_by(|a, b| b.users.cmp(&a.users).then(a.id.cmp(&b.id)));
         }
         Reply::send(ServerMsg::RoomList { tab, rooms })
+    }
+
+    /// For the tabs that are about the player: Net bezocht, Vaak hier and
+    /// Buren. The Plekken in the order of the list, each with the names
+    /// of the Buren who are there. `None` for the other tabs.
+    async fn personal_order(
+        &self,
+        tab: &RoomTab,
+    ) -> Option<Result<Vec<(RoomId, Vec<String>)>, crate::db::DbError>> {
+        let me = self.account();
+        let here = self.room.as_ref().map(|r| r.handle.id());
+        let db = &self.state.db;
+        let visits = |min_times, by_times| async move {
+            match me {
+                Some(me) => db
+                    .visits(me, min_times, by_times, MAX_LISTED_ROOMS + 1)
+                    .await
+                    .map(|visits| visits.into_iter().map(|(id, _)| (id, Vec::new())).collect()),
+                None => Ok(Vec::new()),
+            }
+        };
+        Some(match tab {
+            // Where we are now is no visit of the past.
+            RoomTab::Recent => visits(1, false)
+                .await
+                .map(|order: Vec<(RoomId, Vec<String>)>| {
+                    order
+                        .into_iter()
+                        .filter(|(id, _)| Some(*id) != here)
+                        .collect()
+                }),
+            RoomTab::Frequent => visits(MIN_FREQUENT_VISITS, true).await,
+            RoomTab::Buren => Ok(self.buren_places()),
+            _ => return None,
+        })
+    }
+
+    /// The Plekken where our Buren are right now, with their names: the
+    /// most Buren first.
+    fn buren_places(&self) -> Vec<(RoomId, Vec<String>)> {
+        let presence = &self.state.presence;
+        let mut places: HashMap<RoomId, Vec<String>> = HashMap::new();
+        for &other in &self.buren {
+            let buur = presence.buur(other, String::new());
+            if let Some(place) = buur.place.filter(|_| buur.online) {
+                places.entry(place.id).or_default().push(buur.name);
+            }
+        }
+        let mut places: Vec<(RoomId, Vec<String>)> = places
+            .into_iter()
+            .map(|(id, mut names)| {
+                names.sort_by_key(|name| name.to_lowercase());
+                (id, names)
+            })
+            .collect();
+        places.sort_by(|a, b| b.1.len().cmp(&a.1.len()).then(a.0.cmp(&b.0)));
+        places
+    }
+
+    /// "Zomaar ergens heen": into a Plek with people, open to everyone and
+    /// not full, chosen at random. Without one, to Het Plein.
+    async fn random_room(&mut self) -> Reply {
+        let Some(me) = self.account() else {
+            return Reply::none();
+        };
+        let here = self.room.as_ref().map(|r| r.handle.id());
+        let registry = &self.state.registry;
+        let busy: Vec<(RoomId, u16)> = registry
+            .busiest()
+            .into_iter()
+            .filter(|&(id, _)| Some(id) != here)
+            .collect();
+        let players: Vec<RoomId> = busy
+            .iter()
+            .map(|&(id, _)| id)
+            .filter(|id| !BUILTIN_ROOMS.contains(id))
+            .collect();
+        let stored: HashMap<RoomId, StoredRoom> = match self.state.db.rooms_by_ids(&players).await {
+            Ok(rooms) => rooms.into_iter().map(|r| (r.id, r)).collect(),
+            Err(err) => {
+                tracing::error!(%err, "plekken opzoeken mislukt");
+                return internal();
+            }
+        };
+        let candidates: Vec<RoomId> = busy
+            .iter()
+            .filter(|&&(id, users)| {
+                let (door, max_users) = match builtin_room(id) {
+                    Some(def) => (DoorMode::Open, def.info.max_users),
+                    None => match stored.get(&id) {
+                        Some(room) => (room.door, room.max_users),
+                        None => return false,
+                    },
+                };
+                door == DoorMode::Open
+                    && users < max_users
+                    && registry
+                        .running_handle(id)
+                        .is_some_and(|h| matches!(h.entry(me), Door::Free))
+            })
+            .map(|&(id, _)| id)
+            .collect();
+        let pick = if candidates.is_empty() {
+            None
+        } else {
+            let n = getrandom::u32().unwrap_or(0) as usize;
+            candidates.get(n % candidates.len()).copied()
+        };
+        let pick = pick.or_else(|| (here != Some(PLEIN_ID)).then_some(PLEIN_ID));
+        match pick {
+            Some(id) => self.enter(id, None, None).await,
+            None => Reply::error(
+                ErrorCode::RoomNotFound,
+                Tekst::NergensAndersIemand.tekst().to_owned(),
+            ),
+        }
     }
 
     /// Puts a star on a players' Plek, or takes it off.
