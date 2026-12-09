@@ -165,5 +165,10 @@
     (key: "meteoriet", name: "Meteoriet", width: 1, length: 1, height: 2, interaction: Toggle),
     (key: "ruimtepak", name: "Ruimtepak", width: 1, length: 1, height: 5),
     // Doorgangen en afscheidingen.
+    (key: "zuil", name: "Zuil", width: 1, length: 1, height: 6, colours: 8),
+    (key: "balustrade", name: "Balustrade", width: 2, length: 1, height: 2, colours: 8),
+    (key: "muurtje", name: "Muurtje", width: 1, length: 1, height: 2, stackable: true, colours: 8),
+    (key: "afzetkoord", name: "Afzetkoord", width: 2, length: 1, height: 3, colours: 8),
+    (key: "sokkel", name: "Sokkel", width: 1, length: 1, height: 3, stackable: true, colours: 8),
     (key: "draaihekje", name: "Draaihekje", width: 1, length: 1, height: 0, walkable: true, one_way: true, colours: 4),
 ]
