@@ -114,26 +114,159 @@ pub struct DierFrame {
     pub eet: bool,
 }
 
+/// Wat voor oren.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Oor {
+    /// Flaporen opzij van de kop, `lang` naar beneden.
+    Flap { lang: f32 },
+    /// Puntoren boven op de kop, `hoog`; met kwastjes (lynx).
+    Punt { hoog: f32, kwast: bool },
+    /// Lange oren van een konijn: rechtop of hangend langs de kop.
+    Lepel { rechtop: bool },
+}
+
+/// Wat voor staart.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Staart {
+    /// Een hondenstaart die schuin omhoog staat en kwispelt.
+    Kwispel,
+    /// Een dikke, lage pluimstaart (herder).
+    Pluim,
+    /// Een lange kattenstaart rechtop, `dik` breed.
+    Kat { dik: f32 },
+    /// Een stompje (lynx).
+    Stomp,
+    /// Een krul op de rug (mopshond).
+    Krul,
+    /// Een bolletje (konijn, poedel).
+    Bol,
+}
+
 /// Het lijf, de poten, de kop en de rest, als blokjes.
 struct Maten {
     /// Lijf: van achter naar voren, breedte, van onder naar boven.
     lijf: (f32, f32, f32, f32, f32),
     poot: f32,
     kop: (f32, f32, f32, f32, f32),
+    /// Hoe ver de snuit voor de kop uitsteekt, en hoe breed die is.
+    snuit: (f32, f32),
+    oor: Oor,
+    staart: Staart,
+    /// Bolletjes op de kop en de poten (poedel).
+    bollen: bool,
+    /// Donkere snuit, oren, poten en staart (siamees).
+    punten: bool,
 }
 
-fn maten(soort: Soort) -> Maten {
-    match soort {
-        Soort::Hond => Maten {
-            lijf: (-8.0, 7.0, 4.0, 5.0, 12.0),
-            poot: 3.0,
-            kop: (5.0, 14.0, 5.0, 9.0, 19.0),
+fn maten(look: DierLook) -> Maten {
+    let gewoon_hond = Maten {
+        lijf: (-8.0, 7.0, 4.0, 5.0, 12.0),
+        poot: 3.0,
+        kop: (5.0, 14.0, 5.0, 9.0, 19.0),
+        snuit: (3.0, 2.5),
+        oor: Oor::Flap { lang: 0.0 },
+        staart: Staart::Kwispel,
+        bollen: false,
+        punten: false,
+    };
+    let gewoon_kat = Maten {
+        lijf: (-7.0, 6.0, 3.5, 5.0, 11.0),
+        poot: 2.5,
+        kop: (4.0, 13.0, 5.0, 8.0, 17.0),
+        snuit: (1.5, 2.0),
+        oor: Oor::Punt {
+            hoog: 4.0,
+            kwast: false,
         },
-        Soort::Kat => Maten {
-            lijf: (-7.0, 6.0, 3.5, 5.0, 11.0),
+        staart: Staart::Kat { dik: 1.0 },
+        bollen: false,
+        punten: false,
+    };
+    let konijn = Maten {
+        lijf: (-6.0, 5.0, 4.0, 3.0, 11.0),
+        poot: 2.5,
+        kop: (3.0, 11.0, 4.5, 7.0, 15.0),
+        snuit: (1.0, 1.5),
+        oor: Oor::Lepel { rechtop: true },
+        staart: Staart::Bol,
+        bollen: false,
+        punten: false,
+    };
+    match (look.soort, look.ras) {
+        // Tekkel: lang en laag, met lange flaporen.
+        (Soort::Hond, 1) => Maten {
+            lijf: (-11.0, 8.0, 3.5, 3.0, 9.0),
+            poot: 2.0,
+            kop: (6.0, 14.0, 4.5, 6.0, 15.0),
+            snuit: (4.0, 2.0),
+            oor: Oor::Flap { lang: 3.0 },
+            ..gewoon_hond
+        },
+        // Herder: groot, met staande oren en een pluimstaart.
+        (Soort::Hond, 2) => Maten {
+            lijf: (-9.0, 8.0, 4.5, 7.0, 14.0),
+            poot: 3.5,
+            kop: (6.0, 15.0, 5.0, 11.0, 21.0),
+            snuit: (4.0, 2.5),
+            oor: Oor::Punt {
+                hoog: 5.0,
+                kwast: false,
+            },
+            staart: Staart::Pluim,
+            ..gewoon_hond
+        },
+        // Poedel: bolletjes op de kop, de poten en de staart.
+        (Soort::Hond, 3) => Maten {
+            lijf: (-7.0, 6.0, 3.5, 6.0, 12.0),
+            oor: Oor::Flap { lang: 2.0 },
+            staart: Staart::Bol,
+            bollen: true,
+            ..gewoon_hond
+        },
+        // Mopshond: klein en breed, platte snuit en een krulstaart.
+        (Soort::Hond, 4) => Maten {
+            lijf: (-6.0, 6.0, 4.5, 4.0, 11.0),
             poot: 2.5,
-            kop: (4.0, 13.0, 5.0, 8.0, 17.0),
+            kop: (4.0, 12.0, 5.5, 8.0, 17.0),
+            snuit: (1.0, 3.0),
+            staart: Staart::Krul,
+            ..gewoon_hond
         },
+        // Langhaar: dik en pluizig, met een brede staart.
+        (Soort::Kat, 1) => Maten {
+            lijf: (-7.0, 6.0, 4.5, 4.0, 12.0),
+            kop: (4.0, 13.0, 6.0, 8.0, 17.0),
+            staart: Staart::Kat { dik: 2.0 },
+            ..gewoon_kat
+        },
+        // Siamees: slank, met donkere punten.
+        (Soort::Kat, 2) => Maten {
+            lijf: (-7.0, 6.0, 3.0, 5.0, 10.5),
+            oor: Oor::Punt {
+                hoog: 5.0,
+                kwast: false,
+            },
+            punten: true,
+            ..gewoon_kat
+        },
+        // Lynx: kwastjes op de oren en een stompje.
+        (Soort::Kat, 3) => Maten {
+            poot: 3.0,
+            oor: Oor::Punt {
+                hoog: 5.0,
+                kwast: true,
+            },
+            staart: Staart::Stomp,
+            ..gewoon_kat
+        },
+        (Soort::Hond, _) => gewoon_hond,
+        (Soort::Kat, _) => gewoon_kat,
+        // Hangoor: de oren hangen langs de kop.
+        (Soort::Konijn, 1) => Maten {
+            oor: Oor::Lepel { rechtop: false },
+            ..konijn
+        },
+        (Soort::Konijn, _) => konijn,
     }
 }
 
@@ -145,7 +278,11 @@ pub fn dier_shape(look: DierLook, frame: DierFrame) -> ShapeBuilder {
     // ook een witte en een zwarte vacht vorm houden.
     let licht = light(c, 0.45);
     let donker = shade(c, 0.25);
-    let m = maten(look.soort);
+    let m = maten(look);
+    // Siamees: snuit, oren, poten en staart veel donkerder.
+    let punt = if m.punten { shade(c, 0.6) } else { c };
+    let oor_kleur = if m.punten { punt } else { donker };
+    let snuit_kleur = if m.punten { punt } else { licht };
     let mut dozen: Vec<Blok> = Vec::new();
     let mut doos = |f: (f32, f32), s: (f32, f32), h: (f32, f32), kleur: Color| {
         let (x0, y0) = kant.plek(f.0, s.0);
@@ -176,13 +313,21 @@ pub fn dier_shape(look: DierLook, frame: DierFrame) -> ShapeBuilder {
                 (achter, -half, -stap),
                 (achter, half - p, stap),
             ] {
-                doos((fx + d, fx + p + d), (sx, sx + p), (0.0, onder + 1.0), c);
+                doos((fx + d, fx + p + d), (sx, sx + p), (0.0, onder + 1.0), punt);
+                if m.bollen {
+                    doos(
+                        (fx + d - 0.5, fx + p + d + 0.5),
+                        (sx - 0.5, sx + p + 0.5),
+                        (1.0, 3.5),
+                        licht,
+                    );
+                }
             }
         }
         Houding::Zitten => {
             // Voorpoten recht, achterpoten gevouwen onder het lijf.
             for sx in [-half, half - p] {
-                doos((voor - p, voor), (sx, sx + p), (0.0, onder + 2.0), c);
+                doos((voor - p, voor), (sx, sx + p), (0.0, onder + 2.0), punt);
                 doos((achter, achter + 6.0), (sx, sx + p), (0.0, 3.0), c);
             }
         }
@@ -215,44 +360,65 @@ pub fn dier_shape(look: DierLook, frame: DierFrame) -> ShapeBuilder {
 
     // De staart.
     let zij = f32::from(frame.staart) * 2.0;
-    match (look.soort, frame.houding) {
-        (Soort::Hond, Houding::Liggen | Houding::Slapen) => doos(
+    let ligt = matches!(frame.houding, Houding::Liggen | Houding::Slapen);
+    match m.staart {
+        Staart::Kwispel if ligt => doos(
             (achter - 5.0, achter),
             (-1.0 + zij, 1.0 + zij),
             (lijf_onder, lijf_onder + 2.0),
             c,
         ),
-        (Soort::Hond, _) => {
-            doos(
-                (achter - 3.0, achter),
-                (-1.0 + zij, 1.0 + zij),
-                (lijf_boven - 3.0, lijf_boven + 3.0),
-                c,
-            );
-        }
-        (Soort::Kat, Houding::Liggen | Houding::Slapen) => {
-            doos(
-                (achter - 1.0, voor - 4.0),
-                (half, half + 2.0),
-                (lijf_onder, lijf_onder + 2.0),
-                donker,
-            );
-        }
-        (Soort::Kat, _) => {
+        Staart::Kwispel => doos(
+            (achter - 3.0, achter),
+            (-1.0 + zij, 1.0 + zij),
+            (lijf_boven - 3.0, lijf_boven + 3.0),
+            c,
+        ),
+        Staart::Pluim => doos(
+            (achter - 6.0, achter),
+            (-1.5 + zij, 1.5 + zij),
+            (lijf_onder - 1.0, lijf_boven - 3.0),
+            donker,
+        ),
+        Staart::Kat { dik } if ligt => doos(
+            (achter - 1.0, voor - 4.0),
+            (half, half + 1.0 + dik),
+            (lijf_onder, lijf_onder + 1.0 + dik),
+            oor_kleur,
+        ),
+        Staart::Kat { dik } => {
             let top = lijf_boven + 8.0;
             doos(
-                (achter - 2.0, achter),
-                (-1.0 + zij, 1.0 + zij),
+                (achter - 1.0 - dik, achter),
+                (-dik + zij, dik + zij),
                 (lijf_onder + 2.0, top - 2.0),
-                c,
+                punt,
             );
             doos(
-                (achter - 2.0, achter),
-                (-1.0 + zij, 1.0 + zij),
+                (achter - 1.0 - dik, achter),
+                (-dik + zij, dik + zij),
                 (top - 2.0, top),
-                donker,
+                oor_kleur,
             );
         }
+        Staart::Stomp => doos(
+            (achter - 2.0, achter),
+            (-1.0 + zij, 1.0 + zij),
+            (lijf_boven - 3.0, lijf_boven),
+            donker,
+        ),
+        Staart::Krul => doos(
+            (achter + 1.0, achter + 4.0),
+            (-1.5 + zij, 1.5 + zij),
+            (lijf_boven, lijf_boven + 3.0),
+            licht,
+        ),
+        Staart::Bol => doos(
+            (achter - 3.0, achter),
+            (-1.5 + zij, 1.5 + zij),
+            (lijf_boven - 4.0, lijf_boven - 1.0),
+            licht,
+        ),
     }
 
     // De kop, groot en vierkant, met snuit en oren.
@@ -260,21 +426,65 @@ pub fn dier_shape(look: DierLook, frame: DierFrame) -> ShapeBuilder {
     let (h0, h1) = (kop_onder + kop_zak, kop_boven + kop_zak);
     let (h0, h1) = if h0 < 0.0 { (0.0, h1 - h0) } else { (h0, h1) };
     doos((k0, k1), (-kop_half, kop_half), (h0, h1), c);
-    match look.soort {
-        Soort::Hond => {
-            doos((k1, k1 + 3.0), (-2.5, 2.5), (h0 + 1.0, h0 + 5.0), licht);
+    let (snuit, snuit_half) = m.snuit;
+    doos(
+        (k1, k1 + snuit),
+        (-snuit_half, snuit_half),
+        (h0 + 1.0, h0 + 5.0),
+        snuit_kleur,
+    );
+    match m.oor {
+        Oor::Flap { lang } => {
             // Flaporen opzij van de kop.
             for (s0, s1) in [(-kop_half - 1.0, -kop_half), (kop_half, kop_half + 1.0)] {
-                doos((k0 + 2.0, k0 + 6.0), (s0, s1), (h0 + 2.0, h1 - 1.0), donker);
+                doos(
+                    (k0 + 2.0, k0 + 6.0),
+                    (s0, s1),
+                    ((h0 + 2.0 - lang).max(0.0), h1 - 1.0),
+                    oor_kleur,
+                );
             }
         }
-        Soort::Kat => {
-            doos((k1, k1 + 1.5), (-2.0, 2.0), (h0 + 1.0, h0 + 4.0), licht);
+        Oor::Punt { hoog, kwast } => {
             // Puntoren boven op de kop.
             for (s0, s1) in [(-kop_half, -kop_half + 3.0), (kop_half - 3.0, kop_half)] {
-                doos((k0 + 2.0, k0 + 5.0), (s0, s1), (h1, h1 + 4.0), c);
+                doos((k0 + 2.0, k0 + 5.0), (s0, s1), (h1, h1 + hoog), oor_kleur);
+                if kwast {
+                    let mid = (s0 + s1) / 2.0;
+                    doos(
+                        (k0 + 3.0, k0 + 4.0),
+                        (mid - 0.5, mid + 0.5),
+                        (h1 + hoog, h1 + hoog + 2.0),
+                        INK,
+                    );
+                }
             }
         }
+        Oor::Lepel { rechtop: true } => {
+            for (s0, s1) in [(-3.0, -1.0), (1.0, 3.0)] {
+                doos((k0 + 1.0, k0 + 4.0), (s0, s1), (h1, h1 + 9.0), c);
+                doos(
+                    (k0 + 3.5, k0 + 4.0),
+                    (s0 + 0.5, s1 - 0.5),
+                    (h1 + 1.0, h1 + 8.0),
+                    licht,
+                );
+            }
+        }
+        Oor::Lepel { rechtop: false } => {
+            for (s0, s1) in [(-kop_half - 1.5, -kop_half), (kop_half, kop_half + 1.5)] {
+                doos(
+                    (k0 + 1.0, k0 + 5.0),
+                    (s0, s1),
+                    ((h0 - 2.0).max(0.0), h1 + 1.0),
+                    donker,
+                );
+            }
+        }
+    }
+    if m.bollen {
+        // Een kuif op de kop en een bolletje boven elke poot.
+        doos((k0 + 1.0, k0 + 6.0), (-3.0, 3.0), (h1, h1 + 3.0), licht);
     }
 
     let mut shape = ShapeBuilder::new();
@@ -306,10 +516,7 @@ pub fn dier_shape(look: DierLook, frame: DierFrame) -> ShapeBuilder {
                 );
             }
         }
-        let neus_f = match look.soort {
-            Soort::Hond => k1 + 3.0,
-            Soort::Kat => k1 + 1.5,
-        };
+        let neus_f = k1 + m.snuit.0;
         let (x, y) = kant.plek(neus_f, 0.0);
         let at = blok::point(x, y, h0 + 4.0);
         shape.quad(
@@ -324,8 +531,8 @@ pub fn dier_shape(look: DierLook, frame: DierFrame) -> ShapeBuilder {
 }
 
 /// Het bakje met brokjes voor een dier dat eet, voor de kop.
-pub fn bakje_shape(kant: Kant, soort: Soort) -> ShapeBuilder {
-    let k1 = maten(soort).kop.1 + 4.0;
+pub fn bakje_shape(kant: Kant, look: DierLook) -> ShapeBuilder {
+    let k1 = maten(look).kop.1 + 4.0;
     let (x0, y0) = kant.plek(k1, -4.0);
     let (x1, y1) = kant.plek(k1 + 7.0, 4.0);
     let mut shape = ShapeBuilder::new();
@@ -345,8 +552,14 @@ pub fn bakje_shape(kant: Kant, soort: Soort) -> ShapeBuilder {
 
 /// Hoe hoog de kop van een dier komt, voor het naamkaartje en de tekens
 /// erboven.
-pub fn kop_hoogte(soort: Soort) -> f32 {
-    maten(soort).kop.4 + 4.0
+pub fn kop_hoogte(look: DierLook) -> f32 {
+    let m = maten(look);
+    let oor = match m.oor {
+        Oor::Lepel { rechtop: true } => 9.0,
+        Oor::Punt { hoog, kwast } => hoog + if kwast { 2.0 } else { 0.0 },
+        _ => 0.0,
+    };
+    m.kop.4 + oor.max(4.0)
 }
 
 #[cfg(test)]
@@ -355,9 +568,12 @@ mod tests {
 
     #[test]
     fn elk_dier_in_elke_houding_tekent() {
-        for soort in Soort::ALL {
+        for (soort, ras) in Soort::ALL
+            .into_iter()
+            .flat_map(|s| (0..s.rassen()).map(move |r| (s, r)))
+        {
             for kleur in 0..DIER_KLEUREN {
-                let look = DierLook { soort, kleur };
+                let look = DierLook { soort, kleur, ras };
                 for kant in [Kant::PlusX, Kant::PlusY, Kant::MinX, Kant::MinY] {
                     for houding in [
                         Houding::Staan,
@@ -409,14 +625,16 @@ mod tests {
         ];
         let kanten = [Kant::PlusY, Kant::PlusX, Kant::MinX, Kant::MinY];
         let kolommen = houdingen.len() * kanten.len();
-        let rijen = usize::from(DIER_KLEUREN) * 2;
+        // Elk ras in een lichte en een donkere vacht.
+        let looks: Vec<DierLook> = Soort::ALL
+            .into_iter()
+            .flat_map(|soort| (0..soort.rassen()).map(move |ras| (soort, ras)))
+            .flat_map(|(soort, ras)| [0, 3].map(|kleur| DierLook { soort, kleur, ras }))
+            .collect();
+        let rijen = looks.len();
         let (w, h) = (cel.x as usize * kolommen, cel.y as usize * rijen);
         let mut beeld = vec![0u8; w * h * 4];
-        for (r, (soort, kleur)) in Soort::ALL
-            .iter()
-            .flat_map(|&s| (0..DIER_KLEUREN).map(move |k| (s, k)))
-            .enumerate()
-        {
+        for (r, &look) in looks.iter().enumerate() {
             for (k, (houding, kant)) in houdingen
                 .iter()
                 .flat_map(|&h| kanten.iter().map(move |&k| (h, k)))
@@ -428,7 +646,7 @@ mod tests {
                     eet: false,
                     ..DierFrame::default()
                 };
-                let shape = dier_shape(DierLook { soort, kleur }, frame);
+                let shape = dier_shape(look, frame);
                 let px = paint_window(&shape, cel, Vec2::new(0.0, 8.0), 1.0);
                 for y in 0..cel.y as usize {
                     for x in 0..cel.x as usize {

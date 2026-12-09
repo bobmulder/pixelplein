@@ -39,6 +39,7 @@ fn huisdier() -> Huisdier {
         look: DierLook {
             soort: Soort::Hond,
             kleur: 3,
+            ras: 0,
         },
         ervaring: 7,
         vol: 80,
@@ -480,8 +481,9 @@ fn client_samples() -> Vec<(&'static str, ClientMsg)> {
             "buy_dier",
             ClientMsg::BuyDier {
                 look: DierLook {
-                    soort: Soort::Hond,
+                    soort: Soort::Konijn,
                     kleur: 3,
+                    ras: 1,
                 },
                 naam: "Bello".into(),
                 key: 12,
@@ -1364,6 +1366,7 @@ fn server_samples() -> Vec<(&'static str, ServerMsg)> {
                     look: DierLook {
                         soort: Soort::Kat,
                         kleur: 7,
+                        ras: 0,
                     },
                     niveau: 2,
                     pos: TilePos::new(3, 4),

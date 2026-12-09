@@ -58,6 +58,8 @@ pub struct DierenUi {
     pub page: usize,
     /// Wat we willen kopen.
     pub soort: Soort,
+    /// Het ras binnen de soort (0 is het gewone).
+    pub ras: u8,
     pub kleur: u8,
     pub naam: String,
     /// De aankoop waar we op wachten.
@@ -81,6 +83,7 @@ impl Default for DierenUi {
             dieren: Vec::new(),
             page: 0,
             soort: Soort::Hond,
+            ras: 0,
             kleur: 0,
             naam: String::new(),
             koop: None,
@@ -102,6 +105,7 @@ pub enum DierenButton {
     Close,
     Tab(Tab),
     Soort(Soort),
+    Ras(u8),
     Kleur(u8),
     Koop,
     Mee(usize),
@@ -126,6 +130,7 @@ impl DierenUi {
         DierLook {
             soort: self.soort,
             kleur: self.kleur,
+            ras: self.ras,
         }
     }
 
@@ -255,7 +260,16 @@ impl DierenUi {
                 None
             }
             DierenButton::Soort(soort) => {
+                if soort != self.soort {
+                    self.ras = 0;
+                }
                 self.soort = soort;
+                None
+            }
+            DierenButton::Ras(ras) => {
+                if ras < self.soort.rassen() {
+                    self.ras = ras;
+                }
                 None
             }
             DierenButton::Kleur(kleur) => {
@@ -332,14 +346,45 @@ pub fn soort_naam(soort: Soort) -> &'static str {
     match soort {
         Soort::Hond => Tekst::Hond.tekst(),
         Soort::Kat => Tekst::Kat.tekst(),
+        Soort::Konijn => Tekst::Konijn.tekst(),
     }
 }
+
+/// De naam van een ras; `None` voor een nummer dat de soort niet heeft.
+pub fn ras_naam(soort: Soort, ras: u8) -> Option<&'static str> {
+    let t = match (soort, ras) {
+        (Soort::Hond, 0) => Tekst::RasStraathond,
+        (Soort::Hond, 1) => Tekst::RasTekkel,
+        (Soort::Hond, 2) => Tekst::RasHerder,
+        (Soort::Hond, 3) => Tekst::RasPoedel,
+        (Soort::Hond, 4) => Tekst::RasMopshond,
+        (Soort::Kat, 0) => Tekst::RasHuiskat,
+        (Soort::Kat, 1) => Tekst::RasLanghaar,
+        (Soort::Kat, 2) => Tekst::RasSiamees,
+        (Soort::Kat, 3) => Tekst::RasLynx,
+        (Soort::Konijn, 0) => Tekst::RasStaoor,
+        (Soort::Konijn, 1) => Tekst::RasHangoor,
+        _ => return None,
+    };
+    Some(t.tekst())
+}
+
+/// Wat voor dier het is: het ras, of de soort bij het gewone ras.
+pub fn wat_voor(look: DierLook) -> &'static str {
+    match look.ras {
+        0 => soort_naam(look.soort),
+        ras => ras_naam(look.soort, ras).unwrap_or(soort_naam(look.soort)),
+    }
+}
+
+/// Het meeste rassen van één soort: zoveel knoppen staan er klaar.
+const MEESTE_RASSEN: u8 = 5;
 
 /// "Hond, niveau 2" en hoe het met het dier gaat.
 pub fn over(dier: &Huisdier) -> String {
     tekst!(
         DierOver,
-        soort = soort_naam(dier.look.soort),
+        soort = wat_voor(dier.look),
         niveau = dier.niveau(),
         vol = dier.vol,
         energie = dier.energie
@@ -392,6 +437,8 @@ enum Part {
     Pagina,
     Kaart,
     Baas,
+    /// De knop voor ras `r`: alleen als de soort dat ras heeft.
+    Ras(u8),
 }
 
 /// Teksten die veranderen.
@@ -405,6 +452,7 @@ enum Label {
     Page,
     Naamveld,
     Prijs,
+    Ras(u8),
     Message,
     KaartNaam,
     KaartOver,
@@ -659,6 +707,25 @@ fn spawn_ui(
                                 seg.spawn((
                                     uikit::tab(soort_naam(soort)),
                                     DierenButton::Soort(soort),
+                                ));
+                            }
+                        });
+                        c.spawn(uikit::field_label(Tekst::Ras.tekst()));
+                        c.spawn(uikit::segment_row()).with_children(|seg| {
+                            for r in 0..MEESTE_RASSEN {
+                                seg.spawn((
+                                    ClickButton,
+                                    Look::Tab,
+                                    DierenButton::Ras(r),
+                                    Part::Ras(r),
+                                    Node {
+                                        height: Val::Px(36.0),
+                                        padding: UiRect::horizontal(Val::Px(12.0)),
+                                        justify_content: JustifyContent::Center,
+                                        align_items: AlignItems::Center,
+                                        ..default()
+                                    },
+                                    children![(Label::Ras(r), uikit::label(""))],
                                 ));
                             }
                         });
@@ -958,6 +1025,7 @@ fn show(
             let chosen = match action {
                 DierenButton::Tab(t) => *t == ui.tab,
                 DierenButton::Soort(s) => *s == ui.soort,
+                DierenButton::Ras(r) => *r == ui.ras,
                 DierenButton::Kleur(k) => *k == ui.kleur,
                 DierenButton::Mee(i) => ui.rij(*i).is_some_and(|d| d.mee),
                 _ => on.0,
@@ -981,6 +1049,7 @@ fn show(
                 displayed(kaart.is_some())
             }
             (Some(Part::Baas), _) => displayed(mijn),
+            (Some(Part::Ras(r)), _) => displayed(*r < ui.soort.rassen()),
             _ => continue,
         };
         if node.display != display {
@@ -1021,13 +1090,14 @@ fn show(
                 }
             }
             Label::Prijs => tekst!(DierPrijs, prijs = ui.soort.prijs()),
+            Label::Ras(r) => ras_naam(ui.soort, r).unwrap_or_default().to_owned(),
             Label::Message => ui.message.clone(),
             Label::KaartNaam => kaart.map(|d| d.naam.clone()).unwrap_or_default(),
             Label::KaartOver => kaart
                 .map(|d| {
                     tekst!(
                         DierVan,
-                        soort = soort_naam(d.look.soort),
+                        soort = wat_voor(d.look),
                         name = d.baas_naam,
                         niveau = d.niveau
                     )
@@ -1102,6 +1172,7 @@ mod tests {
             look: DierLook {
                 soort: Soort::Kat,
                 kleur: 2,
+                ras: 0,
             },
             ervaring: 6,
             vol: 90,
@@ -1166,7 +1237,12 @@ mod tests {
         // Zonder naam gaat er niets weg.
         assert_eq!(ui.press(DierenButton::Koop), None);
         assert_eq!(ui.message, Tekst::DierNaamKan.tekst());
+        ui.press(DierenButton::Ras(3));
         ui.press(DierenButton::Soort(Soort::Kat));
+        assert_eq!(ui.ras, 0, "een andere soort begint bij het gewone ras");
+        ui.press(DierenButton::Ras(9));
+        assert_eq!(ui.ras, 0, "een ras dat de kat niet heeft");
+        ui.press(DierenButton::Ras(2));
         ui.press(DierenButton::Kleur(7));
         for c in ["S", "n", "u", "f"] {
             ui.key(&Key::Character(c.into()), Some(c));
@@ -1178,7 +1254,8 @@ mod tests {
             look,
             DierLook {
                 soort: Soort::Kat,
-                kleur: 7
+                kleur: 7,
+                ras: 2,
             }
         );
         assert_eq!(naam, "Snuf");
@@ -1232,12 +1309,30 @@ mod tests {
     #[test]
     fn plaatjes_van_dieren_zijn_niet_leeg() {
         for soort in Soort::ALL {
-            let px = paint_dier(DierLook { soort, kleur: 0 }, VOORBEELD);
+            let px = paint_dier(
+                DierLook {
+                    soort,
+                    kleur: 0,
+                    ras: 0,
+                },
+                VOORBEELD,
+            );
             let gevuld = px.chunks(4).filter(|p| p[3] > 0).count();
             assert!(gevuld > 200, "{soort:?}: {gevuld}");
             // Er valt niets van het plaatje af: de randen zijn leeg.
             let w = VOORBEELD.x as usize;
             assert!((0..w).all(|x| px[x * 4 + 3] == 0), "bovenrand");
+        }
+    }
+
+    #[test]
+    fn elk_ras_heeft_een_naam_en_een_knop() {
+        for soort in Soort::ALL {
+            assert!(soort.rassen() <= MEESTE_RASSEN, "{soort:?}");
+            for ras in 0..soort.rassen() {
+                assert!(ras_naam(soort, ras).is_some(), "{soort:?} {ras}");
+            }
+            assert_eq!(ras_naam(soort, soort.rassen()), None);
         }
     }
 }
