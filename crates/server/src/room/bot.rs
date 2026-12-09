@@ -13,16 +13,18 @@
 
 use std::collections::BTreeMap;
 
-use pixelplein_protocol::bot::{BotInstellingen, INVUL_AANTAL, INVUL_NAAM, INVUL_PLEK};
+use tokio::time::Instant;
+
+use pixelplein_protocol::bot::{BotInstellingen, INVUL_AANTAL, INVUL_NAAM, INVUL_PLEK, bestelling};
 use pixelplein_protocol::{
     Appearance, AvatarId, AvatarState, AvatarStep, ChatMode, Direction, ErrorCode, Eyes, Flag,
-    GestureKind, Hat, Interaction, Pattern, ServerMsg, TilePos, split_colour,
+    GestureKind, Hat, Interaction, Pattern, ServerMsg, Snack, TilePos, split_colour,
 };
 use pixelplein_tekst::{Tekst, tekst};
 
 use pixelplein_world::Terrain;
 
-use super::{RoomActor, facing};
+use super::{HOLD_TIME, RoomActor, facing};
 
 /// Zo ver loopt een bot van zijn laadpaal, in tegels.
 const AFSTAND: i16 = 3;
@@ -41,6 +43,8 @@ const OREN: i16 = 5;
 /// Ticks zonder dat iemand iets zegt, binnenkomt of zwaait voor een bot
 /// indut: drie minuten.
 const SLAAP: u16 = 360;
+/// Ticks dat een ober probeert bij je te komen: twintig seconden.
+const OBER_GEDULD: u16 = 40;
 /// Spul waarop muziek speelt zolang het aan staat: dan danst een bot.
 const MUZIEK: [&str; 2] = ["jukebox", "platenspeler"];
 
@@ -65,6 +69,17 @@ pub(super) struct BotInPlek {
     stil: u16,
     /// Ticks tot hij terugzwaait; 0 als hij dat niet gaat doen.
     zwaai: u16,
+    /// Wat hij als ober gaat brengen.
+    bestelling: Option<Bestelling>,
+}
+
+/// Een snack die een ober-bot naar iemand brengt.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Bestelling {
+    voor: AvatarId,
+    snack: Snack,
+    /// Ticks dat hij al onderweg is.
+    onderweg: u16,
 }
 
 impl BotInPlek {
@@ -121,6 +136,8 @@ pub(super) fn standaard(soort: &str) -> BotInstellingen {
         rondlopen: !butler,
         groeten: true,
         antwoorden: Vec::new(),
+        // Een butler brengt je wat; met de flag `bot_ober` uit niet.
+        ober: butler,
     }
 }
 
@@ -238,6 +255,7 @@ impl RoomActor {
                 asleep: false,
                 stil: 0,
                 zwaai: 0,
+                bestelling: None,
             },
         );
         if let Some(avatar) = self.bot_state(id) {
@@ -278,8 +296,13 @@ impl RoomActor {
                 .items
                 .values()
                 .any(|p| p.state > 0 && MUZIEK.contains(&split_colour(&p.def).0));
+        let ober = self.flags.voor_iedereen(Flag::BotOber);
         let ids: Vec<AvatarId> = self.bots.keys().copied().collect();
         for id in ids {
+            if self.bot_bedient(id, ober) {
+                self.bot_doet(id, false, true);
+                continue;
+            }
             let bezig = self.bot_leeft(id, gedrag, muziek);
             self.bot_doet(id, mensen && !bezig, bezig);
         }
@@ -331,6 +354,70 @@ impl RoomActor {
             self.broadcast(&ServerMsg::AvatarGesture { id, kind });
         }
         stil
+    }
+
+    /// Een ober-bot brengt wat besteld is: naar je toe lopen en het je
+    /// geven. `true` zolang hij daarmee bezig is.
+    fn bot_bedient(&mut self, id: AvatarId, ober: bool) -> bool {
+        let Some(mut b) = self.bots.get(&id).and_then(|b| b.bestelling) else {
+            return false;
+        };
+        let doel = self.room.avatar(b.voor).map(|a| a.pos());
+        let naam = self.members.get(&b.voor).map(|m| m.user.name.clone());
+        let (Some(doel), Some(naam), true) = (doel, naam, ober) else {
+            // Weg, of de flag ging uit.
+            if let Some(bot) = self.bots.get_mut(&id) {
+                bot.bestelling = None;
+            }
+            return false;
+        };
+        let Some((staat, loopt)) = self.room.avatar(id).map(|a| (a.pos(), a.is_walking())) else {
+            return false;
+        };
+        b.onderweg += 1;
+        // Eerst zegt hij dat het eraan komt, dan geeft hij het.
+        let naast = (staat.x - doel.x).abs().max((staat.y - doel.y).abs()) <= 1;
+        if !loopt && naast && b.onderweg > BEDENKTIJD {
+            if let Some(bot) = self.bots.get_mut(&id) {
+                bot.bestelling = None;
+            }
+            if let Some(member) = self.members.get_mut(&b.voor) {
+                member.holding = Some((b.snack, Instant::now() + HOLD_TIME));
+            }
+            self.broadcast(&ServerMsg::AvatarHolds {
+                id: b.voor,
+                snack: Some(b.snack),
+            });
+            self.bot_kijkt(id, doel);
+            let snack = b.snack.met_lidwoord();
+            self.bot_zegt(id, tekst!(BotOberAlsjeblieft, snack));
+            return true;
+        }
+        if b.onderweg > OBER_GEDULD {
+            if let Some(bot) = self.bots.get_mut(&id) {
+                bot.bestelling = None;
+            }
+            self.bot_zegt(id, tekst!(BotOberKanNiet, naam));
+            return false;
+        }
+        if let Some(bot) = self.bots.get_mut(&id) {
+            bot.bestelling = Some(b);
+        }
+        if !loopt && !naast {
+            // Naar een tegel naast je, de dichtstbijzijnde eerst.
+            let mut naast: Vec<TilePos> = (-1..=1)
+                .flat_map(|dx| (-1..=1).map(move |dy| (dx, dy)))
+                .filter(|&d| d != (0, 0))
+                .map(|(dx, dy)| TilePos::new(doel.x + dx, doel.y + dy))
+                .collect();
+            naast.sort_by_key(|t| (t.x - staat.x).abs().max((t.y - staat.y).abs()));
+            for tegel in naast {
+                if self.room.walk_to(id, tegel).is_ok() {
+                    break;
+                }
+            }
+        }
+        true
     }
 
     /// Er gebeurt iets in de plek: slapende bots worden wakker.
@@ -534,12 +621,42 @@ impl RoomActor {
         if gedrag {
             self.bots_wakker();
         }
+        let besteld = self
+            .flags
+            .voor_iedereen(Flag::BotOber)
+            .then(|| bestelling(text))
+            .flatten();
+        let voorraad: Vec<Snack> = self
+            .items
+            .values()
+            .flat_map(|p| p.interaction.treats())
+            .copied()
+            .collect();
         let mut kijken = Vec::new();
         for (id, bot) in &mut self.bots {
             if bot.rust > 0 {
                 continue;
             }
             let genoemd = noemt(text, &bot.inst.naam);
+            if let Some(snack) = besteld.filter(|_| {
+                bot.inst.ober && bot.bestelling.is_none() && (genoemd || dichtbij.contains(id))
+            }) {
+                let naam = &wie;
+                let antwoord = if voorraad.contains(&snack) {
+                    bot.bestelling = Some(Bestelling {
+                        voor: from,
+                        snack,
+                        onderweg: 0,
+                    });
+                    tekst!(BotOberKomt, naam)
+                } else {
+                    tekst!(BotOberGeenKoelkast, naam)
+                };
+                bot.rust = RUST;
+                bot.straks.push((BEDENKTIJD, antwoord));
+                kijken.push(*id);
+                continue;
+            }
             let op_woord = trefwoorden
                 .then(|| bot.inst.antwoord_op(text))
                 .flatten()
@@ -620,6 +737,7 @@ impl RoomActor {
         item: u64,
         mut inst: BotInstellingen,
         trefwoorden: bool,
+        ober: bool,
     ) {
         if !self.mag_bot_instellen(avatar) {
             self.send_error(
@@ -632,12 +750,19 @@ impl RoomActor {
         if self.items.get(&item).map(|p| p.interaction) != Some(Interaction::Bot) {
             return;
         }
+        // Met een flag uit blijft wat hij al kon.
+        let oud = match self.bot_bij(item).and_then(|id| self.bots.get(&id)) {
+            Some(bot) => bot.inst.clone(),
+            None => {
+                let def = self.items.get(&item).map_or("", |p| p.def.as_str());
+                standaard(split_colour(def).0)
+            }
+        };
         if !trefwoorden {
-            // Met de flag uit blijven de trefwoorden die hij al kende.
-            inst.antwoorden = match self.bot_bij(item).and_then(|id| self.bots.get(&id)) {
-                Some(bot) => bot.inst.antwoorden.clone(),
-                None => Vec::new(),
-            };
+            inst.antwoorden = oud.antwoorden;
+        }
+        if !ober {
+            inst.ober = oud.ober;
         }
         // Wie hier gedempt is, praat ook niet via een bot.
         let user = self.members.get(&avatar).map(|m| m.user.id);

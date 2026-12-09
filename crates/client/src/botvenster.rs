@@ -117,6 +117,7 @@ impl BotUi {
             }
             BotKnop::Rondlopen => self.inst.rondlopen = !self.inst.rondlopen,
             BotKnop::Groeten => self.inst.groeten = !self.inst.groeten,
+            BotKnop::Ober => self.inst.ober = !self.inst.ober,
             BotKnop::Bewaar => {
                 // Een half getypte zin telt ook mee.
                 self.voeg_toe();
@@ -209,6 +210,7 @@ pub enum BotKnop {
     WisAntwoord(usize),
     Rondlopen,
     Groeten,
+    Ober,
     Bewaar,
 }
 
@@ -232,6 +234,7 @@ enum Label {
     NieuwAntwoord,
     Rondlopen,
     Groeten,
+    Ober,
 }
 
 pub struct BotPlugin;
@@ -463,6 +466,10 @@ fn spawn_panel(mut commands: Commands) {
                 r.spawn(knop_met_label(Label::Rondlopen, BotKnop::Rondlopen, 150.0));
                 r.spawn(knop_met_label(Label::Groeten, BotKnop::Groeten, 150.0));
             });
+            p.spawn((FlagKnop(Flag::BotOber), rij()))
+                .with_children(|r| {
+                    r.spawn(knop_met_label(Label::Ober, BotKnop::Ober, 150.0));
+                });
             p.spawn(Node {
                 justify_content: JustifyContent::FlexEnd,
                 width: Val::Percent(100.0),
@@ -570,6 +577,13 @@ fn show_panel(
             }
             .tekst()
             .to_owned(),
+            Label::Ober => if ui.inst.ober {
+                Tekst::BotOberAan
+            } else {
+                Tekst::BotOberUit
+            }
+            .tekst()
+            .to_owned(),
             Label::Groeten => if ui.inst.groeten {
                 Tekst::BotGroeten
             } else {
@@ -598,6 +612,7 @@ mod tests {
                 rondlopen: true,
                 groeten: true,
                 antwoorden: Vec::new(),
+                ober: false,
             },
         });
         ui
@@ -633,6 +648,7 @@ mod tests {
                     rondlopen: true,
                     groeten: false,
                     antwoorden: Vec::new(),
+                    ober: false,
                 },
             })
         );

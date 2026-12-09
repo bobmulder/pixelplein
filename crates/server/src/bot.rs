@@ -11,19 +11,20 @@ impl Db {
     /// De instellingen van de bot bij laadpaal `item`, als de eigenaar ze
     /// ooit bewaarde.
     pub async fn bot_instellingen(&self, item: u64) -> Result<Option<BotInstellingen>, DbError> {
-        let rij: Option<(String, String, bool, bool, String)> = sqlx::query_as(
-            "SELECT naam, zinnen, rondlopen, groeten, antwoorden FROM bots WHERE item_id = ?",
+        let rij: Option<(String, String, bool, bool, String, bool)> = sqlx::query_as(
+            "SELECT naam, zinnen, rondlopen, groeten, antwoorden, ober FROM bots WHERE item_id = ?",
         )
         .bind(item as i64)
         .fetch_optional(&self.pool)
         .await?;
         Ok(rij.map(
-            |(naam, zinnen, rondlopen, groeten, antwoorden)| BotInstellingen {
+            |(naam, zinnen, rondlopen, groeten, antwoorden, ober)| BotInstellingen {
                 naam,
                 zinnen: serde_json::from_str(&zinnen).unwrap_or_default(),
                 rondlopen,
                 groeten,
                 antwoorden: serde_json::from_str(&antwoorden).unwrap_or_default(),
+                ober,
             },
         ))
     }
@@ -40,11 +41,12 @@ impl Db {
         let antwoorden =
             serde_json::to_string(&inst.antwoorden).unwrap_or_else(|_| "[]".to_owned());
         sqlx::query(
-            "INSERT INTO bots (item_id, naam, zinnen, rondlopen, groeten, gezet_door, antwoorden) \
-             VALUES (?, ?, ?, ?, ?, ?, ?) \
+            "INSERT INTO bots (item_id, naam, zinnen, rondlopen, groeten, gezet_door, antwoorden, ober) \
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?) \
              ON CONFLICT(item_id) DO UPDATE SET naam = excluded.naam, zinnen = excluded.zinnen, \
              rondlopen = excluded.rondlopen, groeten = excluded.groeten, \
-             gezet_door = excluded.gezet_door, antwoorden = excluded.antwoorden",
+             gezet_door = excluded.gezet_door, antwoorden = excluded.antwoorden, \
+             ober = excluded.ober",
         )
         .bind(item as i64)
         .bind(&inst.naam)
@@ -53,6 +55,7 @@ impl Db {
         .bind(inst.groeten)
         .bind(user_db_id(door))
         .bind(antwoorden)
+        .bind(inst.ober)
         .execute(&self.pool)
         .await?;
         Ok(())

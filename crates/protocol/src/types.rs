@@ -408,6 +408,18 @@ impl Snack {
         Self::Kaas,
         Self::Appel,
     ];
+
+    /// Hoe hij heet, met een lidwoord ervoor: "een cola".
+    pub fn met_lidwoord(self) -> &'static str {
+        match self {
+            Self::Cola => pixelplein_tekst::Tekst::SnackCola,
+            Self::Appelsap => pixelplein_tekst::Tekst::SnackAppelsap,
+            Self::Ijsje => pixelplein_tekst::Tekst::SnackIjsje,
+            Self::Kaas => pixelplein_tekst::Tekst::SnackKaas,
+            Self::Appel => pixelplein_tekst::Tekst::SnackAppel,
+        }
+        .tekst()
+    }
 }
 
 /// The shape of an avatar's eyes.
