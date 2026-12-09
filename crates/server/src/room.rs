@@ -964,7 +964,7 @@ impl RoomActor {
         if !self.has_room_for_more(avatar) {
             return;
         }
-        if catalogue().get(def).is_some_and(|d| d.pool_only) {
+        if catalogue().get(def).is_some_and(|d| !d.for_everyone()) {
             self.placement_error(avatar, PlaceError::Unknown);
             return;
         }
@@ -1466,6 +1466,28 @@ impl RoomActor {
                 avatar,
                 ErrorCode::NoRights,
                 Tekst::AlleenEigenaarDezePlek.tekst().to_owned(),
+            );
+            return;
+        }
+        // Met de flag uit blijven behang, vloer en uitzicht zoals ze zijn.
+        let ander_patroon = (settings.wall_pattern, settings.floor_pattern, settings.view)
+            != (
+                self.info.wall_pattern,
+                self.info.floor_pattern,
+                self.info.view,
+            );
+        if ander_patroon
+            && !self
+                .flags
+                .voor_iedereen(pixelplein_protocol::Flag::Patronen)
+        {
+            self.send_error(
+                avatar,
+                ErrorCode::FeatureOff,
+                tekst!(
+                    FunctieStaatUit,
+                    functie = pixelplein_protocol::Flag::Patronen.naam()
+                ),
             );
             return;
         }

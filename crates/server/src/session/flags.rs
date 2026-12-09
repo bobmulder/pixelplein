@@ -26,10 +26,15 @@ pub(super) fn flag_voor(msg: &ClientMsg) -> Option<Flag> {
         ClientMsg::QuizStart => Flag::Quiz,
         ClientMsg::DiveQueue { join: true } | ClientMsg::Dive { .. } => Flag::Zwembad,
         ClientMsg::ListDagopdrachten => Flag::Dagopdrachten,
+        ClientMsg::ListSpaarpad => Flag::Spaarpad,
         ClientMsg::CreateRoom { .. } => Flag::PlekMaken,
         ClientMsg::SaveLayout { .. } => Flag::PlattegrondTekenen,
         ClientMsg::GeefPluim { .. } => Flag::Pluimen,
+<<<<<<< HEAD
         ClientMsg::BotBewaar { .. } => Flag::Bots,
+=======
+        ClientMsg::KoopPatroon { .. } => Flag::Patronen,
+>>>>>>> origin/main
         ClientMsg::SetFavorite { favorite: true, .. } => Flag::Favorieten,
         ClientMsg::BuyDier { .. }
         | ClientMsg::ListDieren

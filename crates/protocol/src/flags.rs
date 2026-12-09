@@ -75,13 +75,24 @@ pub enum Flag {
     Pluimen,
     /// Het venster "Wat is nieuw" (het cadeautje rechtsboven).
     WatIsNieuw,
+<<<<<<< HEAD
     /// Bots met een laadpaal die rondlopen, praten en groeten.
     Bots,
+=======
+    /// Behang, vloerpatronen en uitzichten kopen en kiezen.
+    Patronen,
+    /// Het Spaarpad en de seizoenspaden.
+    Spaarpad,
+>>>>>>> origin/main
 }
 
 impl Flag {
     /// Alle flags, in de volgorde van het beheerpaneel.
+<<<<<<< HEAD
     pub const ALLE: [Flag; 20] = [
+=======
+    pub const ALLE: [Flag; 21] = [
+>>>>>>> origin/main
         Flag::Registreren,
         Flag::Markt,
         Flag::Ruilen,
@@ -101,7 +112,12 @@ impl Flag {
         Flag::Huisdieren,
         Flag::Pluimen,
         Flag::WatIsNieuw,
+<<<<<<< HEAD
         Flag::Bots,
+=======
+        Flag::Patronen,
+        Flag::Spaarpad,
+>>>>>>> origin/main
     ];
 
     /// De vaste sleutel, op de draad en in de database.
@@ -126,7 +142,12 @@ impl Flag {
             Flag::Huisdieren => "huisdieren",
             Flag::Pluimen => "pluimen",
             Flag::WatIsNieuw => "wat_is_nieuw",
+<<<<<<< HEAD
             Flag::Bots => "bots",
+=======
+            Flag::Patronen => "patronen",
+            Flag::Spaarpad => "spaarpad",
+>>>>>>> origin/main
         }
     }
 
@@ -161,7 +182,12 @@ impl Flag {
             Flag::Huisdieren => Tekst::FlagHuisdieren,
             Flag::Pluimen => Tekst::FlagPluimen,
             Flag::WatIsNieuw => Tekst::WatIsNieuw,
+<<<<<<< HEAD
             Flag::Bots => Tekst::FlagBots,
+=======
+            Flag::Patronen => Tekst::FlagPatronen,
+            Flag::Spaarpad => Tekst::Spaarpad,
+>>>>>>> origin/main
         }
         .tekst()
     }
@@ -188,7 +214,12 @@ impl Flag {
             Flag::Huisdieren => Tekst::FlagUitlegHuisdieren,
             Flag::Pluimen => Tekst::FlagUitlegPluimen,
             Flag::WatIsNieuw => Tekst::FlagUitlegWatIsNieuw,
+<<<<<<< HEAD
             Flag::Bots => Tekst::FlagUitlegBots,
+=======
+            Flag::Patronen => Tekst::FlagUitlegPatronen,
+            Flag::Spaarpad => Tekst::FlagUitlegSpaarpad,
+>>>>>>> origin/main
         }
         .tekst()
     }

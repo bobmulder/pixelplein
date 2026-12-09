@@ -30,6 +30,7 @@ mod quiz;
 mod rolpad;
 mod ruil;
 mod server;
+mod spaarpad;
 mod stoelendans;
 mod uitnodigen;
 mod verdiensten;

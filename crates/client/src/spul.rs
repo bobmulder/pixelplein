@@ -146,6 +146,8 @@ fn ds_off_colour(key: &str, rgb: u32) -> u32 {
         ("ufo", 0x8ADCF0) => 0x6A8090,
         ("meteoriet", 0xC06AF0) => 0x6A4A80,
         ("campinglamp", 0xFFE9A8) => OFF_LIGHT,
+        ("sterrenlantaarn", 0xFFE9A8) => OFF_LIGHT,
+        ("sterrenlantaarn", 0xE0B040) => 0xB89A50,
         _ => rgb,
     }
 }
@@ -436,6 +438,31 @@ fn on_extras(key: &str, state: u8) -> Option<Vec<Piece>> {
                 b((0.3, 0.7), (0.3, 0.7), (3.0, 8.0), BEAM),
             ])
         }
+        "sneeuwbol" => {
+            // Snow whirling round the little house, in another spot each
+            // time it is shaken.
+            const FLAKE: Color = Color::srgb(1.0, 1.0, 1.0);
+            let spots = [
+                [(0.3, 0.76, 26.0), (0.62, 0.76, 15.0), (0.68, 0.5, 28.0)],
+                [(0.66, 0.76, 24.0), (0.32, 0.76, 17.0), (0.7, 0.36, 20.0)],
+            ];
+            Some(
+                spots[usize::from(state) % spots.len()]
+                    .into_iter()
+                    .map(|(u, v, h)| b((u, u + 0.04), (v, v + 0.01), (h, h + 2.0), FLAKE))
+                    .collect(),
+            )
+        }
+        "pleinbeker" => {
+            // Glints round the cup.
+            const GLINT: Color = Color::srgb(1.0, 0.973, 0.816);
+            Some(
+                [(0.22, 0.5, 42.0), (0.72, 0.4, 36.0), (0.5, 0.74, 44.0)]
+                    .into_iter()
+                    .map(|(u, v, h)| b((u, u + 0.05), (v, v + 0.05), (h, h + 3.0), GLINT))
+                    .collect(),
+            )
+        }
         "meteoriet" => {
             // Sparkles round the glowing crystals.
             const SPARK: Color = Color::srgb(0.937, 0.784, 1.0);
@@ -604,6 +631,8 @@ fn ds_move(key: &str, state: u8, group: usize, p: spul_ds::DsPiece) -> spul_ds::
             let dh = if up { 16.0 } else { 0.0 };
             (u0, u1, v0, v1, h0 + dh, h1 + dh, rgb)
         }
+        // A polar bear waving with its paw up.
+        ("ijsbeer", _, 1) => (u0, u1, v0, v1, h0 + 14.0, h1 + 14.0, rgb),
         // A punching bag swinging after a punch.
         ("boksbal", _, 1) => {
             let du = if state % 2 == 1 { 0.1 } else { -0.07 };

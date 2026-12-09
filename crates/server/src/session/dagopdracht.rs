@@ -4,6 +4,7 @@
 use std::time::Instant;
 
 use pixelplein_protocol::ServerMsg;
+use pixelplein_protocol::Teller;
 use pixelplein_protocol::dagopdracht::{OpdrachtKind, van_vandaag};
 use pixelplein_tekst::tekst;
 
@@ -50,8 +51,25 @@ impl Session {
     }
 
     /// We deden `kind`. Is dat een opdracht van vandaag die nog open stond,
-    /// dan komen de Knopen erbij en horen we dat.
+    /// dan komen de Knopen erbij en horen we dat. Het telt ook op de
+    /// spaarpaden, en een gehaalde dagopdracht nog eens.
     pub(super) async fn opdracht(&mut self, kind: OpdrachtKind) -> Reply {
+        let mut reply = self.dagopdracht(kind).await;
+        let gehaald = !reply.msgs.is_empty();
+        reply
+            .msgs
+            .extend(self.pad_stap(Teller::from(kind)).await.msgs);
+        if gehaald {
+            reply
+                .msgs
+                .extend(self.pad_stap(Teller::Dagopdracht).await.msgs);
+        }
+        reply
+    }
+
+    /// De dagopdracht-kant van [`opdracht`](Self::opdracht): niets als
+    /// `kind` vandaag niets opleverde.
+    async fn dagopdracht(&mut self, kind: OpdrachtKind) -> Reply {
         let Some(user) = self.account().filter(|_| self.dagopdrachten_aan()) else {
             return Reply::none();
         };

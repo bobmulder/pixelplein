@@ -31,6 +31,10 @@ Alle spul, kleding en huisdieren staan met hun echte plaatjes (elke kleur, draai
 
 De integratietests staan per crate in één testbinary (`crates/*/tests/integratie/`). Zet een nieuw testbestand daar neer en voeg het toe aan `main.rs`; een los bestand in `tests/` wordt een eigen binary die opnieuw heel Bevy of de server linkt.
 
+## Migraties
+
+Een nieuwe migratie van de server maak je met `scripts/nieuwe-migratie.sh <naam>`: het nummer is het tijdstip in UTC (`20261209193000_naam.sql`), zodat parallelle PR's niet meer allebei hetzelfde volgnummer pakken. De oude reeks 0001 t/m 0029 blijft zoals hij is; `scripts/migraties.sh` (in `check.sh` en bij de uitrol) weigert een nieuw kort nummer of een dubbel nummer.
+
 ## Schijfruimte
 
 Een sessie heeft een vaste hoeveelheid schijf, en `target/` groeit snel (de wasm-releasebuild staat apart in `target/wasm32-unknown-unknown`). `scripts/check.sh` ruimt `target/` vanzelf op als er minder dan 4 GB vrij is (`PIXELPLEIN_MIN_VRIJ_GB` verandert die grens). Zelf opruimen: `cargo clean`, of alleen de wasm-builds met `rm -rf target/wasm32-unknown-unknown dist`.
