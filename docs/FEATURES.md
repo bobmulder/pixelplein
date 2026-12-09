@@ -141,7 +141,7 @@ Maat van een idee: **S** is een middag, **M** is een mijlpaal van gewone grootte
 | ✅ | Controles in `scripts/check.sh`: fmt, clippy (ook wasm32), tests, trunk; `--snel` zonder trunk. Cloudomgeving met `scripts/cloud-setup.sh` | M0 |
 | ✅ | Snapshot- en roundtriptests voor elk protocolbericht | M2 |
 | ✅ | Alle teksten voor spelers in één tabel (`crates/tekst`): Nederlands nu, Engels per regel erbij; een test bewaakt dat er geen losse teksten in de code komen en dat elke `{naam}` wordt ingevuld | PR #27 |
-| ✅ | Laadscherm in de stijl Grote koppen: voortgangsbalk met MB's tijdens het ophalen, "Spel starten…" tot de game tekent, en een duidelijke foutmelding met **Opnieuw proberen** als het laden mislukt | PR #34 |
+| ✅ | Laadscherm in de stijl Grote koppen: voortgangsbalk met percentage tijdens het ophalen (zonder megabytes), "Spel starten…" tot de game tekent, en een duidelijke foutmelding met **Opnieuw proberen** als het laden mislukt | PR #34 |
 | ✅ | Kleinere wasm-download: 38,6 MB werd 20,2 MB (fat LTO, `opt-level = "z"`, wasm-opt `-Oz`), en de server stuurt hem met brotli als 4,1 MB (`scripts/comprimeer.sh`) | PR #34 |
 
 ---
