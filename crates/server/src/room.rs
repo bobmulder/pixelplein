@@ -1316,6 +1316,9 @@ impl RoomActor {
         self.info.max_users = settings.max_users;
         self.info.wall = settings.wall;
         self.info.floor = settings.floor;
+        self.info.wall_pattern = settings.wall_pattern;
+        self.info.floor_pattern = settings.floor_pattern;
+        self.info.view = settings.view;
         self.change_access(|access| {
             access.door = settings.door;
             if let Some(hash) = password_hash {

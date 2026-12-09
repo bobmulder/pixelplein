@@ -27,6 +27,10 @@ pub struct StoredRoom {
     pub max_users: u16,
     pub wall: u8,
     pub floor: u8,
+    /// Behang, vloerpatroon en uitzicht (zie `pixelplein_protocol::patroon`).
+    pub wall_pattern: u8,
+    pub floor_pattern: u8,
+    pub view: u8,
 }
 
 impl StoredRoom {
@@ -89,7 +93,8 @@ macro_rules! select_rooms {
         concat!(
             "SELECT rooms.id, rooms.owner_id, users.name, rooms.name, rooms.description, \
              rooms.layout_key, rooms.door_mode, rooms.password_hash, rooms.max_users, \
-             rooms.wall_color, rooms.floor_color, rooms.layout_text \
+             rooms.wall_color, rooms.floor_color, rooms.layout_text, \
+             rooms.wall_pattern, rooms.floor_pattern, rooms.view \
              FROM rooms JOIN users ON users.id = rooms.owner_id ",
             $rest
         )
@@ -114,7 +119,15 @@ fn room_from_row(row: &sqlx::sqlite::SqliteRow) -> Result<StoredRoom, DbError> {
         wall: u8::try_from(wall).unwrap_or(0),
         floor: u8::try_from(floor).unwrap_or(0),
         layout_text: row.try_get(11)?,
+        wall_pattern: small(row.try_get(12)?),
+        floor_pattern: small(row.try_get(13)?),
+        view: small(row.try_get(14)?),
     })
+}
+
+/// Een nummer uit de database dat in een `u8` hoort; vreemd wordt 0.
+fn small(value: i64) -> u8 {
+    u8::try_from(value).unwrap_or(0)
 }
 
 pub(crate) fn room_id(id: i64) -> RoomId {
@@ -298,7 +311,8 @@ impl Db {
     ) -> Result<(), DbError> {
         sqlx::query(
             "UPDATE rooms SET name = ?, description = ?, door_mode = ?, max_users = ?, \
-             wall_color = ?, floor_color = ?, password_hash = COALESCE(?, password_hash) \
+             wall_color = ?, floor_color = ?, password_hash = COALESCE(?, password_hash), \
+             wall_pattern = ?, floor_pattern = ?, view = ? \
              WHERE id = ?",
         )
         .bind(&settings.name)
@@ -308,6 +322,9 @@ impl Db {
         .bind(i64::from(settings.wall))
         .bind(i64::from(settings.floor))
         .bind(password_hash)
+        .bind(i64::from(settings.wall_pattern))
+        .bind(i64::from(settings.floor_pattern))
+        .bind(i64::from(settings.view))
         .bind(room_db_id(id))
         .execute(&self.pool)
         .await?;
@@ -793,6 +810,9 @@ mod tests {
             max_users: 8,
             wall: 2,
             floor: 5,
+            wall_pattern: 3,
+            floor_pattern: 4,
+            view: 5,
         };
         db.save_room_settings(room.id, &settings, Some("hash"))
             .await
@@ -824,6 +844,14 @@ mod tests {
         assert_eq!(
             (loaded.room.max_users, loaded.room.wall, loaded.room.floor),
             (8, 2, 5)
+        );
+        assert_eq!(
+            (
+                loaded.room.wall_pattern,
+                loaded.room.floor_pattern,
+                loaded.room.view
+            ),
+            (3, 4, 5)
         );
         assert_eq!(
             loaded.rights.get(&friend.account.id).map(String::as_str),

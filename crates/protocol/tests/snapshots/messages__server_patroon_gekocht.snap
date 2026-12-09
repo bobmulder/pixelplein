@@ -1,0 +1,5 @@
+---
+source: crates/protocol/tests/messages.rs
+expression: encode(&msg)
+---
+{"t":"patroon_gekocht","key":8,"patroon":"vloer:planken"}

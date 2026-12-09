@@ -224,6 +224,13 @@ pub struct RoomInfo {
     pub wall: u8,
     #[serde(default, skip_serializing_if = "is_default")]
     pub floor: u8,
+    /// Behang, vloerpatroon en uitzicht (zie [`crate::patroon`]).
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub wall_pattern: u8,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub floor_pattern: u8,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub view: u8,
 }
 
 fn is_default<T: Default + PartialEq>(value: &T) -> bool {

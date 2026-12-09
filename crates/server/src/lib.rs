@@ -29,6 +29,7 @@ pub mod knopen;
 pub mod limits;
 pub mod moderatie;
 pub mod opruimen;
+pub mod patronen;
 pub mod plein;
 pub mod quiz;
 pub mod registry;

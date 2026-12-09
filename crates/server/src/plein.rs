@@ -221,6 +221,8 @@ pub struct PublicPlek {
     /// Wall and floor colour, as in the plek settings.
     pub wall: u8,
     pub floor: u8,
+    /// Behang, vloerpatroon en uitzicht (zie `pixelplein_protocol::patroon`).
+    pub patterns: [u8; 3],
     /// Catalogue key, tile and rotation.
     pub spul: &'static [(&'static str, TilePos, u8)],
     /// Deurmatten: where they lie and where they go.
@@ -249,6 +251,7 @@ xxxxxxxxxxxx
 ",
         wall: 1,
         floor: 4,
+        patterns: [7, 1, 1],
         spul: &[
             ("koffiemachine", TilePos::new(1, 1), 0),
             ("bar", TilePos::new(2, 1), 0),
@@ -302,6 +305,7 @@ xxxxxxxxxxxxxx
 ",
         wall: 2,
         floor: 0,
+        patterns: [0, 0, 3],
         spul: &[
             ("boom", TilePos::new(1, 1), 0),
             ("struik", TilePos::new(2, 1), 0),
@@ -365,6 +369,7 @@ xxxxxxxxxxxx
 ",
         wall: 3,
         floor: 2,
+        patterns: [6, 6, 6],
         spul: &[
             ("boekenkast", TilePos::new(1, 1), 0),
             ("bank", TilePos::new(4, 1), 0),
@@ -403,6 +408,7 @@ xxxxxxxxxxxx
 ",
         wall: 4,
         floor: 5,
+        patterns: [1, 3, 4],
         spul: &[
             ("arcadekast", TilePos::new(1, 1), 0),
             ("arcadekast", TilePos::new(2, 1), 0),
@@ -445,6 +451,7 @@ xxxxxxxxxxxx
 ",
         wall: 1,
         floor: 1,
+        patterns: [3, 6, 5],
         spul: &[
             ("boekenkast", TilePos::new(1, 1), 0),
             ("boekenkast", TilePos::new(3, 1), 0),
@@ -490,6 +497,7 @@ xxxxxxxxxxxxxx
 ",
         wall: 4,
         floor: 1,
+        patterns: [4, 2, 2],
         spul: &[
             ("kleedhokje", TilePos::new(1, 1), 0),
             ("kleedhokje", TilePos::new(2, 1), 0),
@@ -795,6 +803,9 @@ pub fn builtin_room(id: RoomId) -> Option<RoomDef> {
                 max_users: plek.max_users,
                 wall: plek.wall,
                 floor: plek.floor,
+                wall_pattern: plek.patterns[0],
+                floor_pattern: plek.patterns[1],
+                view: plek.patterns[2],
                 ..RoomInfo::default()
             },
             layout: plek.layout.to_owned(),
@@ -852,6 +863,9 @@ pub fn stored_room(loaded: LoadedRoom) -> Option<RoomDef> {
             door: room.door,
             wall: room.wall,
             floor: room.floor,
+            wall_pattern: room.wall_pattern,
+            floor_pattern: room.floor_pattern,
+            view: room.view,
             ..RoomInfo::default()
         },
         layout,
@@ -1063,6 +1077,9 @@ mod tests {
             assert!(def.spul.len() >= 10, "{} has spul", plek.name);
             assert!(usize::from(plek.wall) < usize::from(pixelplein_protocol::ROOM_COLOURS));
             assert!(usize::from(plek.floor) < usize::from(pixelplein_protocol::ROOM_COLOURS));
+            use pixelplein_protocol::patroon::{BEHANGEN, UITZICHTEN, VLOEREN};
+            let [w, f, v] = plek.patterns;
+            assert!(w < BEHANGEN && f < VLOEREN && v < UITZICHTEN, "{}", plek.name);
         }
         for id in BUILTIN_ROOMS {
             let info = builtin_room(id).expect("room").info;
