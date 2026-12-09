@@ -439,7 +439,10 @@ fn animate(
     time: Res<Time>,
     mut assets: Option<ResMut<DierAssets>>,
     mut meshes: Option<ResMut<Assets<Mesh>>>,
-    mut dieren: Query<(&mut Doen, &mut Transform, &DierHoogte, &Children), Without<Lijf>>,
+    mut dieren: Query<
+        (&mut Doen, &mut Transform, &DierHoogte, &Children),
+        (With<DierView>, Without<Lijf>),
+    >,
     mut lijven: Lijven,
     mut tekens: Tekens,
     mut bakjes: Bakjes,
