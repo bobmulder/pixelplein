@@ -63,7 +63,7 @@ Maat van een idee: **S** is een middag, **M** is een mijlpaal van gewone grootte
 | ✅ | Zitten op stoel, kruk, barkruk, bank, parkbank, fauteuil, bed en wc | M7, PR #43 |
 | ✅ | De Proefplek: iedereen bouwt gratis, begint na een minuut leeg weer zoals nieuw | M7 |
 | ✅ | Eigen plekken maken uit zes plattegronden of een klein tekenvel, hoogstens tien per account | M9, PR #37 |
-| ✅ | Eigen plattegrond tekenen: tegels aan/uit, hoogte en deur in een tekenvel van bovenaf (hoogstens 24×24); onbereikbare tegels kleuren rood, de server controleert met `RoomLayout::parse`. Spul op weggehaalde tegels gaat terug naar de rugzak, wie daar stond gaat naar de deur, iedereen in de plek ziet de nieuwe vorm meteen | PR #37, `crates/client/src/tekenen.rs` |
+| ✅ | Eigen plattegrond tekenen: tegels aan/uit, hoogte en deur in een tekenvel van bovenaf (hoogstens 24×24); losse delen (niet lopend bereikbaar vanaf de deur) mogen en kleuren paars, te verbinden met teleportplaten (PR #97); de server controleert één deur en de maat. Spul op weggehaalde tegels gaat terug naar de rugzak, wie daar stond gaat naar de deur, iedereen in de plek ziet de nieuwe vorm meteen | PR #37, `crates/client/src/tekenen.rs` |
 | ✅ | Plekinstellingen: naam, omschrijving, deur (open, op slot, wachtwoord, privé), max. bezoekers, muur- en vloerkleur | M9, PR #56 |
 | ✅ | Bouwrechten geven en afnemen | M9 |
 | ✅ | **Privé en vaste gasten**: de deur kies je in **Plek aanpassen** met vier knoppen (Open, Op slot, Wachtwoord, Privé) en een regel uitleg. Een privéplek staat niet bij Populair of Zoeken en alleen de eigenaar, bouwers en vaste gasten komen binnen; aanbellen kan daar niet. **Vaste gasten** (naam typen, **Altijd binnen**) komen door elke deur zonder bellen of wachtwoord, maar bouwen niet; hoogstens 50 per plek. Onder *Mijn plekken* staan ook de plekken waar je vaste gast bent of mag bouwen. Na het maken van een plek gaan de instellingen meteen open | PR #56 |
@@ -141,7 +141,7 @@ Maat van een idee: **S** is een middag, **M** is een mijlpaal van gewone grootte
 | ✅ | Controles in `scripts/check.sh`: fmt, clippy (ook wasm32), tests, trunk; `--snel` zonder trunk. Cloudomgeving met `scripts/cloud-setup.sh` | M0 |
 | ✅ | Snapshot- en roundtriptests voor elk protocolbericht | M2 |
 | ✅ | Alle teksten voor spelers in één tabel (`crates/tekst`): Nederlands nu, Engels per regel erbij; een test bewaakt dat er geen losse teksten in de code komen en dat elke `{naam}` wordt ingevuld | PR #27 |
-| ✅ | Laadscherm in de stijl Grote koppen: voortgangsbalk met MB's tijdens het ophalen, "Spel starten…" tot de game tekent, en een duidelijke foutmelding met **Opnieuw proberen** als het laden mislukt | PR #34 |
+| ✅ | Laadscherm in de stijl Grote koppen: voortgangsbalk met percentage tijdens het ophalen (zonder megabytes), "Spel starten…" tot de game tekent, en een duidelijke foutmelding met **Opnieuw proberen** als het laden mislukt | PR #34 |
 | ✅ | Kleinere wasm-download: 38,6 MB werd 20,2 MB (fat LTO, `opt-level = "z"`, wasm-opt `-Oz`), en de server stuurt hem met brotli als 4,1 MB (`scripts/comprimeer.sh`) | PR #34 |
 
 ---
