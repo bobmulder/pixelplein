@@ -104,6 +104,27 @@ struct InPlek;
 #[derive(Component)]
 struct AanwezigText;
 
+/// The plek's name in the status bar. Online it opens the Plattegrond:
+/// [`crate::plekken`] makes it its button.
+#[derive(Component, Debug, Clone, Copy, Default)]
+pub struct PlekDeel;
+
+/// How many are there, in the status bar. Online it opens Mensen:
+/// [`crate::moderatie`] makes it its button.
+#[derive(Component, Debug, Clone, Copy, Default)]
+pub struct MensenDeel;
+
+/// A part of the status bar.
+fn deel() -> Node {
+    Node {
+        height: Val::Px(28.0),
+        padding: UiRect::axes(Val::Px(10.0), Val::ZERO),
+        column_gap: Val::Px(6.0),
+        align_items: AlignItems::Center,
+        ..default()
+    }
+}
+
 fn pill() -> Node {
     Node {
         height: Val::Px(36.0),
@@ -137,23 +158,42 @@ fn spawn_status(mut commands: Commands) {
             },
         ))
         .with_children(|row| {
-            row.spawn((StatusPill, pill(), Look::Pill))
-                .with_children(|panel| {
-                    panel.spawn((InPlek, uikit::icon_node(PixelIcon::Kaart, 2.0)));
-                    panel.spawn((StatusText, uikit::bold("", 14.0, uikit::INK)));
-                    panel.spawn((
-                        InPlek,
-                        Node {
-                            width: Val::Px(3.0),
-                            height: Val::Px(18.0),
-                            margin: UiRect::horizontal(Val::Px(4.0)),
-                            ..default()
-                        },
-                        BackgroundColor(Color::srgb(0.898, 0.863, 0.796)),
-                    ));
-                    panel.spawn((InPlek, uikit::icon_node(PixelIcon::Mensen, 2.0)));
-                    panel.spawn((InPlek, AanwezigText, uikit::bold("", 14.0, uikit::INK)));
-                });
+            row.spawn((
+                StatusPill,
+                Look::Pill,
+                Node {
+                    padding: UiRect::all(Val::Px(4.0)),
+                    ..pill()
+                },
+            ))
+            .with_children(|panel| {
+                // The plek: a click opens the Plattegrond (see
+                // [`crate::plekken`]).
+                panel
+                    .spawn((PlekDeel, Look::PillDeel, deel()))
+                    .with_children(|deel| {
+                        deel.spawn((InPlek, uikit::icon_node(PixelIcon::Kaart, 2.0)));
+                        deel.spawn((StatusText, uikit::bold("", 14.0, uikit::INK)));
+                    });
+                panel.spawn((
+                    InPlek,
+                    Node {
+                        width: Val::Px(3.0),
+                        height: Val::Px(18.0),
+                        margin: UiRect::horizontal(Val::Px(4.0)),
+                        ..default()
+                    },
+                    BackgroundColor(Color::srgb(0.898, 0.863, 0.796)),
+                ));
+                // Who is there: a click opens Mensen (see
+                // [`crate::moderatie`]).
+                panel
+                    .spawn((InPlek, MensenDeel, Look::PillDeel, deel()))
+                    .with_children(|deel| {
+                        deel.spawn(uikit::icon_node(PixelIcon::Mensen, 2.0));
+                        deel.spawn((AanwezigText, uikit::bold("", 14.0, uikit::INK)));
+                    });
+            });
             row.spawn((
                 KnopenPill,
                 Look::Saldo,

@@ -180,6 +180,9 @@ pub enum Look {
     Field,
     /// A small block of status, such as the plek you are in.
     Pill,
+    /// A part of a [`Look::Pill`] you can click, such as the plek's name
+    /// in the status bar; [`On`] while what it opens is open.
+    PillDeel,
     /// The balance of Knopen.
     Saldo,
     /// A small count or label on top of something.
@@ -500,6 +503,16 @@ pub fn visual(look: Look, state: State) -> Visual {
             v.edges.top = Val::ZERO;
             v.edges.bottom = Val::Px(5.0);
             v.edge_colours.bottom = Color::srgb(0.898, 0.863, 0.796);
+            v
+        }
+        Look::PillDeel => {
+            let mut v = Visual::flat(WHITE, ROUND_PILL);
+            v.rim = 0.0;
+            if state.on {
+                v.background = colour::YELLOW.light;
+            } else if state.hover {
+                v.background = colour::PAPER.base;
+            }
             v
         }
         Look::Saldo => {
