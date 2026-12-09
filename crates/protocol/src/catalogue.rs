@@ -64,6 +64,9 @@ pub enum Interaction {
     /// flies up (state 1), through the ring (2), bounces away (3) and lies
     /// still again (0).
     Throw,
+    /// Een paspop met kleding: wie hem kocht, trekt de kleding aan en de
+    /// paspop is weg (zie [`crate::kleding`]).
+    Aantrekken,
     /// A punching bag: whoever uses it walks up and punches, and the bag
     /// swings away (state 1), back (2), a little (1) and hangs still (0).
     Punch,
@@ -106,6 +109,10 @@ impl Interaction {
 
 /// The state of a dice while it rolls.
 pub const DICE_ROLLING: u8 = 7;
+
+/// The catalogue key of the trampoline: wie erop stilstaat, springt
+/// vanzelf, en de mat veert mee (alleen op het scherm, zie de client).
+pub const TRAMPOLINE: &str = "trampoline";
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct ItemDef {
@@ -167,6 +174,11 @@ impl ItemDef {
     /// Which colour this is; 0 for the item's own colours.
     pub fn colour(&self) -> u8 {
         split_colour(&self.key).1
+    }
+
+    /// Of dit een paspop met kleding is.
+    pub fn is_kleding(&self) -> bool {
+        crate::kleding::is_kleding(&self.key)
     }
 
     /// The properties that matter for placing and walking.
@@ -240,12 +252,26 @@ impl Catalogue {
         Ok(Self { defs, colours })
     }
 
-    /// The built-in catalogue.
+    /// The built-in catalogue, met een paspop voor elk kledingstuk.
     pub fn builtin() -> Self {
         match Self::parse(SPUL_RON) {
-            Ok(catalogue) => catalogue,
+            Ok(mut catalogue) => {
+                catalogue.add(crate::kleding::kleding().spul());
+                catalogue
+            }
             // Checked by a test; never happens in a build that passed it.
             Err(err) => panic!("assets/data/spul.ron is invalid: {err}"),
+        }
+    }
+
+    /// Voegt soorten toe die niet uit `spul.ron` komen (de kleding).
+    fn add(&mut self, defs: Vec<ItemDef>) {
+        for def in defs {
+            self.colours.extend((1..=def.colours).map(|n| ItemDef {
+                key: colour_key(&def.key, n),
+                ..def.clone()
+            }));
+            self.defs.push(def);
         }
     }
 

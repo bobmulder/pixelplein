@@ -1383,7 +1383,7 @@ fn near_side(p: &Piece, w: f32, l: f32, rot: u8) -> bool {
 /// avatar on its tiles, and what lies in front of it ([`near_side`]).
 pub fn item_shape_split(def: &ItemDef, rot: u8, state: u8) -> (ShapeBuilder, ShapeBuilder) {
     let (w, l) = (f32::from(def.width), f32::from(def.length));
-    if def.wall || def.base() == "dobbelsteen" {
+    if def.wall || def.base() == "dobbelsteen" || def.is_kleding() {
         return (item_shape(def, rot, state), ShapeBuilder::new());
     }
     let groups = def_pieces(def, state);
@@ -1408,6 +1408,9 @@ pub fn item_shape(def: &ItemDef, rot: u8, state: u8) -> ShapeBuilder {
     if def.wall {
         return wall_item_shape(def, rot, state);
     }
+    if let Some((_, stuk)) = pixelplein_protocol::kleding::kleding().van_spul(&def.key) {
+        return paspop_shape(stuk, rot);
+    }
     let mut groups = def_pieces(def, state);
     if groups.is_empty() {
         let top = f32::from(def.height.max(1)) * STEP;
@@ -1429,6 +1432,31 @@ pub fn item_shape(def: &ItemDef, rot: u8, state: u8) -> ShapeBuilder {
             );
         }
     }
+    shape
+}
+
+/// Een paspop op een voet met kledingstuk `stuk` aan, die de kant van
+/// draaiing `rot` op kijkt: de figuur van een avatar in paspopkleur.
+pub fn paspop_shape(stuk: pixelplein_protocol::kleding::Stuk, rot: u8) -> ShapeBuilder {
+    use crate::avatar::Facing;
+    use crate::figuur::{Frame, Outfit, figure_shape};
+    const VOET: f32 = 3.0;
+    let (view, back, mirror) = Facing(pixelplein_protocol::Direction::from_rotation(rot)).drawn();
+    let frame = Frame {
+        view,
+        back,
+        mirror,
+        ..Frame::default()
+    };
+    let foot = vec![vec![
+        b((0.18, 0.82), (0.18, 0.82), (0.0, VOET - 1.0), METAL),
+        b((0.22, 0.78), (0.22, 0.78), (VOET - 1.0, VOET), PLINTH),
+    ]];
+    let mut shape = turned_shape(&foot, 1.0, 1.0, rot);
+    shape.append(
+        &figure_shape(&Outfit::paspop(stuk), frame),
+        Vec2::new(0.0, VOET),
+    );
     shape
 }
 
@@ -1873,8 +1901,9 @@ mod tests {
                 let shape = flat_tile_shape(def, 2, 2, 0, 0, 0);
                 assert!(shape.triangle_count() >= 2, "{}", def.key);
             } else {
+                // Kleding is een paspop: die tekent item_shape zelf, zonder stukken.
                 assert!(
-                    pieces(&def.key, 0).iter().any(|g| !g.is_empty()),
+                    def.is_kleding() || pieces(&def.key, 0).iter().any(|g| !g.is_empty()),
                     "{} has no drawing",
                     def.key
                 );
@@ -2072,6 +2101,8 @@ mod tests {
             if is_flat(def) {
                 let shape = flat_tile_shape(def, 2, 2, 0, 0, 0);
                 vec![format!("{shape:?}")]
+            } else if def.is_kleding() {
+                vec![format!("{:?}", item_shape(def, 0, state))]
             } else {
                 def_pieces(def, state)
                     .into_iter()
