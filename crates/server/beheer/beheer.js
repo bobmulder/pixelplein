@@ -553,7 +553,11 @@ async function route() {
   if (!token) return;
   const [pagina, ...rest] = (location.hash.slice(1) || "overzicht").split("/");
   const maak = PAGINAS[pagina] || PAGINAS.overzicht;
-  for (const a of document.querySelectorAll(".nav")) a.classList.toggle("aan", a.dataset.pagina === (pagina === "prive" ? "chats" : pagina));
+  for (const a of document.querySelectorAll(".nav")) {
+    a.classList.toggle("aan", a.dataset.pagina === (pagina === "prive" ? "chats" : pagina));
+    // Op de telefoon staat de rij knoppen opzij; schuif de gekozen in beeld.
+    if (a.classList.contains("aan")) a.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }
   const inhoud = document.getElementById("inhoud");
   const mijn = ++bezig;
   try {
