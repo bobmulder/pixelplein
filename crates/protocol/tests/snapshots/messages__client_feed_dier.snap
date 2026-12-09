@@ -2,4 +2,4 @@
 source: crates/protocol/tests/messages.rs
 expression: encode(&msg)
 ---
-{"t":"feed_dier","id":4}
+{"t":"feed_dier","id":4,"voer":"lekkernij"}

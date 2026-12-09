@@ -515,6 +515,9 @@ impl Session {
                 self.send_to_room(|avatar| RoomCmd::UseItem { avatar, id })
                     .await
             }
+            ClientMsg::BotBewaar { item, instellingen } => {
+                self.bot_bewaar(item, instellingen).await
+            }
             ClientMsg::SetItemTarget { id, room_id } => self.set_item_target(id, room_id).await,
             ClientMsg::Draw { id, dots } => self.draw(id, dots).await,
             ClientMsg::WipeDrawing { id } => self.wipe_drawing(id).await,
@@ -573,7 +576,8 @@ impl Session {
             ClientMsg::TakeDier { id } => self.take_dier(id).await,
             ClientMsg::CommandDier { id, commando } => self.command_dier(id, commando).await,
             ClientMsg::StrokeDier { id } => self.stroke_dier(id).await,
-            ClientMsg::FeedDier { id } => self.feed_dier(id).await,
+            ClientMsg::FeedDier { id, voer } => self.feed_dier(id, voer).await,
+            ClientMsg::BuyVoer { voer, key } => self.buy_voer(voer, key).await,
             ClientMsg::ZetDier { id } => self.zet_dier(id).await,
             ClientMsg::KleurvlakStart => {
                 if self.room.is_none() {
@@ -2025,6 +2029,36 @@ impl Session {
                 internal()
             }
         }
+    }
+
+    /// Bewaart de naam en zinnen van een bot: opgeschoond en door het
+    /// woordfilter, en een naam die het filter tegenhoudt mag niet.
+    async fn bot_bewaar(
+        &mut self,
+        item: u64,
+        instellingen: pixelplein_protocol::BotInstellingen,
+    ) -> Reply {
+        if self.room.is_none() {
+            return not_in_room();
+        }
+        if !self.build_limit.allow(Instant::now()) {
+            return too_fast();
+        }
+        let Some(mut instellingen) = instellingen.opgeschoond() else {
+            return Reply::error(ErrorCode::BadName, Tekst::BotNaamLeeg.tekst().to_owned());
+        };
+        if self.state.filter.catches_name(&instellingen.naam) {
+            return Reply::error(ErrorCode::BadName, Tekst::BotAndereNaam.tekst().to_owned());
+        }
+        for zin in &mut instellingen.zinnen {
+            *zin = self.state.filter.censor(zin);
+        }
+        self.send_to_room(|avatar| RoomCmd::BotBewaar {
+            avatar,
+            item,
+            instellingen,
+        })
+        .await
     }
 
     async fn update_room(&mut self, mut settings: RoomSettings) -> Reply {

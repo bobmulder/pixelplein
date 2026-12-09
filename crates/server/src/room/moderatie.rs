@@ -29,7 +29,12 @@ impl RoomActor {
 
     /// Keeps a line of chat for reports.
     pub(super) fn remember_chat(&mut self, from: AvatarId, text: &str, mode: ChatMode) {
-        let Some(name) = self.members.get(&from).map(|m| m.user.name.clone()) else {
+        let Some(name) = self
+            .members
+            .get(&from)
+            .map(|m| m.user.name.clone())
+            .or_else(|| self.bots.get(&from).map(|b| b.getoonde_naam()))
+        else {
             return;
         };
         let line = match mode {

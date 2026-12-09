@@ -1,0 +1,5 @@
+---
+source: crates/protocol/tests/messages.rs
+expression: encode(&msg)
+---
+{"t":"voerbak","voerbak":{"brokjes":3,"lekkernij":5}}

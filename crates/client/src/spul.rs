@@ -73,6 +73,10 @@ const RUG_EDGE: Color = Color::srgb(0.965, 0.922, 0.847);
 const TILE: Color = Color::srgb(0.941, 0.867, 0.706);
 const PLATE: Color = Color::srgb(0.353, 0.392, 0.533);
 const GLOW: Color = Color::srgb(0.498, 0.878, 0.941);
+/// De rand van de laadpaal van een bot, in de kleur van de bot.
+const BOT_PAD: Color = Color::srgb(0.95, 0.45, 0.62);
+/// De bliksem op de laadpaal van een bot.
+const BOLT: Color = Color::srgb(1.0, 0.85, 0.25);
 const MAT: Color = Color::srgb(0.659, 0.459, 0.310);
 const BAND: Color = Color::srgb(0.290, 0.271, 0.376);
 const ROLLER: Color = Color::srgb(0.596, 0.576, 0.659);
@@ -2024,6 +2028,22 @@ pub fn flat_tile_shape(def: &ItemDef, w: i16, l: i16, dx: i16, dy: i16, rot: u8)
         shape.polygon(&corners(0.14), blok::shade(GLOW, 0.34));
         shape.polygon(&corners(0.22), GLOW);
         shape.polygon(&corners(0.34), blok::light(GLOW, 0.5));
+    } else if def.interaction == pixelplein_protocol::Interaction::Bot {
+        // De laadpaal van een bot: een donkere plaat met een gekleurde
+        // rand en een gele bliksem in het midden.
+        shape.polygon(&corners(0.04), blok::shade(PLATE, 0.3));
+        shape.polygon(&corners(0.12), tint(BOT_PAD, colour));
+        shape.polygon(&corners(0.2), PLATE);
+        let bolt = [
+            point(0.06, -0.24, up),
+            point(-0.12, 0.04, up),
+            point(0.0, 0.04, up),
+            point(-0.06, 0.24, up),
+            point(0.12, -0.04, up),
+            point(0.0, -0.04, up),
+        ];
+        shape.polygon(&bolt[..3], BOLT);
+        shape.polygon(&bolt[3..], BOLT);
     } else if def.base() == "deurmat" {
         shape.polygon(&corners(0.06), blok::shade(MAT, 0.34));
         shape.polygon(&corners(0.12), MAT);

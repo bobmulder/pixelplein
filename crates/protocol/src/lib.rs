@@ -25,6 +25,7 @@
 
 pub mod auth;
 pub mod blokkeren;
+pub mod bot;
 pub mod buren;
 mod catalogue;
 mod codec;
@@ -51,6 +52,7 @@ pub mod verdiensten;
 pub mod zwembad;
 
 pub use blokkeren::BlockedPlayer;
+pub use bot::BotInstellingen;
 pub use buren::{Buur, BuurPlace, BuurRequest, ChatSummary, PrivateMessage};
 pub use catalogue::{
     Catalogue, DICE_ROLLING, Interaction, ItemDef, MAX_COLOURS, SPUL_RON, TRAMPOLINE, colour_key,
@@ -58,7 +60,9 @@ pub use catalogue::{
 };
 pub use codec::{DecodeError, MAX_FRAME_BYTES, decode, encode};
 pub use dagopdracht::{Dagopdracht, OpdrachtKind};
-pub use dier::{Commando, DierActie, DierLook, DierStap, DierState, Huisdier, Soort};
+pub use dier::{
+    Commando, DierActie, DierLook, DierStap, DierState, Huisdier, Soort, Voer, Voerbak,
+};
 pub use flags::{ActieveFlags, Flag, FlagStand};
 pub use gastenboek::GastenboekEntry;
 pub use ids::{AvatarId, ItemId, RoomId, UserId};
@@ -84,7 +88,7 @@ pub use zwembad::{DiveMove, DiveResult, Judging, Springplank};
 
 /// Version of the wire protocol. The server refuses clients that speak
 /// another version.
-pub const PROTOCOL_VERSION: u32 = 36;
+pub const PROTOCOL_VERSION: u32 = 37;
 
 /// Longest chat message, counted in characters (Unicode scalar values).
 /// Shared so the client can stop typing at the same limit the server
