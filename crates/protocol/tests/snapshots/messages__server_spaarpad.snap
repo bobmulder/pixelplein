@@ -1,0 +1,5 @@
+---
+source: crates/protocol/tests/messages.rs
+expression: encode(&msg)
+---
+{"t":"spaarpad","paden":[{"pad":"start","tellers":[{"teller":"praat","aantal":12},{"teller":"dagopdracht","aantal":1}]},{"pad":"december-2026","tellers":[]}]}

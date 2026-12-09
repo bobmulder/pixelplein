@@ -91,6 +91,10 @@ CAT = [
     ('raket', ds_obj3.rocket, 1, 1), ('telescoop', ds_obj3.telescope, 1, 1),
     ('robot', ds_obj3.robot, 1, 1), ('ufo', ds_obj3.ufo, 1, 1),
     ('meteoriet', ds_obj3.meteorite, 1, 1), ('ruimtepak', ds_obj3.space_suit, 1, 1),
+    # Spaarpad en seizoen: niet te koop, alleen te verdienen.
+    ('sneeuwbol', ds_obj3.snow_globe, 1, 1), ('ijsbeer', ds_obj3.polar_bear, 1, 1),
+    ('sterrenlantaarn', ds_obj3.star_lantern, 1, 1), ('sneeuwvlokkleed', ds_obj3.snowflake_rug, 2, 2),
+    ('pleinbeker', ds_obj3.trophy, 1, 1),
 ]
 
 

@@ -50,6 +50,7 @@ pub mod registry;
 pub mod room;
 pub mod ruil;
 pub mod session;
+pub mod spaarpad;
 pub mod startplek;
 pub mod stoelendans;
 pub mod store;
@@ -123,6 +124,9 @@ pub struct ServerConfig {
     /// tellen niet afhangen van welke opdrachten er die dag zijn;
     /// [`ServerConfig::from_env`], de echte server, zet ze aan.
     pub dagopdrachten: bool,
+    /// Spaarpaden aan; net als [`dagopdrachten`](Self::dagopdrachten) uit
+    /// in [`Default`] en aan in [`ServerConfig::from_env`].
+    pub spaarpad: bool,
 }
 
 impl Default for ServerConfig {
@@ -134,6 +138,7 @@ impl Default for ServerConfig {
             pay_interval: Duration::from_secs(pixelplein_protocol::markt::PAY_INTERVAL_SECS),
             connections_per_ip: limits::MAX_CONNECTIONS_PER_IP,
             dagopdrachten: false,
+            spaarpad: false,
         }
     }
 }
@@ -156,6 +161,7 @@ impl ServerConfig {
             new_accounts,
             connections_per_ip,
             dagopdrachten: true,
+            spaarpad: true,
             ..defaults
         }
     }
