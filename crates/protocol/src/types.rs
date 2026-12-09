@@ -138,6 +138,8 @@ pub enum ErrorCode {
     BadSettings,
     /// The player owns as many Plekken as allowed.
     TooManyRooms,
+    /// The player has a star on as many Plekken as allowed.
+    TooManyFavorites,
     /// No account with that name.
     UnknownPlayer,
     /// The item cannot be used, or not like this.
