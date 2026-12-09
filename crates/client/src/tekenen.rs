@@ -3,8 +3,9 @@
 //! "Plattegrond tekenen" in the panel "Plek aanpassen" opens a sheet of
 //! tiles seen from above, starting from the plan the plek has now. Pick
 //! what to do (Vloer, Gat, Hoger, Lager, Deur) and click or drag over the
-//! tiles. Tiles that cannot be reached from the door turn red; the server
-//! checks the plan once more when it is saved. Spul on a tile that is gone
+//! tiles. Tiles that cannot be reached from the door by walking turn
+//! purple: a loose part, which is allowed, for teleport plates to connect.
+//! The server checks the plan once more when it is saved. Spul on a tile that is gone
 //! goes back into its owner's rugzak, and whoever stood there goes to the
 //! door. Online only.
 
@@ -348,7 +349,8 @@ const SHEET_PX: f32 = SIZE as f32 * (CELL + GAP) - GAP;
 
 const EMPTY: Color = Color::srgb(0.22, 0.20, 0.31);
 const GRID: Color = Color::srgb(0.15, 0.13, 0.22);
-const UNREACHABLE: Color = Color::srgb(0.90, 0.33, 0.33);
+/// A loose part: only to be reached by teleport plate.
+const LOOSE: Color = Color::srgb(0.72, 0.62, 0.92);
 
 /// The colour of a tile at `level`: the floor of the plek, lighter going
 /// up.
@@ -622,7 +624,7 @@ fn show(
         let wanted = match tekenen.sheet.level(*pos) {
             _ if tekenen.sheet.door() == Some(*pos) => palette::ACCENT,
             None => EMPTY,
-            Some(_) if unreachable.contains(pos) => UNREACHABLE,
+            Some(level) if unreachable.contains(pos) => tile_colour(level, LOOSE),
             Some(level) => tile_colour(level, floor),
         };
         colour.set_if_neq(BackgroundColor(wanted));
@@ -714,9 +716,9 @@ mod tests {
         s.apply(Tool::Floor, p(5, 0), 0);
         s.apply(Tool::Up, p(3, 0), 0);
         s.apply(Tool::Up, p(3, 0), 0);
-        let red: Vec<TilePos> = s.unreachable().into_iter().collect();
-        assert_eq!(red, vec![p(3, 0), p(5, 0)], "a cliff and an island");
-        assert!(s.check().is_err());
+        let loose: Vec<TilePos> = s.unreachable().into_iter().collect();
+        assert_eq!(loose, vec![p(3, 0), p(5, 0)], "a cliff and an island");
+        assert!(s.check().is_ok(), "loose parts are allowed");
         s.apply(Tool::Hole, p(0, 0), 0);
         assert_eq!(
             s.unreachable().len(),

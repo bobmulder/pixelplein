@@ -94,7 +94,7 @@ impl RoomRegistry {
     }
 
     fn start(&self, def: RoomDef, db: &Db) -> Result<RoomHandle, ErrorCode> {
-        let layout = RoomLayout::parse(&def.layout).map_err(|err| {
+        let layout = RoomLayout::parse_with_islands(&def.layout).map_err(|err| {
             tracing::error!(room_id = %def.info.id, %err, "plattegrond ongeldig");
             ErrorCode::Internal
         })?;

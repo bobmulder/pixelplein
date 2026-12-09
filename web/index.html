@@ -287,7 +287,6 @@
         const laden = $("laden");
         const balk = laden.querySelector(".balk");
         const vulling = laden.querySelector(".vulling");
-        const mb = (b) => (b / 1e6).toLocaleString("nl-NL", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
         let gestart = false, klaar = false, mis = false;
         let laatsteTeken = Date.now();
@@ -308,10 +307,10 @@
               balk.classList.remove("onbepaald");
               const deel = huidig / eind;
               vulling.style.width = `${Math.round(deel * 100)}%`;
-              zet(`Ophalen: ${mb(huidig)} van ${mb(eind)} MB (${Math.floor(deel * 100)}%)`);
+              zet(`Pixelplein wordt opgehaald… ${Math.floor(deel * 100)}%`);
             } else {
               balk.classList.add("onbepaald");
-              zet(`Ophalen: ${mb(huidig)} MB`);
+              zet("Pixelplein wordt opgehaald…");
             }
           },
           gedownload() {
