@@ -31,6 +31,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         return print_log().await;
     }
 
+    // `pixelplein-server flag [NAAM STAND]` toont de feature flags, of zet
+    // er een; een draaiende server leest het binnen vijftien seconden.
+    if std::env::args().nth(1).as_deref() == Some("flag") {
+        return set_flag().await;
+    }
+
     // `pixelplein-server knopen NAAM AANTAL` gives an account Knopen.
     if std::env::args().nth(1).as_deref() == Some("knopen") {
         return grant_knopen().await;
@@ -83,6 +89,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     tracing::info!("woordfilter met {} woorden", filter.len());
     let config = pixelplein_server::ServerConfig::from_env();
     let state = pixelplein_server::AppState::new(config, db.clone()).with_filter(filter);
+    state.flags.laad(&db).await?;
+    state.flags.herlaad_vanzelf(db.clone());
     pixelplein_server::serve(listener, state, &web_dir).await?;
     db.close().await;
     tracing::info!("Pixelplein-server gestopt");
@@ -107,6 +115,41 @@ async fn set_admin() -> Result<(), Box<dyn std::error::Error>> {
             std::process::exit(1);
         }
     }
+    Ok(())
+}
+
+async fn set_flag() -> Result<(), Box<dyn std::error::Error>> {
+    use pixelplein_protocol::{Flag, FlagStand};
+    let mut args = std::env::args().skip(2);
+    let db = pixelplein_server::Db::open(&pixelplein_server::db_url()).await?;
+    let flags = pixelplein_server::flags::Flags::default();
+    match (args.next(), args.next()) {
+        (None, _) => {
+            flags.laad(&db).await?;
+            for info in flags.standen().lijst().flags {
+                println!(
+                    "{:<22}{:<12}{}",
+                    info.flag,
+                    info.stand.key(),
+                    info.omschrijving
+                );
+            }
+        }
+        (Some(naam), Some(stand)) => {
+            let (Some(flag), Some(stand)) = (Flag::uit_key(&naam), FlagStand::uit_key(&stand))
+            else {
+                eprintln!("gebruik: pixelplein-server flag [NAAM aan|uit|beheerders]");
+                std::process::exit(2);
+            };
+            flags.zet(&db, flag, stand, None).await?;
+            println!("{} staat nu: {}.", flag.key(), stand.key());
+        }
+        (Some(_), None) => {
+            eprintln!("gebruik: pixelplein-server flag [NAAM aan|uit|beheerders]");
+            std::process::exit(2);
+        }
+    }
+    db.close().await;
     Ok(())
 }
 
