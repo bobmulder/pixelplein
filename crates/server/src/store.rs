@@ -918,6 +918,7 @@ mod tests {
             max_users: 25,
             wall: 0,
             floor: 0,
+            ..RoomSettings::default()
         };
         db.save_room_settings(private.id, &settings, None)
             .await
