@@ -29,6 +29,7 @@ pub mod buren;
 mod catalogue;
 mod codec;
 pub mod dagopdracht;
+pub mod gastenboek;
 mod ids;
 pub mod kaartje;
 pub mod kleurvlak;
@@ -51,6 +52,7 @@ pub use catalogue::{
 };
 pub use codec::{DecodeError, MAX_FRAME_BYTES, decode, encode};
 pub use dagopdracht::{Dagopdracht, OpdrachtKind};
+pub use gastenboek::GastenboekEntry;
 pub use ids::{AvatarId, ItemId, RoomId, UserId};
 pub use kaartje::Kaartje;
 pub use kleurvlak::{ColouredTile, KleurvlakPhase, KleurvlakState, KleurvlakTeam};
@@ -69,7 +71,7 @@ pub use zwembad::{DiveMove, DiveResult, Judging, Springplank};
 
 /// Version of the wire protocol. The server refuses clients that speak
 /// another version.
-pub const PROTOCOL_VERSION: u32 = 25;
+pub const PROTOCOL_VERSION: u32 = 26;
 
 /// Longest chat message, counted in characters (Unicode scalar values).
 /// Shared so the client can stop typing at the same limit the server

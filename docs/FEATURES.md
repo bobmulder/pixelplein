@@ -1,6 +1,6 @@
 # Pixelplein — featurelijst
 
-*Bijgewerkt 9 december 2026 · gecontroleerd tegen `main` op commit `246892b`*
+*Bijgewerkt 9 december 2026 · gecontroleerd tegen `main` op commit `19b5212`*
 
 Wat je kunt testen, wat in aanbouw is en wat gewenst is, staat ook op de [overzichtspagina](https://claude.ai/artifact/C4a7VYvW59DFqw68AmPjum), die bij elke merge wordt bijgewerkt.
 
@@ -52,7 +52,7 @@ Maat van een idee: **S** is een middag, **M** is een mijlpaal van gewone grootte
 | ✅ | **Meldingen en statusbalk**: de statusbalk linksboven zegt alleen in welke plek je bent en hoeveel er zijn (zonder plek: hoe de verbinding is). Wat er net gebeurde is een melding bovenaan in het midden (op de telefoon onderaan, boven de statusbalk): een witte kaart met een gekleurd icoonblok per soort, info (lucht), gelukt (groen), let op (geel), fout (terra) en actie met knop (roze). Info en gelukt blijven 4 s, de rest 6 s, met een knop 10 s; klik om weg te halen; hoogstens drie tegelijk en dezelfde tekst niet dubbel. Alle meldingen gaan erlangs: fouten van de server, `Notice` (zwemkleding, dempen), de Markt, buren, ruilen, chat en bouwen zonder server (`crates/client/src/melding.rs`). Ontwerp in B en E: `ui-kit/meldingen-hoekig.png` en `-rond.png` in de projectbestanden | PR #104 |
 | ✅ | **Werkbalk met iconen** uit ontwerp B: linksonder een rij vierkante knoppen met pixeliconen voor Markt, Bouwen, Plattegrond, Plek aanpassen, Vrienden, Chats, Mensen, Uiterlijk en Acties (Bouwen en Plek aanpassen alleen waar het mag); rechtsboven een kleine rij voor Geluid, hoeken en Account. Wijs een knop aan voor de naam; wat open is, licht geel op; tellers staan op Vrienden en Chats. Op een telefoon worden de knoppen kleiner en passen ze altijd in één rij onder de chatbalk. De chatbalk wijkt uit voor de werkbalk: in het midden waar het past, anders ernaast of erboven (PR #105). Zeven nieuwe iconen (sleutel, ster, chats, potlood, geluid uit, rond, hoekig) | PR #85 |
 | ✅ | Avatar kijkt in acht richtingen: schuin over het raster zoals op het figuurbord, en recht naar voren, achteren, links en rechts met een vooraanzicht, achteraanzicht en zijaanzicht (ook bij lopen, zwaaien, dansen, met elk haar en hoofddeksel); wie binnenkomt kijkt de kant op die de server meegeeft | PR #53 |
-| ✅ | Zitten en liggen: op stoel, kruk, barkruk, bank, parkbank, fauteuil en wc zit het poppetje echt (heupen op de zitting, benen naar voren, voeten bungelen; kijkt de kant van het meubel op), op een bed ligt het op de rug met het hoofd op het kussen, en op een ligbed bij het zwembad op het kussen achter de rugleuning (ook op het achterste vak over het meubel heen getekend); zitten op de grond met gestrekte benen | PR #57, liggen op ligbed |
+| ✅ | Zitten en liggen: op stoel, kruk, barkruk, bank, parkbank, fauteuil en wc zit het poppetje echt (heupen op de zitting, benen naar voren, voeten bungelen; kijkt de kant van het meubel op), op een bed ligt het op de rug met het hoofd op het kussen, op een ligbed, ligstoel en in een hangmat ligt het ook; wie op een meubel van meer vakken zit of ligt, wordt op elk vak over het meubel heen getekend, en een rugleuning aan de voorkant ervoor; zitten op de grond met gestrekte benen | PR #57, liggen op ligbed |
 | ✅ | Visitekaartje: klik op een avatar (zonder dat je erheen loopt) en je ziet naam, eigen zin, sinds wanneer en aantal plekken, met **Vriend vragen**, **Chat**, **Fluister**, **Ruil**, **Meld** en **Blokkeer**; eigenaars en beheerders ook **Demp**, **Stuur weg** en **Ban**. Op je eigen kaartje schrijf je je zin (hoogstens 60 tekens, door het woordfilter) | PR #39 |
 
 ### Spul en plekken
@@ -94,6 +94,7 @@ Maat van een idee: **S** is een middag, **M** is een mijlpaal van gewone grootte
 | ✅ | **Nog meer bestaand spul interactief**: het lampje op het nachtkastje en de computer op het bureau gaan aan en uit, uit de dozen kijkt een kat, de archiefkast en het dressoir trekken een la open, de cactus bloeit en de wereldbol draait met elke klik verder | PR #84 |
 | ✅ | **Tekenen op het whiteboard**: dubbelklik op een whiteboard en er opent een tekenvel (42×24 pixels) met negen stiftkleuren, gum, fijn of dik. Iedereen in de plek tekent mee en ziet de streken meteen op het bord in de kamer; de tekening blijft bij het whiteboard, ook na een herstart en in de rugzak. Wie mag bouwen veegt het bord schoon (met een tweede klik), beheerders overal; iedereen kan een tekening **melden** tegen wie het laatst tekende, en na drie meldingen van verschillende spelers veegt de server het bord zelf schoon (in het moderatielogboek). Gedempt is ook niet tekenen; hoogstens 20 batches per 2 s | PR #59, `crates/client/src/whiteboard.rs` |
 | ✅ | Spul en toestanden blijven bewaard na een herstart | M9, M13 |
+| ✅ | **Gastenboek**: in de plek van een speler staat **Gastenboek** (een open boek) in de werkbalk. Bezoekers typen er een korte boodschap in (hoogstens 120 tekens, door het woordfilter, hoogstens 3 per dag per plek); de eigenaar krijgt een seintje als die online is. Iedereen in de plek leest mee, nieuwste eerst; de plek bewaart de laatste 50. Elke boodschap van een ander kun je **Meld**en; de eigenaar en beheerders **Wis**sen elke boodschap (met "Zeker?"), wie schreef de eigen. Boodschappen van wie jij of de eigenaar blokkeerde, zie je niet; wie door de eigenaar geblokkeerd is, schrijft wel maar komt er niet in | PR #100, `crates/server/src/gastenboek.rs` |
 
 ### Economie en sociaal
 
@@ -209,7 +210,7 @@ Gegroepeerd per thema. Elk idee heeft een maat en de mijlpalen waar het op leunt
 | ⬜ | **Duimpje voor een plek** | Bezoekers geven een plek één duimpje. Plattegrond krijgt een tab **Gewaardeerd**. | S | M9 |
 | ⬜ | **Favoriete plekken** | Een ster bij een plek; een tab **Favorieten** in de Plattegrond. | S | M9 |
 | ⬜ | **Soorten plekken** | Eigenaar kiest een soort (chatten, spel, feest, rust, bouwen); de Plattegrond filtert erop. | S | M9 |
-| ⬜ | **Gastenboek** | Bezoekers laten een korte boodschap achter die de eigenaar leest. Gefilterd, eigenaar kan wissen. | S | M9, M15 |
+| ✅ | **Gastenboek** | Gebouwd: zie *Gastenboek* bij Spul en plekken. | S | M9, M15 |
 | ⬜ | **Plekfoto** | Een plaatje van je plek maken als voorbeeld in de Plattegrond of om te delen. | M | M9 |
 | ⬜ | **Wachtrij bij een volle plek** | Wie er niet in past, wacht in een rij en gaat vanzelf naar binnen zodra er ruimte is. | S | M9 |
 
