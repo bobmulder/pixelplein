@@ -163,7 +163,7 @@ fn handle_incoming(
                 avatars,
                 items,
             } => {
-                let layout = match RoomLayout::parse(layout) {
+                let layout = match RoomLayout::parse_with_islands(layout) {
                     Ok(layout) => layout,
                     Err(err) => {
                         status.0 = tekst!(DezePlekGetekendWorden, err);
