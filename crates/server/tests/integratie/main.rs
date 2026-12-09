@@ -7,6 +7,7 @@ mod beheer;
 mod blokkeren;
 mod buren;
 mod dagopdrachten;
+mod favorieten;
 mod interactief;
 mod kaartje;
 mod kleurvlak;

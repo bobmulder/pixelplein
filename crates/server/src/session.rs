@@ -18,8 +18,8 @@ use pixelplein_protocol::buren::{MAX_PRIVATE_CHARS, clean_private};
 use pixelplein_protocol::dagopdracht::OpdrachtKind;
 use pixelplein_protocol::markt::PAY;
 use pixelplein_protocol::rooms::{
-    DEFAULT_ROOM_USERS, MAX_LISTED_ROOMS, MAX_OWN_ROOMS, MAX_SEARCH_CHARS, check_drawn_layout,
-    layout, settings_problem, valid_room_name,
+    DEFAULT_ROOM_USERS, MAX_FAVORITES, MAX_LISTED_ROOMS, MAX_OWN_ROOMS, MAX_SEARCH_CHARS,
+    check_drawn_layout, layout, settings_problem, valid_room_name,
 };
 use pixelplein_protocol::ruil::MAX_RUIL_ITEMS;
 use pixelplein_protocol::{
@@ -38,7 +38,7 @@ use crate::limits::{RateLimit, Repeats, clean_chat};
 use crate::plein::{BUILTIN_ROOMS, Entry as Door, builtin_room};
 use crate::room::{OUTBOX_CAPACITY, RoomCmd, RoomEvent, RoomGone, RoomHandle, markt};
 use crate::ruil::{Ruil, Swap};
-use crate::store::StoredRoom;
+use crate::store::{AddFavorite, StoredRoom};
 use pixelplein_tekst::{Tekst, tekst};
 
 /// Times a session tries to enter a Plek whose actor is just stopping.
@@ -443,6 +443,9 @@ impl Session {
             }
             ClientMsg::PickupAll => self.build(|avatar| RoomCmd::PickupAll { avatar }).await,
             ClientMsg::ListRooms { tab } => self.list_rooms(tab).await,
+            ClientMsg::SetFavorite { room_id, favorite } => {
+                self.set_favorite(room_id, favorite).await
+            }
             ClientMsg::CreateRoom { name, layout } => self.create_room(name, &layout).await,
             ClientMsg::UpdateRoom { settings } => self.update_room(settings).await,
             ClientMsg::SaveLayout { layout } => self.save_layout(&layout).await,
@@ -1471,19 +1474,33 @@ impl Session {
         }
         let registry = &self.state.registry;
         let db = &self.state.db;
+        // The stars of the player, to show on every line.
+        let favorites = match self.user.as_ref() {
+            Some(user) => match db.favorite_order(user.info.id).await {
+                Ok(ids) => ids,
+                Err(err) => {
+                    tracing::error!(%err, "favorieten opzoeken mislukt");
+                    return internal();
+                }
+            },
+            None => Vec::new(),
+        };
+        let builtin_summary = |id: RoomId| {
+            builtin_room(id).map(|def| RoomSummary {
+                id: def.info.id,
+                users: registry.users(def.info.id),
+                name: def.info.name,
+                owner: None,
+                max_users: def.info.max_users,
+                door: DoorMode::Open,
+                favorite: favorites.contains(&id),
+            })
+        };
         let stored = match &tab {
             RoomTab::Plein => {
                 let rooms = BUILTIN_ROOMS
                     .iter()
-                    .filter_map(|&id| builtin_room(id))
-                    .map(|def| RoomSummary {
-                        id: def.info.id,
-                        users: registry.users(def.info.id),
-                        name: def.info.name,
-                        owner: None,
-                        max_users: def.info.max_users,
-                        door: DoorMode::Open,
-                    })
+                    .filter_map(|&id| builtin_summary(id))
                     .collect();
                 return Reply::send(ServerMsg::RoomList { tab, rooms });
             }
@@ -1517,6 +1534,12 @@ impl Session {
                 let query: String = query.trim().chars().take(MAX_SEARCH_CHARS).collect();
                 db.search_rooms(&query, MAX_LISTED_ROOMS).await
             }
+            // Leaves out private Plekken where the player is not welcome
+            // (any more) itself.
+            RoomTab::Favorites => match self.user.as_ref() {
+                Some(user) => db.favorite_rooms(user.info.id, MAX_FAVORITES).await,
+                None => Ok(Vec::new()),
+            },
         };
         let stored = match stored {
             Ok(rooms) => rooms,
@@ -1527,16 +1550,78 @@ impl Session {
         };
         // A private Plek is only in the list of its owner and of who is
         // welcome there.
-        let listed = |room: &&StoredRoom| tab == RoomTab::Mine || room.door != DoorMode::Private;
+        let listed = |room: &&StoredRoom| {
+            matches!(tab, RoomTab::Mine | RoomTab::Favorites) || room.door != DoorMode::Private
+        };
         let mut rooms: Vec<RoomSummary> = stored
             .iter()
             .filter(listed)
-            .map(|room| room.summary(registry.users(room.id)))
+            .map(|room| RoomSummary {
+                favorite: favorites.contains(&room.id),
+                ..room.summary(registry.users(room.id))
+            })
             .collect();
+        if tab == RoomTab::Favorites {
+            // Pixelplein's own Plekken between the players', in the order
+            // of the stars.
+            let mut players: HashMap<RoomId, RoomSummary> =
+                rooms.into_iter().map(|r| (r.id, r)).collect();
+            rooms = favorites
+                .iter()
+                .filter_map(|&id| {
+                    if BUILTIN_ROOMS.contains(&id) {
+                        builtin_summary(id)
+                    } else {
+                        players.remove(&id)
+                    }
+                })
+                .take(MAX_FAVORITES)
+                .collect();
+        }
         if tab == RoomTab::Popular {
             rooms.sort_by(|a, b| b.users.cmp(&a.users).then(a.id.cmp(&b.id)));
         }
         Reply::send(ServerMsg::RoomList { tab, rooms })
+    }
+
+    /// Puts a star on a players' Plek, or takes it off.
+    async fn set_favorite(&mut self, room_id: RoomId, favorite: bool) -> Reply {
+        let Some(user) = self.user.as_ref().map(|u| u.info.id) else {
+            return Reply::error(
+                ErrorCode::NotLoggedIn,
+                Tekst::LogInFavorieten.tekst().to_owned(),
+            );
+        };
+        if !self.list_limit.allow(Instant::now()) {
+            return too_fast();
+        }
+        let db = &self.state.db;
+        if !favorite {
+            return match db.remove_favorite(user, room_id).await {
+                Ok(()) => Reply::send(ServerMsg::Favorite { room_id, favorite }),
+                Err(err) => {
+                    tracing::error!(%err, "ster weghalen mislukt");
+                    internal()
+                }
+            };
+        }
+        // Pixelplein's own Plekken are not in the database.
+        let builtin = BUILTIN_ROOMS.contains(&room_id);
+        match db.add_favorite(user, room_id, builtin, MAX_FAVORITES).await {
+            Ok(AddFavorite::Added) => Reply::send(ServerMsg::Favorite { room_id, favorite }),
+            Ok(AddFavorite::NoRoom) => Reply::error(
+                ErrorCode::RoomNotFound,
+                room_error_text(ErrorCode::RoomNotFound),
+            ),
+            Ok(AddFavorite::Full) => Reply::error(
+                ErrorCode::TooManyFavorites,
+                tekst!(ZoveelFavorieten, max = MAX_FAVORITES),
+            ),
+            Err(err) => {
+                tracing::error!(%err, "ster zetten mislukt");
+                internal()
+            }
+        }
     }
 
     async fn create_room(&mut self, name: String, layout_key: &str) -> Reply {

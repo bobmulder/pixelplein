@@ -1,11 +1,12 @@
 //! Plekken (design M9): the Plattegrond to go somewhere else, and for an
 //! owner the settings of their plek.
 //!
-//! - "Plattegrond" at the top right opens a list in four tabs: the Plekken
-//!   of the Plein, the most visited players' Plekken, your own, and a
-//!   search. A click on a line goes there; a door with a password asks for
-//!   it first. Under "Mijn plekken" you make a new plek from one of six
-//!   floor plans.
+//! - "Plattegrond" at the top right opens a list in five tabs: the Plekken
+//!   of the Plein, the most visited players' Plekken, your own, your
+//!   favorieten and a search. A click on a line goes there; a door with a
+//!   password asks for it first. The star behind a plek puts it in
+//!   the tab Favorieten, or takes it out again. Under "Mijn plekken" you
+//!   make a new plek from one of six floor plans.
 //! - "Plek aanpassen" shows up in your own plek: name, description, the
 //!   door (open, on slot, with a password), how many visitors fit, the
 //!   colours of wall and floor, and who else may build. At the bottom you
@@ -50,17 +51,25 @@ pub enum Tab {
     Plein,
     Popular,
     Mine,
+    Favorites,
     Search,
 }
 
 impl Tab {
-    pub const ALL: [Tab; 4] = [Tab::Plein, Tab::Popular, Tab::Mine, Tab::Search];
+    pub const ALL: [Tab; 5] = [
+        Tab::Plein,
+        Tab::Popular,
+        Tab::Mine,
+        Tab::Favorites,
+        Tab::Search,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
             Tab::Plein => Tekst::HetPlein.tekst(),
             Tab::Popular => Tekst::Populair.tekst(),
             Tab::Mine => Tekst::MijnPlekken.tekst(),
+            Tab::Favorites => Tekst::Favorieten.tekst(),
             Tab::Search => Tekst::Zoeken.tekst(),
         }
     }
@@ -71,6 +80,7 @@ impl Tab {
             Tab::Plein => RoomTab::Plein,
             Tab::Popular => RoomTab::Popular,
             Tab::Mine => RoomTab::Mine,
+            Tab::Favorites => RoomTab::Favorites,
             Tab::Search => RoomTab::Search {
                 query: query.trim().to_owned(),
             },
@@ -82,6 +92,7 @@ impl Tab {
             RoomTab::Plein => Tab::Plein,
             RoomTab::Popular => Tab::Popular,
             RoomTab::Mine => Tab::Mine,
+            RoomTab::Favorites => Tab::Favorites,
             RoomTab::Search { .. } => Tab::Search,
         }
     }
@@ -372,6 +383,8 @@ pub enum PlekButton {
     Search,
     /// Go to the plek on this line of the list.
     Row(usize),
+    /// Put a star on the plek on this line, or take it off.
+    Star(usize),
     NewPlek,
     Layout(usize),
     Create,
@@ -444,6 +457,14 @@ struct MorePeople;
 #[derive(Component)]
 struct PersonRow(usize);
 
+/// One line of the Plattegrond: the plek and its star.
+#[derive(Component)]
+struct ListLine(usize);
+
+/// The star on this line of the Plattegrond.
+#[derive(Component)]
+struct StarIcon(usize);
+
 #[derive(Component)]
 struct PersonText(usize);
 
@@ -469,7 +490,8 @@ impl Plugin for PlekkenPlugin {
             )
             .add_systems(
                 Update,
-                (show_panels, show_texts, colour_buttons).in_set(room::RoomSystems::Views),
+                (show_panels, show_texts, colour_buttons, colour_stars)
+                    .in_set(room::RoomSystems::Views),
             );
     }
 }
@@ -599,7 +621,7 @@ fn spawn_panels(mut commands: Commands, bars: Option<Res<crate::uikit::Toolbars>
                 .spawn((
                     Part::Map,
                     Solid,
-                    panel_node(440.0),
+                    panel_node(MAP_WIDTH),
                     crate::uikit::Look::Panel,
                 ))
                 .with_children(spawn_map);
@@ -615,41 +637,72 @@ fn spawn_panels(mut commands: Commands, bars: Option<Res<crate::uikit::Toolbars>
     spawn_doorbell(&mut commands);
 }
 
+/// Width of the Plattegrond panel; inside, minus the padding, there is
+/// room for [`MAP_INNER`] pixels.
+const MAP_WIDTH: f32 = 520.0;
+const MAP_INNER: f32 = MAP_WIDTH - 28.0;
+
+/// Width of the star behind a line of the Plattegrond.
+const STAR_WIDTH: f32 = 34.0;
+
 fn spawn_map(panel: &mut ChildSpawnerCommands) {
     panel.spawn(text(Tekst::Plattegrond.tekst(), 16.0, palette::PANEL_TEXT));
+    let tab_width = (MAP_INNER - 6.0 * (Tab::ALL.len() - 1) as f32) / Tab::ALL.len() as f32;
     panel.spawn(row(6.0)).with_children(|tabs| {
         for tab in Tab::ALL {
-            button(tabs, tab.label(), PlekButton::Tab(tab), 98.0);
+            button(tabs, tab.label(), PlekButton::Tab(tab), tab_width.floor());
         }
     });
     panel
         .spawn((Part::SearchRow, row(6.0)))
         .with_children(|search| {
-            field(search, Field::Search, 330.0);
+            field(search, Field::Search, MAP_INNER - 80.0);
             button(search, Tekst::Zoek.tekst(), PlekButton::Search, 74.0);
         });
     panel.spawn(column(4.0)).with_children(|list| {
         for i in 0..LIST_ROWS {
-            list.spawn((
-                ClickButton,
-                PlekButton::Row(i),
-                Node {
-                    width: Val::Px(412.0),
-                    height: Val::Px(28.0),
-                    padding: UiRect::horizontal(Val::Px(10.0)),
-                    align_items: AlignItems::Center,
-                    overflow: Overflow::clip(),
-                    border_radius: BorderRadius::all(Val::Px(8.0)),
-                    ..default()
-                },
-                crate::uikit::Look::Tile,
-            ))
-            .with_children(|b| {
-                b.spawn((
-                    ButtonText(PlekButton::Row(i)),
-                    text("", 13.0, palette::PANEL_TEXT),
-                    TextLayout::no_wrap(),
-                ));
+            list.spawn((ListLine(i), row(6.0))).with_children(|line| {
+                line.spawn((
+                    ClickButton,
+                    PlekButton::Row(i),
+                    Node {
+                        width: Val::Px(MAP_INNER - STAR_WIDTH - 6.0),
+                        height: Val::Px(28.0),
+                        padding: UiRect::horizontal(Val::Px(10.0)),
+                        align_items: AlignItems::Center,
+                        overflow: Overflow::clip(),
+                        border_radius: BorderRadius::all(Val::Px(8.0)),
+                        ..default()
+                    },
+                    crate::uikit::Look::Tile,
+                ))
+                .with_children(|b| {
+                    b.spawn((
+                        ButtonText(PlekButton::Row(i)),
+                        text("", 13.0, palette::PANEL_TEXT),
+                        TextLayout::no_wrap(),
+                    ));
+                });
+                line.spawn((
+                    ClickButton,
+                    PlekButton::Star(i),
+                    crate::uikit::Tip(Tekst::ZetSter.tekst().to_owned()),
+                    Node {
+                        width: Val::Px(STAR_WIDTH),
+                        height: Val::Px(28.0),
+                        justify_content: JustifyContent::Center,
+                        align_items: AlignItems::Center,
+                        border_radius: BorderRadius::all(Val::Px(8.0)),
+                        ..default()
+                    },
+                    crate::uikit::Look::Tile,
+                ))
+                .with_children(|b| {
+                    b.spawn((
+                        StarIcon(i),
+                        crate::uikit::icon_node(crate::uikit::PixelIcon::Ster, 2.0),
+                    ));
+                });
             });
         }
     });
@@ -698,7 +751,7 @@ fn spawn_map(panel: &mut ChildSpawnerCommands) {
         MapMessage,
         text("", 13.0, palette::PANEL_HINT),
         Node {
-            max_width: Val::Px(412.0),
+            max_width: Val::Px(MAP_INNER),
             ..default()
         },
     ));
@@ -997,11 +1050,17 @@ fn receive(
                     match plekken.tab {
                         Tab::Popular => Tekst::NuNiemandPlekkenSpelers.tekst(),
                         Tab::Mine => Tekst::HebtGeenEigenPlek.tekst(),
+                        Tab::Favorites => Tekst::GeenFavorieten.tekst(),
                         Tab::Search => Tekst::GeenPlekkenGevonden.tekst(),
                         Tab::Plein => "",
                     }
                     .to_owned()
                 };
+            }
+            ServerMsg::Favorite { room_id, favorite } => {
+                for room in plekken.rooms.iter_mut().filter(|r| r.id == *room_id) {
+                    room.favorite = *favorite;
+                }
             }
             ServerMsg::RoomCreated { room } => {
                 plekken.creating = false;
@@ -1101,6 +1160,7 @@ fn receive(
                 }
                 ErrorCode::BadSettings
                 | ErrorCode::TooManyRooms
+                | ErrorCode::TooManyFavorites
                 | ErrorCode::UnknownPlayer
                 | ErrorCode::NotLoggedIn
                 | ErrorCode::RateLimited
@@ -1171,6 +1231,9 @@ fn press_buttons(
                 if tab == Tab::Mine && !is_member(session.as_deref()) {
                     p.rooms.clear();
                     p.map_message = Tekst::LogKnopInloggenEigen.tekst().to_owned();
+                } else if tab == Tab::Favorites && !is_member(session.as_deref()) {
+                    p.rooms.clear();
+                    p.map_message = Tekst::LogInFavorieten.tekst().to_owned();
                 } else {
                     ask_list(p, &mut outgoing);
                 }
@@ -1188,6 +1251,16 @@ fn press_buttons(
                 (Some(room), None) => go_to(p, &room, &current, &mut outgoing),
                 (None, _) => {}
             },
+            PlekButton::Star(i) => {
+                if !is_member(session.as_deref()) {
+                    p.map_message = Tekst::LogInFavorieten.tekst().to_owned();
+                } else if let Some(room) = p.rooms.get(i) {
+                    outgoing.write(Outgoing(ClientMsg::SetFavorite {
+                        room_id: room.id,
+                        favorite: !room.favorite,
+                    }));
+                }
+            }
             PlekButton::NewPlek => {
                 p.creating = !p.creating;
                 p.focus = p.creating.then_some(Field::NewName);
@@ -1301,7 +1374,7 @@ fn type_keys(
 /// Everything that [`show_panels`] shows or hides.
 type Toggled<'a> = (
     &'a mut Node,
-    AnyOf<(&'a Part, &'a PlekButton, &'a PersonRow)>,
+    AnyOf<(&'a Part, &'a PlekButton, &'a PersonRow, &'a ListLine)>,
 );
 
 fn show_panels(plekken: Res<Plekken>, details: Res<PlekDetails>, mut nodes: Query<Toggled>) {
@@ -1309,9 +1382,9 @@ fn show_panels(plekken: Res<Plekken>, details: Res<PlekDetails>, mut nodes: Quer
         return;
     }
     let people = details.people().len();
-    for (mut node, (part, action, person_row)) in &mut nodes {
-        let on = match (part, action, person_row) {
-            (Some(part), _, _) => match part {
+    for (mut node, (part, action, person_row, line)) in &mut nodes {
+        let on = match (part, action, person_row, line) {
+            (Some(part), _, _, _) => match part {
                 Part::Map => plekken.map_open,
                 Part::Settings => plekken.settings_open,
                 Part::SettingsButton => details.info.is_owner,
@@ -1323,8 +1396,8 @@ fn show_panels(plekken: Res<Plekken>, details: Res<PlekDetails>, mut nodes: Quer
                 Part::BellRow => plekken.locked.is_some() && !plekken.ringing,
                 Part::Doorbell => !plekken.bells.is_empty(),
             },
-            (None, Some(PlekButton::Row(i)), _) => *i < plekken.rooms.len(),
-            (None, _, Some(line)) => line.0 < people,
+            (None, _, _, Some(line)) => line.0 < plekken.rooms.len(),
+            (None, _, Some(line), _) => line.0 < people,
             _ => continue,
         };
         let display = if on { Display::Flex } else { Display::None };
@@ -1447,6 +1520,42 @@ fn colour_buttons(plekken: Res<Plekken>, mut buttons: Query<(&PlekButton, &mut c
     }
 }
 
+/// A star in full colour on a favoriete plek, faint on the others.
+fn colour_stars(
+    plekken: Res<Plekken>,
+    mut icons: Query<(&StarIcon, &mut ImageNode)>,
+    mut tips: Query<(&PlekButton, &mut crate::uikit::Tip)>,
+) {
+    let changed = plekken.is_changed();
+    let favorite = |i: usize| plekken.rooms.get(i).is_some_and(|r| r.favorite);
+    // A new icon image starts in full colour.
+    for (StarIcon(i), mut image) in &mut icons {
+        if !changed && !image.is_added() {
+            continue;
+        }
+        let alpha = if favorite(*i) { 1.0 } else { 0.25 };
+        if image.color.alpha() != alpha {
+            image.color = Color::WHITE.with_alpha(alpha);
+        }
+    }
+    if !changed {
+        return;
+    }
+    for (action, mut tip) in &mut tips {
+        if let PlekButton::Star(i) = action {
+            let new = if favorite(*i) {
+                Tekst::HaalSterWeg
+            } else {
+                Tekst::ZetSter
+            }
+            .tekst();
+            if tip.0 != new {
+                new.clone_into(&mut tip.0);
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1459,6 +1568,7 @@ mod tests {
             users: 3,
             max_users: 25,
             door,
+            favorite: false,
         }
     }
 

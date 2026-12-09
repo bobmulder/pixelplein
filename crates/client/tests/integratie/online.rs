@@ -811,6 +811,7 @@ fn the_plattegrond_and_the_plek_settings_become_messages() {
         users: 0,
         max_users: 25,
         door: DoorMode::Password,
+        favorite: false,
     };
     click(&mut app, PlekButton::Tab(Tab::Search));
     receive(
@@ -823,7 +824,58 @@ fn the_plattegrond_and_the_plek_settings_become_messages() {
         },
     );
     app.update();
-    assert_eq!(app.world().resource::<Plekken>().rooms, vec![kelder]);
+    assert_eq!(
+        app.world().resource::<Plekken>().rooms,
+        vec![kelder.clone()]
+    );
+
+    // The star puts the plek in the favorieten, and the answer lights it.
+    click(&mut app, PlekButton::Star(0));
+    assert!(sent(&mut app).contains(&ClientMsg::SetFavorite {
+        room_id: RoomId(100),
+        favorite: true
+    }));
+    receive(
+        &mut app,
+        ServerMsg::Favorite {
+            room_id: RoomId(100),
+            favorite: true,
+        },
+    );
+    app.update();
+    assert!(app.world().resource::<Plekken>().rooms[0].favorite);
+    click(&mut app, PlekButton::Star(0));
+    assert!(sent(&mut app).contains(&ClientMsg::SetFavorite {
+        room_id: RoomId(100),
+        favorite: false
+    }));
+    receive(
+        &mut app,
+        ServerMsg::Favorite {
+            room_id: RoomId(100),
+            favorite: false,
+        },
+    );
+    app.update();
+    assert_eq!(
+        app.world().resource::<Plekken>().rooms,
+        vec![kelder.clone()]
+    );
+    click(&mut app, PlekButton::Tab(Tab::Favorites));
+    assert!(sent(&mut app).contains(&ClientMsg::ListRooms {
+        tab: RoomTab::Favorites
+    }));
+    click(&mut app, PlekButton::Tab(Tab::Search));
+    receive(
+        &mut app,
+        ServerMsg::RoomList {
+            tab: RoomTab::Search {
+                query: String::new(),
+            },
+            rooms: vec![kelder.clone()],
+        },
+    );
+    app.update();
 
     // A door with a password asks for it.
     click(&mut app, PlekButton::Row(0));
@@ -1004,6 +1056,7 @@ fn spul_states_follow_the_server_and_use_becomes_messages() {
         users: 0,
         max_users: 25,
         door: DoorMode::Open,
+        favorite: false,
     };
     receive(
         &mut app,
