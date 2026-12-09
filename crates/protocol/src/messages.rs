@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::blokkeren::BlockedPlayer;
 use crate::buren::{Buur, BuurPlace, BuurRequest, ChatSummary, PrivateMessage};
 use crate::dagopdracht::Dagopdracht;
+use crate::gastenboek::GastenboekEntry;
 use crate::ids::{AvatarId, ItemId, RoomId, UserId};
 use crate::kaartje::Kaartje;
 use crate::kleurvlak::{ColouredTile, KleurvlakState};
@@ -101,6 +102,11 @@ pub enum ClientMsg {
     /// Ask for a list of the Plattegrond; the server answers
     /// [`ServerMsg::RoomList`].
     ListRooms { tab: RoomTab },
+    /// Put a star on a players' Plek, or take it off again (see
+    /// [`RoomTab::Favorites`]). Needs an account; at most
+    /// [`MAX_FAVORITES`](crate::rooms::MAX_FAVORITES) stars. The server
+    /// answers [`ServerMsg::Favorite`].
+    SetFavorite { room_id: RoomId, favorite: bool },
     /// Make a new Plek of your own from one of the
     /// [`LAYOUTS`](crate::LAYOUTS); the server answers
     /// [`ServerMsg::RoomCreated`]. Needs an account.
@@ -222,6 +228,19 @@ pub enum ClientMsg {
     /// An empty zin clears it. The server answers with your new
     /// [`ServerMsg::Kaartje`].
     SetZin { zin: String },
+    /// Vraag het gastenboek van de plek waar je bent; de server antwoordt
+    /// met [`ServerMsg::Gastenboek`].
+    Gastenboek,
+    /// Schrijf een boodschap in het gastenboek van de plek waar je bent
+    /// (met een account, niet in je eigen plek). De server antwoordt met
+    /// het nieuwe [`ServerMsg::Gastenboek`].
+    WriteGastenboek { text: String },
+    /// Wis boodschap `id` uit het gastenboek van de plek waar je bent: de
+    /// eigenaar en beheerders elke, wie schreef de eigen.
+    WipeGastenboek { id: u64 },
+    /// Meld boodschap `id` uit het gastenboek van de plek waar je bent bij
+    /// de beheerders.
+    ReportGastenboek { id: u64, reason: ReportReason },
     /// Keep-alive and latency check; the server answers [`ServerMsg::Pong`].
     Ping { nonce: u32 },
 }
@@ -327,6 +346,8 @@ pub enum ServerMsg {
         tab: RoomTab,
         rooms: Vec<RoomSummary>,
     },
+    /// Plek `room_id` has a star of yours now, or not any more.
+    Favorite { room_id: RoomId, favorite: bool },
     /// Your new Plek is ready to enter.
     RoomCreated { room: RoomSummary },
     /// Something about the Plek you are in changed: its settings, or
@@ -435,6 +456,12 @@ pub enum ServerMsg {
     Reports { reports: Vec<Report> },
     /// The visitekaartje of a player with an account.
     Kaartje { kaartje: Kaartje },
+    /// Het gastenboek van plek `room`, nieuwste eerst; zonder boodschappen
+    /// van spelers die jij of de eigenaar hebt geblokkeerd.
+    Gastenboek {
+        room: RoomId,
+        entries: Vec<GastenboekEntry>,
+    },
     /// A request was refused or failed. `message` is shown to the player.
     Error { code: ErrorCode, message: String },
     /// Answer to [`ClientMsg::Ping`] with the same nonce.

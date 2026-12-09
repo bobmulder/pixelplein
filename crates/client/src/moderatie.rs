@@ -437,12 +437,24 @@ impl Plugin for ModeratiePlugin {
             .add_systems(
                 Update,
                 (show_panel, colour_buttons).in_set(room::RoomSystems::Views),
-            );
+            )
+            .add_systems(Update, people_button.before(room::RoomSystems::Sources));
     }
 }
 
-const PANEL_WIDTH: f32 = 550.0;
-const INNER: f32 = PANEL_WIDTH - 24.0;
+/// "N aanwezig" in the status bar opens the panel.
+fn people_button(mut commands: Commands, parts: Query<Entity, Added<crate::hud::MensenDeel>>) {
+    for entity in &parts {
+        commands.entity(entity).insert((
+            ModButton::Toggle,
+            ClickButton,
+            crate::uikit::Tip(Tekst::Mensen.tekst().to_owned()),
+        ));
+    }
+}
+
+const PANEL_WIDTH: f32 = 620.0;
+const INNER: f32 = PANEL_WIDTH - 32.0;
 
 fn text(label: &str, size: f32, color: Color) -> impl Bundle {
     (
@@ -513,42 +525,38 @@ fn clipped(width: f32, label: Label, size: f32, color: Color) -> impl Bundle {
     )
 }
 
-fn spawn_panel(mut commands: Commands, bars: Option<Res<crate::uikit::Toolbars>>) {
-    // The button, in the werkbalk.
-    let toggle = crate::uikit::spawn_tool(
-        &mut commands,
-        bars.as_deref(),
-        crate::uikit::Bar::Bottom,
-        crate::uikit::slot::MENSEN,
-        crate::uikit::PixelIcon::Mensen,
-        ModButton::Toggle,
-    );
-    commands
-        .entity(toggle)
-        .with_child(text(Tekst::Mensen.tekst(), 13.0, palette::PANEL_TEXT));
-
+fn spawn_panel(mut commands: Commands) {
+    // The window, in the middle under the top row.
+    let centre = commands
+        .spawn(Node {
+            position_type: PositionType::Absolute,
+            top: Val::Px(84.0),
+            left: Val::Px(0.0),
+            right: Val::Px(0.0),
+            justify_content: JustifyContent::Center,
+            ..default()
+        })
+        .id();
     commands
         .spawn((
             Part::Panel,
             Solid,
+            ChildOf(centre),
             Node {
-                display: Display::None,
-                position_type: PositionType::Absolute,
-                top: Val::Px(84.0),
-                left: Val::Px(0.0),
-                right: Val::Px(0.0),
-                margin: UiRect::horizontal(Val::Auto),
-                width: Val::Px(PANEL_WIDTH),
-                flex_direction: FlexDirection::Column,
-                row_gap: Val::Px(6.0),
-                padding: UiRect::all(Val::Px(12.0)),
-                border_radius: BorderRadius::all(Val::Px(14.0)),
-                ..default()
+                row_gap: Val::Px(8.0),
+                ..crate::uikit::window_node(PANEL_WIDTH)
             },
             crate::uikit::Look::Panel,
         ))
         .with_children(|panel| {
-            panel.spawn((Label::Title, text("", 16.0, palette::PANEL_TEXT)));
+            crate::uikit::spawn_window_bar(
+                panel,
+                crate::uikit::Accent::Blue,
+                crate::uikit::PixelIcon::Mensen,
+                "",
+                Label::Title,
+                ModButton::Close,
+            );
             panel.spawn((Part::Tabs, row())).with_children(|tabs| {
                 tabs.spawn(button(Tekst::Mensen.tekst(), ModButton::People, 100.0));
                 tabs.spawn(button(Tekst::Meldingen.tekst(), ModButton::Reports, 100.0));
@@ -557,19 +565,25 @@ fn spawn_panel(mut commands: Commands, bars: Option<Res<crate::uikit::Toolbars>>
                 .spawn((Part::People, column(6.0)))
                 .with_children(|people| {
                     for i in 0..PEOPLE_ROWS {
-                        people.spawn((Part::Row(i), row())).with_children(|r| {
-                            r.spawn(clipped(126.0, Label::Row(i), 13.0, palette::PANEL_TEXT));
-                            r.spawn(button(Tekst::Fluister.tekst(), ModButton::Whisper(i), 72.0));
-                            r.spawn(button(Tekst::Meld.tekst(), ModButton::Report(i), 52.0));
-                            r.spawn(labelled_button(ModButton::Mute(i), Label::Mute(i), 62.0));
-                            r.spawn(button(Tekst::Weg.tekst(), ModButton::Kick(i), 46.0));
-                            r.spawn(labelled_button(ModButton::Ban(i), Label::Ban(i), 58.0));
-                            r.spawn(labelled_button(
-                                ModButton::Everywhere(i),
-                                Label::Everywhere(i),
-                                58.0,
-                            ));
-                        });
+                        people
+                            .spawn((Part::Row(i), wrapping_row()))
+                            .with_children(|r| {
+                                r.spawn(clipped(126.0, Label::Row(i), 13.0, palette::PANEL_TEXT));
+                                r.spawn(button(
+                                    Tekst::Fluister.tekst(),
+                                    ModButton::Whisper(i),
+                                    72.0,
+                                ));
+                                r.spawn(button(Tekst::Meld.tekst(), ModButton::Report(i), 52.0));
+                                r.spawn(labelled_button(ModButton::Mute(i), Label::Mute(i), 62.0));
+                                r.spawn(button(Tekst::Weg.tekst(), ModButton::Kick(i), 46.0));
+                                r.spawn(labelled_button(ModButton::Ban(i), Label::Ban(i), 58.0));
+                                r.spawn(labelled_button(
+                                    ModButton::Everywhere(i),
+                                    Label::Everywhere(i),
+                                    58.0,
+                                ));
+                            });
                     }
                     people
                         .spawn((Part::ReasonBar, column(6.0)))
@@ -661,8 +675,16 @@ fn spawn_panel(mut commands: Commands, bars: Option<Res<crate::uikit::Toolbars>>
                     ..default()
                 },
             ));
-            panel.spawn(button(Tekst::Sluit.tekst(), ModButton::Close, 74.0));
         });
+}
+
+/// A row that goes on underneath when it does not fit.
+fn wrapping_row() -> Node {
+    Node {
+        flex_wrap: FlexWrap::Wrap,
+        row_gap: Val::Px(6.0),
+        ..row()
+    }
 }
 
 fn receive(
@@ -904,9 +926,12 @@ fn colour_buttons(
             _ => false,
         };
         on.set_if_neq(On(active));
-        if *action != ModButton::Toggle {
-            look.set_if_neq(if warn { Look::Danger } else { Look::Button });
-        }
+        let calm = match action {
+            ModButton::Toggle | ModButton::Close => continue,
+            ModButton::People | ModButton::Reports => Look::Tab,
+            _ => Look::Button,
+        };
+        look.set_if_neq(if warn { Look::Danger } else { calm });
     }
 }
 

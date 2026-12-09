@@ -49,6 +49,7 @@ pub mod camera;
 pub mod chat;
 pub mod editor;
 pub mod figuur;
+pub mod gastenboek;
 pub mod geluid;
 pub mod hud;
 pub mod icoon;
@@ -64,6 +65,7 @@ pub mod net;
 pub mod offline;
 pub mod palette;
 pub mod plekken;
+pub mod portret;
 pub mod quiz;
 pub mod render;
 pub mod room;
@@ -216,6 +218,7 @@ impl Plugin for PixelpleinPlugin {
                     quiz::QuizPlugin,
                     moderatie::ModeratiePlugin,
                     kaartje::KaartjePlugin,
+                    gastenboek::GastenboekPlugin,
                     zwembad::ZwembadPlugin,
                     whiteboard::WhiteboardPlugin,
                 ));

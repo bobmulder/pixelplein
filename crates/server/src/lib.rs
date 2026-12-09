@@ -21,6 +21,7 @@ pub mod buren;
 pub mod dagopdracht;
 pub mod db;
 pub mod filter;
+pub mod gastenboek;
 pub mod ip;
 pub mod kaartje;
 pub mod kleurvlak;

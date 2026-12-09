@@ -74,6 +74,9 @@ const TILE: Color = Color::srgb(0.941, 0.867, 0.706);
 const PLATE: Color = Color::srgb(0.353, 0.392, 0.533);
 const GLOW: Color = Color::srgb(0.498, 0.878, 0.941);
 const MAT: Color = Color::srgb(0.659, 0.459, 0.310);
+const BAND: Color = Color::srgb(0.290, 0.271, 0.376);
+const ROLLER: Color = Color::srgb(0.596, 0.576, 0.659);
+const ARROW: Color = Color::srgb(1.0, 0.847, 0.290);
 const POOL_BLUE: Color = Color::srgb(0.310, 0.561, 0.878);
 const POOL_ORANGE: Color = Color::srgb(1.0, 0.541, 0.239);
 
@@ -1352,12 +1355,12 @@ pub fn arcade_screen(def: &ItemDef, rot: u8, frame: u8) -> ShapeBuilder {
 /// The mesh of an item of kind `def` showing `state`, turned to `rot`,
 /// around the centre of its first tile at the height it stands on.
 /// Whether a piece of an item turned to `rot`, `w` by `l` tiles, rises
-/// above a seat and lies within one tile, wholly on its near side
-/// (towards the viewer) along `x` or `y`: there it covers an avatar
-/// sitting on its front tile, such as a backrest turned towards the
-/// viewer. Legs and other low pieces stay behind the sitter's legs.
+/// above a seat and lies mostly in the near half (towards the viewer) of
+/// the item's last tile along `x` or `y`: there it covers whoever sits or
+/// lies on the item, such as a backrest turned towards the viewer or the
+/// pole at the near end of a hammock. Legs and other low pieces stay
+/// behind the sitter's legs.
 fn near_side(p: &Piece, w: f32, l: f32, rot: u8) -> bool {
-    const EDGE: f32 = 0.01;
     /// Higher than the seats, in pixels above the floor.
     const ABOVE_SEAT: f32 = 20.0;
     if p.h.1 <= ABOVE_SEAT {
@@ -1365,19 +1368,15 @@ fn near_side(p: &Piece, w: f32, l: f32, rot: u8) -> bool {
     }
     let (ax, ay) = turn(p.x.0, p.y.0, w, l, rot);
     let (bx, by) = turn(p.x.1, p.y.1, w, l, rot);
-    // Only on the item's front tile: an avatar on the same row beside it
-    // stands a whole tile away, and one on any other tile of the row
-    // behind is drawn under the item anyway.
     let (fw, fl) = if rot % 4 == 2 { (l, w) } else { (w, l) };
+    // Tiles are counted from the first tile's centre: the last one has
+    // its centre at `front - 1`.
     let near = |a: f32, b: f32, front: f32| {
         let (lo, hi) = (a.min(b), a.max(b));
-        let centre = (lo + 0.5).floor();
-        let within = centre == front - 1.0 && hi <= centre + 0.5 + EDGE;
-        (within, within && lo > centre + EDGE)
+        let centre = front - 1.0;
+        lo > centre - 0.25 && hi > centre + 0.25
     };
-    let (x_within, x_near) = near(ax, bx, fw);
-    let (y_within, y_near) = near(ay, by, fl);
-    x_within && y_within && (x_near || y_near)
+    near(ax, bx, fw) || near(ay, by, fl)
 }
 
 /// The mesh of an item on the floor in two parts: what lies behind an
@@ -1507,9 +1506,65 @@ fn wall_item_shape(def: &ItemDef, rot: u8, state: u8) -> ShapeBuilder {
     shape
 }
 
-/// One tile of a flat item (a rug, a floor tile): tile `(dx, dy)` of an item
-/// `w` by `l` tiles on the floor, around that tile's centre.
-pub fn flat_tile_shape(def: &ItemDef, w: i16, l: i16, dx: i16, dy: i16) -> ShapeBuilder {
+/// A rolpad of one tile, turned `rot`, around the tile's centre: a dark
+/// belt between two rails in its own colour, a roller at each end and two
+/// yellow arrows on the belt that point the way it carries you (see
+/// `pixelplein_world::roll_offset`). It is a few pixels high, low enough
+/// to step onto, and drawn flat so whoever rides it stays in front.
+fn rolpad_shape(colour: u8, rot: u8) -> ShapeBuilder {
+    // `a` runs the way it carries, `b` across; both from -0.5 to 0.5.
+    let at = |a: f32, b: f32| -> (f32, f32) {
+        match rot {
+            2 => (-a, b),
+            0 => (b, a),
+            4 => (b, -a),
+            _ => (a, b),
+        }
+    };
+    let piece = |a: (f32, f32), b: (f32, f32), h: (f32, f32), color: Color| {
+        let (x0, y0) = at(a.0, b.0);
+        let (x1, y1) = at(a.1, b.1);
+        blok::blok((x0, x1), (y0, y1), h, color)
+    };
+    let rail = tint(ORANGE, colour);
+    let mut shape = ShapeBuilder::new();
+    blok::draw(
+        &mut shape,
+        &[
+            piece((-0.44, 0.44), (-0.27, 0.27), (0.0, 3.0), BAND),
+            piece((-0.46, -0.36), (-0.27, 0.27), (0.0, 4.0), ROLLER),
+            piece((0.36, 0.46), (-0.27, 0.27), (0.0, 4.0), ROLLER),
+            piece((-0.46, 0.46), (-0.44, -0.27), (0.0, 6.0), rail),
+            piece((-0.46, 0.46), (0.27, 0.44), (0.0, 6.0), rail),
+        ],
+    );
+    // Two arrows on the belt, each of two arms meeting at the tip.
+    let top = 3.0;
+    let p = |a: f32, b: f32| {
+        let (x, y) = at(a, b);
+        blok::point(x, y, top)
+    };
+    for a0 in [-0.28, 0.02] {
+        for side in [-1.0, 1.0] {
+            shape.quad(
+                p(a0, 0.19 * side),
+                p(a0 + 0.09, 0.19 * side),
+                p(a0 + 0.22, 0.0),
+                p(a0 + 0.13, 0.0),
+                ARROW,
+            );
+        }
+    }
+    shape
+}
+
+/// One tile of a flat item (a rug, a floor tile, a rolpad): tile
+/// `(dx, dy)` of an item `w` by `l` tiles on the floor, turned `rot`,
+/// around that tile's centre.
+pub fn flat_tile_shape(def: &ItemDef, w: i16, l: i16, dx: i16, dy: i16, rot: u8) -> ShapeBuilder {
+    if def.base() == "rolpad" {
+        return rolpad_shape(def.colour(), rot);
+    }
     let mut shape = ShapeBuilder::new();
     let up = 1.0;
     let corners = |inset: f32| {
@@ -1627,7 +1682,7 @@ pub fn spawn_item(
         let (w, l) = item.shape.size(item.rot);
         for tile in footprint(&item.shape, item.pos, item.rot) {
             let (dx, dy) = (tile.x - item.pos.x, tile.y - item.pos.y);
-            let mesh = meshes.add(flat_tile_shape(def, w, l, dx, dy).build());
+            let mesh = meshes.add(flat_tile_shape(def, w, l, dx, dy, item.rot).build());
             commands.spawn((
                 Mesh2d(mesh),
                 MeshMaterial2d(material.clone()),
@@ -1645,8 +1700,8 @@ pub fn spawn_item(
         let (back, front) = item_shape_split(def, item.rot, state);
         let at = item_translation(item) + lift;
         if front.triangle_count() > 0 {
-            // Over an avatar on the item's front row, under the next row.
-            let over = Vec3::new(0.0, 0.0, layer::AVATAR + 0.1 - layer::ITEM);
+            // Over who sits on the item, under the next row.
+            let over = Vec3::new(0.0, 0.0, layer::NEAR_SPUL - layer::ITEM);
             commands.spawn((
                 Mesh2d(meshes.add(front.build())),
                 MeshMaterial2d(material.clone()),
@@ -1781,7 +1836,7 @@ mod tests {
     fn every_item_in_the_catalogue_has_a_drawing() {
         for def in catalogue().iter() {
             if is_flat(def) {
-                let shape = flat_tile_shape(def, 2, 2, 0, 0);
+                let shape = flat_tile_shape(def, 2, 2, 0, 0, 0);
                 assert!(shape.triangle_count() >= 2, "{}", def.key);
             } else {
                 assert!(
@@ -1981,7 +2036,7 @@ mod tests {
     fn every_colour_looks_different() {
         let look = |def: &ItemDef, state| -> Vec<String> {
             if is_flat(def) {
-                let shape = flat_tile_shape(def, 2, 2, 0, 0);
+                let shape = flat_tile_shape(def, 2, 2, 0, 0, 0);
                 vec![format!("{shape:?}")]
             } else {
                 def_pieces(def, state)
@@ -2062,7 +2117,7 @@ mod tests {
 
     #[test]
     fn a_backrest_on_the_near_side_covers_who_sits_there() {
-        let sitter = tile_translation(TilePos::new(3, 3), 0, layer::AVATAR).z;
+        let sitter = tile_translation(TilePos::new(3, 3), 0, layer::SITTER).z;
         // Back towards the viewer: the backrest is drawn over the sitter.
         for rot in [2, 4] {
             let depths = piece_depths("stoel", rot);

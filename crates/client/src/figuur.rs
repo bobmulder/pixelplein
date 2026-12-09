@@ -233,8 +233,8 @@ pub enum Posture {
     Lie { bed: Bed, rot: u8, dx: i8, dy: i8 },
 }
 
-/// What a figure lies on: each of one tile by two, one half step high,
-/// with the head end at the first tile.
+/// What a figure lies on: each of one tile by two (a hangmat turned a
+/// quarter), with the head end at the first tile.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Bed {
     /// A bed: the head on the pillow, the body on the mattress.
@@ -243,23 +243,25 @@ pub enum Bed {
     /// A ligbed by the pool: on the striped cushion, the head just past
     /// the backrest.
     Ligbed,
+    /// A ligstoel: on the striped cloth, the head just past the lowest
+    /// step of the backrest.
+    Ligstoel,
+    /// A hangmat, two half steps high: in the dip of the cloth between
+    /// the poles.
+    Hangmat,
 }
 
 impl Bed {
-    /// The top of what the body lies on, and where the crown of the head
-    /// is (in tiles from the head end), as drawn in `spul.rs`.
-    fn measures(self) -> (f32, f32) {
+    /// The top of the item (where the figure's origin is), the top of
+    /// what the body lies on and of what the head lies on, in pixels above
+    /// the floor, and where the crown of the head is (in tiles from the
+    /// head end), as drawn in `spul.rs` and `spul_ds.rs`.
+    fn measures(self) -> (f32, f32, f32, f32) {
         match self {
-            Self::Bed => (14.0, 0.12),
-            Self::Ligbed => (13.0, 0.47),
-        }
-    }
-
-    /// The pillow the head lies on, in pixels above the floor.
-    fn pillow(self) -> f32 {
-        match self {
-            Self::Bed => 15.0,
-            Self::Ligbed => 13.0,
+            Self::Bed => (16.0, 14.0, 15.0, 0.12),
+            Self::Ligbed => (16.0, 13.0, 13.0, 0.47),
+            Self::Ligstoel => (16.0, 10.0, 10.0, 0.73),
+            Self::Hangmat => (32.0, 17.0, 18.0, 0.32),
         }
     }
 }
@@ -1181,9 +1183,7 @@ fn sit_legs(
 pub fn lie_shape(outfit: &Outfit, bed: Bed, rot: u8, tile: (i8, i8)) -> ShapeBuilder {
     const BED_W: f32 = 1.0;
     const BED_L: f32 = 2.0;
-    /// The bed is one half step high: the figure's origin is its top.
-    const BED_TOP: f32 = 16.0;
-    let (mattress, crown) = bed.measures();
+    let (bed_top, mattress, pillow, crown) = bed.measures();
     let px = |p: f32| p * S;
     let (hw, hl, hd) = (HEAD_HALF_X, HEAD, HEAD);
     let chin = crown + px(hl);
@@ -1191,7 +1191,6 @@ pub fn lie_shape(outfit: &Outfit, bed: Bed, rot: u8, tile: (i8, i8)) -> ShapeBui
     let hips = shoulders + px(TORSO);
     let mid = BED_W / 2.0;
     let (sk, tp, hc) = (outfit.skin, outfit.top, outfit.hair_colour);
-    let pillow = bed.pillow();
     let face_up = pillow + hd;
     let mut parts: Vec<(f32, f32, f32, f32, f32, f32, Color)> = Vec::new();
     let mut add = |u0: f32, u1: f32, v0: f32, v1: f32, h0: f32, h1: f32, c: Color| {
@@ -1301,13 +1300,13 @@ pub fn lie_shape(outfit: &Outfit, bed: Bed, rot: u8, tile: (i8, i8)) -> ShapeBui
         .map(|&(u0, u1, v0, v1, h0, h1, c)| {
             let (ax, ay) = place(u0, v0);
             let (bx, by) = place(u1, v1);
-            blok((ax, bx), (ay, by), (h0 - BED_TOP, h1 - BED_TOP), c)
+            blok((ax, bx), (ay, by), (h0 - bed_top, h1 - bed_top), c)
         })
         .collect();
     let mut shape = ShapeBuilder::new();
     blok::draw(&mut shape, &boxes);
     // The face on top of the head: eyes, mouth and cheeks, looking up.
-    let up = face_up - BED_TOP;
+    let up = face_up - bed_top;
     let at = |u: f32, v: f32| {
         let (x, y) = place(u, v);
         blok::screen(x, y, up)
@@ -1821,7 +1820,7 @@ mod tests {
                 }
             }
         }
-        for (bed, rot) in [Bed::Bed, Bed::Ligbed]
+        for (bed, rot) in [Bed::Bed, Bed::Ligbed, Bed::Ligstoel, Bed::Hangmat]
             .into_iter()
             .flat_map(|bed| [0, 2, 4, 6].map(|rot| (bed, rot)))
         {

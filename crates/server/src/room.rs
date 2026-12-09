@@ -8,10 +8,11 @@
 mod deur;
 mod moderatie;
 mod quiz;
+mod rolpad;
 mod stoelendans;
 mod tekening;
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::atomic::{AtomicU16, Ordering};
 use std::sync::{Arc, OnceLock, RwLock};
 use std::time::Duration;
@@ -455,6 +456,8 @@ pub fn spawn(
         closing: false,
         automod: registry.automod().clone(),
         doze: timing.doze,
+        rolled_items: BTreeSet::new(),
+        rolled_ticks: 0,
     };
     for item in def.spul {
         let id = item.id.unwrap_or_else(|| actor.local_id());
@@ -553,6 +556,10 @@ struct RoomActor {
     automod: Automod,
     /// How long an avatar does nothing before it falls asleep.
     doze: Duration,
+    /// Spul dat een rolpad verschoof en nog niet is opgeslagen.
+    rolled_items: BTreeSet<u64>,
+    /// Ticks sinds verschoven spul voor het laatst werd opgeslagen.
+    rolled_ticks: u8,
 }
 
 impl RoomActor {
@@ -601,6 +608,7 @@ impl RoomActor {
         // sender looks the Plek up again and starts a fresh actor.
         rx.close();
         self.save_boards().await;
+        self.save_rolled(true).await;
         registry.remove(room_id, generation);
         tracing::info!(%room_id, "plek gestopt");
     }
@@ -1508,7 +1516,9 @@ impl RoomActor {
         }
         let msg = ServerMsg::ChatMessage { from, text, mode };
         match mode {
-            ChatMode::Say | ChatMode::Shout => self.broadcast(&msg),
+            ChatMode::Say | ChatMode::Shout | ChatMode::Think | ChatMode::Announce => {
+                self.broadcast(&msg);
+            }
             ChatMode::Whisper { target } => {
                 if !self.members.contains_key(&target) {
                     self.send_error(
@@ -1622,7 +1632,9 @@ impl RoomActor {
         self.swing().await;
         self.pedal().await;
         self.finish_snacks();
-        self.walk().await;
+        let stepped = self.walk().await;
+        self.roll(&stepped).await;
+        self.save_rolled(false).await;
         self.play().await;
         self.play_stoelendans().await;
         self.play_quiz().await;
@@ -1630,12 +1642,13 @@ impl RoomActor {
         self.doze();
     }
 
-    /// Moves everyone who walks one step.
-    async fn walk(&mut self) {
+    /// Moves everyone who walks one step; returns who stepped.
+    async fn walk(&mut self) -> BTreeSet<AvatarId> {
         let steps = self.room.tick();
         if steps.is_empty() {
-            return;
+            return BTreeSet::new();
         }
+        let stepped = steps.iter().map(|s| s.id).collect();
         let arrived: Vec<AvatarId> = steps
             .iter()
             .map(|s| s.id)
@@ -1653,6 +1666,7 @@ impl RoomActor {
                     pos: step.to,
                     z: step.z,
                     dir,
+                    rolled: false,
                 }
             })
             .collect();
@@ -1663,6 +1677,7 @@ impl RoomActor {
                 self.arrive(id).await;
             }
         }
+        stepped
     }
 
     /// One tick of the game of Kleurvlak: colour tiles, tell the scores,
@@ -1976,6 +1991,7 @@ impl RoomActor {
                 pos,
                 z,
                 dir,
+                rolled: false,
             }],
         });
         self.gesture(avatar, kind);
@@ -2156,7 +2172,10 @@ impl RoomActor {
                     );
                 }
             }
-            Interaction::Teleport | Interaction::Doormat | Interaction::Kleedhokje => {
+            Interaction::Teleport
+            | Interaction::Doormat
+            | Interaction::Kleedhokje
+            | Interaction::Rolpad => {
                 let teleport = placed.interaction == Interaction::Teleport;
                 if teleport && self.stands_on(avatar, id) {
                     self.teleport(avatar, id).await;
