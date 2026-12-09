@@ -1,0 +1,467 @@
+//! Bots in een plek: bij elke laadpaal (spul met [`Interaction::Bot`])
+//! staat een bot. Hij is een avatar zonder speler: hij loopt een stukje
+//! rond zijn laadpaal, zegt af en toe een van zijn zinnen, groet wie
+//! binnenkomt en antwoordt als iemand zijn naam noemt. Wie in de plek mag
+//! bouwen, geeft hem een naam en zinnen (dubbelklik op de laadpaal); die
+//! staan in de tabel `bots`, bij de laadpaal.
+//!
+//! Met de flag `bots` uit staan de laadpalen er nog, zonder bot.
+
+use std::collections::BTreeMap;
+
+use pixelplein_protocol::bot::BotInstellingen;
+use pixelplein_protocol::{
+    Appearance, AvatarId, AvatarState, ChatMode, Direction, ErrorCode, Eyes, Flag, Hat,
+    Interaction, Pattern, ServerMsg, TilePos, split_colour,
+};
+use pixelplein_tekst::{Tekst, tekst};
+
+use pixelplein_world::Terrain;
+
+use super::RoomActor;
+
+/// Zo ver loopt een bot van zijn laadpaal, in tegels.
+const AFSTAND: i16 = 3;
+/// Ticks (van een halve seconde) tussen twee zinnen: tussen de 25 en de
+/// 60 seconden.
+const PRAAT: (u16, u16) = (50, 120);
+/// Ticks tussen twee wandelingetjes.
+const WANDEL: (u16, u16) = (8, 30);
+/// Ticks voor een bot antwoordt of groet: even nadenken.
+const BEDENKTIJD: u16 = 3;
+/// Ticks dat een bot na een antwoord niet nog eens antwoordt.
+const RUST: u16 = 8;
+
+/// Een bot in de plek.
+pub(super) struct BotInPlek {
+    /// Zijn laadpaal.
+    pub item: u64,
+    pub inst: BotInstellingen,
+    /// Het soort bot en de kleur, van de laadpaal.
+    soort: String,
+    kleur: u8,
+    pub dir: Direction,
+    praat: u16,
+    wandel: u16,
+    rust: u16,
+    /// Wat hij straks zegt, met de ticks tot het zover is.
+    straks: Vec<(u16, String)>,
+}
+
+impl BotInPlek {
+    /// De naam boven zijn wolkjes: altijd met "(bot)" erachter, zodat
+    /// niemand denkt dat er een speler praat.
+    pub fn getoonde_naam(&self) -> String {
+        let naam = &self.inst.naam;
+        tekst!(BotNaam, naam)
+    }
+
+    fn uiterlijk(&self) -> Appearance {
+        // De kleur van de laadpaal is de kleur van zijn kleren.
+        const KLEREN: [u8; 5] = [5, 1, 3, 7, 9];
+        let body = KLEREN[usize::from(self.kleur) % KLEREN.len()];
+        if self.soort == "butlerbot" {
+            Appearance {
+                skin: 1,
+                body,
+                pattern: Pattern::Plain,
+                hat: Hat::None,
+                eyes: Eyes::Dots,
+                ..Appearance::default()
+            }
+        } else {
+            Appearance {
+                skin: 3,
+                body,
+                pattern: Pattern::Stripes,
+                hat: Hat::Headphones,
+                eyes: Eyes::Round,
+                ..Appearance::default()
+            }
+        }
+    }
+}
+
+/// Wat een nieuwe bot van soort `soort` zegt en doet.
+pub(super) fn standaard(soort: &str) -> BotInstellingen {
+    let butler = soort == "butlerbot";
+    let zinnen = if butler {
+        [Tekst::BotButler1, Tekst::BotButler2, Tekst::BotButler3]
+    } else {
+        [Tekst::BotPlein1, Tekst::BotPlein2, Tekst::BotPlein3]
+    };
+    BotInstellingen {
+        naam: if butler {
+            Tekst::BotButlerNaam
+        } else {
+            Tekst::BotPleinNaam
+        }
+        .tekst()
+        .to_owned(),
+        zinnen: zinnen.iter().map(|t| t.tekst().to_owned()).collect(),
+        rondlopen: !butler,
+        groeten: true,
+    }
+}
+
+/// Een willekeurig getal tussen `van` en `tot`.
+fn tussen((van, tot): (u16, u16)) -> u16 {
+    let mut bytes = [0u8; 2];
+    if getrandom::fill(&mut bytes).is_err() || tot <= van {
+        return van;
+    }
+    van + u16::from_le_bytes(bytes) % (tot - van)
+}
+
+/// Of `tekst` het woord `naam` bevat, zonder op hoofdletters te letten.
+pub(super) fn noemt(tekst: &str, naam: &str) -> bool {
+    let naam = naam.to_lowercase();
+    !naam.is_empty()
+        && tekst
+            .to_lowercase()
+            .split(|c: char| !c.is_alphanumeric())
+            .any(|woord| woord == naam)
+}
+
+impl RoomActor {
+    /// De bot bij laadpaal `item`.
+    fn bot_bij(&self, item: u64) -> Option<AvatarId> {
+        self.bots
+            .iter()
+            .find(|(_, b)| b.item == item)
+            .map(|(&id, _)| id)
+    }
+
+    pub(super) fn bot_state(&self, id: AvatarId) -> Option<AvatarState> {
+        let bot = self.bots.get(&id)?;
+        let avatar = self.room.avatar(id)?;
+        Some(AvatarState {
+            id,
+            user: pixelplein_protocol::UserId(0),
+            name: bot.getoonde_naam(),
+            pos: avatar.pos(),
+            z: avatar.z(),
+            dir: bot.dir,
+            gesture: None,
+            asleep: false,
+            appearance: bot.uiterlijk(),
+            bot: Some(bot.item),
+        })
+    }
+
+    /// Een bot gaat weg, of zijn laadpaal is opgepakt.
+    fn bot_weg(&mut self, id: AvatarId) {
+        if self.bots.remove(&id).is_some() {
+            self.room.remove_avatar(id);
+            self.broadcast(&ServerMsg::AvatarLeft { id });
+        }
+    }
+
+    /// Zet een bot op laadpaal `item`, met zijn instellingen uit de
+    /// database. Staat er iemand op de laadpaal, dan de volgende tick.
+    async fn bot_komt(&mut self, item: u64) {
+        let Some((pos, def)) = self
+            .room
+            .furniture()
+            .get(item)
+            .map(|i| i.pos)
+            .zip(self.items.get(&item).map(|p| p.def.clone()))
+        else {
+            return;
+        };
+        let (soort, kleur) = split_colour(&def);
+        let soort = soort.to_owned();
+        let inst = match &self.store {
+            Some(db) => match db.bot_instellingen(item).await {
+                Ok(inst) => inst,
+                Err(err) => {
+                    tracing::error!(room_id = %self.info.id, %err, "bot laden mislukt");
+                    None
+                }
+            },
+            None => None,
+        }
+        .unwrap_or_else(|| standaard(&soort));
+        let id = AvatarId(self.next_avatar);
+        if self.room.add_avatar(id).is_err() {
+            return;
+        }
+        if self.room.place_avatar(id, pos).is_err() {
+            self.room.remove_avatar(id);
+            return;
+        }
+        self.next_avatar = self.next_avatar.wrapping_add(1).max(1);
+        self.bots.insert(
+            id,
+            BotInPlek {
+                item,
+                inst,
+                soort,
+                kleur,
+                dir: Direction::default(),
+                praat: tussen(PRAAT),
+                wandel: tussen(WANDEL),
+                rust: 0,
+                straks: Vec::new(),
+            },
+        );
+        if let Some(avatar) = self.bot_state(id) {
+            self.broadcast(&ServerMsg::AvatarJoined { avatar });
+        }
+    }
+
+    /// Eén tick van de bots: komen, gaan, lopen en praten.
+    pub(super) async fn bots_tick(&mut self) {
+        let aan = self.flags.voor_iedereen(Flag::Bots);
+        // Bots zonder laadpaal (of met de flag uit) gaan weg.
+        let weg: Vec<AvatarId> = self
+            .bots
+            .iter()
+            .filter(|(_, b)| !aan || !self.items.contains_key(&b.item))
+            .map(|(&id, _)| id)
+            .collect();
+        for id in weg {
+            self.bot_weg(id);
+        }
+        if !aan {
+            return;
+        }
+        let nieuw: Vec<u64> = self
+            .items
+            .iter()
+            .filter(|(_, p)| p.interaction == Interaction::Bot)
+            .map(|(&item, _)| item)
+            .filter(|&item| self.bot_bij(item).is_none())
+            .collect();
+        for item in nieuw {
+            self.bot_komt(item).await;
+        }
+        let mensen = !self.members.is_empty();
+        let ids: Vec<AvatarId> = self.bots.keys().copied().collect();
+        for id in ids {
+            self.bot_doet(id, mensen);
+        }
+    }
+
+    fn bot_doet(&mut self, id: AvatarId, mensen: bool) {
+        let Some(paal) = self
+            .bots
+            .get(&id)
+            .and_then(|b| self.room.furniture().get(b.item))
+            .map(|i| i.pos)
+        else {
+            return;
+        };
+        let loopt = self.room.avatar(id).is_some_and(|a| a.is_walking());
+        let staat = self.room.avatar(id).map(|a| a.pos());
+        let Some(bot) = self.bots.get_mut(&id) else {
+            return;
+        };
+        bot.rust = bot.rust.saturating_sub(1);
+        // Wat hij straks zou zeggen.
+        let mut zeg = Vec::new();
+        bot.straks.retain_mut(|(over, tekst)| {
+            *over = over.saturating_sub(1);
+            if *over == 0 {
+                zeg.push(std::mem::take(tekst));
+                false
+            } else {
+                true
+            }
+        });
+        // Af en toe een zin, als er iemand is om naar te luisteren.
+        bot.praat = bot.praat.saturating_sub(1);
+        if bot.praat == 0 {
+            bot.praat = tussen(PRAAT);
+            if mensen && !bot.inst.zinnen.is_empty() {
+                let n = usize::from(tussen((0, bot.inst.zinnen.len() as u16)));
+                zeg.push(bot.inst.zinnen[n].clone());
+            }
+        }
+        // Rondlopen, of terug naar de laadpaal.
+        let mut doel = None;
+        if !loopt {
+            if bot.inst.rondlopen {
+                bot.wandel = bot.wandel.saturating_sub(1);
+                if bot.wandel == 0 {
+                    bot.wandel = tussen(WANDEL);
+                    doel = Some(None);
+                }
+            } else if staat.is_some_and(|p| p != paal) {
+                doel = Some(Some(paal));
+            }
+        }
+        for tekst in zeg {
+            self.bot_zegt(id, tekst);
+        }
+        match doel {
+            Some(Some(pos)) => {
+                let _ = self.room.walk_to(id, pos);
+            }
+            Some(None) => self.bot_wandelt(id, paal),
+            None => {}
+        }
+    }
+
+    /// Een stukje lopen, naar een tegel vlak bij de laadpaal.
+    fn bot_wandelt(&mut self, id: AvatarId, paal: TilePos) {
+        for _ in 0..6 {
+            let stap = |n: u16| n as i16 - AFSTAND;
+            let span = (AFSTAND * 2 + 1) as u16;
+            let doel = TilePos::new(
+                paal.x + stap(tussen((0, span))),
+                paal.y + stap(tussen((0, span))),
+            );
+            if self.room.layout().is_water(doel) || self.room.floor().height(doel).is_none() {
+                continue;
+            }
+            if self.room.walk_to(id, doel).is_ok() {
+                return;
+            }
+        }
+    }
+
+    fn bot_zegt(&mut self, id: AvatarId, text: String) {
+        if text.is_empty() {
+            return;
+        }
+        self.remember_chat(id, &text, ChatMode::Say);
+        self.broadcast(&ServerMsg::ChatMessage {
+            from: id,
+            text,
+            mode: ChatMode::Say,
+        });
+    }
+
+    /// Iemand zei iets: een bot wiens naam erin staat, antwoordt.
+    pub(super) fn bots_horen(&mut self, text: &str) {
+        for bot in self.bots.values_mut() {
+            if bot.rust > 0 || !noemt(text, &bot.inst.naam) {
+                continue;
+            }
+            bot.rust = RUST;
+            let antwoord = if bot.inst.zinnen.is_empty() {
+                let naam = &bot.inst.naam;
+                tekst!(BotIkBen, naam)
+            } else {
+                let n = usize::from(tussen((0, bot.inst.zinnen.len() as u16)));
+                bot.inst.zinnen[n].clone()
+            };
+            bot.straks.push((BEDENKTIJD, antwoord));
+        }
+    }
+
+    /// `naam` kwam binnen: bots die groeten, zeggen hallo.
+    pub(super) fn bots_groeten(&mut self, naam: &str) {
+        for bot in self.bots.values_mut() {
+            if bot.inst.groeten {
+                bot.straks.push((BEDENKTIJD, tekst!(BotGroet, naam)));
+            }
+        }
+    }
+
+    /// Of `avatar` hier mag bouwen, en dus bots mag instellen.
+    fn mag_bot_instellen(&self, avatar: AvatarId) -> bool {
+        self.members
+            .get(&avatar)
+            .is_some_and(|m| self.access().may_build(m.user.id))
+    }
+
+    /// Dubbelklik op een laadpaal: wie mag bouwen, krijgt de instellingen
+    /// van de bot.
+    pub(super) fn bot_openen(&mut self, avatar: AvatarId, item: u64) {
+        if !self.mag_bot_instellen(avatar) {
+            self.send_error(
+                avatar,
+                ErrorCode::NoRights,
+                Tekst::BotAlleenBouwers.tekst().to_owned(),
+            );
+            return;
+        }
+        let instellingen = match self.bot_bij(item).and_then(|id| self.bots.get(&id)) {
+            Some(bot) => bot.inst.clone(),
+            None => {
+                let def = self.items.get(&item).map_or("", |p| p.def.as_str());
+                standaard(split_colour(def).0)
+            }
+        };
+        self.send_to(avatar, ServerMsg::BotInstellingen { item, instellingen });
+    }
+
+    /// Bewaart wat de eigenaar instelde; de sessie schoonde het al op en
+    /// haalde het door het woordfilter.
+    pub(super) async fn bot_bewaar(&mut self, avatar: AvatarId, item: u64, inst: BotInstellingen) {
+        if !self.mag_bot_instellen(avatar) {
+            self.send_error(
+                avatar,
+                ErrorCode::NoRights,
+                Tekst::BotAlleenBouwers.tekst().to_owned(),
+            );
+            return;
+        }
+        if self.items.get(&item).map(|p| p.interaction) != Some(Interaction::Bot) {
+            return;
+        }
+        if let Some(db) = &self.store
+            && let Err(err) = db.bewaar_bot(item, &inst).await
+        {
+            tracing::error!(room_id = %self.info.id, %err, "bot bewaren mislukt");
+            return;
+        }
+        if let Some(id) = self.bot_bij(item) {
+            let andere_naam = self.bots.get(&id).is_some_and(|b| b.inst.naam != inst.naam);
+            if let Some(bot) = self.bots.get_mut(&id) {
+                bot.inst = inst.clone();
+            }
+            if andere_naam {
+                // Een nieuwe naam: zo ziet iedereen hem meteen.
+                self.broadcast(&ServerMsg::AvatarLeft { id });
+                if let Some(avatar) = self.bot_state(id) {
+                    self.broadcast(&ServerMsg::AvatarJoined { avatar });
+                }
+            }
+        }
+        self.send_to(
+            avatar,
+            ServerMsg::BotInstellingen {
+                item,
+                instellingen: inst,
+            },
+        );
+    }
+
+    /// Alle bots, voor wie binnenkomt.
+    pub(super) fn bot_states(&self) -> Vec<AvatarState> {
+        self.bots
+            .keys()
+            .filter_map(|&id| self.bot_state(id))
+            .collect()
+    }
+}
+
+/// De bots van een plek, op avatar.
+pub(super) type Bots = BTreeMap<AvatarId, BotInPlek>;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn een_bot_hoort_zijn_naam() {
+        assert!(noemt("hoi Bram!", "bram"));
+        assert!(noemt("BRAM, kom eens", "Bram"));
+        assert!(!noemt("brambessen", "bram"));
+        assert!(!noemt("hallo", ""));
+    }
+
+    #[test]
+    fn elke_soort_heeft_eigen_zinnen() {
+        let plein = standaard("pleinbot");
+        let butler = standaard("butlerbot");
+        assert!(plein.rondlopen && !butler.rondlopen);
+        assert_ne!(plein.naam, butler.naam);
+        assert_eq!(plein.zinnen.len(), 3);
+        assert_eq!(plein.opgeschoond().as_ref(), Some(&plein));
+        assert_eq!(butler.opgeschoond().as_ref(), Some(&butler));
+    }
+}

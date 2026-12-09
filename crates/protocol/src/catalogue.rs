@@ -74,6 +74,9 @@ pub enum Interaction {
     /// goes one tile further every tick, the way it points (see
     /// `pixelplein_world::roll_offset`). A row of them is a lopende band.
     Rolpad,
+    /// De laadpaal van een bot: de bot staat erop en loopt eromheen.
+    /// Dubbelklikken opent zijn instellingen, voor de eigenaar.
+    Bot,
 }
 
 impl Interaction {

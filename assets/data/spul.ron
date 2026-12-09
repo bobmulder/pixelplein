@@ -193,4 +193,7 @@
     (key: "sterrenlantaarn", name: "Sterrenlantaarn", width: 1, length: 1, height: 5, interaction: Toggle, pad_only: true),
     (key: "sneeuwvlokkleed", name: "Sneeuwvlokkleed", width: 2, length: 2, height: 0, walkable: true, stackable: true, pad_only: true),
     (key: "pleinbeker", name: "Pleinbeker", width: 1, length: 1, height: 3, interaction: Toggle, pad_only: true),
+    // Bots: de laadpaal is het spul; de bot staat erop en loopt eromheen.
+    (key: "pleinbot", name: "Pleinbot", width: 1, length: 1, height: 0, walkable: true, interaction: Bot, colours: 4),
+    (key: "butlerbot", name: "Butlerbot", width: 1, length: 1, height: 0, walkable: true, interaction: Bot, colours: 4),
 ]
