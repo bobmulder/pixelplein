@@ -891,11 +891,12 @@ fn spawn_doorbell(commands: &mut Commands) {
                 ))
                 .with_children(|panel| {
                     panel.spawn((DoorbellText, text("", 14.0, palette::PANEL_TEXT)));
-                    button(
+                    button_as(
                         panel,
                         Tekst::DoeOpen.tekst(),
                         PlekButton::AnswerBell(true),
                         96.0,
+                        crate::uikit::Look::Primary,
                     );
                     button(
                         panel,

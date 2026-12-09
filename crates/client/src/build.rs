@@ -458,21 +458,20 @@ fn spawn_panel(mut commands: Commands, bars: Option<Res<crate::uikit::Toolbars>>
                     BuildPanel,
                     Solid,
                     Node {
-                        display: Display::None,
-                        flex_direction: FlexDirection::Column,
                         row_gap: Val::Px(8.0),
-                        padding: UiRect::all(Val::Px(12.0)),
-                        width: Val::Px(296.0),
-                        border_radius: BorderRadius::all(Val::Px(14.0)),
-                        ..default()
+                        ..crate::uikit::window_node(320.0)
                     },
                     crate::uikit::Look::Panel,
                 ))
                 .with_children(|panel| {
-                    panel.spawn((
+                    crate::uikit::spawn_window_bar(
+                        panel,
+                        crate::uikit::Accent::Blue,
+                        crate::uikit::PixelIcon::Rugzak,
+                        Tekst::Rugzak.tekst(),
                         PanelTitle,
-                        label(Tekst::Rugzak.tekst(), 15.0, palette::PANEL_TEXT),
-                    ));
+                        BuildButton::Toggle,
+                    );
                     panel
                         .spawn((Node {
                             flex_wrap: FlexWrap::Wrap,

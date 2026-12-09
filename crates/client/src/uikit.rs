@@ -1222,16 +1222,46 @@ pub fn spawn_window_bar(
     close: impl Bundle,
 ) {
     let pad = Val::Px(WINDOW_PADDING);
+    spawn_bar(
+        window,
+        UiRect {
+            left: -pad,
+            right: -pad,
+            top: -pad,
+            bottom: Val::ZERO,
+        },
+        (accent, icon, title),
+        title_extra,
+        close,
+    );
+}
+
+/// The same title bar for a window without padding, such as a drawer at
+/// the side of the screen: it starts right at the top.
+pub fn spawn_flush_bar(
+    window: &mut ChildSpawnerCommands,
+    accent: Accent,
+    icon: PixelIcon,
+    title: &str,
+    title_extra: impl Bundle,
+    close: impl Bundle,
+) {
+    spawn_bar(window, UiRect::ZERO, (accent, icon, title), title_extra, close);
+}
+
+fn spawn_bar(
+    window: &mut ChildSpawnerCommands,
+    margin: UiRect,
+    (accent, icon, title): (Accent, PixelIcon, &str),
+    title_extra: impl Bundle,
+    close: impl Bundle,
+) {
+    let pad = Val::Px(WINDOW_PADDING);
     window
         .spawn((
             Look::TitleBar(accent),
             Node {
-                margin: UiRect {
-                    left: -pad,
-                    right: -pad,
-                    top: -pad,
-                    bottom: Val::ZERO,
-                },
+                margin,
                 padding: UiRect::new(pad, Val::Px(10.0), Val::Px(6.0), Val::Px(8.0)),
                 justify_content: JustifyContent::SpaceBetween,
                 align_items: AlignItems::Center,

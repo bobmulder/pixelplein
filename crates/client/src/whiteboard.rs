@@ -294,7 +294,14 @@ fn spawn_sheet(mut commands: Commands, images: Option<ResMut<Assets<Image>>>) {
                     }),
                 ))
                 .with_children(|panel| {
-                    panel.spawn((Title, uikit::heading("", 18.0)));
+                    uikit::spawn_window_bar(
+                        panel,
+                        uikit::Accent::Sky,
+                        uikit::PixelIcon::Potlood,
+                        "",
+                        Title,
+                        BordButton::Close,
+                    );
                     panel
                         .spawn(Node {
                             column_gap: Val::Px(4.0),
@@ -360,7 +367,6 @@ fn spawn_sheet(mut commands: Commands, images: Option<ResMut<Assets<Image>>>) {
                                 BordButton::Wipe,
                             );
                             button(r, Look::Button, Tekst::Meld.tekst(), BordButton::Report);
-                            button(r, Look::Button, Tekst::Sluit.tekst(), BordButton::Close);
                         });
                 });
         });

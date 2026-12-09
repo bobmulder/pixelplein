@@ -1174,10 +1174,14 @@ fn spawn_lade(commands: &mut Commands) {
             ),
         ))
         .with_children(|lade| {
-            lade.spawn(strip(PINK)).with_children(|s| {
-                s.spawn(text(Tekst::Vrienden.tekst(), 18.0, palette::INK));
-                s.spawn(small("x", BurenButton::Close, Look::Close));
-            });
+            crate::uikit::spawn_flush_bar(
+                lade,
+                crate::uikit::Accent::Pink,
+                crate::uikit::PixelIcon::Buren,
+                Tekst::Vrienden.tekst(),
+                (),
+                BurenButton::Close,
+            );
             // Veel vrienden: de lijst scrolt (wiel of vinger).
             lade.spawn(Node {
                 flex_direction: FlexDirection::Column,
@@ -1409,10 +1413,14 @@ fn spawn_inbox(commands: &mut Commands) {
     commands
         .spawn(window_node(Part::Inbox, 290.0, Some(84.0)))
         .with_children(|inbox| {
-            inbox.spawn(strip(CYAN)).with_children(|s| {
-                s.spawn(text(Tekst::Chats.tekst(), 18.0, palette::INK));
-                s.spawn(small("x", BurenButton::ToggleInbox, Look::Close));
-            });
+            crate::uikit::spawn_flush_bar(
+                inbox,
+                crate::uikit::Accent::Sky,
+                crate::uikit::PixelIcon::Chats,
+                Tekst::Chats.tekst(),
+                (),
+                BurenButton::ToggleInbox,
+            );
             inbox
                 .spawn((
                     Node {
@@ -1531,7 +1539,7 @@ fn spawn_window(commands: &mut Commands, slot: usize) {
                     });
                     s.spawn(small("...", BurenButton::Menu(slot), Look::Button));
                     s.spawn(small("_", BurenButton::Minimise(slot), Look::Button));
-                    s.spawn(small("x", BurenButton::CloseWindow(slot), Look::Close));
+                    s.spawn((crate::uikit::close_button(), BurenButton::CloseWindow(slot)));
                 });
             // The menu: report the conversation, or stop being Vrienden.
             win.spawn((
