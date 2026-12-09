@@ -353,6 +353,7 @@ type Panels<'w, 's> = Query<
     'w,
     's,
     (
+        Entity,
         &'static ComputedNode,
         &'static UiGlobalTransform,
         &'static InheritedVisibility,
@@ -360,13 +361,30 @@ type Panels<'w, 's> = Query<
     (With<Solid>, Without<ChatBar>),
 >;
 
+/// Of `entity` in een rij ligt die zelf opzij stapt (de chatbalk, de
+/// statusregel). Zo'n rij is geen paneel: als die de chatbalk raakt, zou
+/// hij zichzelf en de chatbalk verbergen, en dan weer tonen, elk beeld om
+/// en om.
+fn steps_aside_itself(
+    entity: Entity,
+    rows: &Query<(), With<StepsAside>>,
+    parents: &Query<&ChildOf>,
+) -> bool {
+    std::iter::once(entity)
+        .chain(parents.iter_ancestors(entity))
+        .any(|e| rows.contains(e))
+}
+
 /// Hides the chat bar while a panel lies over it (on a compact screen, or
 /// when the bar sits above the werkbalk), using last frame's layout.
+#[allow(clippy::too_many_arguments)]
 fn chat_bar_aside(
     compact: Res<Compact>,
     spot: Res<ChatSpot>,
     bars: Query<(&ComputedNode, &UiGlobalTransform), With<ChatBar>>,
     panels: Panels,
+    aside_rows: Query<(), With<StepsAside>>,
+    parents: Query<&ChildOf>,
     mut rows: Query<&mut Visibility, With<StepsAside>>,
     mut aside: ResMut<ChatBarAside>,
 ) {
@@ -376,8 +394,11 @@ fn chat_bar_aside(
     let covered = (compact.0 || spot.lifted)
         && bars.iter().any(|(bar, at)| {
             let bar = rect(bar, at);
-            panels.iter().any(|(node, at, visible)| {
-                visible.get() && node.size() != Vec2::ZERO && overlaps(bar, rect(node, at))
+            panels.iter().any(|(entity, node, at, visible)| {
+                visible.get()
+                    && node.size() != Vec2::ZERO
+                    && overlaps(bar, rect(node, at))
+                    && !steps_aside_itself(entity, &aside_rows, &parents)
             })
         });
     aside.set_if_neq(ChatBarAside(covered));
@@ -394,6 +415,23 @@ fn chat_bar_aside(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn de_statusregel_is_geen_paneel_over_de_chatbalk() {
+        let mut world = World::new();
+        let rij = world.spawn(StepsAside).id();
+        let pil = world.spawn((Solid, ChildOf(rij))).id();
+        let deel = world.spawn((Solid, ChildOf(pil))).id();
+        let paneel = world.spawn(Solid).id();
+        let mut state: bevy::ecs::system::SystemState<(
+            Query<(), With<StepsAside>>,
+            Query<&ChildOf>,
+        )> = bevy::ecs::system::SystemState::new(&mut world);
+        let (rows, parents) = state.get(&world).expect("queries");
+        assert!(steps_aside_itself(pil, &rows, &parents));
+        assert!(steps_aside_itself(deel, &rows, &parents));
+        assert!(!steps_aside_itself(paneel, &rows, &parents));
+    }
 
     #[test]
     fn only_real_overlap_counts() {
