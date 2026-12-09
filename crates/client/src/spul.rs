@@ -603,7 +603,7 @@ fn ds_move(key: &str, state: u8, group: usize, p: spul_ds::DsPiece) -> spul_ds::
             (u0 + du, u1 + du, v0, v1, h0, h1, rgb)
         }
         // The pedals of an exercise bike round the other way.
-        ("hometrainer", _, 1) => {
+        ("hometrainer", s, 1) if s % 2 == 1 => {
             let dh = if h0 < 12.0 { 6.0 } else { -6.0 };
             (u0, u1, v0, v1, h0 + dh, h1 + dh, rgb)
         }

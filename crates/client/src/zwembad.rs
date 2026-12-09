@@ -15,10 +15,11 @@ use pixelplein_protocol::zwembad::{
 use pixelplein_protocol::{
     AvatarId, ClientMsg, DiveMove, DiveResult, Interaction, ServerMsg, Springplank,
 };
-use pixelplein_world::Item;
+use pixelplein_world::{Item, TilePos};
 
 use crate::avatar::{
-    Airborne, AvatarName, AvatarView, Facing, LABEL_HEIGHT, Look, OnPlank, standing_translation,
+    Airborne, AvatarName, AvatarTile, AvatarView, Facing, LABEL_HEIGHT, Look, OnPlank,
+    standing_translation,
 };
 use crate::geluid::{PlaySound, Sound};
 use crate::iso::{layer, tile_depth, tile_translation};
@@ -27,7 +28,8 @@ use crate::palette;
 use crate::render::WATER_SINK;
 use crate::room::{self, CurrentRoom, RoomSpul, TICK_SECONDS};
 use crate::spul::{PLANK_END, PLANK_TOP, catalogue};
-use crate::ui_hit::{ButtonClicked, ClickButton, PointerOnUi, UiHitPlugin};
+use crate::ui_hit::{ButtonClicked, ClickButton, UiHitPlugin};
+use crate::uikit;
 use pixelplein_tekst::{Tekst, tekst};
 
 /// How long a cijfer stays above someone's head, in seconds.
@@ -77,6 +79,17 @@ impl SpringplankView {
     /// Whether `me` stands on the plank (and has not jumped yet).
     pub fn on_plank(&self, me: Option<AvatarId>) -> bool {
         me.is_some() && self.flying != me && self.state.as_ref().is_some_and(|s| s.on_plank == me)
+    }
+
+    /// Whether the panel shows for `me`: near the plank, in the rij, on
+    /// the plank or while a jump is judged (everyone in the bad gives a
+    /// cijfer). Elsewhere in the bad it stays out of the way.
+    pub fn panel_wanted(&self, me: Option<AvatarId>, near: bool) -> bool {
+        let Some(state) = &self.state else {
+            return false;
+        };
+        let queued = me.is_some_and(|me| state.place_of(me).is_some());
+        near || queued || self.on_plank(me) || self.may_score(me)
     }
 
     /// Whether `me` may give a cijfer now.
@@ -197,6 +210,16 @@ pub fn plank_end(item: &Item) -> PlankEnd {
     }
 }
 
+/// Whether `tile` is at most [`NEAR_PLANK`] tiles from springplank
+/// `item` (its tower or its plank).
+pub fn near_plank(item: &Item, tile: TilePos) -> bool {
+    let (dx, dy) = forward(item.rot);
+    let plank = item.pos.offset(dx, dy).unwrap_or(item.pos);
+    [item.pos, plank]
+        .iter()
+        .any(|p| (tile.x - p.x).abs() <= NEAR_PLANK && (tile.y - p.y).abs() <= NEAR_PLANK)
+}
+
 /// The springplank of the plek, if it has one.
 fn find_plank(spul: &RoomSpul) -> Option<&Item> {
     spul.defs.iter().find_map(|(&id, key)| {
@@ -240,10 +263,8 @@ struct Drop {
 #[derive(Resource, Default)]
 struct Splashes(Vec<(Vec3, f32)>);
 
-const BUTTON: Color = Color::srgb(0.310, 0.561, 0.878);
-const BUTTON_HOVER: Color = Color::srgb(0.420, 0.650, 0.930);
-const BUTTON_GO: Color = Color::srgb(0.96, 0.55, 0.22);
-const BUTTON_PICKED: Color = Color::srgb(0.20, 0.38, 0.62);
+/// How close to the springplank (in tiles) the panel shows by itself.
+pub const NEAR_PLANK: i16 = 3;
 
 /// The springplank, its panel and the jumps. Online only.
 pub struct ZwembadPlugin;
@@ -266,7 +287,7 @@ impl Plugin for ZwembadPlugin {
             )
             .add_systems(
                 Update,
-                (show_panel, colour_buttons, place_jumper, show_cards, splash)
+                (show_panel, mark_moves, place_jumper, show_cards, splash)
                     .in_set(room::RoomSystems::Views),
             );
     }
@@ -287,11 +308,18 @@ fn spawn_panel(mut commands: Commands) {
                 border_radius: BorderRadius::all(Val::Px(8.0)),
                 ..default()
             },
-            BackgroundColor(BUTTON),
+            if knop == ZwemKnop::Spring {
+                uikit::Look::Primary
+            } else if matches!(knop, ZwemKnop::Move(_)) {
+                uikit::Look::Tab
+            } else {
+                uikit::Look::Button
+            },
+            uikit::On(false),
             children![(
                 Text::new(label),
                 TextFont::from_font_size(14.0),
-                TextColor(palette::PANEL_TEXT),
+                uikit::Label,
             )],
         )
     };
@@ -322,14 +350,14 @@ fn spawn_panel(mut commands: Commands) {
                         border_radius: BorderRadius::all(Val::Px(14.0)),
                         ..default()
                     },
-                    BackgroundColor(palette::PANEL),
+                    uikit::Look::Panel,
                 ))
                 .with_children(|panel| {
                     panel.spawn((
                         PanelText,
                         Text::new(""),
                         TextFont::from_font_size(14.0),
-                        TextColor(palette::PANEL_TEXT),
+                        TextColor(uikit::INK),
                         TextLayout::justify(Justify::Center),
                     ));
                     panel
@@ -354,12 +382,12 @@ fn spawn_panel(mut commands: Commands) {
                                     border_radius: BorderRadius::all(Val::Px(8.0)),
                                     ..default()
                                 },
-                                BackgroundColor(BUTTON),
+                                uikit::Look::Primary,
                                 children![(
                                     RijLabel,
                                     Text::new(Tekst::InDeRij.tekst()),
                                     TextFont::from_font_size(14.0),
-                                    TextColor(palette::PANEL_TEXT),
+                                    uikit::Label,
                                 )],
                             ));
                             for m in DiveMove::ALL {
@@ -482,25 +510,27 @@ fn press(
 #[allow(clippy::type_complexity)]
 fn show_panel(
     view: Res<SpringplankView>,
-    current: Res<CurrentRoom>,
-    avatars: Query<(&AvatarView, &AvatarName, &Look)>,
+    (current, spul): (Res<CurrentRoom>, Res<RoomSpul>),
+    avatars: Query<(&AvatarView, &AvatarName, &Look, &AvatarTile)>,
     mut panel: Query<&mut Node, (With<Panel>, Without<ZwemKnop>)>,
     mut knoppen: Query<(&ZwemKnop, &mut Node), Without<Panel>>,
     mut texts: ParamSet<(
         Query<&mut Text, With<PanelText>>,
         Query<&mut Text, With<RijLabel>>,
     )>,
-    mut shown: Local<Option<(Vec<String>, [bool; 4], bool)>>,
+    mut shown: Local<Option<(Vec<String>, [bool; 4], bool, bool)>>,
 ) {
     let me = me(&current);
-    let swims = avatars
-        .iter()
-        .any(|(v, _, look)| Some(AvatarId(v.id)) == me && look.0.swim);
+    let own = avatars.iter().find(|(v, ..)| Some(AvatarId(v.id)) == me);
+    let swims = own.is_some_and(|(_, _, look, _)| look.0.swim);
+    let near = own
+        .zip(find_plank(&spul))
+        .is_some_and(|((.., tile), plank)| near_plank(plank, tile.0));
     let lines = view.lines(me, swims, |id| {
         avatars
             .iter()
-            .find(|(v, _, _)| v.id == id.0)
-            .map(|(_, name, _)| name.0.clone())
+            .find(|(v, ..)| v.id == id.0)
+            .map(|(_, name, ..)| name.0.clone())
     });
     let on_plank = view.on_plank(me);
     let queued = me
@@ -512,18 +542,15 @@ fn show_panel(
         on_plank,
         view.may_score(me),
     ];
-    let now = (lines, modes, queued);
+    let wanted = view.panel_wanted(me, near);
+    let now = (lines, modes, queued, wanted);
     if shown.as_ref() == Some(&now) {
         return;
     }
-    let (lines, modes, queued) = now.clone();
+    let (lines, modes, queued, wanted) = now.clone();
     *shown = Some(now);
     for mut node in &mut panel {
-        node.display = if view.state.is_some() {
-            Display::Flex
-        } else {
-            Display::None
-        };
+        node.display = if wanted { Display::Flex } else { Display::None };
     }
     for (knop, mut node) in &mut knoppen {
         let on = match knop {
@@ -548,25 +575,11 @@ fn show_panel(
     }
 }
 
-fn colour_buttons(
-    pointer: Res<PointerOnUi>,
-    view: Res<SpringplankView>,
-    mut buttons: Query<(Entity, &ZwemKnop, &mut BackgroundColor)>,
-) {
-    for (entity, knop, mut background) in &mut buttons {
+/// The moves picked so far show as chosen.
+fn mark_moves(view: Res<SpringplankView>, mut buttons: Query<(&ZwemKnop, &mut uikit::On)>) {
+    for (knop, mut on) in &mut buttons {
         let picked = matches!(knop, ZwemKnop::Move(m) if view.chosen.contains(m));
-        let colour = if pointer.button == Some(entity) {
-            BUTTON_HOVER
-        } else if picked {
-            BUTTON_PICKED
-        } else if *knop == ZwemKnop::Spring {
-            BUTTON_GO
-        } else {
-            BUTTON
-        };
-        if background.0 != colour {
-            background.0 = colour;
-        }
+        on.set_if_neq(uikit::On(picked));
     }
 }
 
@@ -711,7 +724,7 @@ pub fn plank_seconds() -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pixelplein_protocol::{Judging, TilePos};
+    use pixelplein_protocol::Judging;
 
     fn plank(on: Option<u32>, queue: &[u32]) -> Springplank {
         Springplank {
@@ -805,6 +818,66 @@ mod tests {
         assert!(view.may_score(me), "a new jump, a new cijfer");
         view.receive(&ServerMsg::Springplank { plank: judged(2) }, me);
         assert!(!view.may_score(me), "not for your own jump");
+    }
+
+    #[test]
+    fn the_panel_shows_only_where_it_matters() {
+        let mut view = SpringplankView::default();
+        let me = Some(AvatarId(2));
+        assert!(!view.panel_wanted(me, true), "not outside the bad");
+        view.receive(
+            &ServerMsg::Springplank {
+                plank: plank(Some(1), &[]),
+            },
+            me,
+        );
+        assert!(!view.panel_wanted(me, false), "far from the plank");
+        assert!(view.panel_wanted(me, true), "near the plank");
+        view.receive(
+            &ServerMsg::Springplank {
+                plank: plank(Some(1), &[2]),
+            },
+            me,
+        );
+        assert!(view.panel_wanted(me, false), "in the rij");
+        view.receive(
+            &ServerMsg::Springplank {
+                plank: plank(Some(2), &[]),
+            },
+            me,
+        );
+        assert!(view.panel_wanted(me, false), "on the plank");
+        view.receive(
+            &ServerMsg::Springplank {
+                plank: Springplank {
+                    judging: Some(Judging {
+                        avatar: AvatarId(1),
+                        name: "Noor".into(),
+                        moves: vec![DiveMove::Salto],
+                        ticks_left: 10,
+                    }),
+                    ..Springplank::default()
+                },
+            },
+            me,
+        );
+        assert!(view.panel_wanted(me, false), "a cijfer to give");
+        view.scored = Some((AvatarId(1), 7));
+        assert!(!view.panel_wanted(me, false), "given, and far away");
+
+        let item = Item {
+            shape: catalogue()
+                .get("springplank")
+                .expect("in the catalogue")
+                .shape(),
+            pos: TilePos::new(7, 2),
+            rot: 0,
+            z: 0,
+        };
+        assert!(near_plank(&item, TilePos::new(7, 6)));
+        assert!(near_plank(&item, TilePos::new(4, 1)));
+        assert!(!near_plank(&item, TilePos::new(1, 10)));
+        assert!(!near_plank(&item, TilePos::new(7, 7)));
     }
 
     #[test]
