@@ -300,6 +300,13 @@ pub enum RoomCmd {
     StopRinging {
         user: UserId,
     },
+    /// Someone who may build here invited `user`: the door opens for them
+    /// once, until `until`. `reply` says it is done.
+    Invite {
+        user: UserId,
+        until: std::time::Instant,
+        reply: oneshot::Sender<()>,
+    },
 }
 
 /// The Plek actor stopped; look it up in the registry again.
@@ -339,6 +346,14 @@ impl RoomHandle {
             .access
             .read()
             .map_or(Entry::Locked, |access| access.entry(user))
+    }
+
+    /// Whether `user` may build here, and so open the door for others.
+    pub fn may_build(&self, user: UserId) -> bool {
+        self.shared
+            .access
+            .read()
+            .is_ok_and(|access| access.may_build(user))
     }
 
     /// Unique per started actor, so a stopping actor only removes itself
@@ -661,6 +676,10 @@ impl RoomActor {
             }
             RoomCmd::AnswerBell { avatar, user, open } => self.answer_bell(avatar, user, open),
             RoomCmd::StopRinging { user } => self.stop_ringing(user),
+            RoomCmd::Invite { user, until, reply } => {
+                self.change_access(|access| access.invite(user, until));
+                let _ = reply.send(());
+            }
         }
     }
 

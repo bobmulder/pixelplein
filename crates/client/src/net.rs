@@ -289,6 +289,7 @@ fn handle_incoming(
             | ServerMsg::BuurChanged { .. }
             | ServerMsg::BuurRemoved { .. }
             | ServerMsg::BuurRequested { .. }
+            | ServerMsg::Invited { .. }
             | ServerMsg::BuurAsked { .. }
             | ServerMsg::PrivateMsg { .. }
             // And the ruil panel these.

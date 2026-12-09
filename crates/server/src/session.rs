@@ -5,6 +5,7 @@ mod deur;
 mod kaartje;
 mod moderatie;
 mod tekening;
+mod uitnodigen;
 
 use std::collections::HashSet;
 use std::time::Instant;
@@ -270,6 +271,7 @@ struct Session {
     draw_limit: RateLimit,
     gesture_limit: RateLimit,
     join_limit: RateLimit,
+    invite_limit: RateLimit,
     /// All messages of this connection.
     msg_limit: RateLimit,
     repeats: Repeats,
@@ -314,6 +316,7 @@ impl Session {
             draw_limit: RateLimit::draw(),
             gesture_limit: RateLimit::gesture(),
             join_limit: RateLimit::join(),
+            invite_limit: RateLimit::invite(),
             msg_limit: RateLimit::messages(),
             repeats: Repeats::default(),
             pay_at: tokio::time::Instant::now(),
@@ -455,6 +458,7 @@ impl Session {
             ClientMsg::AnswerBuur { user, accept } => self.answer_buur(user, accept).await,
             ClientMsg::RemoveBuur { user } => self.remove_buur(user).await,
             ClientMsg::FollowBuur { user } => self.follow_buur(user).await,
+            ClientMsg::Invite { user } => self.invite(user).await,
             ClientMsg::SendPrivate { to, text } => self.send_private(to, &text).await,
             ClientMsg::ChatHistory { with, before } => self.chat_history(with, before).await,
             ClientMsg::ChatRead { with, upto } => self.chat_read(with, upto).await,

@@ -21,6 +21,10 @@ pub const MAX_PRIVATE_CHARS: usize = 200;
 /// they log in.
 pub const MAX_WAITING_PRIVATE: usize = 100;
 
+/// How long an invitation to a Plek opens its door, in seconds: who is
+/// invited gets in once within this time, whatever the door.
+pub const INVITE_SECS: u64 = 600;
+
 /// Where a Buur is right now.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BuurPlace {

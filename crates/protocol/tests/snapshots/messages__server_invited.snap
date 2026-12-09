@@ -1,0 +1,5 @@
+---
+source: crates/protocol/tests/messages.rs
+expression: encode(&msg)
+---
+{"t":"invited","user":9,"name":"Sem","room":{"id":1042,"name":"Zolder van Sem"}}
