@@ -199,7 +199,12 @@ impl Plugin for MarktPlugin {
             .add_systems(Startup, spawn_panel)
             .add_systems(
                 Update,
-                (receive, press_buttons, close_for_other_panels)
+                (
+                    receive,
+                    press_buttons,
+                    close_for_other_panels,
+                    close_when_off,
+                )
                     .chain()
                     .in_set(room::RoomSystems::Sources),
             )
@@ -294,6 +299,13 @@ fn spawn_card(grid: &mut ChildSpawnerCommands, i: usize) {
     });
 }
 
+/// Sluit de Markt als een beheerder hem uitzet.
+fn close_when_off(flags: Option<Res<crate::net::ServerFlags>>, mut ui: ResMut<MarktUi>) {
+    if ui.open && flags.is_some_and(|f| !f.aan(pixelplein_protocol::Flag::Markt)) {
+        ui.open = false;
+    }
+}
+
 fn spawn_panel(mut commands: Commands, bars: Option<Res<uikit::Toolbars>>) {
     // The button, first in the werkbalk.
     let toggle = uikit::spawn_tool(
@@ -306,6 +318,7 @@ fn spawn_panel(mut commands: Commands, bars: Option<Res<uikit::Toolbars>>) {
     );
     commands
         .entity(toggle)
+        .insert(crate::net::FlagKnop(pixelplein_protocol::Flag::Markt))
         .with_child(uikit::label(Tekst::Markt.tekst()));
 
     commands
@@ -392,6 +405,8 @@ fn spawn_panel(mut commands: Commands, bars: Option<Res<uikit::Toolbars>>) {
                             ColourRow,
                             Node {
                                 column_gap: Val::Px(6.0),
+                                row_gap: Val::Px(6.0),
+                                flex_wrap: FlexWrap::Wrap,
                                 align_items: AlignItems::Center,
                                 ..default()
                             },

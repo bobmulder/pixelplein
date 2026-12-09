@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::blokkeren::BlockedPlayer;
 use crate::buren::{Buur, BuurPlace, BuurRequest, ChatSummary, PrivateMessage};
 use crate::dagopdracht::Dagopdracht;
+use crate::flags::FlagStand;
 use crate::gastenboek::GastenboekEntry;
 use crate::ids::{AvatarId, ItemId, RoomId, UserId};
 use crate::kaartje::Kaartje;
@@ -111,6 +112,12 @@ pub enum ClientMsg {
     /// [`MAX_FAVORITES`](crate::rooms::MAX_FAVORITES) stars. The server
     /// answers [`ServerMsg::Favorite`].
     SetFavorite { room_id: RoomId, favorite: bool },
+    /// Go somewhere at random ("Zomaar ergens heen"): a Plek with people,
+    /// whose door is open to everyone and that is not full. The server
+    /// answers as for [`ClientMsg::JoinRoom`], or with
+    /// [`ErrorCode::RoomNotFound`](crate::ErrorCode::RoomNotFound) when
+    /// there is no such Plek but the one you are in.
+    RandomRoom,
     /// Make a new Plek of your own from one of the
     /// [`LAYOUTS`](crate::LAYOUTS); the server answers
     /// [`ServerMsg::RoomCreated`]. Needs an account.
@@ -245,6 +252,17 @@ pub enum ClientMsg {
     /// Meld boodschap `id` uit het gastenboek van de plek waar je bent bij
     /// de beheerders.
     ReportGastenboek { id: u64, reason: ReportReason },
+    /// Alleen beheerders: zet feature flag `flag` (een sleutel als
+    /// `gastenboek`) op `stand`. Zonder `stand`, of met een lege `flag`,
+    /// zet de server niets en vertelt hij de standen. Het antwoord is een
+    /// [`ServerMsg::Notice`]; wie online is, krijgt een nieuwe
+    /// [`ServerMsg::Flags`] als er voor hem iets verandert.
+    Flag {
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        flag: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        stand: Option<FlagStand>,
+    },
     /// Keep-alive and latency check; the server answers [`ServerMsg::Pong`].
     Ping { nonce: u32 },
 }
@@ -261,6 +279,11 @@ pub enum ServerMsg {
         #[serde(default, skip_serializing_if = "is_false")]
         admin: bool,
     },
+    /// De [`Flag`](crate::Flag)s die voor deze speler aan staan, als
+    /// sleutels (zie [`ActieveFlags`](crate::ActieveFlags)); na
+    /// [`ServerMsg::Welcome`] en bij elke wijziging. Wat er niet in staat,
+    /// staat uit.
+    Flags { aan: Vec<String> },
     /// Everything about a Plek the client just entered.
     RoomSnapshot {
         room: RoomInfo,
