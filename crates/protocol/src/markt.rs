@@ -35,6 +35,9 @@ pub const MAX_RUGZAK: usize = 500;
 pub struct MarktPage {
     pub name: String,
     pub offers: Vec<Offer>,
+    /// Een pagina van Kleding (uit `kleding.ron`), niet van spul.
+    #[serde(default)]
+    pub kleding: bool,
 }
 
 /// One kind of spul for sale.
@@ -78,10 +81,29 @@ impl Markt {
         Ok(Self { pages })
     }
 
-    /// The built-in Markt.
+    /// The built-in Markt, met daarachter de pagina's van Kleding.
     pub fn builtin() -> Self {
         match Self::parse(MARKT_RON, &Catalogue::builtin()) {
-            Ok(markt) => markt,
+            Ok(mut markt) => {
+                markt
+                    .pages
+                    .extend(crate::kleding::kleding().paginas().iter().map(|p| {
+                        MarktPage {
+                            name: p.name.clone(),
+                            offers: p
+                                .stukken
+                                .iter()
+                                .filter(|k| !k.is_gratis())
+                                .map(|k| Offer {
+                                    def: k.def_key(),
+                                    price: k.price,
+                                })
+                                .collect(),
+                            kleding: true,
+                        }
+                    }));
+                markt
+            }
             // Checked by a test; never happens in a build that passed it.
             Err(err) => panic!("assets/data/markt.ron is invalid: {err}"),
         }
@@ -118,7 +140,8 @@ mod tests {
     #[test]
     fn the_builtin_markt_sells_every_kind_of_spul() {
         let catalogue = Catalogue::builtin();
-        let markt = Markt::parse(MARKT_RON, &catalogue).expect("markt.ron parses");
+        Markt::parse(MARKT_RON, &catalogue).expect("markt.ron parses");
+        let markt = Markt::builtin();
         for def in catalogue.iter().filter(|d| !d.pool_only) {
             assert!(
                 markt.price(&def.key).is_some(),
@@ -134,6 +157,13 @@ mod tests {
             Some(10),
             "every colour costs the same"
         );
+        let kleding = markt.pages().iter().filter(|p| p.kleding).count();
+        assert_eq!(kleding, crate::kleding::kleding().paginas().len());
+        assert!(
+            markt.pages().last().is_some_and(|p| p.kleding),
+            "Kleding komt na het spul"
+        );
+        assert!(markt.price("kleding/zonnebril#3").is_some());
     }
 
     #[test]

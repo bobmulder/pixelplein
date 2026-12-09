@@ -56,6 +56,7 @@ pub mod icoon;
 pub mod input;
 pub mod iso;
 pub mod kaartje;
+pub mod kleding;
 pub mod kleurvlak;
 pub mod markt;
 pub mod melding;
@@ -208,23 +209,25 @@ impl Plugin for PixelpleinPlugin {
                 app.add_plugins(offline::OfflinePlugin);
             }
             Mode::Online(config) => {
-                app.insert_resource(config.clone()).add_plugins((
-                    net::NetPlugin,
-                    account::AccountPlugin,
-                    plekken::PlekkenPlugin,
-                    tekenen::TekenenPlugin,
-                    markt::MarktPlugin,
-                    buren::BurenPlugin,
-                    ruil::RuilPlugin,
-                    kleurvlak::KleurvlakPlugin,
-                    stoelendans::StoelendansPlugin,
-                    quiz::QuizPlugin,
-                    moderatie::ModeratiePlugin,
-                    kaartje::KaartjePlugin,
-                    gastenboek::GastenboekPlugin,
-                    zwembad::ZwembadPlugin,
-                    whiteboard::WhiteboardPlugin,
-                ));
+                app.insert_resource(config.clone())
+                    .add_plugins((
+                        net::NetPlugin,
+                        account::AccountPlugin,
+                        plekken::PlekkenPlugin,
+                        tekenen::TekenenPlugin,
+                        markt::MarktPlugin,
+                        buren::BurenPlugin,
+                        ruil::RuilPlugin,
+                        kleurvlak::KleurvlakPlugin,
+                        stoelendans::StoelendansPlugin,
+                        quiz::QuizPlugin,
+                        moderatie::ModeratiePlugin,
+                        kaartje::KaartjePlugin,
+                        gastenboek::GastenboekPlugin,
+                        zwembad::ZwembadPlugin,
+                        whiteboard::WhiteboardPlugin,
+                    ))
+                    .add_plugins(kleding::KledingPlugin);
             }
         }
     }

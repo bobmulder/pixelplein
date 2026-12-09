@@ -1,0 +1,66 @@
+// De kleding van Pixelplein: wat je in de Markt onder Kleding koopt.
+//
+// Elk stuk komt als spul in je rugzak (een paspop met het stuk erop). Zet
+// het neer en dubbelklik erop, of kies Aantrekken in je rugzak: dan gaat het
+// naar je kledingkast en heb je het meteen aan. Daarna kies je het in
+// Uiterlijk zo vaak je wilt.
+//
+// id: vast nummer, nooit hergebruiken of veranderen (het staat in de
+// database). key: naam van het spul (kleding/<key>). model: hoe het eruitziet
+// (zie Model in crates/protocol/src/kleding.rs), en daarmee waar het zit:
+// hoofd, extra, boven, jas, onder of schoenen. kleur: de eigen kleur
+// (r, g, b). colours: in hoeveel andere kleuren het er ook is (roze, groen,
+// geel, paars), zoals bij spul. price in Knopen; 0 is een gratis basisstuk
+// dat iedereen heeft, in elke kleur, en dat niet in de Markt staat.
+//
+// Alles hier is eigen werk van Pixelplein. Hoogstens acht stukken per pagina.
+[
+    (name: "Hoeden", stukken: [
+        (id: 20, key: "strohoed", name: "Strohoed", model: Strohoed, kleur: (232, 196, 112), price: 16, colours: 4),
+        (id: 21, key: "hoge-hoed", name: "Hoge hoed", model: HogeHoed, kleur: (58, 53, 80), price: 22, colours: 4),
+        (id: 22, key: "feesthoedje", name: "Feesthoedje", model: Feesthoedje, kleur: (255, 106, 138), price: 12, colours: 4),
+        (id: 23, key: "haarband", name: "Haarband", model: Haarband, kleur: (79, 143, 224), price: 8, colours: 4),
+        (id: 24, key: "koksmuts", name: "Koksmuts", model: Koksmuts, kleur: (255, 255, 255), price: 14),
+        (id: 25, key: "bloemenkrans", name: "Bloemenkrans", model: Bloemenkrans, kleur: (63, 168, 90), price: 14, colours: 4),
+    ]),
+    (name: "Accessoires", stukken: [
+        (id: 40, key: "bril", name: "Ronde bril", model: Bril, kleur: (58, 53, 80), price: 10, colours: 4),
+        (id: 41, key: "zonnebril", name: "Zonnebril", model: Zonnebril, kleur: (43, 35, 64), price: 14, colours: 4),
+        (id: 42, key: "sjaal", name: "Sjaal", model: Sjaal, kleur: (216, 90, 64), price: 12, colours: 4),
+        (id: 43, key: "strik", name: "Strikje", model: Strik, kleur: (216, 90, 64), price: 8, colours: 4),
+        (id: 44, key: "ketting", name: "Gouden ketting", model: Ketting, kleur: (224, 176, 64), price: 20),
+        (id: 45, key: "rugtas", name: "Rugtas", model: Rugtas, kleur: (240, 160, 48), price: 16, colours: 4),
+    ]),
+    (name: "Shirts", stukken: [
+        (id: 60, key: "t-shirt", name: "T-shirt", model: Tshirt, kleur: (255, 255, 255), price: 0, colours: 4),
+        (id: 61, key: "streepshirt", name: "Streepshirt", model: Streepshirt, kleur: (79, 143, 224), price: 12, colours: 4),
+        (id: 62, key: "sterrenshirt", name: "Sterrenshirt", model: Sterrenshirt, kleur: (43, 35, 64), price: 14, colours: 4),
+        (id: 63, key: "trui", name: "Dikke trui", model: Trui, kleur: (216, 90, 64), price: 14, colours: 4),
+        (id: 64, key: "hoodie", name: "Hoodie", model: Hoodie, kleur: (128, 128, 148), price: 18, colours: 4),
+        (id: 65, key: "hemd", name: "Hemdje", model: Hemd, kleur: (255, 255, 255), price: 0, colours: 4),
+    ]),
+    (name: "Jasjes", stukken: [
+        (id: 80, key: "spijkerjas", name: "Spijkerjas", model: Jasje, kleur: (74, 110, 170), price: 20, colours: 4),
+        (id: 81, key: "colbert", name: "Colbert", model: Colbert, kleur: (58, 53, 80), price: 24, colours: 4),
+        (id: 82, key: "regenjas", name: "Regenjas", model: Regenjas, kleur: (255, 201, 60), price: 22, colours: 4),
+        (id: 83, key: "bodywarmer", name: "Bodywarmer", model: Bodywarmer, kleur: (63, 168, 90), price: 16, colours: 4),
+    ]),
+    (name: "Broeken", stukken: [
+        (id: 100, key: "spijkerbroek", name: "Spijkerbroek", model: Spijkerbroek, kleur: (74, 90, 150), price: 0, colours: 4),
+        (id: 101, key: "korte-broek", name: "Korte broek", model: KorteBroek, kleur: (176, 140, 90), price: 0, colours: 4),
+        (id: 102, key: "joggingbroek", name: "Joggingbroek", model: Joggingbroek, kleur: (90, 90, 110), price: 12, colours: 4),
+        (id: 103, key: "tuinbroek", name: "Tuinbroek", model: Tuinbroek, kleur: (90, 120, 190), price: 18, colours: 4),
+    ]),
+    (name: "Rokken en jurken", stukken: [
+        (id: 120, key: "rokje", name: "Rokje", model: Rokje, kleur: (255, 106, 138), price: 0, colours: 4),
+        (id: 121, key: "plooirok", name: "Plooirok", model: Plooirok, kleur: (58, 90, 150), price: 14, colours: 4),
+        (id: 122, key: "zomerjurk", name: "Zomerjurk", model: Zomerjurk, kleur: (255, 201, 60), price: 18, colours: 4),
+        (id: 123, key: "feestjurk", name: "Feestjurk", model: Feestjurk, kleur: (150, 80, 200), price: 26, colours: 4),
+    ]),
+    (name: "Schoenen", stukken: [
+        (id: 140, key: "gympen", name: "Gympen", model: Gympen, kleur: (216, 90, 64), price: 0, colours: 4),
+        (id: 141, key: "laarzen", name: "Laarzen", model: Laarzen, kleur: (110, 70, 48), price: 14, colours: 4),
+        (id: 142, key: "sandalen", name: "Sandalen", model: Sandalen, kleur: (176, 120, 80), price: 8, colours: 4),
+        (id: 143, key: "sloffen", name: "Pluissloffen", model: Sloffen, kleur: (255, 170, 200), price: 10, colours: 4),
+    ]),
+]

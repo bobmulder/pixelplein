@@ -12,6 +12,7 @@ mod gastenboek;
 mod interactief;
 mod inzicht;
 mod kaartje;
+mod kleding;
 mod kleurvlak;
 mod markt;
 mod migraties;
