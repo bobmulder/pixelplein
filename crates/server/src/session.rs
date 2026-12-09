@@ -87,13 +87,17 @@ pub async fn run(mut socket: WebSocket, state: AppState) {
                 match decode::<ClientMsg>(text.as_str()) {
                     Ok(msg) => session.handle(msg).await,
                     Err(err) => {
-                        Reply::error(ErrorCode::BadMessage, tekst!(BerichtBegrijptServer, err))
+                        tracing::debug!("onbegrijpelijk bericht: {err}");
+                        Reply::error(
+                            ErrorCode::BadMessage,
+                            Tekst::BerichtBegrijptServer.tekst().to_owned(),
+                        )
                     }
                 }
             }
             Event::Frame(Some(Ok(Message::Binary(_)))) => Reply::error(
                 ErrorCode::BadMessage,
-                Tekst::ServerVerwachtTekstberichten.tekst().to_owned(),
+                Tekst::BerichtBegrijptServer.tekst().to_owned(),
             ),
             // axum answers pings itself.
             Event::Frame(Some(Ok(Message::Ping(_) | Message::Pong(_)))) => Reply::none(),
@@ -1405,6 +1409,9 @@ impl Session {
                         bonus: 0,
                     },
                 ];
+                if let Some(item) = purchase.pair {
+                    msgs.insert(1, ServerMsg::RugzakAdded { item });
+                }
                 msgs.extend(self.opdracht(OpdrachtKind::Markt).await.msgs);
                 Reply { msgs, close: false }
             }

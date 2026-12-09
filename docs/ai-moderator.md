@@ -24,7 +24,7 @@ Een AI handelt meldingen af; beheerders kijken mee in het beheerpaneel
 2. Zet hem in de cloudomgeving van de geplande taak: als netwerkgeheim voor
    `pixelplein.madebybob.dev` (kop `Authorization: Bearer <sleutel>`), of
    als omgevingsvariabele `PIXELPLEIN_AI_SLEUTEL`.
-3. De geplande taak draait elke 15 minuten met de opdracht hieronder.
+3. De geplande taak draait elk uur (vaker staan geplande taken niet toe) met de opdracht hieronder.
 
 Een sleutel intrekken kan altijd in het paneel; daarna komt de AI er niet
 meer in.

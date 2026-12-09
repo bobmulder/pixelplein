@@ -566,10 +566,11 @@ fn receive(
         match msg {
             ServerMsg::Bought { key, item } if ui.onderweg.iter().any(|a| a.key == *key) => {
                 ui.onderweg.retain(|a| a.key != *key);
-                let name = catalogue()
-                    .get(&item.def)
-                    .map_or(item.def.as_str(), |d| d.name.as_str());
+                let def = catalogue().get(&item.def);
+                let name = def.map_or(item.def.as_str(), |d| d.name.as_str());
+                let pair = def.is_some_and(|d| d.pair);
                 ui.message = match markt().price(&item.def) {
+                    Some(price) if pair => tekst!(PaarGekochtZitRugzak, name, price),
                     Some(price) => tekst!(GekochtVoorZitRugzak, name, price),
                     None => tekst!(GekochtZitRugzak, name),
                 };
@@ -783,7 +784,12 @@ fn show_panel(
     let member = is_member(session.as_deref());
     for (mut text, OfferPrice(i)) in &mut texts.p1() {
         if let Some(o) = offer(*i) {
-            text.0 = price_text(o.price);
+            let pair = catalogue().get(&o.def).is_some_and(|d| d.pair);
+            text.0 = if pair {
+                tekst!(PrijsKnopenPaar, price = o.price)
+            } else {
+                price_text(o.price)
+            };
         }
     }
     // Spul you cannot pay for yet looks grey, but can still be clicked
