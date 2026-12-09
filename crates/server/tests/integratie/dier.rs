@@ -228,3 +228,64 @@ async fn een_hond_kopen_meenemen_aaien_en_commandos_geven() -> TestResult {
     .await?;
     Ok(())
 }
+
+#[tokio::test]
+async fn met_de_flag_uit_komen_er_geen_dieren() -> TestResult {
+    use pixelplein_protocol::{Flag, FlagStand};
+
+    let db = Db::memory().await.expect("database");
+    let state = AppState::new(ServerConfig::default(), db.clone());
+    let flags = state.flags.clone();
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let addr = listener.local_addr().expect("local addr").to_string();
+    tokio::spawn(axum::serve(listener, app_with_state(state)).into_future());
+
+    let (mut anna, _) = player(&addr, "Anna").await?;
+    let (mut bram, _) = player(&addr, "Bram").await?;
+    let bello = koop(&mut anna, Soort::Hond, "Bello", 1).await?;
+    bram.join(PLEIN_ID).await?;
+    anna.join(PLEIN_ID).await?;
+    anna.send(&ClientMsg::TakeDier { id: Some(bello.id) })
+        .await?;
+    assert_eq!(komt(&mut bram).await?.id, bello.id);
+
+    flags
+        .zet(&db, Flag::Huisdieren, FlagStand::Uit, None)
+        .await
+        .expect("flag uit");
+
+    // Kopen, aaien en meenemen staan uit; thuislaten kan wel.
+    bram.send(&ClientMsg::BuyDier {
+        look: DierLook {
+            soort: Soort::Kat,
+            kleur: 0,
+        },
+        naam: "Minou".to_owned(),
+        key: 2,
+    })
+    .await?;
+    bram.expect_error(ErrorCode::FeatureOff).await?;
+    bram.send(&ClientMsg::StrokeDier { id: bello.id }).await?;
+    bram.expect_error(ErrorCode::FeatureOff).await?;
+
+    // In een andere plek komt Bello niet meer mee.
+    anna.join(pixelplein_protocol::PROEFPLEK_ID).await?;
+    bram.join(pixelplein_protocol::PROEFPLEK_ID).await?;
+    let gezien = bram
+        .expect(Duration::from_secs(1), |msg| match msg {
+            ServerMsg::DierJoined { dier } => Some(dier.id),
+            _ => None,
+        })
+        .await;
+    assert!(matches!(gezien, Err(BotError::Timeout)), "{gezien:?}");
+
+    anna.send(&ClientMsg::TakeDier { id: None }).await?;
+    let dieren = anna
+        .expect(WAIT, |msg| match msg {
+            ServerMsg::Dieren { dieren } => Some(dieren.clone()),
+            _ => None,
+        })
+        .await?;
+    assert!(dieren.iter().all(|d| !d.mee));
+    Ok(())
+}
