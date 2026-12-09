@@ -1,0 +1,5 @@
+---
+source: crates/protocol/tests/messages.rs
+expression: encode(&msg)
+---
+{"t":"dier_joined","dier":{"id":4,"baas":12,"baas_naam":"Mira","naam":"Bello","look":{"soort":"kat","kleur":7},"niveau":2,"pos":{"x":3,"y":4},"z":0,"dir":"south_west","pose":"zit"}}

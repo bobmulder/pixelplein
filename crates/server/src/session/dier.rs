@@ -1,0 +1,170 @@
+//! Wat een sessie doet voor huisdieren: kopen, de eigen dieren laten zien,
+//! een dier meenemen of thuislaten, en commando's, aaien en voeren
+//! doorgeven aan de plek. Het meegenomen dier komt met de speler mee elke
+//! plek in.
+
+use std::time::Instant;
+
+use pixelplein_protocol::dier::{Commando, DierLook, clean_naam};
+use pixelplein_protocol::{ErrorCode, OpdrachtKind, ServerMsg};
+use pixelplein_tekst::Tekst;
+
+use super::{Reply, Session, internal, needs_account, too_fast};
+use crate::db::unix_now;
+use crate::dier::KoopDierFout;
+use crate::room::RoomCmd;
+
+impl Session {
+    pub(super) async fn buy_dier(&mut self, look: DierLook, naam: &str, key: u32) -> Reply {
+        let Some(me) = self.account() else {
+            return needs_account();
+        };
+        if !look.is_valid() {
+            return Reply::error(
+                ErrorCode::NotForSale,
+                Tekst::DierBestaatNiet.tekst().to_owned(),
+            );
+        }
+        let naam = match clean_naam(naam) {
+            Some(naam) if !self.state.filter.catches(&naam) => naam,
+            _ => {
+                return Reply::error(ErrorCode::BadChat, Tekst::DierNaamKan.tekst().to_owned());
+            }
+        };
+        if !self.slow_limit.allow(Instant::now()) {
+            return too_fast();
+        }
+        match self
+            .state
+            .db
+            .buy_dier(me, look, &naam, key, unix_now())
+            .await
+        {
+            Ok((dier, knopen)) => {
+                let mut msgs = vec![
+                    ServerMsg::DierBought {
+                        key,
+                        dier: dier.huisdier(unix_now()),
+                    },
+                    ServerMsg::Wallet { knopen, bonus: 0 },
+                ];
+                msgs.extend(self.opdracht(OpdrachtKind::Markt).await.msgs);
+                Reply { msgs, close: false }
+            }
+            Err(KoopDierFout::NietGenoegKnopen) => Reply::error(
+                ErrorCode::NotEnoughKnopen,
+                Tekst::DaarvoorHebGenoegKnopen.tekst().to_owned(),
+            ),
+            Err(KoopDierFout::TeVeel) => Reply::error(
+                ErrorCode::NotForSale,
+                Tekst::TeVeelDieren.tekst().to_owned(),
+            ),
+            Err(KoopDierFout::SleutelGebruikt) => {
+                tracing::warn!(key, "aankoopsleutel al gebruikt");
+                internal()
+            }
+            Err(KoopDierFout::Db(err)) => {
+                tracing::error!(%err, "dier kopen mislukt");
+                internal()
+            }
+        }
+    }
+
+    /// Onze dieren, zoals ze er nu bij staan.
+    async fn dieren_lijst(&self) -> Reply {
+        let Some(me) = self.account() else {
+            return Reply::send(ServerMsg::Dieren { dieren: Vec::new() });
+        };
+        match self.state.db.dieren(me).await {
+            Ok(rijen) => {
+                let now = unix_now();
+                let dieren = rijen.iter().map(|r| r.huisdier(now)).collect();
+                Reply::send(ServerMsg::Dieren { dieren })
+            }
+            Err(err) => {
+                tracing::error!(%err, "dieren opzoeken mislukt");
+                internal()
+            }
+        }
+    }
+
+    pub(super) async fn list_dieren(&mut self) -> Reply {
+        if !self.list_limit.allow(Instant::now()) {
+            return too_fast();
+        }
+        self.dieren_lijst().await
+    }
+
+    pub(super) async fn take_dier(&mut self, id: Option<u64>) -> Reply {
+        let Some(me) = self.account() else {
+            return needs_account();
+        };
+        if !self.look_limit.allow(Instant::now()) {
+            return too_fast();
+        }
+        match self.state.db.neem_dier_mee(me, id).await {
+            Ok(true) => {}
+            Ok(false) => {
+                return Reply::error(
+                    ErrorCode::CannotUse,
+                    Tekst::DierNietVanJou.tekst().to_owned(),
+                );
+            }
+            Err(err) => {
+                tracing::error!(%err, "dier meenemen mislukt");
+                return internal();
+            }
+        }
+        if self.room.is_some() {
+            let _ = self
+                .send_to_room(|avatar| RoomCmd::DierGaat { avatar })
+                .await;
+            self.dier_meebrengen().await;
+        }
+        self.dieren_lijst().await
+    }
+
+    /// Ons meegenomen dier komt de plek in waar we net zijn.
+    pub(super) async fn dier_meebrengen(&mut self) {
+        let Some(me) = self.account() else {
+            return;
+        };
+        match self.state.db.dier_mee(me).await {
+            Ok(Some(dier)) => {
+                let _ = self
+                    .send_to_room(|avatar| RoomCmd::DierKomt { avatar, dier })
+                    .await;
+            }
+            Ok(None) => {}
+            Err(err) => tracing::error!(%err, "dier opzoeken mislukt"),
+        }
+    }
+
+    pub(super) async fn command_dier(&mut self, id: u64, commando: Commando) -> Reply {
+        if !self.gesture_limit.allow(Instant::now()) {
+            return too_fast();
+        }
+        self.send_to_room(|avatar| RoomCmd::DierCommando {
+            avatar,
+            id,
+            commando,
+        })
+        .await
+    }
+
+    pub(super) async fn stroke_dier(&mut self, id: u64) -> Reply {
+        if !self.gesture_limit.allow(Instant::now()) {
+            return too_fast();
+        }
+        self.send_to_room(|avatar| RoomCmd::DierAaien { avatar, id })
+            .await
+    }
+
+    pub(super) async fn feed_dier(&mut self, id: u64) -> Reply {
+        if !self.gesture_limit.allow(Instant::now()) {
+            return too_fast();
+        }
+        self.send_to_room(|avatar| RoomCmd::DierVoeren { avatar, id })
+            .await
+    }
+}
