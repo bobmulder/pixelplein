@@ -32,6 +32,15 @@ fi
 step "migratienummers"
 scripts/migraties.sh
 
+# Server en client hebben elk één testbinary (tests/integratie/); een los
+# bestand in tests/ linkt heel Bevy of de server nog een keer.
+step "geen losse testbinaries"
+losse=$(find crates/server/tests crates/client/tests -maxdepth 1 -name '*.rs' 2>/dev/null || true)
+if [[ -n "$losse" ]]; then
+  printf 'Zet deze tests in tests/integratie/ en voeg ze toe aan main.rs:\n%s\n' "$losse" >&2
+  exit 1
+fi
+
 step "cargo fmt --check"
 cargo fmt --all --check
 
