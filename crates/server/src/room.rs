@@ -1516,7 +1516,9 @@ impl RoomActor {
         }
         let msg = ServerMsg::ChatMessage { from, text, mode };
         match mode {
-            ChatMode::Say | ChatMode::Shout => self.broadcast(&msg),
+            ChatMode::Say | ChatMode::Shout | ChatMode::Think | ChatMode::Announce => {
+                self.broadcast(&msg);
+            }
             ChatMode::Whisper { target } => {
                 if !self.members.contains_key(&target) {
                     self.send_error(

@@ -504,7 +504,19 @@ impl Plugin for PlekkenPlugin {
                     scroll_to_top,
                 )
                     .in_set(room::RoomSystems::Views),
-            );
+            )
+            .add_systems(Update, map_button.before(room::RoomSystems::Sources));
+    }
+}
+
+/// The plek's name in the status bar opens the Plattegrond.
+fn map_button(mut commands: Commands, parts: Query<Entity, Added<crate::hud::PlekDeel>>) {
+    for entity in &parts {
+        commands.entity(entity).insert((
+            PlekButton::ToggleMap,
+            crate::ui_hit::ClickButton,
+            crate::uikit::Tip(Tekst::Plattegrond.tekst().to_owned()),
+        ));
     }
 }
 
@@ -587,36 +599,24 @@ fn column(gap: f32) -> Node {
 
 fn spawn_panels(mut commands: Commands, bars: Option<Res<crate::uikit::Toolbars>>) {
     use crate::uikit::{Bar, PixelIcon, slot, spawn_tool};
-    // Two tools in the werkbalk; Plek aanpassen only in your own plek.
-    for (action, icon, place, label) in [
-        (
-            PlekButton::ToggleMap,
-            PixelIcon::Kaart,
-            slot::PLATTEGROND,
-            Tekst::Plattegrond.tekst(),
-        ),
-        (
-            PlekButton::ToggleSettings,
-            PixelIcon::Potlood,
-            slot::PLEK,
-            Tekst::PlekAanpassen.tekst(),
-        ),
-    ] {
-        let tool = spawn_tool(
-            &mut commands,
-            bars.as_deref(),
-            Bar::Bottom,
-            place,
-            icon,
-            action,
-        );
-        commands
-            .entity(tool)
-            .with_child((ButtonText(action), text(label, 13.0, palette::PANEL_TEXT)));
-        if action == PlekButton::ToggleSettings {
-            commands.entity(tool).insert(Part::SettingsButton);
-        }
-    }
+    // Plek aanpassen in the werkbalk, only in your own plek; the
+    // Plattegrond opens from the plek's name in the status bar.
+    let action = PlekButton::ToggleSettings;
+    let tool = spawn_tool(
+        &mut commands,
+        bars.as_deref(),
+        Bar::Bottom,
+        slot::PLEK,
+        PixelIcon::Potlood,
+        action,
+    );
+    commands
+        .entity(tool)
+        .insert(Part::SettingsButton)
+        .with_child((
+            ButtonText(action),
+            text(Tekst::PlekAanpassen.tekst(), 13.0, palette::PANEL_TEXT),
+        ));
 
     commands
         .spawn(Node {
