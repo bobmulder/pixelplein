@@ -111,6 +111,12 @@ pub enum ClientMsg {
     /// [`MAX_FAVORITES`](crate::rooms::MAX_FAVORITES) stars. The server
     /// answers [`ServerMsg::Favorite`].
     SetFavorite { room_id: RoomId, favorite: bool },
+    /// Go somewhere at random ("Zomaar ergens heen"): a Plek with people,
+    /// whose door is open to everyone and that is not full. The server
+    /// answers as for [`ClientMsg::JoinRoom`], or with
+    /// [`ErrorCode::RoomNotFound`](crate::ErrorCode::RoomNotFound) when
+    /// there is no such Plek but the one you are in.
+    RandomRoom,
     /// Make a new Plek of your own from one of the
     /// [`LAYOUTS`](crate::LAYOUTS); the server answers
     /// [`ServerMsg::RoomCreated`]. Needs an account.
