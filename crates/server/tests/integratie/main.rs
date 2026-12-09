@@ -7,6 +7,7 @@ mod beheer;
 mod blokkeren;
 mod buren;
 mod dagopdrachten;
+mod dier;
 mod gastenboek;
 mod interactief;
 mod kaartje;

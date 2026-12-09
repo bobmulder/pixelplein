@@ -856,6 +856,7 @@ pub mod slot {
     pub const GASTENBOEK: u8 = 55;
     pub const MENSEN: u8 = 60;
     pub const UITERLIJK: u8 = 70;
+    pub const DIEREN: u8 = 75;
     pub const ACTIES: u8 = 80;
     pub const GELUID: u8 = 10;
     pub const HOEKEN: u8 = 20;
@@ -1497,10 +1498,11 @@ pub enum PixelIcon {
     DraaiRechts,
     Dobbel,
     Boek,
+    Poot,
 }
 
 impl PixelIcon {
-    pub const ALL: [PixelIcon; 23] = [
+    pub const ALL: [PixelIcon; 24] = [
         Self::Markt,
         Self::Rugzak,
         Self::Ruil,
@@ -1524,6 +1526,7 @@ impl PixelIcon {
         Self::DraaiRechts,
         Self::Dobbel,
         Self::Boek,
+        Self::Poot,
     ];
 
     /// The grid: `#` ink, `a` accent, `l` light accent, `w` white.
@@ -1852,6 +1855,21 @@ impl PixelIcon {
                 ".####aa####.",
                 ".....##.....",
             ],
+            // Een pootafdruk: vier teentjes boven een kussen.
+            Self::Poot => [
+                "...##..##...",
+                "..#aa##aa#..",
+                "..#aa##aa#..",
+                ".##.####.##.",
+                "#aa#....#aa#",
+                "#aa#....#aa#",
+                ".##..##..##.",
+                "....#ll#....",
+                "...#laal#...",
+                "..#aaaaaa#..",
+                "..#aaaaaa#..",
+                "...######...",
+            ],
         }
     }
 
@@ -1881,6 +1899,7 @@ impl PixelIcon {
             Self::DraaiLinks | Self::DraaiRechts => (hex("3A6AB0"), hex("68ABCB")),
             Self::Dobbel => (hex("B3A7A3"), hex("F6F2EA")),
             Self::Boek => (hex("B07A50"), hex("C39F80")),
+            Self::Poot => (hex("C9905A"), hex("F2C29A")),
         }
     }
 

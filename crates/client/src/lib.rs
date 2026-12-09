@@ -35,6 +35,7 @@
 //! | [`kaartje::KaartjePlugin`] | Click an avatar: its visitekaartje with what you can do (online only). |
 //! | [`whiteboard::WhiteboardPlugin`] | Draw on a whiteboard together (online only). |
 //! | [`moderatie::ModeratiePlugin`] | People in the plek: report, mute, send away, ban; reports for beheerders (online only). |
+//! | [`huisdieren::HuisdierenPlugin`] | Huisdieren: kopen, meenemen, aaien, voeren en commando's (online only). |
 //! | [`net::NetPlugin`] | The connection to the server, with reconnecting. |
 //! | [`offline::OfflinePlugin`] | The local room: route on click, tick every 500 ms. |
 
@@ -47,11 +48,14 @@ pub mod build;
 pub mod buren;
 pub mod camera;
 pub mod chat;
+pub mod dier;
+pub mod dieren;
 pub mod editor;
 pub mod figuur;
 pub mod gastenboek;
 pub mod geluid;
 pub mod hud;
+pub mod huisdieren;
 pub mod icoon;
 pub mod input;
 pub mod iso;
@@ -204,23 +208,25 @@ impl Plugin for PixelpleinPlugin {
                 app.add_plugins(offline::OfflinePlugin);
             }
             Mode::Online(config) => {
-                app.insert_resource(config.clone()).add_plugins((
-                    net::NetPlugin,
-                    account::AccountPlugin,
-                    plekken::PlekkenPlugin,
-                    tekenen::TekenenPlugin,
-                    markt::MarktPlugin,
-                    buren::BurenPlugin,
-                    ruil::RuilPlugin,
-                    kleurvlak::KleurvlakPlugin,
-                    stoelendans::StoelendansPlugin,
-                    quiz::QuizPlugin,
-                    moderatie::ModeratiePlugin,
-                    kaartje::KaartjePlugin,
-                    gastenboek::GastenboekPlugin,
-                    zwembad::ZwembadPlugin,
-                    whiteboard::WhiteboardPlugin,
-                ));
+                app.insert_resource(config.clone())
+                    .add_plugins((
+                        net::NetPlugin,
+                        account::AccountPlugin,
+                        plekken::PlekkenPlugin,
+                        tekenen::TekenenPlugin,
+                        markt::MarktPlugin,
+                        buren::BurenPlugin,
+                        ruil::RuilPlugin,
+                        kleurvlak::KleurvlakPlugin,
+                        stoelendans::StoelendansPlugin,
+                        quiz::QuizPlugin,
+                        moderatie::ModeratiePlugin,
+                        kaartje::KaartjePlugin,
+                        gastenboek::GastenboekPlugin,
+                        zwembad::ZwembadPlugin,
+                        whiteboard::WhiteboardPlugin,
+                    ))
+                    .add_plugins(huisdieren::HuisdierenPlugin);
             }
         }
     }

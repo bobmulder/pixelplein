@@ -4,6 +4,7 @@
 mod blokkeren;
 mod dagopdracht;
 mod deur;
+mod dier;
 mod gastenboek;
 mod kaartje;
 mod moderatie;
@@ -512,6 +513,12 @@ impl Session {
             ClientMsg::WriteGastenboek { text } => self.write_gastenboek(&text).await,
             ClientMsg::WipeGastenboek { id } => self.wipe_gastenboek(id).await,
             ClientMsg::ReportGastenboek { id, reason } => self.report_gastenboek(id, reason).await,
+            ClientMsg::BuyDier { look, naam, key } => self.buy_dier(look, &naam, key).await,
+            ClientMsg::ListDieren => self.list_dieren().await,
+            ClientMsg::TakeDier { id } => self.take_dier(id).await,
+            ClientMsg::CommandDier { id, commando } => self.command_dier(id, commando).await,
+            ClientMsg::StrokeDier { id } => self.stroke_dier(id).await,
+            ClientMsg::FeedDier { id } => self.feed_dier(id).await,
             ClientMsg::KleurvlakStart => {
                 if self.room.is_none() {
                     return not_in_room();
@@ -1471,6 +1478,7 @@ impl Session {
                         inbox,
                     });
                     self.count_pay_from_now();
+                    self.dier_meebrengen().await;
                     return Reply::none();
                 }
                 Ok(Err(code)) => return Reply::error(code, room_error_text(code)),

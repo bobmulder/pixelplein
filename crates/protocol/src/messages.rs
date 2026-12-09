@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::blokkeren::BlockedPlayer;
 use crate::buren::{Buur, BuurPlace, BuurRequest, ChatSummary, PrivateMessage};
 use crate::dagopdracht::Dagopdracht;
+use crate::dier::{Commando, DierActie, DierLook, DierStap, DierState, Huisdier};
 use crate::gastenboek::GastenboekEntry;
 use crate::ids::{AvatarId, ItemId, RoomId, UserId};
 use crate::kaartje::Kaartje;
@@ -236,6 +237,29 @@ pub enum ClientMsg {
     /// Meld boodschap `id` uit het gastenboek van de plek waar je bent bij
     /// de beheerders.
     ReportGastenboek { id: u64, reason: ReportReason },
+    /// Koop een huisdier met deze look en naam (met een account). `key`
+    /// noemt deze aankoop, zoals bij [`ClientMsg::Buy`]. De server
+    /// antwoordt met [`ServerMsg::DierBought`] en [`ServerMsg::Wallet`].
+    BuyDier {
+        look: DierLook,
+        naam: String,
+        key: u32,
+    },
+    /// Vraag je eigen dieren; de server antwoordt met [`ServerMsg::Dieren`].
+    ListDieren,
+    /// Neem dier `id` mee, of laat ze allemaal thuis (`None`). Het dier
+    /// komt meteen in de plek waar je bent. De server antwoordt met
+    /// [`ServerMsg::Dieren`].
+    TakeDier {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        id: Option<u64>,
+    },
+    /// Geef je eigen dier `id`, dat met je mee is, een commando.
+    CommandDier { id: u64, commando: Commando },
+    /// Aai dier `id` in de plek waar je bent.
+    StrokeDier { id: u64 },
+    /// Voer je eigen dier `id`, dat met je mee is.
+    FeedDier { id: u64 },
     /// Keep-alive and latency check; the server answers [`ServerMsg::Pong`].
     Ping { nonce: u32 },
 }
@@ -454,6 +478,24 @@ pub enum ServerMsg {
     Gastenboek {
         room: RoomId,
         entries: Vec<GastenboekEntry>,
+    },
+    /// Je eigen dieren, oudste eerst.
+    Dieren { dieren: Vec<Huisdier> },
+    /// De aankoop `key` ging door; `dier` is van jou.
+    DierBought { key: u32, dier: Huisdier },
+    /// Hoe het nu met je dier gaat, na eten, aaien of een commando.
+    DierUpdated { dier: Huisdier },
+    /// Er kwam een dier in de plek, of het was er al toen je binnenkwam.
+    DierJoined { dier: DierState },
+    /// Een dier ging weg uit de plek.
+    DierLeft { id: u64 },
+    /// Alle stappen van dieren in één tik.
+    DierMoves { stappen: Vec<DierStap> },
+    /// Een dier doet iets; `None` is weer gewoon staan.
+    DierDoes {
+        id: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        actie: Option<DierActie>,
     },
     /// A request was refused or failed. `message` is shown to the player.
     Error { code: ErrorCode, message: String },

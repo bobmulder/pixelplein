@@ -1,0 +1,230 @@
+//! Integratietests voor huisdieren: kopen met Knopen, meenemen naar het
+//! plein, het dier loopt mee, anderen aaien het, voeren, een commando in de
+//! chat, thuislaten, en na opnieuw inloggen komt het vanzelf weer mee.
+
+use std::net::SocketAddr;
+use std::time::Duration;
+
+use pixelplein_bot::{Bot, BotError, JoinedRoom, post_json};
+use pixelplein_protocol::auth::{LoggedIn, REGISTER_PATH, Registration};
+use pixelplein_protocol::markt::START_KNOPEN;
+use pixelplein_protocol::{
+    ChatMode, ClientMsg, DierActie, DierLook, DierState, ErrorCode, Huisdier, PLEIN_ID, ServerMsg,
+    Soort,
+};
+use pixelplein_server::{AppState, Db, ServerConfig, app_with_state};
+use pixelplein_world::TilePos;
+use tokio::net::TcpListener;
+
+type TestResult = Result<(), BotError>;
+
+const WAIT: Duration = Duration::from_secs(5);
+
+async fn server() -> String {
+    let state = AppState::new(
+        ServerConfig::default(),
+        Db::memory().await.expect("database"),
+    );
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let addr: SocketAddr = listener.local_addr().expect("local addr");
+    tokio::spawn(axum::serve(listener, app_with_state(state)).into_future());
+    addr.to_string()
+}
+
+/// Een nieuw account, ingelogd, met zijn token om later opnieuw in te loggen.
+async fn player(addr: &str, name: &str) -> Result<(Bot, String), BotError> {
+    let creds = Registration {
+        name: name.to_owned(),
+        email: format!("{name}@example.nl").to_lowercase(),
+        password: "geheimpje".to_owned(),
+        age_confirmed: true,
+    };
+    let (status, body) = post_json(addr, REGISTER_PATH, &creds).await?;
+    assert_eq!(status, 200, "{body}");
+    let session: LoggedIn = serde_json::from_str(&body).expect("logged in");
+    let bot = Bot::login_token(&format!("ws://{addr}/ws"), &session.token).await?;
+    Ok((bot, session.token))
+}
+
+async fn koop(bot: &mut Bot, soort: Soort, naam: &str, key: u32) -> Result<Huisdier, BotError> {
+    bot.send(&ClientMsg::BuyDier {
+        look: DierLook { soort, kleur: 3 },
+        naam: naam.to_owned(),
+        key,
+    })
+    .await?;
+    bot.expect(WAIT, |msg| match msg {
+        ServerMsg::DierBought { key: k, dier } if *k == key => Some(dier.clone()),
+        _ => None,
+    })
+    .await
+}
+
+async fn wallet(bot: &mut Bot) -> Result<u32, BotError> {
+    bot.expect(WAIT, |msg| match msg {
+        ServerMsg::Wallet { knopen, .. } => Some(*knopen),
+        _ => None,
+    })
+    .await
+}
+
+async fn komt(bot: &mut Bot) -> Result<DierState, BotError> {
+    bot.expect(WAIT, |msg| match msg {
+        ServerMsg::DierJoined { dier } => Some(dier.clone()),
+        _ => None,
+    })
+    .await
+}
+
+/// Een vrije tegel een paar stappen van `van`, op dezelfde hoogte.
+fn verderop(room: &JoinedRoom, van: TilePos) -> Vec<TilePos> {
+    let hoogte = room.layout.height(van);
+    let mut tegels: Vec<TilePos> = room
+        .layout
+        .tiles()
+        .map(|(pos, _)| pos)
+        .filter(|&pos| {
+            let afstand = (pos.x - van.x).abs() + (pos.y - van.y).abs();
+            (3..=6).contains(&afstand)
+                && room.layout.height(pos) == hoogte
+                && !room.layout.is_water(pos)
+                && !room.items.iter().any(|item| item.pos == pos)
+                && !room.avatars.iter().any(|a| a.pos == pos)
+        })
+        .collect();
+    tegels.sort_by_key(|pos| (pos.x - van.x).abs() + (pos.y - van.y).abs());
+    tegels
+}
+
+#[tokio::test]
+async fn een_hond_kopen_meenemen_aaien_en_commandos_geven() -> TestResult {
+    let addr = server().await;
+    let (mut anna, token) = player(&addr, "Anna").await?;
+    let (mut bram, _) = player(&addr, "Bram").await?;
+
+    // Kopen kost Knopen; een rare naam mag niet.
+    bram.send(&ClientMsg::BuyDier {
+        look: DierLook {
+            soort: Soort::Kat,
+            kleur: 0,
+        },
+        naam: "   ".to_owned(),
+        key: 9,
+    })
+    .await?;
+    bram.expect_error(ErrorCode::BadChat).await?;
+    let bello = koop(&mut anna, Soort::Hond, "Bello", 1).await?;
+    assert_eq!(bello.naam, "Bello");
+    assert_eq!(bello.look.soort, Soort::Hond);
+    assert!(!bello.mee);
+    let knopen = wallet(&mut anna).await?;
+    assert!(knopen < START_KNOPEN, "{knopen}");
+
+    // Dezelfde sleutel nog eens koopt niet nog een hond, en kost niets.
+    koop(&mut anna, Soort::Hond, "Bello", 1).await?;
+    assert_eq!(wallet(&mut anna).await?, knopen);
+    // Een kat erbij kost wel weer.
+    koop(&mut anna, Soort::Kat, "Minou", 2).await?;
+    assert_eq!(wallet(&mut anna).await?, knopen - Soort::Kat.prijs());
+    anna.send(&ClientMsg::ListDieren).await?;
+    let dieren = anna
+        .expect(WAIT, |msg| match msg {
+            ServerMsg::Dieren { dieren } => Some(dieren.clone()),
+            _ => None,
+        })
+        .await?;
+    assert_eq!(dieren.len(), 2);
+
+    // Mee naar het plein: Bram ziet de hond komen.
+    let plein = anna.join(PLEIN_ID).await?;
+    bram.join(PLEIN_ID).await?;
+    anna.send(&ClientMsg::TakeDier { id: Some(bello.id) })
+        .await?;
+    let dier = komt(&mut bram).await?;
+    assert_eq!(dier.id, bello.id);
+    assert_eq!(dier.naam, "Bello");
+    assert_eq!(dier.baas_naam, "Anna");
+
+    // Bram mag de hond niet meenemen of commando's geven.
+    bram.send(&ClientMsg::TakeDier { id: Some(bello.id) })
+        .await?;
+    bram.expect_error(ErrorCode::CannotUse).await?;
+
+    // Anna loopt weg; de hond loopt mee.
+    let me = anna.avatar().expect("in het plein");
+    let start = plein
+        .avatars
+        .iter()
+        .find(|a| a.id == me)
+        .map(|a| a.pos)
+        .expect("Anna staat er");
+    let doel = *verderop(&plein, start).first().expect("een vrije tegel");
+    anna.send(&ClientMsg::WalkTo { pos: doel }).await?;
+    bram.expect(WAIT, |msg| match msg {
+        ServerMsg::DierMoves { stappen } => stappen.iter().any(|s| s.id == bello.id).then_some(()),
+        _ => None,
+    })
+    .await?;
+
+    // Aaien mag iedereen; de hond wordt blij.
+    bram.send(&ClientMsg::StrokeDier { id: bello.id }).await?;
+    bram.expect(WAIT, |msg| match msg {
+        ServerMsg::DierDoes {
+            id,
+            actie: Some(DierActie::Blij),
+        } if *id == bello.id => Some(()),
+        _ => None,
+    })
+    .await?;
+
+    // Een nieuwe hond heeft nog geen honger.
+    anna.send(&ClientMsg::FeedDier { id: bello.id }).await?;
+    let text = anna
+        .expect(WAIT, |msg| match msg {
+            ServerMsg::Notice { text } => Some(text.clone()),
+            _ => None,
+        })
+        .await?;
+    assert!(text.contains("Bello"), "{text}");
+
+    // "Bello zit" in de chat: hij zit, of hij snapt het nog niet.
+    anna.send(&ClientMsg::Chat {
+        text: "Bello zit".to_owned(),
+        mode: ChatMode::Say,
+    })
+    .await?;
+    let actie = bram
+        .expect(WAIT, |msg| match msg {
+            ServerMsg::DierDoes { id, actie }
+                if *id == bello.id && *actie != Some(DierActie::Blij) =>
+            {
+                Some(*actie)
+            }
+            _ => None,
+        })
+        .await?;
+    assert!(
+        matches!(actie, Some(DierActie::Zit | DierActie::Nee)),
+        "{actie:?}"
+    );
+
+    // Na opnieuw inloggen komt Bello vanzelf weer mee.
+    anna.close().await;
+    bram.expect(WAIT, |msg| match msg {
+        ServerMsg::DierLeft { id } if *id == bello.id => Some(()),
+        _ => None,
+    })
+    .await?;
+    let mut anna = Bot::login_token(&format!("ws://{addr}/ws"), &token).await?;
+    anna.join(PLEIN_ID).await?;
+    assert_eq!(komt(&mut bram).await?.id, bello.id);
+
+    // Thuislaten: de hond gaat weg.
+    anna.send(&ClientMsg::TakeDier { id: None }).await?;
+    bram.expect(WAIT, |msg| match msg {
+        ServerMsg::DierLeft { id } if *id == bello.id => Some(()),
+        _ => None,
+    })
+    .await?;
+    Ok(())
+}

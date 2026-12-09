@@ -1434,7 +1434,7 @@ const EMOTE_YELLOW: Color = Color::srgb(0.996, 0.835, 0.322);
 
 /// Draws `rows` (`#` is a cell of two by two pixels) with its top left at
 /// `at` (screen pixels, `y` down), in `fill` with an ink outline.
-fn glyph(shape: &mut ShapeBuilder, rows: &[&str], at: Vec2, fill: Color) {
+pub(crate) fn glyph(shape: &mut ShapeBuilder, rows: &[&str], at: Vec2, fill: Color) {
     let cells: Vec<Vec2> = rows
         .iter()
         .enumerate()
