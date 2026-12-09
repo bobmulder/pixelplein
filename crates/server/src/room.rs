@@ -88,6 +88,10 @@ pub type Outbox = mpsc::Sender<RoomEvent>;
 const DICE_TICKS: u8 = 2;
 /// Ticks a fridge door stays open.
 const DOOR_TICKS: u8 = 3;
+/// Ticks dat je in de lichtstraal van een teleporter staat voor je gaat.
+const TELEPORT_TICKS: u8 = 2;
+/// Ticks dat een teleporter oplicht.
+const BEAM_TICKS: u8 = 3;
 /// The catalogue key of the hometrainer, whose pedals turn while someone
 /// sits on it.
 const HOMETRAINER: &str = "hometrainer";
@@ -533,6 +537,8 @@ pub fn spawn(
         automod: registry.automod().clone(),
         flags: registry.flags().clone(),
         doze: timing.doze,
+        beaming: BTreeMap::new(),
+        beams: BTreeMap::new(),
         rolled_items: BTreeSet::new(),
         rolled_ticks: 0,
         stepped: BTreeSet::new(),
@@ -642,6 +648,10 @@ struct RoomActor {
     doze: Duration,
     /// Welke functies aan staan.
     flags: crate::flags::Flags,
+    /// Wie in een teleporter staat, met de plaat en de ticks tot hij gaat.
+    beaming: BTreeMap<AvatarId, (u64, u8)>,
+    /// Teleporters die oplichten, met de ticks tot ze doven.
+    beams: BTreeMap<u64, u8>,
     /// Spul dat een rolpad verschoof en nog niet is opgeslagen.
     rolled_items: BTreeSet<u64>,
     /// Ticks sinds verschoven spul voor het laatst werd opgeslagen.
@@ -1139,6 +1149,7 @@ impl RoomActor {
     /// het rooster gehaald.
     async fn forget_item(&mut self, id: u64) {
         self.items.remove(&id);
+        self.beams.remove(&id);
         self.rolling.remove(&id);
         self.swings.remove(&id);
         self.pedalling.remove(&id);
@@ -1289,6 +1300,9 @@ impl RoomActor {
             // Something may stand on the plate now; then the door it is.
             let _ = self.room.place_avatar(id, plate.pos);
         }
+        if let Some(plate) = arrive {
+            self.beam(plate);
+        }
         self.members.insert(
             id,
             Member {
@@ -1390,6 +1404,7 @@ impl RoomActor {
     }
 
     fn leave(&mut self, id: AvatarId) {
+        self.beaming.remove(&id);
         if self.members.remove(&id).is_none() {
             return;
         }
@@ -1912,6 +1927,7 @@ impl RoomActor {
             self.roll(&stepped).await;
         }
         self.save_rolled(false).await;
+        self.beam_tick().await;
         self.dieren_tick();
         self.bots_tick().await;
         self.play().await;
@@ -2204,6 +2220,13 @@ impl RoomActor {
             self.change_clothes(avatar);
             return;
         }
+        // Erop lopen is genoeg: niet nog eens dubbelklikken.
+        if on == Some(Interaction::Teleport)
+            && let Some((plate, _)) = self.room.furniture().top_at(pos, None)
+        {
+            self.teleport(avatar, plate).await;
+            return;
+        }
         let mat = self
             .room
             .furniture()
@@ -2443,7 +2466,63 @@ impl RoomActor {
     }
 
     /// Sends an avatar that stands on a teleport plate to its pair.
+    /// Stapt `avatar` in teleporter `plate`: de plaat licht op en na
+    /// [`TELEPORT_TICKS`] ticks gaat hij (zie [`RoomActor::beam_tick`]).
+    /// Wie intussen wegloopt, blijft.
     async fn teleport(&mut self, avatar: AvatarId, plate: u64) {
+        if self.beaming.contains_key(&avatar) {
+            return;
+        }
+        self.beaming.insert(avatar, (plate, TELEPORT_TICKS));
+        self.beam(plate);
+    }
+
+    /// Laat teleporter `plate` even oplichten (staat 1), alleen om te
+    /// zien: dat wordt niet bewaard.
+    fn beam(&mut self, plate: u64) {
+        if self
+            .items
+            .get(&plate)
+            .is_some_and(|p| p.interaction == Interaction::Teleport)
+        {
+            self.show_state(plate, 1);
+            self.beams.insert(plate, BEAM_TICKS);
+        }
+    }
+
+    /// Eén tick van teleporteren: wie lang genoeg in de lichtstraal stond
+    /// gaat, en platen die lang genoeg oplichtten doven.
+    async fn beam_tick(&mut self) {
+        let mut klaar = Vec::new();
+        for (&avatar, (plate, ticks)) in &mut self.beaming {
+            *ticks = ticks.saturating_sub(1);
+            if *ticks == 0 {
+                klaar.push((avatar, *plate));
+            }
+        }
+        for (avatar, plate) in klaar {
+            self.beaming.remove(&avatar);
+            // Nog op de plaat (of erin), niet weggelopen.
+            if self.stands_on(avatar, plate)
+                && !self.room.avatar(avatar).is_some_and(|a| a.is_walking())
+            {
+                self.teleport_now(avatar, plate).await;
+            }
+        }
+        let mut uit = Vec::new();
+        for (&plate, ticks) in &mut self.beams {
+            *ticks = ticks.saturating_sub(1);
+            if *ticks == 0 {
+                uit.push(plate);
+            }
+        }
+        for plate in uit {
+            self.beams.remove(&plate);
+            self.show_state(plate, 0);
+        }
+    }
+
+    async fn teleport_now(&mut self, avatar: AvatarId, plate: u64) {
         let link = self.items.get(&plate).and_then(|p| p.link);
         let pair = match (link, &self.store) {
             (Some(link), _) => Some(link),
@@ -2484,6 +2563,7 @@ impl RoomActor {
         if let Some(state) = self.avatar_state(avatar) {
             self.broadcast(&ServerMsg::AvatarJoined { avatar: state });
         }
+        self.beam(item);
     }
 
     /// Changes what an item shows, keeps it and tells everyone.
