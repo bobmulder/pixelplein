@@ -127,6 +127,7 @@ Maat van een idee: **S** is een middag, **M** is een mijlpaal van gewone grootte
 | ✅ | **Quiz**: een eigen plek, *De Quiz* (mat in De Speelhal), met een tribune en een veld met drie gekleurde vakken (oranje, blauw, groen). Na de startknop stelt de server zes vragen uit een bank van bijna vijftig, steeds met de antwoorden door elkaar; je hebt 12 s om in het vak van je antwoord te gaan staan. Daarna blijft alleen het goede vak gekleurd en krijgt wie erin stond een punt. Wie later binnenkomt, doet meteen mee. Wie de meeste goed heeft, wint 10 Knopen (bij gelijkspel allemaal; tot 6 keer per dag). Nieuwe vragen: één regel in `crates/tekst/src/vragen.rs` | `crates/server/src/quiz.rs`, `crates/client/src/quiz.rs` |
 | ✅ | Dagopdrachten: elke dag drie uit negen kleine opdrachten (plek van een ander bezoeken, zwaaien, praten, dansen, Kleurvlak, springplank, spul neerzetten, kopen, visitekaartje), 15 Knopen per stuk en 15 extra voor alle drie; lijst in de Markt, auditregels `dagopdracht:*` | PR #91 |
 | ✅ | **Buitenbad De Plons**: een Pleinplek met een zwembad (mat op het Plein). Water is een eigen soort tegel (`w`) en wie zwemkleding aanheeft, zwemt erin; omkleden doe je in een kleedhokje. De springplank heeft een rij die de server bijhoudt (niemand kan de ingang blokkeren, hoogstens 10 s op de plank, anders een bommetje). Je kiest tot drie bewegingen (bommetje, salto, schroef, spreidsprong) en springt; iedereen in het bad geeft een cijfer van 1 tot 10 en vanaf vier cijfers tellen het hoogste en laagste niet. Met paneel, cijferkaartjes boven de hoofden, plons en applaus. Nieuw spul: kleedhokje, springplank, ligbed, reddingsboei (alleen voor het bad) | PR #80, `crates/server/src/zwembad.rs`, `crates/client/src/zwembad.rs` |
+| ✅ | **Huisdieren (hond en kat)**: in het venster **Dieren** (pootje in de werkbalk) koop je een hond of kat voor 100 Knopen, in tien vachtkleuren en met een eigen naam (door het woordfilter, hoogstens 10 dieren). Eén dier loopt met je mee naar elke plek, ook na opnieuw inloggen. Klik op een dier voor zijn kaartje: iedereen mag **aaien**, de baas **voert** en geeft commando's (kom, blijf, zit, lig, slaap, spring, draai), ook in de chat ("Bello zit"). Oefenen geeft ervaring en niveaus 1 tot 10; nieuwe commando's lukken eerst niet altijd. Buik en energie lopen vanzelf terug; een dier met honger of zonder energie weigert, maar gaat nooit dood. Doet het dier even niets, dan gaat het zitten, liggen, slapen of snuffelen | PR #122, `crates/server/src/dier.rs` |
 
 ### Moderatie en beheer
 
@@ -190,6 +191,7 @@ Verzoeken die Bob zelf deed, met hun stand. Een wens die gebouwd is, gaat naar *
 | ✅ | Whiteboard interactief: tekenen in een venster met een paint-achtig tooltje | Gebouwd: Tekenen op het whiteboard (PR #59) |
 | ✅ | Het zwembad, waar mensen lyrisch over waren: onderzoek, eigen voorbeelden, plan en bouwen | Gebouwd: Buitenbad De Plons; plan met onderzoek: https://claude.ai/artifact/Eax2C6986ffV6w3vXoyq2L |
 | ✅ | Uiterlijk kiezen visueel aantrekkelijker, met preview en voorbeelden | Gebouwd: Uiterlijk-venster met grote preview, draaien, Verras me en voorbeeldplaatjes (PR #110) |
+| ✅ | Huisdieren: kopen (soort, kleur, naam), meenemen, aaien, voeren, commando's leren, later paarden om op te rijden | Eerste stap gebouwd: hond en kat (PR #122). Nog te doen: dieren in je plek zetten, meer soorten en rassen, voer, paarden |
 
 ---
 
@@ -206,7 +208,7 @@ Gegroepeerd per thema. Elk idee heeft een maat en de mijlpalen waar het op leunt
 | ⬜ | **Prikbord op het Plein** | Spelers zetten er een activiteit op ("Kleurvlak om 20:00 in …"). Verloopt vanzelf. Gefilterd en te melden. | M | M15 |
 | ✅ | **Meer gebaren en gezichten** | Gebouwd: zie *Acties en gezichten* bij Praten en avatars. | S | M6 |
 | ⬜ | **Haar kiezen** | Kapsel en haarkleur volgen nu uit de andere keuzes (de figuur heeft negen kapsels), dus een andere kleur of andere ogen geeft ook ander haar; de voorbeeldplaatjes in het Uiterlijk-venster laten dat eerlijk zien. Maak het een eigen keuze met een rij **Haar** en haarkleuren in hetzelfde venster. Raakt het protocol (een veld in `Appearance`, met een standaard voor oude accounts). | S | M6 |
-| ⬜ | **Huisdiertje** | Een klein procedureel figuurtje (bijvoorbeeld een bolletje met oren) dat achter je aan loopt en reageert op een paar woorden. Te koop op de Markt. | M | M7, M10 |
+| ✅ | **Huisdiertje** | Gebouwd: zie *Huisdieren (hond en kat)* bij Economie en sociaal. Volgende stappen: dieren neerzetten in je eigen plek, meer soorten en rassen, voer kopen, paarden om op te rijden, hernoemen en weggeven. | M | M7, M10 |
 | ⬜ | **Eigen chatwolkje** | In **Uiterlijk** een eigen wolkjesstijl kiezen (een kleur los van je kleren, of een randje met stippen of sterretjes), bewaard bij het uiterlijk. Later te koop op de Markt. Bouwt op de chatwolkjes. | S | Chatwolkjes |
 
 ### 3.2 Plekken
