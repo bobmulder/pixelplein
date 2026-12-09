@@ -21,6 +21,7 @@ Een doorlopende sessie zoekt en repareert beveiligingsproblemen: elk probleem wo
 | ✅ | **systemd-dienst weinig afgeschermd** (`systemd-analyze security`: 8,3 *EXPOSED*). | Laag | Geen apparaten, kernel, klok, namespaces of capabilities; alleen IPv4/IPv6/Unix-sockets; geen schrijfbaar-en-uitvoerbaar geheugen; `UMask=0077`. Nu 2,8 *OK*. | #46 |
 | ✅ | **Eindeloos Knopen met Kleurvlak.** Twee accounts die stilstaan spelen elk spel gelijk, en gelijkspel is winst voor allebei: 15 Knopen per ~100 s, zo'n 500 per uur per account, zonder iets te doen. | Middel | Hoogstens 8 gewonnen spellen per account per dag leveren Knopen op (120 per dag); daarna een melding. De Markt noemt het. | #52 |
 | ✅ | **Meldingen over privéchats telden niet mee voor automatisch dempen.** Wie drie spelers in privéchats pestte, werd niet gedempt; alleen meldingen in een plek telden. En „gelezen tot hier” was een schrijfactie zonder limiet. | Middel | Een melding over een privéchat telt mee zoals in een plek: drie spelers melden binnen 30 minuten, dan automatisch gedempt, met een regel in het logboek en een bericht als ze online zijn. Gelezen-markeringen hoogstens 10 per 2 s. | #78 |
+| ✅ | **GitHub Actions op een beweeglijke tag** (`@v4`, `@v2`) en trunk zonder controle gedownload, in een uitrol-workflow met schrijfrechten. Wie zo'n tag of download overneemt, bouwt mee aan wat er op de testserver komt. | Laag | Elke action staat vast op een commit-SHA (met de tag erachter als commentaar); trunk wordt gecontroleerd met zijn SHA-256; `actions/checkout` bewaart het token niet in `.git`. | #86 |
 
 ## Automatische moderatie
 
@@ -43,6 +44,8 @@ Bij elke automatische demping komt er een melding van **Pixelplein (automatisch)
 
 ## Rondes
 
+- 9 dec, 00:20 UTC: geen nieuwe servercode; workflows vastgepind.
+- 8 dec, 23:20 UTC: zwembad nagelopen: begrensd, gecontroleerd, geen Knopen. Geen problemen.
 - 8 dec, 22:20 UTC: nieuwe code nagelopen (gastenlijst en privé-plekken, bewaarde chats, chat melden, whiteboard). Privé-plekken blijven uit de lijsten en zijn dicht voor wie niet op de gastenlijst staat; tekenen is begrensd en gecontroleerd. Gevonden: meldingen over privéchats telden niet mee voor automatisch dempen (opgelost).
 - 8 dec, 21:20 UTC: nieuwe code nagelopen (koelkast, zitten en liggen, acht richtingen, interactief spul). Gebruiken van spul valt onder de bouwlimiet (10 per 2 s); geen problemen gevonden.
 
@@ -51,4 +54,3 @@ Bij elke automatische demping komt er een melding van **Pixelplein (automatisch)
 | | Wat | Waarom |
 |---|---|---|
 | ⬜ | `cargo audit` in CI | Bekende lekken in afhankelijkheden vroeg zien. |
-| ⬜ | GitHub Actions vastpinnen op een commit | De uitrol-workflow heeft schrijfrechten. |
