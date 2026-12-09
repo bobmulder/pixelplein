@@ -62,6 +62,7 @@ pub mod melding;
 pub mod mobiel;
 pub mod moderatie;
 pub mod net;
+pub mod nieuws;
 pub mod offline;
 pub mod palette;
 pub mod plekken;
@@ -198,6 +199,7 @@ impl Plugin for PixelpleinPlugin {
                 spul::SpulPlugin,
                 build::BuildPlugin,
                 geluid::GeluidPlugin,
+                nieuws::NieuwsPlugin,
             ));
         match &self.mode {
             Mode::Offline => {

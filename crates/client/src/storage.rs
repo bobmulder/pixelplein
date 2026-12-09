@@ -101,3 +101,17 @@ pub fn load_round_corners() -> bool {
 pub fn save_round_corners(round: bool) {
     write(CORNERS_KEY, if round { "rond" } else { "hoekig" });
 }
+
+/// Key under which the newest update seen in "Wat is nieuw" is stored.
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+const NIEUWS_KEY: &str = "pixelplein.nieuws";
+
+/// The number of the newest update the player saw in "Wat is nieuw"; 0 if never opened.
+pub fn load_nieuws_gezien() -> u32 {
+    read(NIEUWS_KEY).and_then(|v| v.parse().ok()).unwrap_or(0)
+}
+
+/// Remembers the newest update the player saw in "Wat is nieuw".
+pub fn save_nieuws_gezien(nummer: u32) {
+    write(NIEUWS_KEY, &nummer.to_string());
+}
