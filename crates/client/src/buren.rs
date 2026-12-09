@@ -33,10 +33,11 @@ use pixelplein_protocol::{
 
 use crate::account::AccountForm;
 use crate::markt::MarktUi;
+use crate::melding::Melding;
 use crate::net::{Incoming, Outgoing, Session};
 use crate::palette;
 use crate::plekken::Plekken;
-use crate::room::{self, CurrentRoom, KeyboardTaken, StatusLine};
+use crate::room::{self, CurrentRoom, KeyboardTaken};
 use crate::ui_hit::{ButtonClicked, ClickButton, Solid, UiHitPlugin};
 use crate::uikit::{Look, On};
 use pixelplein_tekst::{Tekst, tekst};
@@ -1652,11 +1653,11 @@ fn spawn_window(commands: &mut Commands, slot: usize) {
 fn receive(
     mut incoming: MessageReader<Incoming>,
     mut ui: ResMut<BurenUi>,
-    mut status: ResMut<StatusLine>,
+    mut meldingen: MessageWriter<Melding>,
 ) {
     for Incoming(msg) in incoming.read() {
         if let Some(note) = ui.receive(msg) {
-            status.0 = note;
+            meldingen.write(Melding::info(note));
         }
     }
 }
