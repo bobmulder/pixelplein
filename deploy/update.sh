@@ -33,7 +33,12 @@ mv "$tmp/x" "$dest"
 cp "$dest/VERSION" "$dest/dist/version.txt"
 
 # Systeembestanden uit deze versie installeren (Caddy, systemd, dit script).
-install -m 0644 "$dest/deploy/Caddyfile" /etc/caddy/Caddyfile
+# De Caddyfile alleen als Caddy hem goedkeurt; anders blijft de oude staan.
+if caddy validate --adapter caddyfile --config "$dest/deploy/Caddyfile" >/dev/null 2>&1; then
+  install -m 0644 "$dest/deploy/Caddyfile" /etc/caddy/Caddyfile
+else
+  echo "Caddyfile van $dest keurt Caddy af; de oude blijft staan." >&2
+fi
 install -m 0644 "$dest/deploy/pixelplein.service" /etc/systemd/system/
 install -m 0644 "$dest/deploy/pixelplein-update.service" /etc/systemd/system/
 install -m 0644 "$dest/deploy/pixelplein-update.timer" /etc/systemd/system/

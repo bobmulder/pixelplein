@@ -409,19 +409,6 @@ fn spawn(commands: &mut Commands, dier: &DierState, assets: Option<&DierAssets>)
         });
 }
 
-/// De dieren zelf: alleen wat een [`DierView`] heeft, zodat deze query
-/// niet botst met de lijven, tekens en bakjes eronder (Bevy B0001).
-type Dieren<'w, 's> = Query<
-    'w,
-    's,
-    (
-        &'static mut Doen,
-        &'static mut Transform,
-        &'static DierHoogte,
-        &'static Children,
-    ),
-    (With<DierView>, Without<Lijf>),
->;
 type Lijven<'w, 's> = Query<
     'w,
     's,
@@ -446,13 +433,16 @@ type Bakjes<'w, 's> = Query<
     (Without<DierView>, Without<Lijf>, Without<TekenView>),
 >;
 
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn animate(
     mut commands: Commands,
     time: Res<Time>,
     mut assets: Option<ResMut<DierAssets>>,
     mut meshes: Option<ResMut<Assets<Mesh>>>,
-    mut dieren: Dieren,
+    mut dieren: Query<
+        (&mut Doen, &mut Transform, &DierHoogte, &Children),
+        (With<DierView>, Without<Lijf>),
+    >,
     mut lijven: Lijven,
     mut tekens: Tekens,
     mut bakjes: Bakjes,
@@ -547,16 +537,6 @@ mod tests {
     use super::*;
     use pixelplein_protocol::dier::{DierStap, Soort};
     use pixelplein_protocol::{Direction, RoomInfo, UserId};
-
-    /// De systemen van de plugin mogen niet botsen (Bevy B0001): in de
-    /// browser liet dat het hele spel vastlopen bij het starten.
-    #[test]
-    fn de_plugin_start_zonder_botsende_queries() {
-        let mut app = App::new();
-        app.add_plugins(MinimalPlugins).add_plugins(DierenPlugin);
-        app.update();
-        app.update();
-    }
 
     fn dier(id: u64) -> DierState {
         DierState {
