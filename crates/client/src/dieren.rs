@@ -409,17 +409,6 @@ fn spawn(commands: &mut Commands, dier: &DierState, assets: Option<&DierAssets>)
         });
 }
 
-type Dieren<'w, 's> = Query<
-    'w,
-    's,
-    (
-        &'static mut Doen,
-        &'static mut Transform,
-        &'static DierHoogte,
-        &'static Children,
-    ),
-    (With<DierView>, Without<Lijf>),
->;
 type Lijven<'w, 's> = Query<
     'w,
     's,
@@ -444,13 +433,16 @@ type Bakjes<'w, 's> = Query<
     (Without<DierView>, Without<Lijf>, Without<TekenView>),
 >;
 
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn animate(
     mut commands: Commands,
     time: Res<Time>,
     mut assets: Option<ResMut<DierAssets>>,
     mut meshes: Option<ResMut<Assets<Mesh>>>,
-    mut dieren: Dieren,
+    mut dieren: Query<
+        (&mut Doen, &mut Transform, &DierHoogte, &Children),
+        (With<DierView>, Without<Lijf>),
+    >,
     mut lijven: Lijven,
     mut tekens: Tekens,
     mut bakjes: Bakjes,

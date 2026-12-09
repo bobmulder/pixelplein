@@ -877,6 +877,95 @@ fn draaihekje(state: u8) -> Groups {
     vec![p, arms]
 }
 
+/// Teleporters you step into: a glass booth, a door in a frame and a
+/// wardrobe. Open towards `+v`, where you walk in; a glow on the floor
+/// shows where you stand to travel.
+fn teleporter(key: &str) -> Groups {
+    const BEAM: Color = Color::srgb(0.596, 0.910, 0.973);
+    let floor = vec![
+        b((0.08, 0.92), (0.08, 0.92), (0.0, 1.0), PLATE),
+        b((0.24, 0.76), (0.24, 0.76), (1.0, 1.5), BEAM),
+    ];
+    match key {
+        "teleportcabine" => {
+            // A round booth: a back wall, glass sides, a domed roof with a
+            // light, and rings of light round the floor.
+            let c = Color::srgb(0.475, 0.345, 0.851);
+            let glass = Color::srgb(0.808, 0.937, 0.965);
+            let mut p = floor;
+            p.push(b((0.06, 0.94), (0.04, 0.14), (0.0, 74.0), c));
+            for u in [0.04, 0.86] {
+                p.push(b((u, u + 0.1), (0.14, 0.9), (0.0, 4.0), c));
+                p.push(b((u + 0.02, u + 0.08), (0.14, 0.86), (4.0, 70.0), glass));
+                p.push(b((u, u + 0.1), (0.86, 0.94), (0.0, 74.0), c));
+            }
+            p.push(b(
+                (0.02, 0.98),
+                (0.02, 0.98),
+                (74.0, 80.0),
+                blok::light(c, 0.2),
+            ));
+            p.push(b((0.18, 0.82), (0.18, 0.82), (80.0, 84.0), c));
+            p.push(b((0.4, 0.6), (0.4, 0.6), (84.0, 88.0), BEAM));
+            for h in [20.0, 44.0] {
+                p.push(b((0.14, 0.86), (0.14, 0.18), (h, h + 3.0), BEAM));
+            }
+            vec![p]
+        }
+        "teleportdeur" => {
+            // A door in a frame at the back of the tile, standing open,
+            // with light shining through.
+            let c = Color::srgb(0.851, 0.353, 0.251);
+            let frame = blok::light(WOOD, 0.1);
+            let mut p = floor;
+            p.push(b((0.08, 0.92), (0.04, 0.12), (0.0, 4.0), frame));
+            p.push(b((0.08, 0.18), (0.04, 0.14), (4.0, 78.0), frame));
+            p.push(b((0.82, 0.92), (0.04, 0.14), (4.0, 78.0), frame));
+            p.push(b((0.08, 0.92), (0.04, 0.14), (78.0, 84.0), frame));
+            p.push(b((0.18, 0.82), (0.07, 0.1), (4.0, 78.0), BEAM));
+            // The door, swung open towards +v on its hinge at the left.
+            p.push(b((0.12, 0.18), (0.14, 0.76), (6.0, 76.0), c));
+            p.push(b((0.11, 0.12), (0.6, 0.68), (36.0, 40.0), GOLD));
+            for h in [12.0, 44.0] {
+                p.push(b(
+                    (0.115, 0.12),
+                    (0.22, 0.68),
+                    (h, h + 22.0),
+                    blok::shade(c, 0.12),
+                ));
+            }
+            vec![p]
+        }
+        _ => {
+            // A tall wardrobe with both doors open and a light inside.
+            let c = Color::srgb(0.290, 0.627, 0.475);
+            let mut p = floor;
+            p.push(b((0.06, 0.94), (0.04, 0.14), (0.0, 80.0), c));
+            p.push(b((0.12, 0.88), (0.14, 0.16), (6.0, 74.0), BEAM));
+            for u in [0.06, 0.88] {
+                p.push(b((u, u + 0.06), (0.14, 0.86), (0.0, 80.0), c));
+            }
+            p.push(b(
+                (0.04, 0.96),
+                (0.02, 0.88),
+                (80.0, 86.0),
+                blok::light(c, 0.2),
+            ));
+            // The doors, open wide on either side.
+            for u in [0.0, 0.94] {
+                p.push(b(
+                    (u, u + 0.06),
+                    (0.86, 1.0),
+                    (4.0, 78.0),
+                    blok::shade(c, 0.1),
+                ));
+            }
+            p.push(b((0.12, 0.88), (0.48, 0.5), (66.0, 68.0), METAL));
+            vec![p]
+        }
+    }
+}
+
 /// The colour of the afscheidingen: a soft sage green, a hue far from
 /// all of [`COLOUR_HUES`], so every one of the eight other colours shows.
 const SAGE: Color = Color::hsl(96.0, 0.36, 0.62);
@@ -957,6 +1046,7 @@ fn pieces(key: &str, state: u8) -> Groups {
     let w = WOOD;
     match key {
         "draaihekje" => draaihekje(state),
+        "teleportcabine" | "teleportdeur" | "teleportkast" => teleporter(key),
         "zuil" | "balustrade" | "muurtje" | "afzetkoord" | "sokkel" => afscheiding(key),
         "kleedhokje" => {
             // Three striped walls, a little bench, a roof and a curtain
@@ -1882,11 +1972,7 @@ pub fn flat_tile_shape(def: &ItemDef, w: i16, l: i16, dx: i16, dy: i16, rot: u8)
 
 /// Whether an item is drawn flat, per tile.
 pub fn is_flat(def: &ItemDef) -> bool {
-    def.height == 0
-        && def.walkable
-        && def.interaction != pixelplein_protocol::Interaction::Kleedhokje
-        && !def.one_way
-        && def.base() != "douche"
+    def.height == 0 && def.walkable && !def.cabin && !def.one_way && def.base() != "douche"
 }
 
 /// Marks every entity that draws spul.

@@ -24,6 +24,10 @@ pub enum Crop {
     Body,
     /// The head with what is on it: the examples of hats and eyes.
     Head,
+    /// The middle of the figure: the examples of shirts and jackets.
+    Romp,
+    /// The legs and feet: the examples of trousers, dresses and shoes.
+    Benen,
 }
 
 impl Crop {
@@ -33,6 +37,8 @@ impl Crop {
             Self::Stage => UVec2::new(72, 80),
             Self::Body => UVec2::new(56, 68),
             Self::Head => UVec2::new(56, 44),
+            Self::Romp => UVec2::new(56, 36),
+            Self::Benen => UVec2::new(56, 28),
         }
     }
 
@@ -43,6 +49,8 @@ impl Crop {
             Self::Stage => Vec2::new(0.0, 20.0),
             Self::Body => Vec2::new(0.0, 26.0),
             Self::Head => Vec2::new(0.0, 39.0),
+            Self::Romp => Vec2::new(0.0, 15.0),
+            Self::Benen => Vec2::new(0.0, 6.0),
         }
     }
 }
@@ -258,6 +266,17 @@ mod tests {
                 sw,
                 Crop::Head,
             );
+        }
+        use pixelplein_protocol::kleding::{Stuk, Vak, kleding};
+        for k in kleding().iter() {
+            let mut look = base;
+            look.kleding.set(k.vak(), Some(Stuk { id: k.id, kleur: 0 }));
+            let crop = match k.vak() {
+                Vak::Hoofd => Crop::Head,
+                Vak::Boven | Vak::Jas | Vak::Extra => Crop::Romp,
+                Vak::Onder | Vak::Schoenen => Crop::Benen,
+            };
+            write(format!("stuk-{}", k.id), &look, sw, crop);
         }
     }
 }

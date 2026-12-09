@@ -129,6 +129,7 @@ async fn een_vriend_uitnodigen_door_een_dichte_deur() -> TestResult {
             max_users: DEFAULT_ROOM_USERS,
             wall: 0,
             floor: 0,
+            ..RoomSettings::default()
         },
     })
     .await?;

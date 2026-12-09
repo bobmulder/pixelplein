@@ -2,6 +2,7 @@
 //! linken en veel schijfruimte.
 
 mod accounts;
+mod aimoderator;
 mod backup;
 mod beheer;
 mod beheerpaneel;
@@ -21,6 +22,7 @@ mod markt;
 mod migraties;
 mod moderatie;
 mod plattegrond;
+mod plekinstellingen;
 mod plekken;
 mod quiz;
 mod rolpad;

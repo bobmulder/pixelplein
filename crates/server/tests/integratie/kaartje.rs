@@ -7,8 +7,8 @@ use std::time::Duration;
 
 use pixelplein_bot::{Bot, BotError, post_json};
 use pixelplein_protocol::auth::{LoggedIn, REGISTER_PATH, Registration};
-use pixelplein_protocol::kaartje::MAX_ZIN_CHARS;
-use pixelplein_protocol::{ClientMsg, ErrorCode, Kaartje, ServerMsg, UserId};
+use pixelplein_protocol::kaartje::{MAX_ZIN_CHARS, PLUIMEN_PER_DAG};
+use pixelplein_protocol::{ClientMsg, ErrorCode, Kaartje, PLEIN_ID, ServerMsg, UserId};
 use pixelplein_server::{AppState, Db, ServerConfig, app_with_state};
 use tokio::net::TcpListener;
 
@@ -87,5 +87,63 @@ async fn cards_and_zinnen() -> TestResult {
     assert_eq!(kaartje(&mut noor).await?.zin, zin);
     noor.send(&ClientMsg::Kaartje { user: UserId(999) }).await?;
     noor.expect_error(ErrorCode::UnknownPlayer).await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn pluimen_geven() -> TestResult {
+    let addr = server().await;
+    let (mut mira, mira_id) = account(&addr, "Mira").await?;
+    let (mut noor, noor_id) = account(&addr, "Noor").await?;
+
+    // Buiten dezelfde plek geen pluim.
+    noor.send(&ClientMsg::GeefPluim { user: mira_id }).await?;
+    noor.expect_error(ErrorCode::BadTarget).await?;
+
+    mira.join(PLEIN_ID).await?;
+    noor.join(PLEIN_ID).await?;
+    mira.expect(WAIT, |msg| match msg {
+        ServerMsg::AvatarJoined { avatar } if avatar.user == noor_id => Some(()),
+        _ => None,
+    })
+    .await?;
+
+    // Noor geeft Mira een pluim: het kaartje telt hem, Mira hoort het en
+    // krijgt een Knoop.
+    noor.send(&ClientMsg::GeefPluim { user: mira_id }).await?;
+    let card = kaartje(&mut noor).await?;
+    assert_eq!(card.pluimen, 1);
+    assert!(card.pluim_gegeven);
+    assert_eq!(card.pluimen_over, PLUIMEN_PER_DAG - 1);
+    let (name, knopen) = mira
+        .expect(WAIT, |msg| match msg {
+            ServerMsg::PluimGekregen { name, knopen } => Some((name.clone(), *knopen)),
+            _ => None,
+        })
+        .await?;
+    assert_eq!((name.as_str(), knopen), ("Noor", 1));
+
+    // Niet twee keer aan dezelfde, niet aan jezelf.
+    noor.send(&ClientMsg::GeefPluim { user: mira_id }).await?;
+    noor.expect_error(ErrorCode::RateLimited).await?;
+    noor.send(&ClientMsg::GeefPluim { user: noor_id }).await?;
+    noor.expect_error(ErrorCode::BadTarget).await?;
+
+    // Op je eigen kaartje staat het totaal, zonder pluimen om te geven.
+    mira.send(&ClientMsg::Kaartje { user: mira_id }).await?;
+    let own = kaartje(&mut mira).await?;
+    assert_eq!(own.pluimen, 1);
+    assert_eq!(own.pluimen_over, 0);
+    assert!(!own.pluim_gegeven);
+
+    // Wie blokkeert, geeft en krijgt geen pluimen.
+    mira.send(&ClientMsg::Block { user: noor_id }).await?;
+    mira.expect(WAIT, |msg| match msg {
+        ServerMsg::BlockList { .. } => Some(()),
+        _ => None,
+    })
+    .await?;
+    mira.send(&ClientMsg::GeefPluim { user: noor_id }).await?;
+    mira.expect_error(ErrorCode::BadTarget).await?;
     Ok(())
 }

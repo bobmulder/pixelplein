@@ -82,12 +82,17 @@
         (def: "fontein", price: 45),
         (def: "parasol", price: 12),
     ]),
-    (name: "Vloer en reis", offers: [
+    (name: "Vloer", offers: [
         (def: "kleed", price: 12),
         (def: "tegelvloer", price: 3),
-        (def: "teleportplaat", price: 30),
         (def: "deurmat", price: 16),
+    ]),
+    (name: "Onderweg", offers: [
+        (def: "teleportplaat", price: 30),
         (def: "rolpad", price: 14),
+        (def: "teleportcabine", price: 60),
+        (def: "teleportdeur", price: 50),
+        (def: "teleportkast", price: 55),
     ]),
     (name: "Muur", offers: [
         (def: "schilderij", price: 14),
