@@ -200,4 +200,8 @@
         (def: "plaat-7", price: 8),
         (def: "plaat-8", price: 8),
     ]),
+    (name: "Bots", offers: [
+        (def: "pleinbot", price: 40),
+        (def: "butlerbot", price: 50),
+    ]),
 ]

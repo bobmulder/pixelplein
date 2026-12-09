@@ -515,6 +515,9 @@ impl Session {
                 self.send_to_room(|avatar| RoomCmd::UseItem { avatar, id })
                     .await
             }
+            ClientMsg::BotBewaar { item, instellingen } => {
+                self.bot_bewaar(item, instellingen).await
+            }
             ClientMsg::SetItemTarget { id, room_id } => self.set_item_target(id, room_id).await,
             ClientMsg::Draw { id, dots } => self.draw(id, dots).await,
             ClientMsg::WipeDrawing { id } => self.wipe_drawing(id).await,
@@ -2026,6 +2029,36 @@ impl Session {
                 internal()
             }
         }
+    }
+
+    /// Bewaart de naam en zinnen van een bot: opgeschoond en door het
+    /// woordfilter, en een naam die het filter tegenhoudt mag niet.
+    async fn bot_bewaar(
+        &mut self,
+        item: u64,
+        instellingen: pixelplein_protocol::BotInstellingen,
+    ) -> Reply {
+        if self.room.is_none() {
+            return not_in_room();
+        }
+        if !self.build_limit.allow(Instant::now()) {
+            return too_fast();
+        }
+        let Some(mut instellingen) = instellingen.opgeschoond() else {
+            return Reply::error(ErrorCode::BadName, Tekst::BotNaamLeeg.tekst().to_owned());
+        };
+        if self.state.filter.catches_name(&instellingen.naam) {
+            return Reply::error(ErrorCode::BadName, Tekst::BotAndereNaam.tekst().to_owned());
+        }
+        for zin in &mut instellingen.zinnen {
+            *zin = self.state.filter.censor(zin);
+        }
+        self.send_to_room(|avatar| RoomCmd::BotBewaar {
+            avatar,
+            item,
+            instellingen,
+        })
+        .await
     }
 
     async fn update_room(&mut self, mut settings: RoomSettings) -> Reply {

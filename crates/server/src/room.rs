@@ -7,6 +7,7 @@
 //! [`pixelplein_world::step_parts`]). The steps of a part go out in one
 //! [`ServerMsg::AvatarMoves`].
 
+mod bot;
 mod deur;
 mod dier;
 mod moderatie;
@@ -222,6 +223,12 @@ pub enum RoomCmd {
     UseItem {
         avatar: AvatarId,
         id: ItemId,
+    },
+    /// Bewaar de naam en zinnen van een bot; de sessie schoonde ze op.
+    BotBewaar {
+        avatar: AvatarId,
+        item: u64,
+        instellingen: pixelplein_protocol::BotInstellingen,
     },
     /// Draw dots on a whiteboard; the session checked them.
     Draw {
@@ -508,6 +515,7 @@ pub fn spawn(
         swings: BTreeMap::new(),
         pedalling: BTreeMap::new(),
         dieren: BTreeMap::new(),
+        bots: BTreeMap::new(),
         db,
         game: def.game.then(Kleurvlak::default),
         stoelendans: def.stoelendans.then(stoelendans::Spel::default),
@@ -601,6 +609,8 @@ struct RoomActor {
     boards: BTreeMap<u64, tekening::Board>,
     /// De huisdieren in de plek, op id.
     dieren: BTreeMap<u64, dier::DierInPlek>,
+    /// De bots bij hun laadpalen, op avatar.
+    bots: bot::Bots,
     /// For Knopen won in a game.
     db: Db,
     /// The game of the Kleurvlak plek.
@@ -769,6 +779,11 @@ impl RoomActor {
                 add,
             } => self.set_guest(avatar, user, name, add).await,
             RoomCmd::UseItem { avatar, id } => self.use_item(avatar, id.0).await,
+            RoomCmd::BotBewaar {
+                avatar,
+                item,
+                instellingen,
+            } => self.bot_bewaar(avatar, item, instellingen).await,
             RoomCmd::Draw { avatar, id, dots } => self.draw(avatar, id, &dots),
             RoomCmd::WipeDrawing { avatar, id, admin } => {
                 self.wipe_drawing(avatar, id, admin).await;
@@ -1306,6 +1321,9 @@ impl RoomActor {
             self.broadcast_except(id, &ServerMsg::AvatarJoined { avatar });
         }
         self.bells_on_join(id, user_id);
+        if let Some(name) = self.members.get(&id).map(|m| m.user.name.clone()) {
+            self.bots_groeten(&name);
+        }
         let (db, room) = (self.db.clone(), self.info.id);
         tokio::spawn(async move {
             db.log_event(crate::inzicht::EVENT_BEZOEK, Some(user_id), Some(room), "")
@@ -1322,11 +1340,12 @@ impl RoomActor {
         let Some(user_id) = self.members.get(&id).map(|m| m.user.id) else {
             return;
         };
-        let avatars = self
+        let mut avatars: Vec<AvatarState> = self
             .members
             .keys()
             .filter_map(|&a| self.avatar_state(a))
             .collect();
+        avatars.extend(self.bot_states());
         let snapshot = ServerMsg::RoomSnapshot {
             room: self.info_for(user_id),
             layout: self.layout_text.clone(),
@@ -1741,6 +1760,9 @@ impl RoomActor {
         if self.has_company() {
             self.opdracht(from, OpdrachtKind::Praat);
         }
+        if matches!(mode, ChatMode::Say | ChatMode::Shout) {
+            self.bots_horen(&text);
+        }
         let msg = ServerMsg::ChatMessage { from, text, mode };
         match mode {
             ChatMode::Say | ChatMode::Shout | ChatMode::Think | ChatMode::Announce => {
@@ -1885,6 +1907,7 @@ impl RoomActor {
         }
         self.save_rolled(false).await;
         self.dieren_tick();
+        self.bots_tick().await;
         self.play().await;
         self.play_stoelendans().await;
         self.play_quiz().await;
@@ -1911,6 +1934,8 @@ impl RoomActor {
                 let dir = direction(step);
                 if let Some(member) = self.members.get_mut(&step.id) {
                     member.dir = dir;
+                } else if let Some(bot) = self.bots.get_mut(&step.id) {
+                    bot.dir = dir;
                 }
                 AvatarStep {
                     id: step.id,
@@ -2136,6 +2161,10 @@ impl RoomActor {
     /// An avatar stopped walking: a teleport plate it meant to use, or a
     /// deurmat it stepped on, takes it away.
     async fn arrive(&mut self, avatar: AvatarId) {
+        if !self.members.contains_key(&avatar) {
+            // Een bot gaat niet door deurmatten of teleporters.
+            return;
+        }
         let Some(pos) = self.room.avatar(avatar).map(|a| a.pos()) else {
             return;
         };
@@ -2505,6 +2534,7 @@ impl RoomActor {
                 Tekst::DitSpulNietsDoen.tekst().to_owned(),
             ),
             Interaction::Draw => self.open_board(avatar, id),
+            Interaction::Bot => self.bot_openen(avatar, id),
             Interaction::Aantrekken => self.wear(avatar, id).await,
             Interaction::Toggle
             | Interaction::Cycle(_)
@@ -2762,7 +2792,9 @@ impl RoomActor {
     }
 
     fn avatar_state(&self, id: AvatarId) -> Option<AvatarState> {
-        let member = self.members.get(&id)?;
+        let Some(member) = self.members.get(&id) else {
+            return self.bot_state(id);
+        };
         let avatar = self.room.avatar(id)?;
         Some(AvatarState {
             id,
@@ -2774,6 +2806,7 @@ impl RoomActor {
             gesture: member.gesture,
             asleep: member.asleep,
             appearance: member.appearance,
+            bot: None,
         })
     }
 

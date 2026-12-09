@@ -24,6 +24,7 @@ pub mod automod;
 pub mod backup;
 pub mod beheer;
 pub mod blokkeren;
+pub mod bot;
 pub mod buren;
 pub mod dagopdracht;
 pub mod db;

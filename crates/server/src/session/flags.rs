@@ -31,6 +31,7 @@ pub(super) fn flag_voor(msg: &ClientMsg) -> Option<Flag> {
         ClientMsg::SaveLayout { .. } => Flag::PlattegrondTekenen,
         ClientMsg::GeefPluim { .. } => Flag::Pluimen,
         ClientMsg::KoopPatroon { .. } => Flag::Patronen,
+        ClientMsg::BotBewaar { .. } => Flag::Bots,
         ClientMsg::SetFavorite { favorite: true, .. } => Flag::Favorieten,
         ClientMsg::BuyDier { .. }
         | ClientMsg::ListDieren
