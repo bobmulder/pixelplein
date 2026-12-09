@@ -190,4 +190,14 @@
         (def: "afzetkoord", price: 9),
         (def: "sokkel", price: 6),
     ]),
+    (name: "Platen", offers: [
+        (def: "plaat-1", price: 8),
+        (def: "plaat-2", price: 8),
+        (def: "plaat-3", price: 8),
+        (def: "plaat-4", price: 8),
+        (def: "plaat-5", price: 8),
+        (def: "plaat-6", price: 8),
+        (def: "plaat-7", price: 8),
+        (def: "plaat-8", price: 8),
+    ]),
 ]

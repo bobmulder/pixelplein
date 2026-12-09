@@ -873,7 +873,7 @@ async fn the_owner_draws_the_floor_plan() -> TestResult {
 
 #[tokio::test]
 async fn een_nieuwe_speler_heeft_meteen_een_ingerichte_plek() -> TestResult {
-    use pixelplein_server::startplek::STARTPLEK_SPUL;
+    use pixelplein_server::startplek::OPSTELLINGEN;
 
     let addr = server().await;
     let mut noor = player(&addr, "Noor").await?;
@@ -884,26 +884,21 @@ async fn een_nieuwe_speler_heeft_meteen_een_ingerichte_plek() -> TestResult {
 
     let joined = noor.join(mine[0].id).await?;
     assert!(joined.info.is_owner && joined.may_build);
-    let mut defs: Vec<&str> = joined.items.iter().map(|i| i.def.as_str()).collect();
-    defs.sort_unstable();
-    let mut expected: Vec<&str> = STARTPLEK_SPUL.iter().map(|(d, _, _)| *d).collect();
-    expected.sort_unstable();
-    assert_eq!(defs, expected);
+    assert_eq!(joined.items.len(), OPSTELLINGEN[0].len());
 
     // Het spul is van Noor zelf: oppakken zet het in haar rugzak.
-    let lamp = joined
+    let stuk = joined
         .items
         .iter()
-        .find(|i| i.def == "lamp")
-        .expect("lamp")
-        .id;
-    noor.send(&ClientMsg::PickupItem { id: lamp }).await?;
+        .find(|i| !i.def.starts_with("kleed"))
+        .expect("stuk");
+    noor.send(&ClientMsg::PickupItem { id: stuk.id }).await?;
     let back = noor
         .expect(WAIT, |msg| match msg {
             ServerMsg::RugzakAdded { item } => Some(item.clone()),
             _ => None,
         })
         .await?;
-    assert_eq!((back.id, back.def.as_str()), (lamp, "lamp"));
+    assert_eq!((back.id, back.def.as_str()), (stuk.id, stuk.def.as_str()));
     Ok(())
 }

@@ -6,6 +6,7 @@ Deze lijst wordt bij elke uitrol vanzelf aangevuld (zie `scripts/changelog.py`).
 
 ## Woensdag 9 december 2026
 
+- Acht eigen platen voor de jukebox: leg ze erop en hij speelt ze, en een open haard of kampvuur dat brandt knettert nu zacht door. (#158)
 - Achter de schermen: het beheerpaneel werkt nu ook op de telefoon. (#159)
 - Het visitekaartje heeft dezelfde stijl als de andere vensters, met een titelbalk in de kleur van iemands kleding. (#160)
 - Achter de schermen: een catalogus met alle meubels, kleding en huisdieren en een bord om samen nieuw spul te ontwerpen. (#156)
