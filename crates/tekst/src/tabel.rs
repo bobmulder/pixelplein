@@ -963,6 +963,8 @@ crate::teksten! {
     FlagUitlegStartplek: "Een nieuw account krijgt meteen een eigen plek met wat spul. Uit: nieuwe accounts beginnen zonder plek; wie er al een heeft, houdt hem.",
     FlagPluimen: "Pluimen geven",
     FlagUitlegPluimen: "Pluimen geven op het visitekaartje. Uit: de knop is weg, het totaal blijft staan.",
+    FlagPatronen: "Behang en vloerpatronen",
+    FlagUitlegPatronen: "Behang, vloerpatronen en uitzichten kopen op de Markt en kiezen in Plek aanpassen. Uit: kopen en wisselen kan niet, wat al gekozen is blijft staan.",
     FlagUitlegWatIsNieuw: "Het cadeautje rechtsboven met de laatste updates van Pixelplein.",
     FlagUitlegRegistreren: "Nieuwe accounts maken. Uit: wie al een account heeft, komt gewoon binnen.",
     FlagUitlegGastenboek: "Gastenboek van plekken. Uit: niet lezen of schrijven; wissen en melden kan wel.",
