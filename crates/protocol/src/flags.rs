@@ -67,11 +67,13 @@ pub enum Flag {
     PlattegrondTekenen,
     /// Sterren zetten bij favoriete plekken.
     Favorieten,
+    /// Het venster "Wat is nieuw" (het cadeautje rechtsboven).
+    WatIsNieuw,
 }
 
 impl Flag {
     /// Alle flags, in de volgorde van het beheerpaneel.
-    pub const ALLE: [Flag; 15] = [
+    pub const ALLE: [Flag; 16] = [
         Flag::Registreren,
         Flag::Markt,
         Flag::Ruilen,
@@ -87,6 +89,7 @@ impl Flag {
         Flag::PlekMaken,
         Flag::PlattegrondTekenen,
         Flag::Favorieten,
+        Flag::WatIsNieuw,
     ];
 
     /// De vaste sleutel, op de draad en in de database.
@@ -107,6 +110,7 @@ impl Flag {
             Flag::PlekMaken => "plek_maken",
             Flag::PlattegrondTekenen => "plattegrond_tekenen",
             Flag::Favorieten => "favorieten",
+            Flag::WatIsNieuw => "wat_is_nieuw",
         }
     }
 
@@ -137,6 +141,7 @@ impl Flag {
             Flag::PlekMaken => Tekst::FlagPlekMaken,
             Flag::PlattegrondTekenen => Tekst::FlagPlattegrondTekenen,
             Flag::Favorieten => Tekst::Favorieten,
+            Flag::WatIsNieuw => Tekst::WatIsNieuw,
         }
         .tekst()
     }
@@ -159,13 +164,18 @@ impl Flag {
             Flag::PlekMaken => Tekst::FlagUitlegPlekMaken,
             Flag::PlattegrondTekenen => Tekst::FlagUitlegPlattegrondTekenen,
             Flag::Favorieten => Tekst::FlagUitlegFavorieten,
+            Flag::WatIsNieuw => Tekst::FlagUitlegWatIsNieuw,
         }
         .tekst()
     }
 
     /// De stand zolang niemand de flag heeft gezet.
     pub fn standaard(self) -> FlagStand {
-        FlagStand::Aan
+        match self {
+            // Bob wil eerst zelf kijken of spelers dit moeten zien.
+            Flag::WatIsNieuw => FlagStand::Beheerders,
+            _ => FlagStand::Aan,
+        }
     }
 }
 
