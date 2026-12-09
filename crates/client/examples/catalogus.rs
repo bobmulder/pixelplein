@@ -12,6 +12,7 @@
 use bevy::math::{UVec2, Vec2};
 use pixelplein_client::blok;
 use pixelplein_client::dier::{DierFrame, Houding, Kant, bakje_shape, dier_shape};
+use pixelplein_client::huisdieren::{ras_naam, soort_naam};
 use pixelplein_client::icoon::paint_window;
 use pixelplein_client::shape::ShapeBuilder;
 use pixelplein_client::spul::{catalogue, flat_tile_shape, is_flat, item_shape, paspop_shape};
@@ -197,10 +198,13 @@ fn kleren() -> Vec<Value> {
 fn dieren() -> Vec<Value> {
     const KANTEN: [Kant; 4] = [Kant::PlusY, Kant::MinX, Kant::MinY, Kant::PlusX];
     let mut uit = Vec::new();
-    for soort in Soort::ALL {
+    let rassen = Soort::ALL
+        .into_iter()
+        .flat_map(|soort| (0..soort.rassen()).map(move |ras| (soort, ras)));
+    for (soort, ras) in rassen {
         let kleuren: Vec<Value> = (0..DIER_KLEUREN)
             .map(|kleur| {
-                let look = pixelplein_protocol::DierLook { soort, kleur };
+                let look = pixelplein_protocol::DierLook { soort, kleur, ras };
                 let vormen: Vec<ShapeBuilder> = KANTEN
                     .iter()
                     .map(|&kant| {
@@ -216,7 +220,11 @@ fn dieren() -> Vec<Value> {
                 schilder(&vormen)
             })
             .collect();
-        let look = pixelplein_protocol::DierLook { soort, kleur: 0 };
+        let look = pixelplein_protocol::DierLook {
+            soort,
+            kleur: 0,
+            ras,
+        };
         let houdingen = [
             ("staan", Houding::Staan, false, 0),
             ("lopen", Houding::Staan, false, 1),
@@ -242,14 +250,18 @@ fn dieren() -> Vec<Value> {
                 )
             })
             .collect();
-        vormen.push(bakje_shape(Kant::PlusY, soort));
+        vormen.push(bakje_shape(Kant::PlusY, look));
         let mut namen: Vec<&str> = houdingen.iter().map(|h| h.0).collect();
         namen.push("voerbakje");
         let mut standen = schilder(&vormen);
         standen["namen"] = json!(namen);
         uit.push(json!({
-            "key": format!("{soort:?}").to_lowercase(),
-            "naam": format!("{soort:?}"),
+            "key": format!("{soort:?}-{ras}").to_lowercase(),
+            "naam": format!(
+                "{} ({})",
+                soort_naam(soort),
+                ras_naam(soort, ras).unwrap_or_default()
+            ),
             "prijs": soort.prijs(),
             "kleuren": kleuren,
             "standen": standen,

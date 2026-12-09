@@ -210,7 +210,7 @@ struct DierAssets {
     wit: Handle<ColorMaterial>,
     lijven: HashMap<(DierLook, DierFrame), Handle<Mesh>>,
     tekens: HashMap<Teken, Handle<Mesh>>,
-    bakjes: HashMap<(Kant, pixelplein_protocol::Soort), Handle<Mesh>>,
+    bakjes: HashMap<(Kant, pixelplein_protocol::DierLook), Handle<Mesh>>,
     schaduw: Handle<ColorMaterial>,
     schaduw_mesh: Handle<Mesh>,
 }
@@ -358,7 +358,7 @@ fn huidig(doen: &Doen) -> Vec3 {
 
 fn spawn(commands: &mut Commands, dier: &DierState, assets: Option<&DierAssets>) {
     let at = dier_translation(dier.pos, dier.z);
-    let hoog = kop_hoogte(dier.look.soort);
+    let hoog = kop_hoogte(dier.look);
     commands
         .spawn((
             DierView { id: dier.id },
@@ -516,7 +516,7 @@ fn animate(
                     && bakje.0 != Some(doen.kant)
                     && let (Some(assets), Some(meshes)) = (assets.as_mut(), meshes.as_mut())
                 {
-                    let key = (doen.kant, doen.look.soort);
+                    let key = (doen.kant, doen.look);
                     let handle = assets
                         .bakjes
                         .entry(key)
@@ -547,6 +547,7 @@ mod tests {
             look: DierLook {
                 soort: Soort::Hond,
                 kleur: 1,
+                ras: 0,
             },
             niveau: 1,
             pos: TilePos::new(2, 2),
