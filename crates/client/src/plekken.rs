@@ -791,23 +791,29 @@ fn button_as(
     width: f32,
     look: crate::uikit::Look,
 ) {
-    parent
-        .spawn((
-            ClickButton,
-            action,
-            Node {
-                width: Val::Px(width),
-                height: Val::Px(28.0),
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                border_radius: BorderRadius::all(Val::Px(8.0)),
-                ..default()
-            },
-            look,
-        ))
-        .with_children(|b| {
-            b.spawn((ButtonText(action), text(label, 13.0, palette::PANEL_TEXT)));
-        });
+    let mut knop = parent.spawn((
+        ClickButton,
+        action,
+        Node {
+            width: Val::Px(width),
+            height: Val::Px(28.0),
+            justify_content: JustifyContent::Center,
+            align_items: AlignItems::Center,
+            border_radius: BorderRadius::all(Val::Px(8.0)),
+            ..default()
+        },
+        look,
+    ));
+    knop.with_children(|b| {
+        b.spawn((ButtonText(action), text(label, 13.0, palette::PANEL_TEXT)));
+    });
+    // Behang, vloerpatroon en uitzicht gaan weg als hun flag uit staat.
+    if matches!(
+        action,
+        PlekButton::WallPattern | PlekButton::FloorPattern | PlekButton::View
+    ) {
+        knop.insert(crate::net::FlagKnop(pixelplein_protocol::Flag::Patronen));
+    }
 }
 
 fn field(parent: &mut ChildSpawnerCommands, which: Field, width: f32) {
@@ -1138,10 +1144,9 @@ fn spawn_settings(panel: &mut ChildSpawnerCommands) {
                 160.0,
             );
         });
-        part.spawn(text(
-            Tekst::PatronenOpDeMarkt.tekst(),
-            13.0,
-            palette::PANEL_HINT,
+        part.spawn((
+            text(Tekst::PatronenOpDeMarkt.tekst(), 13.0, palette::PANEL_HINT),
+            crate::net::FlagKnop(pixelplein_protocol::Flag::Patronen),
         ));
     });
     // Who may always come in or build.
