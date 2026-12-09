@@ -14,8 +14,8 @@ use bevy::input::keyboard::{Key, KeyboardInput};
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use pixelplein_protocol::dier::{
-    Commando, DIER_KLEUREN, DierLook, DierState, Huisdier, MAX_DIER_NAAM, Soort, clean_naam,
-    volgend_niveau,
+    Commando, DIER_KLEUREN, DierLook, DierState, Huisdier, MAX_DIER_NAAM, Soort, VOER_PER_KEER,
+    Voer, Voerbak, clean_naam, volgend_niveau,
 };
 use pixelplein_protocol::{ClientMsg, Direction, ErrorCode, RoomId, ServerMsg, UserId};
 
@@ -71,6 +71,12 @@ pub struct DierenUi {
     pub kaart_at: Vec2,
     /// De plek waar we zijn, als die van ons is: daar kan een dier wonen.
     pub eigen_plek: Option<RoomId>,
+    /// Wat er in onze voerbak zit.
+    pub voerbak: Voerbak,
+    /// Of voer te koop is (flag `dierenvoer`); uit is voeren gratis.
+    pub voer_aan: bool,
+    /// De voeraankoop waar we op wachten.
+    pub voer_koop: Option<u32>,
 }
 
 impl Default for DierenUi {
@@ -94,6 +100,9 @@ impl Default for DierenUi {
             kaart: None,
             kaart_at: Vec2::ZERO,
             eigen_plek: None,
+            voerbak: Voerbak::default(),
+            voer_aan: true,
+            voer_koop: None,
         }
     }
 }
@@ -116,6 +125,10 @@ pub enum DierenButton {
     KaartClose,
     Aai,
     Voer,
+    /// Geef het dier van het kaartje een lekkernij.
+    Lekker,
+    /// Koop een paar porties voer.
+    KoopVoer(Voer),
     Commando(Commando),
 }
 
@@ -155,6 +168,7 @@ impl DierenUi {
                 | ServerMsg::DierBought { .. }
                 | ServerMsg::DierUpdated { .. }
                 | ServerMsg::DierLeft { .. }
+                | ServerMsg::Voerbak { .. }
                 | ServerMsg::Error { .. }
         )
     }
@@ -164,12 +178,26 @@ impl DierenUi {
             ServerMsg::Welcome { user, .. } => self.me = Some(user.id),
             // Huisdieren uit: venster en kaartje dicht.
             ServerMsg::Flags { aan } => {
-                if !pixelplein_protocol::ActieveFlags::uit_keys(aan)
-                    .aan(pixelplein_protocol::Flag::Huisdieren)
-                {
+                let flags = pixelplein_protocol::ActieveFlags::uit_keys(aan);
+                if !flags.aan(pixelplein_protocol::Flag::Huisdieren) {
                     self.open = false;
                     self.kaart = None;
                 }
+                self.voer_aan = flags.aan(pixelplein_protocol::Flag::Dierenvoer);
+            }
+            ServerMsg::Voerbak { voerbak } => {
+                self.voerbak = *voerbak;
+                if self.voer_koop.take().is_some() {
+                    self.message = tekst!(
+                        VoerGekocht,
+                        brokjes = voerbak.brokjes,
+                        lekkernij = voerbak.lekkernij
+                    );
+                }
+            }
+            ServerMsg::Error { message, .. } if self.voer_koop.is_some() => {
+                self.voer_koop = None;
+                self.message.clone_from(message);
             }
             ServerMsg::RoomSnapshot { room, .. } => {
                 self.kaart = None;
@@ -302,7 +330,24 @@ impl DierenUi {
                 None
             }
             DierenButton::Aai => Some(ClientMsg::StrokeDier { id: self.kaart? }),
-            DierenButton::Voer => Some(ClientMsg::FeedDier { id: self.kaart? }),
+            DierenButton::Voer => Some(ClientMsg::FeedDier {
+                id: self.kaart?,
+                voer: Voer::Brokjes,
+            }),
+            DierenButton::Lekker => Some(ClientMsg::FeedDier {
+                id: self.kaart?,
+                voer: Voer::Lekkernij,
+            }),
+            DierenButton::KoopVoer(voer) => {
+                if self.voer_koop.is_some() || !self.voer_aan {
+                    return None;
+                }
+                let key = self.next_key;
+                self.next_key = self.next_key.wrapping_add(1);
+                self.voer_koop = Some(key);
+                self.message = Tekst::EvenGeduld.tekst().to_owned();
+                Some(ClientMsg::BuyVoer { voer, key })
+            }
             DierenButton::Commando(commando) => Some(ClientMsg::CommandDier {
                 id: self.kaart?,
                 commando,
@@ -437,6 +482,9 @@ enum Part {
     Pagina,
     Kaart,
     Baas,
+    /// De voerbak in Mijn dieren, en de knop Lekker op het kaartje.
+    Voerbak,
+    Lekker,
     /// De knop voor ras `r`: alleen als de soort dat ras heeft.
     Ras(u8),
 }
@@ -453,6 +501,9 @@ enum Label {
     Naamveld,
     Prijs,
     Ras(u8),
+    Voerbak,
+    VoerUitleg,
+    KoopVoer(Voer),
     Message,
     KaartNaam,
     KaartOver,
@@ -681,6 +732,29 @@ fn spawn_ui(
                     ));
                     r.spawn(knop(">", DierenButton::Next, 30.0));
                 });
+                s.spawn((
+                    Part::Voerbak,
+                    Node {
+                        flex_direction: FlexDirection::Column,
+                        row_gap: Val::Px(6.0),
+                        margin: UiRect::top(Val::Px(6.0)),
+                        ..default()
+                    },
+                ))
+                .with_children(|v| {
+                    v.spawn((Label::Voerbak, uikit::bold("", 13.0, uikit::INK)));
+                    v.spawn(wrapped(Label::VoerUitleg, 12.0, uikit::MUTED, BREED - 60.0));
+                    v.spawn(uikit::segment_row()).with_children(|r| {
+                        for voer in Voer::ALL {
+                            r.spawn(label_knop(
+                                DierenButton::KoopVoer(voer),
+                                Label::KoopVoer(voer),
+                                140.0,
+                                Look::Button,
+                            ));
+                        }
+                    });
+                });
             });
             // Kopen.
             w.spawn((Part::Kopen, uikit::section())).with_children(|s| {
@@ -838,6 +912,10 @@ fn spawn_ui(
                 r.spawn((
                     Part::Baas,
                     knop(Tekst::Voer.tekst(), DierenButton::Voer, 60.0),
+                ));
+                r.spawn((
+                    Part::Lekker,
+                    knop(Tekst::Lekker.tekst(), DierenButton::Lekker, 60.0),
                 ));
             });
             k.spawn((Part::Baas, uikit::segment_row()))
@@ -1049,6 +1127,8 @@ fn show(
                 displayed(kaart.is_some())
             }
             (Some(Part::Baas), _) => displayed(mijn),
+            (Some(Part::Voerbak), _) => displayed(ui.voer_aan),
+            (Some(Part::Lekker), _) => displayed(mijn && ui.voer_aan),
             (Some(Part::Ras(r)), _) => displayed(*r < ui.soort.rassen()),
             _ => continue,
         };
@@ -1111,6 +1191,24 @@ fn show(
                 ),
                 _ => String::new(),
             },
+            Label::VoerUitleg => Tekst::VoerUitleg.tekst().to_owned(),
+            Label::Voerbak => tekst!(
+                DierVoerbak,
+                brokjes = ui.voerbak.brokjes,
+                lekkernij = ui.voerbak.lekkernij
+            ),
+            Label::KoopVoer(Voer::Brokjes) => {
+                tekst!(
+                    KoopBrokjes,
+                    aantal = VOER_PER_KEER,
+                    prijs = Voer::Brokjes.prijs()
+                )
+            }
+            Label::KoopVoer(Voer::Lekkernij) => tekst!(
+                KoopLekkernij,
+                aantal = VOER_PER_KEER,
+                prijs = Voer::Lekkernij.prijs()
+            ),
             Label::KaartTip => kaart
                 .map(|d| tekst!(DierTip, name = d.naam))
                 .unwrap_or_default(),
@@ -1300,7 +1398,17 @@ mod tests {
         );
         assert_eq!(
             ui.press(DierenButton::Voer),
-            Some(ClientMsg::FeedDier { id: 4 })
+            Some(ClientMsg::FeedDier {
+                id: 4,
+                voer: Voer::Brokjes
+            })
+        );
+        assert_eq!(
+            ui.press(DierenButton::Lekker),
+            Some(ClientMsg::FeedDier {
+                id: 4,
+                voer: Voer::Lekkernij
+            })
         );
         ui.receive(&ServerMsg::DierLeft { id: 4 });
         assert_eq!(ui.kaart, None);
@@ -1334,5 +1442,47 @@ mod tests {
             }
             assert_eq!(ras_naam(soort, soort.rassen()), None);
         }
+    }
+
+    #[test]
+    fn voer_kopen_met_een_sleutel() {
+        let mut ui = ingelogd();
+        let Some(ClientMsg::BuyVoer { voer, key }) =
+            ui.press(DierenButton::KoopVoer(Voer::Lekkernij))
+        else {
+            panic!("geen aankoop");
+        };
+        assert_eq!(voer, Voer::Lekkernij);
+        // Twee keer drukken koopt niet twee keer.
+        assert_eq!(ui.press(DierenButton::KoopVoer(Voer::Brokjes)), None);
+        let voerbak = Voerbak {
+            brokjes: 3,
+            lekkernij: 5,
+        };
+        ui.receive(&ServerMsg::Voerbak { voerbak });
+        assert_eq!(ui.voerbak, voerbak);
+        assert_eq!(ui.message, tekst!(VoerGekocht, brokjes = 3, lekkernij = 5));
+        let Some(ClientMsg::BuyVoer { key: tweede, .. }) =
+            ui.press(DierenButton::KoopVoer(Voer::Brokjes))
+        else {
+            panic!("geen tweede aankoop");
+        };
+        assert_ne!(key, tweede);
+        ui.receive(&ServerMsg::Error {
+            code: ErrorCode::NotEnoughKnopen,
+            message: "te duur".into(),
+        });
+        assert_eq!(ui.message, "te duur");
+        assert_eq!(ui.voer_koop, None);
+        // Met de flag uit is er geen voer te koop.
+        use pixelplein_protocol::Flag;
+        let aan = Flag::ALLE
+            .into_iter()
+            .filter(|&f| f != Flag::Dierenvoer)
+            .map(|f| f.key().to_owned())
+            .collect();
+        ui.receive(&ServerMsg::Flags { aan });
+        assert!(!ui.voer_aan);
+        assert_eq!(ui.press(DierenButton::KoopVoer(Voer::Brokjes)), None);
     }
 }

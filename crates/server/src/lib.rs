@@ -56,6 +56,7 @@ pub mod stoelendans;
 pub mod store;
 pub mod tekening;
 pub mod verdiensten;
+pub mod voer;
 pub mod zwembad;
 
 use std::net::SocketAddr;
