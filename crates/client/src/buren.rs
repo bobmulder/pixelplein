@@ -11,6 +11,10 @@
 //!   a counter. The server keeps the conversations, so they come back
 //!   after logging in; older messages load on request.
 //!
+//! Under the requests, on the same tab, stand the players you blocked,
+//! each with a button to unblock them. Blocking itself happens on the
+//! visitekaartje or in the menu of a chat window.
+//!
 //! Online only, and only with an account. The code still says Buur and
 //! Buren where the protocol does; players see Vriend and Vrienden.
 
@@ -23,7 +27,8 @@ use bevy::window::PrimaryWindow;
 use pixelplein_protocol::auth::{MAX_NAME_CHARS, valid_name};
 use pixelplein_protocol::buren::{MAX_PRIVATE_CHARS, clean_private};
 use pixelplein_protocol::{
-    Buur, BuurRequest, ClientMsg, ErrorCode, PrivateMessage, ReportReason, ServerMsg, UserId,
+    BlockedPlayer, Buur, BuurRequest, ClientMsg, ErrorCode, PrivateMessage, ReportReason,
+    ServerMsg, UserId,
 };
 
 use crate::account::AccountForm;
@@ -41,6 +46,9 @@ pub const MAX_ROWS: usize = 10;
 
 /// Requests shown at once.
 pub const MAX_REQUESTS: usize = 6;
+
+/// Geblokkeerde spelers die tegelijk in de lade staan.
+pub const MAX_BLOCKED_ROWS: usize = 6;
 
 /// Conversations in the Chats list.
 pub const MAX_INBOX: usize = 8;
@@ -125,6 +133,8 @@ pub struct BurenUi {
     /// Online first, then by name.
     pub list: Vec<Buur>,
     pub requests: Vec<BuurRequest>,
+    /// Wie we hebben geblokkeerd, op naam.
+    pub blocked: Vec<BlockedPlayer>,
     pub chats: HashMap<u64, Gesprek>,
     /// Open chat windows, the newest first (rightmost).
     pub windows: Vec<u64>,
@@ -192,6 +202,22 @@ impl BurenUi {
 
     pub fn is_buur(&self, user: u64) -> bool {
         self.buur(user).is_some()
+    }
+
+    /// Of we `user` hebben geblokkeerd.
+    pub fn is_blocked(&self, user: UserId) -> bool {
+        self.blocked.iter().any(|b| b.user == user)
+    }
+
+    /// We blokkeerden `user`: diens gesprek, venster en verzoek gaan weg.
+    fn forget(&mut self, user: u64) {
+        self.chats.remove(&user);
+        self.windows.retain(|u| *u != user);
+        self.tiles.retain(|u| *u != user);
+        self.requests.retain(|r| r.user.0 != user);
+        if self.focus == Focus::Line(user) {
+            self.focus = Focus::None;
+        }
     }
 
     /// Conversations, the newest first.
@@ -392,8 +418,16 @@ impl BurenUi {
             ServerMsg::BuurRemoved { user } => {
                 self.list.retain(|b| b.user != *user);
             }
+            ServerMsg::BlockList { players } => {
+                self.blocked.clone_from(players);
+                for player in players {
+                    self.forget(player.user.0);
+                }
+            }
             ServerMsg::BuurRequested { request } => {
-                if !self.requests.iter().any(|r| r.user == request.user) {
+                if !self.is_blocked(request.user)
+                    && !self.requests.iter().any(|r| r.user == request.user)
+                {
                     self.requests.push(request.clone());
                     return Some(tekst!(WilVriendZijn, name = request.name));
                 }
@@ -404,6 +438,9 @@ impl BurenUi {
             ServerMsg::PrivateMsg { msg } => {
                 let mine = self.me == Some(msg.from.0);
                 let other = if mine { msg.to.0 } else { msg.from.0 };
+                if self.is_blocked(UserId(other)) {
+                    return None;
+                }
                 if !self.add(other, msg) || mine {
                     return None;
                 }
@@ -618,6 +655,10 @@ pub enum BurenButton {
     CloseWindow(usize),
     Report(usize, usize),
     Remove(usize),
+    /// Blokkeer wie in chatvenster `slot` staat.
+    Block(usize),
+    /// Deblokkeer speler `n` uit de lijst van geblokkeerden.
+    Unblock(usize),
     /// Open the conversation of tile `n`.
     Tile(usize),
 }
@@ -630,6 +671,7 @@ enum Part {
     TabVerzoeken,
     Row(usize),
     Request(usize),
+    Blocked(usize),
     Inbox,
     InboxRow(usize),
     Window(usize),
@@ -659,6 +701,8 @@ enum Label {
     RowPlace(usize),
     RowInitial(usize),
     Request(usize),
+    BlockedHead,
+    Blocked(usize),
     Name,
     Message,
     InboxEmpty,
@@ -743,7 +787,7 @@ fn face(action: BurenButton, width: Val, height: f32) -> impl Bundle {
 fn look_of(action: BurenButton) -> Look {
     match action {
         BurenButton::Close | BurenButton::CloseWindow(_) => Look::Close,
-        BurenButton::Remove(_) => Look::Danger,
+        BurenButton::Remove(_) | BurenButton::Block(_) => Look::Danger,
         BurenButton::Talk(_) | BurenButton::Accept(_) | BurenButton::Send(_) => Look::Primary,
         BurenButton::TabVrienden | BurenButton::TabVerzoeken => Look::Tab,
         _ => Look::Button,
@@ -1160,6 +1204,45 @@ fn spawn_lade(commands: &mut Commands) {
                             ));
                         });
                     }
+                    tab.spawn((Label::BlockedHead, text("", 14.0, palette::INK)));
+                    for i in 0..MAX_BLOCKED_ROWS {
+                        tab.spawn((
+                            Part::Blocked(i),
+                            Node {
+                                column_gap: Val::Px(6.0),
+                                align_items: AlignItems::Center,
+                                padding: UiRect::new(
+                                    Val::Px(8.0),
+                                    Val::Px(6.0),
+                                    Val::Px(5.0),
+                                    Val::Px(7.0),
+                                ),
+                                border: UiRect::all(Val::Px(2.0)),
+                                ..default()
+                            },
+                            BorderColor::all(palette::INK),
+                            BackgroundColor(WHITE),
+                        ))
+                        .with_children(|r| {
+                            r.spawn((
+                                Node {
+                                    flex_grow: 1.0,
+                                    overflow: Overflow::clip(),
+                                    ..default()
+                                },
+                                children![(
+                                    Label::Blocked(i),
+                                    text("", 13.0, palette::INK),
+                                    TextLayout::no_wrap()
+                                )],
+                            ));
+                            r.spawn(button(
+                                Tekst::Deblokkeer.tekst(),
+                                BurenButton::Unblock(i),
+                                Val::Auto,
+                            ));
+                        });
+                    }
                 });
                 body.spawn((
                     Label::Message,
@@ -1329,6 +1412,10 @@ fn spawn_window(commands: &mut Commands, slot: usize) {
                 menu.spawn((
                     face(BurenButton::Remove(slot), Val::Auto, 30.0),
                     children![text(Tekst::GeenVriendenMeer.tekst(), 13.0, palette::INK)],
+                ));
+                menu.spawn((
+                    face(BurenButton::Block(slot), Val::Auto, 30.0),
+                    children![text(Tekst::Blokkeer.tekst(), 13.0, palette::INK)],
                 ));
             });
             win.spawn((
@@ -1568,6 +1655,19 @@ fn press_buttons(
                     }
                 }
             }
+            BurenButton::Block(slot) => {
+                if let Some(user) = window(&ui, slot) {
+                    outgoing.write(Outgoing(ClientMsg::Block { user: UserId(user) }));
+                    ui.close_window(slot);
+                }
+            }
+            BurenButton::Unblock(i) => {
+                if let Some(player) = ui.blocked.get(i).cloned() {
+                    ui.blocked.remove(i);
+                    outgoing.write(Outgoing(ClientMsg::Unblock { user: player.user }));
+                    ui.message = tekst!(GedeblokkeerdNaam, name = player.name);
+                }
+            }
             BurenButton::Tile(t) => {
                 if let Some(user) = ui.tiles.get(t).copied() {
                     ui.open_chat(user);
@@ -1718,6 +1818,7 @@ fn show_panels(
             (Some(Part::Row(i)), _) => displayed(member && *i < ui.list.len()),
             (Some(Part::Dot(i)), _) => displayed(ui.list.get(*i).is_some_and(|b| b.online)),
             (Some(Part::Request(i)), _) => displayed(*i < ui.requests.len()),
+            (Some(Part::Blocked(i)), _) => displayed(*i < ui.blocked.len()),
             (Some(Part::Inbox), _) => displayed(ui.inbox),
             (Some(Part::InboxRow(i)), _) => displayed(*i < inbox.len()),
             (Some(Part::InboxUnread(i)), _) => displayed(
@@ -1833,6 +1934,21 @@ fn show_panels(
                 ui.requests
                     .get(i)
                     .map(|r| format!("{} {}", r.name, Tekst::WilJeVriendZijn.tekst()))
+                    .unwrap_or_default(),
+                palette::INK,
+            ),
+            Label::BlockedHead => {
+                let head = if ui.blocked.is_empty() {
+                    String::new()
+                } else {
+                    tekst!(GeblokkeerdAantal, n = ui.blocked.len())
+                };
+                (head, palette::INK)
+            }
+            Label::Blocked(i) => (
+                ui.blocked
+                    .get(i)
+                    .map(|b| b.name.clone())
                     .unwrap_or_default(),
                 palette::INK,
             ),
@@ -2220,6 +2336,44 @@ mod tests {
         ui.chats.get_mut(&2).expect("kept").line = "hoi".into();
         assert_eq!(ui.send_line(2), None);
         assert!(ui.windows.contains(&2));
+    }
+
+    #[test]
+    fn een_geblokkeerde_speler_verdwijnt_uit_gesprekken_en_verzoeken() {
+        let mut ui = member();
+        ui.receive(&ServerMsg::BuurRequested {
+            request: BuurRequest {
+                user: UserId(7),
+                name: "Joost".into(),
+            },
+        });
+        ui.receive(&ServerMsg::PrivateMsg {
+            msg: msg(5, 7, 1, "hoi"),
+        });
+        ui.open_chat(7);
+        assert_eq!(ui.windows, [7]);
+        ui.receive(&ServerMsg::BlockList {
+            players: vec![BlockedPlayer {
+                user: UserId(7),
+                name: "Joost".into(),
+            }],
+        });
+        assert!(ui.is_blocked(UserId(7)));
+        assert!(ui.requests.is_empty());
+        assert!(ui.windows.is_empty());
+        assert!(!ui.chats.contains_key(&7));
+        // Wat er toch nog binnenkomt, telt niet.
+        assert_eq!(
+            ui.receive(&ServerMsg::PrivateMsg {
+                msg: msg(6, 7, 1, "hallo?"),
+            }),
+            None
+        );
+        assert_eq!(ui.unread(), 0);
+        ui.receive(&ServerMsg::BlockList {
+            players: Vec::new(),
+        });
+        assert!(!ui.is_blocked(UserId(7)));
     }
 
     #[test]

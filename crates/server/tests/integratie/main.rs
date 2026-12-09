@@ -3,6 +3,7 @@
 
 mod accounts;
 mod beheer;
+mod blokkeren;
 mod buren;
 mod interactief;
 mod kaartje;

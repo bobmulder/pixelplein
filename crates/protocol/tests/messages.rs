@@ -284,6 +284,8 @@ fn client_samples() -> Vec<(&'static str, ClientMsg)> {
                 reason: ReportReason::Bullying,
             },
         ),
+        ("block", ClientMsg::Block { user: UserId(7) }),
+        ("unblock", ClientMsg::Unblock { user: UserId(7) }),
         ("ruil_ask", ClientMsg::RuilAsk { user: UserId(7) }),
         (
             "ruil_answer",
@@ -824,6 +826,15 @@ fn server_samples() -> Vec<(&'static str, ServerMsg)> {
             },
         ),
         (
+            "block_list",
+            ServerMsg::BlockList {
+                players: vec![pixelplein_protocol::BlockedPlayer {
+                    user: UserId(7),
+                    name: "Sem".into(),
+                }],
+            },
+        ),
+        (
             "ruil_closed",
             ServerMsg::RuilClosed {
                 reason: "Sem stopte de ruil.".into(),
@@ -1012,6 +1023,8 @@ fn client_kind(msg: &ClientMsg) -> &'static str {
         ClientMsg::ChatHistory { .. } => "chat_history",
         ClientMsg::ChatRead { .. } => "chat_read",
         ClientMsg::ReportChat { .. } => "report_chat",
+        ClientMsg::Block { .. } => "block",
+        ClientMsg::Unblock { .. } => "unblock",
         ClientMsg::RuilAsk { .. } => "ruil_ask",
         ClientMsg::RuilAnswer { .. } => "ruil_answer",
         ClientMsg::RuilOffer { .. } => "ruil_offer",
@@ -1128,6 +1141,7 @@ fn server_kind(msg: &ServerMsg) -> &'static str {
         ServerMsg::PrivateMsg { .. } => "private_msg",
         ServerMsg::Chats { .. } => "chats",
         ServerMsg::ChatHistory { .. } => "chat_history",
+        ServerMsg::BlockList { .. } => "block_list",
         ServerMsg::RuilAsked { .. } => "ruil_asked",
         ServerMsg::RuilState { .. } => "ruil_state",
         ServerMsg::RuilClosed { .. } => "ruil_closed",

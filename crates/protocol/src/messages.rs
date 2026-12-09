@@ -2,6 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::blokkeren::BlockedPlayer;
 use crate::buren::{Buur, BuurRequest, ChatSummary, PrivateMessage};
 use crate::ids::{AvatarId, ItemId, RoomId, UserId};
 use crate::kaartje::Kaartje;
@@ -153,6 +154,12 @@ pub enum ClientMsg {
     /// Report the conversation with `with` to the beheerders; its last
     /// messages go with the report.
     ReportChat { with: UserId, reason: ReportReason },
+    /// Blokkeer `user`: je ziet diens chat en berichten niet meer, die kan
+    /// je geen verzoeken sturen, en Buren zijn jullie niet meer. De server
+    /// antwoordt met [`ServerMsg::BlockList`].
+    Block { user: UserId },
+    /// Deblokkeer `user` weer. De server antwoordt met [`ServerMsg::BlockList`].
+    Unblock { user: UserId },
     /// Ask `user`, a player with an account in the same Plek, to ruil.
     RuilAsk { user: UserId },
     /// Answer a request to ruil; yes opens the ruil for both.
@@ -354,7 +361,9 @@ pub enum ServerMsg {
         #[serde(default)]
         more: bool,
     },
-    /// Your Buur `user` asks to ruil.
+    /// Wie je hebt geblokkeerd, op naam; na het inloggen en na elke
+    /// verandering.
+    BlockList { players: Vec<BlockedPlayer> },
     /// `user`, in the same Plek, asks to ruil.
     RuilAsked { user: UserId, name: String },
     /// The ruil as it stands now; sent on every change.

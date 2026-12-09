@@ -1,12 +1,13 @@
 //! One task per WebSocket connection: reads [`ClientMsg`]s, checks them and
 //! passes them on to the Plek the player is in.
 
+mod blokkeren;
 mod deur;
 mod kaartje;
 mod moderatie;
 mod tekening;
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::time::Instant;
 
 use axum::extract::ws::{Message, WebSocket};
@@ -103,11 +104,19 @@ pub async fn run(mut socket: WebSocket, state: AppState) {
             },
             Event::Room(Some(RoomEvent::Msg(msg))) => {
                 session.watch_room(&msg);
-                Reply::send_or_close(msg)
+                if session.hides(&msg) {
+                    Reply::none()
+                } else {
+                    Reply::send_or_close(msg)
+                }
             }
             Event::Direct(Some(msg)) => {
                 session.watch_direct(&msg);
-                Reply::send_or_close(msg)
+                if session.hides(&msg) {
+                    Reply::none()
+                } else {
+                    Reply::send_or_close(msg)
+                }
             }
             Event::Direct(None) => {
                 session.direct = None;
@@ -259,6 +268,11 @@ struct Session {
     ringing: Option<deur::Ringing>,
     /// Our Buren, to tell them when we come, go or move.
     buren: HashSet<UserId>,
+    /// Wie we hebben geblokkeerd: hun chat, berichten en verzoeken laten
+    /// we weg.
+    blocked: HashSet<UserId>,
+    /// Bij welk account elke avatar in onze plek hoort.
+    room_users: HashMap<AvatarId, UserId>,
     chat_limit: RateLimit,
     walk_limit: RateLimit,
     look_limit: RateLimit,
@@ -303,6 +317,8 @@ impl Session {
             direct: None,
             ringing: None,
             buren: HashSet::new(),
+            blocked: HashSet::new(),
+            room_users: HashMap::new(),
             chat_limit: RateLimit::chat(),
             walk_limit: RateLimit::walk(),
             look_limit: RateLimit::appearance(),
@@ -459,6 +475,8 @@ impl Session {
             ClientMsg::ChatHistory { with, before } => self.chat_history(with, before).await,
             ClientMsg::ChatRead { with, upto } => self.chat_read(with, upto).await,
             ClientMsg::ReportChat { with, reason } => self.report_chat(with, reason).await,
+            ClientMsg::Block { user } => self.block(user).await,
+            ClientMsg::Unblock { user } => self.unblock(user).await,
             ClientMsg::RuilAsk { user } => self.ruil_ask(user).await,
             ClientMsg::RuilAnswer { user, accept } => self.ruil_answer(user, accept).await,
             ClientMsg::RuilOffer { items } => self.ruil_offer(items).await,
@@ -632,15 +650,28 @@ impl Session {
                 Vec::new()
             }
         };
+        let block_list = self.load_blocked().await;
+        // Verzoeken van wie we blokkeerden, zijn al weg; voor de zekerheid.
+        let requests = requests
+            .into_iter()
+            .filter(|r| !self.blocked.contains(&r.user))
+            .collect();
         reply.msgs.push(ServerMsg::Buren { buren, requests });
+        reply.msgs.push(block_list);
         match self.state.db.chats(info.id).await {
-            Ok(chats) => reply.msgs.push(ServerMsg::Chats { chats }),
+            Ok(mut chats) => {
+                chats.retain(|c| !self.blocked.contains(&c.with));
+                reply.msgs.push(ServerMsg::Chats { chats });
+            }
             Err(err) => tracing::error!(%err, "gesprekken opzoeken mislukt"),
         }
         match self.state.db.take_waiting(info.id).await {
-            Ok(waiting) => reply
-                .msgs
-                .extend(waiting.into_iter().map(|msg| ServerMsg::PrivateMsg { msg })),
+            Ok(waiting) => reply.msgs.extend(
+                waiting
+                    .into_iter()
+                    .filter(|msg| !self.blocked.contains(&msg.from))
+                    .map(|msg| ServerMsg::PrivateMsg { msg }),
+            ),
             Err(err) => tracing::error!(%err, "wachtende berichten opzoeken mislukt"),
         }
         self.tell_buren();
@@ -679,6 +710,16 @@ impl Session {
         }
         if let Some(problem) = self.not_together(other) {
             return problem;
+        }
+        if self.blocked.contains(&other) {
+            return Reply::error(
+                ErrorCode::NoRuil,
+                Tekst::EerstDeblokkeren.tekst().to_owned(),
+            );
+        }
+        // Wie ons blokkeerde, hoort de vraag niet; wij merken daar niets van.
+        if self.blocked_by(other).await {
+            return Reply::none();
         }
         let mut book = self.state.ruilen.lock().await;
         if book.busy(me) || book.busy(other) {
@@ -932,6 +973,7 @@ impl Session {
 
     /// Notices from the Plek's messages where we are.
     fn watch_room(&mut self, msg: &ServerMsg) {
+        self.track_avatars(msg);
         if let ServerMsg::RoomSnapshot { room, .. } | ServerMsg::RoomUpdated { room } = msg {
             self.set_place(Some(BuurPlace {
                 id: room.id,
@@ -1001,6 +1043,16 @@ impl Session {
                 ErrorCode::NotBuren,
                 Tekst::KuntEigenVriendZijn.tekst().to_owned(),
             );
+        }
+        if self.blocked.contains(&other) {
+            return Reply::error(
+                ErrorCode::NotBuren,
+                Tekst::EerstDeblokkeren.tekst().to_owned(),
+            );
+        }
+        // Wie ons blokkeerde, krijgt geen verzoek; wij zien wat we altijd zien.
+        if self.blocked_by(other).await {
+            return Reply::send(ServerMsg::BuurAsked { name });
         }
         match self.state.db.ask_buur(me, other).await {
             Ok(Asked::Waiting) => {
