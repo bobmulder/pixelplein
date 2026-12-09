@@ -1655,15 +1655,24 @@ impl RoomActor {
     }
 
     fn chat(&mut self, from: AvatarId, text: String, raw: Option<String>, mode: ChatMode) {
-        let Some(member) = self.members.get(&from) else {
+        let Some(user) = self.members.get(&from).map(|m| m.user.id) else {
             return;
         };
-        if let Some(minutes) = self.muted_minutes(member.user.id) {
+        if let Some(minutes) = self.muted_minutes(user) {
             self.send_error(from, ErrorCode::Muted, tekst!(BentGedemptDezePlek, minutes));
             return;
         }
-<<<<<<< HEAD
-        if self.info.options.quiet && !self.access().may_build(member.user.id) {
+        if let ChatMode::Whisper { target } = mode
+            && !self.members.contains_key(&target)
+        {
+            self.send_error(
+                from,
+                ErrorCode::BadTarget,
+                Tekst::SpelerDezePlek.tekst().to_owned(),
+            );
+            return;
+        }
+        if self.info.options.quiet && !self.access().may_build(user) {
             self.send_error(
                 from,
                 ErrorCode::Muted,
@@ -1675,18 +1684,6 @@ impl RoomActor {
             Some(filter) => filter.censor(&text),
             None => text,
         };
-=======
-        if let ChatMode::Whisper { target } = mode
-            && !self.members.contains_key(&target)
-        {
-            self.send_error(
-                from,
-                ErrorCode::BadTarget,
-                Tekst::SpelerDezePlek.tekst().to_owned(),
-            );
-            return;
-        }
->>>>>>> origin/main
         self.remember_chat(from, &text, mode);
         self.keep_chat(from, &text, raw, mode);
         self.wake(from);
