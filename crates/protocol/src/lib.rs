@@ -65,7 +65,7 @@ pub use zwembad::{DiveMove, DiveResult, Judging, Springplank};
 
 /// Version of the wire protocol. The server refuses clients that speak
 /// another version.
-pub const PROTOCOL_VERSION: u32 = 21;
+pub const PROTOCOL_VERSION: u32 = 22;
 
 /// Longest chat message, counted in characters (Unicode scalar values).
 /// Shared so the client can stop typing at the same limit the server

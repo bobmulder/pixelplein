@@ -257,6 +257,7 @@ fn client_samples() -> Vec<(&'static str, ClientMsg)> {
         ),
         ("remove_buur", ClientMsg::RemoveBuur { user: UserId(7) }),
         ("follow_buur", ClientMsg::FollowBuur { user: UserId(7) }),
+        ("invite", ClientMsg::Invite { user: UserId(7) }),
         (
             "send_private",
             ClientMsg::SendPrivate {
@@ -769,6 +770,17 @@ fn server_samples() -> Vec<(&'static str, ServerMsg)> {
             },
         ),
         (
+            "invited",
+            ServerMsg::Invited {
+                user: UserId(9),
+                name: "Sem".into(),
+                room: BuurPlace {
+                    id: RoomId(1042),
+                    name: "Zolder van Sem".into(),
+                },
+            },
+        ),
+        (
             "buur_asked",
             ServerMsg::BuurAsked {
                 name: "Mira".into(),
@@ -1040,6 +1052,7 @@ fn client_kind(msg: &ClientMsg) -> &'static str {
         ClientMsg::AnswerBuur { .. } => "answer_buur",
         ClientMsg::RemoveBuur { .. } => "remove_buur",
         ClientMsg::FollowBuur { .. } => "follow_buur",
+        ClientMsg::Invite { .. } => "invite",
         ClientMsg::SendPrivate { .. } => "send_private",
         ClientMsg::ChatHistory { .. } => "chat_history",
         ClientMsg::ChatRead { .. } => "chat_read",
@@ -1101,6 +1114,7 @@ const CLIENT_KINDS: &[&str] = &[
     "answer_buur",
     "remove_buur",
     "follow_buur",
+    "invite",
     "send_private",
     "chat_history",
     "chat_read",
@@ -1160,6 +1174,7 @@ fn server_kind(msg: &ServerMsg) -> &'static str {
         ServerMsg::BuurChanged { .. } => "buur_changed",
         ServerMsg::BuurRemoved { .. } => "buur_removed",
         ServerMsg::BuurRequested { .. } => "buur_requested",
+        ServerMsg::Invited { .. } => "invited",
         ServerMsg::BuurAsked { .. } => "buur_asked",
         ServerMsg::PrivateMsg { .. } => "private_msg",
         ServerMsg::Chats { .. } => "chats",
@@ -1215,6 +1230,7 @@ const SERVER_KINDS: &[&str] = &[
     "buur_changed",
     "buur_removed",
     "buur_requested",
+    "invited",
     "buur_asked",
     "private_msg",
     "chats",

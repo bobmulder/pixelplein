@@ -414,6 +414,7 @@ pub fn sound_for(msg: &ServerMsg, cx: &Context) -> Option<Sound> {
         ServerMsg::BellAnswer { open: false, .. } => Some(Sound::Fout),
         ServerMsg::PrivateMsg { .. }
         | ServerMsg::BuurRequested { .. }
+        | ServerMsg::Invited { .. }
         | ServerMsg::RuilAsked { .. } => Some(Sound::Bericht),
         ServerMsg::Bought { .. } | ServerMsg::RuilDone { .. } => Some(Sound::Kopen),
         ServerMsg::Wallet { bonus, .. } if *bonus > 0 => Some(Sound::Kopen),

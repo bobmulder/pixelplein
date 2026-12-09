@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::blokkeren::BlockedPlayer;
-use crate::buren::{Buur, BuurRequest, ChatSummary, PrivateMessage};
+use crate::buren::{Buur, BuurPlace, BuurRequest, ChatSummary, PrivateMessage};
 use crate::dagopdracht::Dagopdracht;
 use crate::ids::{AvatarId, ItemId, RoomId, UserId};
 use crate::kaartje::Kaartje;
@@ -142,6 +142,12 @@ pub enum ClientMsg {
     RemoveBuur { user: UserId },
     /// Go to the Plek your Buur `user` is in; its door decides as always.
     FollowBuur { user: UserId },
+    /// Invite your Buur `user`, who is online, to the Plek you are in: they
+    /// get [`ServerMsg::Invited`]. If its door is not open to them and you
+    /// may build there, it opens for them once, for
+    /// [`INVITE_SECS`](crate::buren::INVITE_SECS). The server answers
+    /// [`ServerMsg::Notice`].
+    Invite { user: UserId },
     /// Send your Buur `to` a private message. It waits for them if they
     /// are offline.
     SendPrivate { to: UserId, text: String },
@@ -354,6 +360,13 @@ pub enum ServerMsg {
     /// Your request to `name` went out; they will see it when they are
     /// online.
     BuurAsked { name: String },
+    /// Your Buur `user` invites you to the Plek `room`; go there with
+    /// [`ClientMsg::JoinRoom`].
+    Invited {
+        user: UserId,
+        name: String,
+        room: BuurPlace,
+    },
     /// A private message to you, or one of yours that went out. Messages
     /// that waited while you were offline come after [`ServerMsg::Buren`].
     PrivateMsg { msg: PrivateMessage },

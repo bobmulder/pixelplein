@@ -63,6 +63,10 @@ pub const READ_WINDOW: Duration = Duration::from_secs(2);
 pub const SLOW_LIMIT: usize = 5;
 /// Window of the limit on new Plekken and passwords.
 pub const SLOW_WINDOW: Duration = Duration::from_secs(30);
+/// Invitations to a Plek per [`INVITE_WINDOW`].
+pub const INVITE_LIMIT: usize = 5;
+/// Window of the invitation limit.
+pub const INVITE_WINDOW: Duration = Duration::from_secs(60);
 /// Register and login tries allowed per [`AUTH_WINDOW`], per name.
 pub const AUTH_LIMIT: usize = 5;
 /// Window of the login limit.
@@ -175,6 +179,11 @@ impl RateLimit {
     /// per 30 seconds.
     pub fn slow() -> Self {
         Self::new(SLOW_LIMIT, SLOW_WINDOW)
+    }
+
+    /// The limit on invitations to a Plek: 5 per minute.
+    pub fn invite() -> Self {
+        Self::new(INVITE_LIMIT, INVITE_WINDOW)
     }
 
     /// The limit on marking chats read, each a database write: 10 per 2

@@ -3,6 +3,7 @@
 //! own Plekken from the database. Also who may enter and build.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::time::Instant;
 
 use pixelplein_protocol::{DoorMode, RoomId, RoomInfo, TilePos, UserId};
 
@@ -479,7 +480,13 @@ pub struct Access {
     /// Players someone inside opened the door for, after they rang; they
     /// get in once.
     pub admitted: BTreeSet<UserId>,
+    /// Players someone who may build here invited, with until when the
+    /// invitation holds; they get in once before then.
+    pub invited: BTreeMap<UserId, Instant>,
 }
+
+/// Invitations one Plek keeps at most; the oldest goes first.
+pub const MAX_INVITED: usize = 50;
 
 /// What it takes for one player to get through the door.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -500,6 +507,25 @@ impl Access {
         self.owner == Some(user)
     }
 
+    /// Opens the door for `user` once, until `until`. Invitations that ran
+    /// out go; beyond [`MAX_INVITED`] the one that runs out first goes too.
+    pub fn invite(&mut self, user: UserId, until: Instant) {
+        let now = Instant::now();
+        self.invited.retain(|_, &mut until| until > now);
+        self.invited.insert(user, until);
+        while self.invited.len() > MAX_INVITED {
+            let Some(first) = self
+                .invited
+                .iter()
+                .min_by_key(|&(_, &until)| until)
+                .map(|(&user, _)| user)
+            else {
+                break;
+            };
+            self.invited.remove(&first);
+        }
+    }
+
     pub fn may_build(&self, user: UserId) -> bool {
         self.everyone_builds || self.is_owner(user) || self.rights.contains_key(&user)
     }
@@ -513,6 +539,10 @@ impl Access {
             || self.rights.contains_key(&user)
             || self.guests.contains_key(&user)
             || self.admitted.contains(&user)
+            || self
+                .invited
+                .get(&user)
+                .is_some_and(|&until| until > Instant::now())
         {
             return Entry::Free;
         }
@@ -704,6 +734,7 @@ pub fn stored_room(loaded: LoadedRoom) -> Option<RoomDef> {
             everyone_builds: false,
             banned: bans,
             admitted: BTreeSet::new(),
+            invited: BTreeMap::new(),
         },
         spul: items
             .into_iter()
@@ -726,6 +757,47 @@ pub fn stored_room(loaded: LoadedRoom) -> Option<RoomDef> {
 mod tests {
     use super::*;
     use pixelplein_world::RoomLayout;
+
+    #[test]
+    fn an_invitation_opens_the_door_until_it_runs_out() {
+        use std::time::Duration;
+        let (sem, noor) = (UserId(7), UserId(8));
+        let mut access = Access {
+            owner: Some(UserId(1)),
+            door: DoorMode::Private,
+            ..Access::default()
+        };
+        assert_eq!(access.entry(sem), Entry::Private);
+        access.invite(sem, Instant::now() + Duration::from_secs(60));
+        assert_eq!(access.entry(sem), Entry::Free);
+        assert_eq!(
+            access.entry(noor),
+            Entry::Private,
+            "alleen wie uitgenodigd is"
+        );
+        access
+            .invited
+            .insert(sem, Instant::now() - Duration::from_secs(1));
+        assert_eq!(access.entry(sem), Entry::Private, "verlopen");
+        // Verbannen blijft verbannen, uitnodiging of niet.
+        access.invite(noor, Instant::now() + Duration::from_secs(60));
+        access.banned.insert(noor, "Noor".into());
+        assert_eq!(access.entry(noor), Entry::Banned);
+        // Er blijven er nooit meer dan MAX_INVITED, en verlopen gaan eerst.
+        for n in 0..MAX_INVITED as u64 + 5 {
+            access.invite(
+                UserId(100 + n),
+                Instant::now() + Duration::from_secs(60 + n),
+            );
+        }
+        assert_eq!(access.invited.len(), MAX_INVITED);
+        assert!(!access.invited.contains_key(&sem));
+        assert!(
+            access
+                .invited
+                .contains_key(&UserId(100 + MAX_INVITED as u64 + 4))
+        );
+    }
 
     #[test]
     fn plein_layout_is_valid() {
@@ -901,6 +973,7 @@ mod tests {
             everyone_builds: false,
             banned: BTreeMap::new(),
             admitted: BTreeSet::new(),
+            invited: BTreeMap::new(),
         };
         assert_eq!(access.entry(owner), Entry::Free);
         assert_eq!(access.entry(helper), Entry::Free);
