@@ -6,6 +6,7 @@ Deze lijst wordt bij elke uitrol vanzelf aangevuld (zie `scripts/changelog.py`).
 
 ## Woensdag 9 december 2026
 
+- Beheerders zetten functies nu aan en uit in een overzichtelijk venster met schakelaars (knop rechtsboven of `/flag`), in plaats van de lange lijst in de chat. (#167)
 - Je kunt nu ook een konijn kopen, en voor elk dier een ras kiezen, zoals een tekkel, poedel, siamees of hangoorkonijn. (#165)
 - Spaarpad met rondleiding en een Winterpad in december (#133)
 - Op de telefoon past het Knopen-venster, knipperen de chatbalk en statusregel niet meer, en blijft de titelbalk van een venster netjes bovenaan bij scrollen. (#168)
