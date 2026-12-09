@@ -630,28 +630,27 @@ impl Plugin for UiKitPlugin {
 
 /// A title bar stays at the top of its window while the window scrolls
 /// (a window that does not fit on the screen scrolls as a whole, see
-/// [`crate::scrollen`]): it moves down as far as the window scrolled and
-/// is drawn above what scrolls under it.
+/// [`crate::scrollen`]): the layout leaves it out of the window's scroll
+/// ([`IgnoreScroll`]) and it is drawn above what scrolls under it.
+///
+/// The layout itself keeps it in place, with the scroll it really applies:
+/// when a window gets shorter (another tab), that scroll is less than its
+/// [`ScrollPosition`], so moving the bar down by the `ScrollPosition` made
+/// it jump into the middle of the window.
 fn sticky_title_bars(
-    mut bars: Query<(&Look, &ChildOf, &mut UiTransform, &mut ZIndex)>,
-    windows: Query<(&Node, &ScrollPosition)>,
+    mut commands: Commands,
+    mut bars: Query<(Entity, &Look, &mut ZIndex), Without<IgnoreScroll>>,
 ) {
-    for (look, parent, mut transform, mut z) in &mut bars {
+    for (bar, look, mut z) in &mut bars {
         if !matches!(look, Look::TitleBar(_)) {
             continue;
         }
         if z.0 < 1 {
             z.0 = 1;
         }
-        let y = windows
-            .get(parent.parent())
-            .ok()
-            .filter(|(node, _)| node.overflow.y == OverflowAxis::Scroll)
-            .map_or(0.0, |(_, scroll)| scroll.y);
-        let translation = Val2::px(0.0, y);
-        if transform.translation != translation {
-            transform.translation = translation;
-        }
+        commands
+            .entity(bar)
+            .insert(IgnoreScroll(BVec2::new(false, true)));
     }
 }
 
