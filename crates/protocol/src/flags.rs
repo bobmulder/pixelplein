@@ -73,13 +73,15 @@ pub enum Flag {
     Huisdieren,
     /// Pluimen geven op het visitekaartje.
     Pluimen,
+    /// Het venster "Wat is nieuw" (het cadeautje rechtsboven).
+    WatIsNieuw,
     /// Het Spaarpad en de seizoenspaden.
     Spaarpad,
 }
 
 impl Flag {
     /// Alle flags, in de volgorde van het beheerpaneel.
-    pub const ALLE: [Flag; 19] = [
+    pub const ALLE: [Flag; 20] = [
         Flag::Registreren,
         Flag::Markt,
         Flag::Ruilen,
@@ -98,6 +100,7 @@ impl Flag {
         Flag::Startplek,
         Flag::Huisdieren,
         Flag::Pluimen,
+        Flag::WatIsNieuw,
         Flag::Spaarpad,
     ];
 
@@ -122,6 +125,7 @@ impl Flag {
             Flag::Startplek => "startplek",
             Flag::Huisdieren => "huisdieren",
             Flag::Pluimen => "pluimen",
+            Flag::WatIsNieuw => "wat_is_nieuw",
             Flag::Spaarpad => "spaarpad",
         }
     }
@@ -156,6 +160,7 @@ impl Flag {
             Flag::Startplek => Tekst::FlagStartplek,
             Flag::Huisdieren => Tekst::FlagHuisdieren,
             Flag::Pluimen => Tekst::FlagPluimen,
+            Flag::WatIsNieuw => Tekst::WatIsNieuw,
             Flag::Spaarpad => Tekst::Spaarpad,
         }
         .tekst()
@@ -182,6 +187,7 @@ impl Flag {
             Flag::Startplek => Tekst::FlagUitlegStartplek,
             Flag::Huisdieren => Tekst::FlagUitlegHuisdieren,
             Flag::Pluimen => Tekst::FlagUitlegPluimen,
+            Flag::WatIsNieuw => Tekst::FlagUitlegWatIsNieuw,
             Flag::Spaarpad => Tekst::FlagUitlegSpaarpad,
         }
         .tekst()
@@ -189,7 +195,11 @@ impl Flag {
 
     /// De stand zolang niemand de flag heeft gezet.
     pub fn standaard(self) -> FlagStand {
-        FlagStand::Aan
+        match self {
+            // Bob wil eerst zelf kijken of spelers dit moeten zien.
+            Flag::WatIsNieuw => FlagStand::Beheerders,
+            _ => FlagStand::Aan,
+        }
     }
 }
 

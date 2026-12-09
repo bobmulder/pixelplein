@@ -212,7 +212,7 @@ Verzoeken die Bob zelf deed, met hun stand. Een wens die gebouwd is, gaat naar *
 | ✅ | Uiterlijk kiezen visueel aantrekkelijker, met preview en voorbeelden | Gebouwd: Uiterlijk-venster met grote preview, draaien, Verras me en voorbeeldplaatjes (PR #110) |
 | ✅ | Kleding in de Markt (hoeden, accessoires, shirts, jasjes, broeken, rokken, jurken, schoenen) | Gebouwd: Kleding in de Markt met paspoppen en kledingkast |
 | ✅ | Haarkleur en huidskleur los van de kledingkleur, en verschillende soorten kleding kiezen | Gebouwd: tabbladen Lijf, Kleding en Extra in Uiterlijk, met kapsel en haarkleur los en de kledingkast per vak |
-| ✅ | Eén plek om te lezen wat er wanneer is uitgebracht | Gebouwd: `docs/CHANGELOG.md` per dag, vult zichzelf bij elke uitrol; in het spel de knop **Wat is nieuw** (cadeautje rechtsboven) |
+| ✅ | Eén plek om te lezen wat er wanneer is uitgebracht | Gebouwd: `docs/CHANGELOG.md` per dag, vult zichzelf bij elke uitrol; in het spel de knop **Wat is nieuw** (cadeautje rechtsboven), voorlopig alleen voor beheerders (flag `wat_is_nieuw`) |
 | ✅ | Functies makkelijk aan en uit zetten met feature flags | Gebouwd: Feature flags, zie *Moderatie en beheer* |
 | 🟡 | Huisdieren: kopen (soort, kleur, naam), meenemen, aaien, voeren, commando's leren, later paarden om op te rijden | Eerste stap gebouwd: hond en kat (PR #122). Nog te doen: dieren in je plek zetten, meer soorten en rassen, voer, paarden |
 

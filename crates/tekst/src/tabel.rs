@@ -929,6 +929,7 @@ crate::teksten! {
     FlagUitlegStartplek: "Een nieuw account krijgt meteen een eigen plek met wat spul. Uit: nieuwe accounts beginnen zonder plek; wie er al een heeft, houdt hem.",
     FlagPluimen: "Pluimen geven",
     FlagUitlegPluimen: "Pluimen geven op het visitekaartje. Uit: de knop is weg, het totaal blijft staan.",
+    FlagUitlegWatIsNieuw: "Het cadeautje rechtsboven met de laatste updates van Pixelplein.",
     FlagUitlegRegistreren: "Nieuwe accounts maken. Uit: wie al een account heeft, komt gewoon binnen.",
     FlagUitlegGastenboek: "Gastenboek van plekken. Uit: niet lezen of schrijven; wissen en melden kan wel.",
     FlagUitlegWhiteboard: "Tekenen op whiteboards. Uit: wat er staat blijft, schoonvegen en melden kan wel.",
