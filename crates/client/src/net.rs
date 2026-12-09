@@ -24,6 +24,7 @@ use pixelplein_world::RoomLayout;
 use crate::avatar::{AvatarName, AvatarView};
 use crate::chat::{ChatInput, whisper_parts, whisper_start};
 use crate::input::TileClicked;
+use crate::melding::Melding;
 use crate::room::{
     self, AvatarAppeared, AvatarGestured, AvatarGone, AvatarHeld, AvatarRestyled, AvatarStepped,
     BuildRequest, ChatSaid, ChatTyped, CurrentRoom, GestureChosen, LookChosen, MyKnopen, MyLook,
@@ -117,7 +118,7 @@ fn handle_incoming(
     mut config: Option<ResMut<NetConfig>>,
     mut session: ResMut<Session>,
     mut current: ResMut<CurrentRoom>,
-    mut status: ResMut<StatusLine>,
+    (mut status, mut meldingen): (ResMut<StatusLine>, MessageWriter<Melding>),
     mut my_look: ResMut<MyLook>,
     mut outgoing: MessageWriter<Outgoing>,
     mut appeared: MessageWriter<AvatarAppeared>,
@@ -140,7 +141,9 @@ fn handle_incoming(
     for Incoming(msg) in incoming.read() {
         match msg {
             ServerMsg::Welcome { user, .. } => {
-                status.0 = tekst!(BentBinnen, name = user.name);
+                // Connected: no more line about the connection.
+                status.0.clear();
+                meldingen.write(Melding::info(tekst!(BentBinnen, name = user.name)));
                 session.user = Some(user.clone());
                 // An account hears its Knopen and rugzak next.
                 knopen.0 = None;
@@ -166,7 +169,7 @@ fn handle_incoming(
                 let layout = match RoomLayout::parse_with_islands(layout) {
                     Ok(layout) => layout,
                     Err(err) => {
-                        status.0 = tekst!(DezePlekGetekendWorden, err);
+                        meldingen.write(Melding::fout(tekst!(DezePlekGetekendWorden, err)));
                         continue;
                     }
                 };
@@ -189,8 +192,8 @@ fn handle_incoming(
                 }
                 session.room = Some(room.id);
                 // Inside: an old refusal no longer matters.
-                if let Some(user) = &session.user {
-                    status.0 = tekst!(BentBinnen, name = user.name);
+                if session.user.is_some() {
+                    status.0.clear();
                 }
                 *spul = RoomSpul::from_items(items);
                 // The avatars of the plek we left no longer matter.
@@ -250,7 +253,7 @@ fn handle_incoming(
             ServerMsg::Wallet { knopen: k, bonus } => {
                 knopen.0 = Some(*k);
                 if *bonus > 0 {
-                    status.0 = tekst!(DagbonusKnopenErbijHebt, bonus, k);
+                    meldingen.write(Melding::gelukt(tekst!(DagbonusKnopenErbijHebt, bonus, k)));
                 }
             }
             ServerMsg::Bought { item, .. } | ServerMsg::RugzakAdded { item } => {
@@ -335,7 +338,12 @@ fn handle_incoming(
                     config.token = None;
                     crate::storage::save_token(None);
                 }
-                status.0 = message.clone();
+                if logged_out || session.banned || session.replaced {
+                    // Out: the status bar and the login form say why.
+                    status.0 = message.clone();
+                } else {
+                    meldingen.write(Melding::let_op(message.clone()));
+                }
             }
         }
     }
@@ -384,7 +392,7 @@ fn send_actions(
     session: Res<Session>,
     mut outgoing: MessageWriter<Outgoing>,
     people: Query<(&AvatarView, &AvatarName)>,
-    mut status: ResMut<StatusLine>,
+    mut meldingen: MessageWriter<Melding>,
     mut chat_input: Option<ResMut<ChatInput>>,
 ) {
     // A look counts even outside a plek: it comes along to the next one.
@@ -417,7 +425,7 @@ fn send_actions(
         match chat_message(text, find) {
             Ok(msg) => outgoing.write(Outgoing(msg)),
             Err(name) => {
-                status.0 = tekst!(NiemandInPlek, name);
+                meldingen.write(Melding::let_op(tekst!(NiemandInPlek, name)));
                 // Do not keep whispering to nobody.
                 if let Some(input) = chat_input.as_mut()
                     && input.0 == whisper_start(&name)
