@@ -432,7 +432,10 @@ impl RoomActor {
 
     /// Alle bots, voor wie binnenkomt.
     pub(super) fn bot_states(&self) -> Vec<AvatarState> {
-        self.bots.keys().filter_map(|&id| self.bot_state(id)).collect()
+        self.bots
+            .keys()
+            .filter_map(|&id| self.bot_state(id))
+            .collect()
     }
 }
 

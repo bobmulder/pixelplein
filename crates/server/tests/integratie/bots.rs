@@ -9,8 +9,8 @@ use std::time::Duration;
 use pixelplein_bot::{Bot, BotError, post_json};
 use pixelplein_protocol::auth::{LoggedIn, REGISTER_PATH, Registration};
 use pixelplein_protocol::{
-    AvatarId, BotInstellingen, ChatMode, ClientMsg, ErrorCode, Flag, FlagStand, ItemId,
-    ItemState, RoomSummary, ServerMsg, TilePos,
+    AvatarId, BotInstellingen, ChatMode, ClientMsg, ErrorCode, Flag, FlagStand, ItemId, ItemState,
+    RoomSummary, ServerMsg, TilePos,
 };
 use pixelplein_server::{AppState, Db, RoomTiming, ServerConfig, app_with_state};
 use tokio::net::TcpListener;
@@ -149,7 +149,10 @@ async fn een_bot_groet_antwoordt_en_krijgt_een_eigen_naam() -> TestResult {
     let mut gast = player(&addr, "Gastje", REGISTER_PATH).await?;
     let binnen = gast.join(room.id).await?;
     assert!(
-        binnen.avatars.iter().any(|a| a.id == bot && a.bot == Some(paal.id.0)),
+        binnen
+            .avatars
+            .iter()
+            .any(|a| a.id == bot && a.bot == Some(paal.id.0)),
         "de bot staat in de plek"
     );
     assert_eq!(zegt(&mut gast, bot).await?, "Hoi Gastje, welkom!");
@@ -171,7 +174,13 @@ async fn een_bot_groet_antwoordt_en_krijgt_een_eigen_naam() -> TestResult {
         })
         .await;
     assert!(
-        matches!(nee, Err(BotError::Server { code: ErrorCode::NoRights, .. })),
+        matches!(
+            nee,
+            Err(BotError::Server {
+                code: ErrorCode::NoRights,
+                ..
+            })
+        ),
         "{nee:?}"
     );
 

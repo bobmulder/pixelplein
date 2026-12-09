@@ -70,8 +70,11 @@ mod tests {
             rondlopen: true,
             groeten: false,
         };
-        let schoon = ruw.opgeschoond().unwrap();
-        assert_eq!(schoon.naam, "Bram de bot met", "ingekort, zonder spatie erachter");
+        let schoon = ruw.opgeschoond().expect("een naam blijft over");
+        assert_eq!(
+            schoon.naam, "Bram de bot met",
+            "ingekort, zonder spatie erachter"
+        );
         assert_eq!(schoon.zinnen.len(), BOT_ZINNEN);
         assert_eq!(schoon.zinnen[0], "hoi");
         assert_eq!(schoon.zinnen[1].chars().count(), BOT_ZIN_LENGTE);

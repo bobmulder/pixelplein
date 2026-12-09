@@ -317,7 +317,7 @@ fn spawn_panel(mut commands: Commands) {
                     ..default()
                 },
             ));
-            p.spawn(text(Tekst::BotNaamKop.tekst(), 13.0, palette::PANEL_TEXT));
+            p.spawn(text(Tekst::Naam.tekst(), 13.0, palette::PANEL_TEXT));
             p.spawn(rij()).with_children(|r| {
                 r.spawn(veld(Label::Naam, BotKnop::NaamVeld));
             });
@@ -411,11 +411,6 @@ fn displayed(on: bool) -> Display {
     if on { Display::Flex } else { Display::None }
 }
 
-fn aan_uit(tekst: Tekst, aan: bool) -> String {
-    let stand = if aan { Tekst::Aan } else { Tekst::BotUit };
-    format!("{}: {}", tekst.tekst(), stand.tekst())
-}
-
 fn show_panel(
     ui: Res<BotUi>,
     mut nodes: Query<(&mut Node, &Deel)>,
@@ -439,8 +434,20 @@ fn show_panel(
             Label::Naam => ui.veld_tekst(Veld::Naam),
             Label::Nieuw => ui.veld_tekst(Veld::NieuweZin),
             Label::Zin(i) => ui.inst.zinnen.get(i).cloned().unwrap_or_default(),
-            Label::Rondlopen => aan_uit(Tekst::BotRondlopen, ui.inst.rondlopen),
-            Label::Groeten => aan_uit(Tekst::BotGroeten, ui.inst.groeten),
+            Label::Rondlopen => if ui.inst.rondlopen {
+                Tekst::BotRondlopen
+            } else {
+                Tekst::BotBlijftStaan
+            }
+            .tekst()
+            .to_owned(),
+            Label::Groeten => if ui.inst.groeten {
+                Tekst::BotGroeten
+            } else {
+                Tekst::BotGroetNiet
+            }
+            .tekst()
+            .to_owned(),
         };
         if text.0 != inhoud {
             text.0 = inhoud;

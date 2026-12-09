@@ -9,18 +9,19 @@ impl Db {
     /// De instellingen van de bot bij laadpaal `item`, als de eigenaar ze
     /// ooit bewaarde.
     pub async fn bot_instellingen(&self, item: u64) -> Result<Option<BotInstellingen>, DbError> {
-        let rij: Option<(String, String, bool, bool)> = sqlx::query_as(
-            "SELECT naam, zinnen, rondlopen, groeten FROM bots WHERE item_id = ?",
+        let rij: Option<(String, String, bool, bool)> =
+            sqlx::query_as("SELECT naam, zinnen, rondlopen, groeten FROM bots WHERE item_id = ?")
+                .bind(item as i64)
+                .fetch_optional(&self.pool)
+                .await?;
+        Ok(
+            rij.map(|(naam, zinnen, rondlopen, groeten)| BotInstellingen {
+                naam,
+                zinnen: serde_json::from_str(&zinnen).unwrap_or_default(),
+                rondlopen,
+                groeten,
+            }),
         )
-        .bind(item as i64)
-        .fetch_optional(&self.pool)
-        .await?;
-        Ok(rij.map(|(naam, zinnen, rondlopen, groeten)| BotInstellingen {
-            naam,
-            zinnen: serde_json::from_str(&zinnen).unwrap_or_default(),
-            rondlopen,
-            groeten,
-        }))
     }
 
     /// Bewaart de instellingen van de bot bij laadpaal `item`.
