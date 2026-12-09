@@ -22,6 +22,7 @@ use std::fmt::{Display, Write as _};
 use std::sync::atomic::{AtomicU8, Ordering};
 
 pub mod tabel;
+pub mod vragen;
 
 pub use tabel::Tekst;
 

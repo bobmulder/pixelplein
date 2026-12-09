@@ -29,6 +29,7 @@ pub mod limits;
 pub mod moderatie;
 pub mod opruimen;
 pub mod plein;
+pub mod quiz;
 pub mod registry;
 pub mod room;
 pub mod ruil;

@@ -10,7 +10,7 @@
 //! What makes a sound: a line of chat, entering a plek, the doorbell, a
 //! private message or a Buur request, buying, placing and picking up
 //! spul, a lamp or a dice, switching on the coffee machine, the stove, the
-//! shower or the fountain, the start and end of Kleurvlak and Stoelendans, and a refusal
+//! shower or the fountain, the start and end of Kleurvlak, Stoelendans and the Quiz, and a refusal
 //! from the server.
 //!
 //! Music ([`Tune`]): while a jukebox or a record player in the plek is on,
@@ -28,7 +28,7 @@ use bevy::audio::{
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 use pixelplein_protocol::{
-    DICE_ROLLING, ErrorCode, Interaction, KleurvlakPhase, ServerMsg, StoelendansPhase,
+    DICE_ROLLING, ErrorCode, Interaction, KleurvlakPhase, QuizPhase, ServerMsg, StoelendansPhase,
 };
 use pixelplein_tekst::Tekst;
 
@@ -407,6 +407,8 @@ pub struct Context<'a> {
     pub kleurvlak: KleurvlakPhase,
     /// De fase van Stoelendans voor dit bericht.
     pub stoelendans: StoelendansPhase,
+    /// De fase van de Quiz voor dit bericht.
+    pub quiz: QuizPhase,
 }
 
 /// The sound a server message makes, if any. Chat is left out: it comes
@@ -448,6 +450,11 @@ pub fn sound_for(msg: &ServerMsg, cx: &Context) -> Option<Sound> {
         ServerMsg::Stoelendans { game } if game.phase != cx.stoelendans => match game.phase {
             StoelendansPhase::Countdown => Some(Sound::Aftellen),
             StoelendansPhase::Result => Some(Sound::Einde),
+            _ => None,
+        },
+        ServerMsg::Quiz { game } if game.phase != cx.quiz => match game.phase {
+            QuizPhase::Countdown => Some(Sound::Aftellen),
+            QuizPhase::Result => Some(Sound::Einde),
             _ => None,
         },
         ServerMsg::Error { code, .. } => match code {
@@ -1036,7 +1043,7 @@ impl LastPlayed {
 
 /// The Kleurvlak phase we last heard, to sound only a change.
 #[derive(Resource, Default, Debug)]
-struct HeardPhase(KleurvlakPhase, StoelendansPhase);
+struct HeardPhase(KleurvlakPhase, StoelendansPhase, QuizPhase);
 
 /// Makes the sounds, plays them and shows the on/off button.
 pub struct GeluidPlugin;
@@ -1111,6 +1118,7 @@ fn server_sounds(
             spul: Some(&spul),
             kleurvlak: phase.0,
             stoelendans: phase.1,
+            quiz: phase.2,
         };
         if let Some(sound) = sound_for(msg, &cx) {
             play.write(PlaySound(sound));
@@ -1118,6 +1126,7 @@ fn server_sounds(
         match msg {
             ServerMsg::Kleurvlak { game } => phase.0 = game.phase,
             ServerMsg::Stoelendans { game } => phase.1 = game.phase,
+            ServerMsg::Quiz { game } => phase.2 = game.phase,
             ServerMsg::RoomSnapshot { .. } | ServerMsg::Welcome { .. } => {
                 *phase = HeardPhase::default();
             }
