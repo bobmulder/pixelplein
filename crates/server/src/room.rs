@@ -7,6 +7,7 @@
 
 mod deur;
 mod moderatie;
+mod quiz;
 mod stoelendans;
 mod tekening;
 
@@ -243,6 +244,10 @@ pub enum RoomCmd {
     StoelendansStart {
         avatar: AvatarId,
     },
+    /// Start een Quiz.
+    QuizStart {
+        avatar: AvatarId,
+    },
     /// Join or leave the queue for the springplank.
     DiveQueue {
         avatar: AvatarId,
@@ -437,6 +442,7 @@ pub fn spawn(
         db,
         game: def.game.then(Kleurvlak::default),
         stoelendans: def.stoelendans.then(stoelendans::Spel::default),
+        quiz: def.quiz.then(crate::quiz::Quiz::default),
         bad,
         muted: BTreeMap::new(),
         chat_log: VecDeque::new(),
@@ -521,6 +527,8 @@ struct RoomActor {
     game: Option<Kleurvlak>,
     /// Het spel van de plek van Stoelendans.
     stoelendans: Option<stoelendans::Spel>,
+    /// De Quiz van de plek van de Quiz.
+    quiz: Option<crate::quiz::Quiz>,
     /// The springplank of a plek with water.
     bad: Option<Bad>,
     /// Players who may not chat here, until when.
@@ -660,6 +668,7 @@ impl RoomActor {
             }
             RoomCmd::KleurvlakStart { avatar } => self.start_game(avatar),
             RoomCmd::StoelendansStart { avatar } => self.start_stoelendans(avatar),
+            RoomCmd::QuizStart { avatar } => self.start_quiz(avatar),
             RoomCmd::DiveQueue { avatar, join } => self.dive_queue(avatar, join),
             RoomCmd::Dive { avatar, moves } => self.dive(avatar, moves),
             RoomCmd::DiveScore { avatar, score } => self.dive_score(avatar, score),
@@ -1102,6 +1111,7 @@ impl RoomActor {
             }
         }
         self.stoelendans_on_join(id);
+        self.quiz_on_join(id);
         if let Some(bad) = &self.bad {
             let plank = bad.state();
             self.send_to(id, ServerMsg::Springplank { plank });
@@ -1601,6 +1611,7 @@ impl RoomActor {
         self.walk().await;
         self.play().await;
         self.play_stoelendans().await;
+        self.play_quiz().await;
         self.springplank();
         self.doze();
     }

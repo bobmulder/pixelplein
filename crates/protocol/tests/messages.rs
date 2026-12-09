@@ -306,6 +306,7 @@ fn client_samples() -> Vec<(&'static str, ClientMsg)> {
         ("ruil_stop", ClientMsg::RuilStop),
         ("kleurvlak_start", ClientMsg::KleurvlakStart),
         ("stoelendans_start", ClientMsg::StoelendansStart),
+        ("quiz_start", ClientMsg::QuizStart),
         ("dive_queue", ClientMsg::DiveQueue { join: true }),
         (
             "dive",
@@ -916,6 +917,38 @@ fn server_samples() -> Vec<(&'static str, ServerMsg)> {
             },
         ),
         (
+            "quiz",
+            ServerMsg::Quiz {
+                game: QuizState {
+                    phase: QuizPhase::Reveal,
+                    ticks_left: 6,
+                    number: 2,
+                    total: 6,
+                    question: "Hoeveel poten heeft een spin?".to_owned(),
+                    answers: vec!["Zes".to_owned(), "Acht".to_owned(), "Tien".to_owned()],
+                    correct: Some(1),
+                    right: vec![AvatarId(1)],
+                    scores: vec![
+                        QuizScore {
+                            avatar: AvatarId(1),
+                            score: 2,
+                        },
+                        QuizScore {
+                            avatar: AvatarId(3),
+                            score: 1,
+                        },
+                    ],
+                    winners: Vec::new(),
+                },
+            },
+        ),
+        (
+            "quiz_waiting",
+            ServerMsg::Quiz {
+                game: QuizState::default(),
+            },
+        ),
+        (
             "stoelendans_waiting",
             ServerMsg::Stoelendans {
                 game: StoelendansState::default(),
@@ -1087,6 +1120,7 @@ fn client_kind(msg: &ClientMsg) -> &'static str {
         ClientMsg::RuilStop => "ruil_stop",
         ClientMsg::KleurvlakStart => "kleurvlak_start",
         ClientMsg::StoelendansStart => "stoelendans_start",
+        ClientMsg::QuizStart => "quiz_start",
         ClientMsg::DiveQueue { .. } => "dive_queue",
         ClientMsg::Dive { .. } => "dive",
         ClientMsg::DiveScore { .. } => "dive_score",
@@ -1209,6 +1243,7 @@ fn server_kind(msg: &ServerMsg) -> &'static str {
         ServerMsg::Kleurvlak { .. } => "kleurvlak",
         ServerMsg::TilesColoured { .. } => "tiles_coloured",
         ServerMsg::Stoelendans { .. } => "stoelendans",
+        ServerMsg::Quiz { .. } => "quiz",
         ServerMsg::Springplank { .. } => "springplank",
         ServerMsg::Dived { .. } => "dived",
         ServerMsg::ScoreCard { .. } => "score_card",
