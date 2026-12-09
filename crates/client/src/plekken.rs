@@ -922,7 +922,8 @@ fn spawn_settings(panel: &mut ChildSpawnerCommands) {
 }
 
 /// Widths of the two windows, and of what fits inside them.
-const MAP_WIDTH: f32 = 520.0;
+/// Wide enough for the five tabs on one line.
+const MAP_WIDTH: f32 = 544.0;
 const MAP_INNER: f32 = MAP_WIDTH - 32.0;
 const SETTINGS_WIDTH: f32 = 420.0;
 const SECTION_INNER: f32 = SETTINGS_WIDTH - 32.0 - 24.0;
