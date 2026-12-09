@@ -288,6 +288,7 @@ struct Session {
     walk_limit: RateLimit,
     look_limit: RateLimit,
     build_limit: RateLimit,
+    buy_limit: RateLimit,
     list_limit: RateLimit,
     slow_limit: RateLimit,
     report_limit: RateLimit,
@@ -338,6 +339,7 @@ impl Session {
             walk_limit: RateLimit::walk(),
             look_limit: RateLimit::appearance(),
             build_limit: RateLimit::build(),
+            buy_limit: RateLimit::buy(),
             list_limit: RateLimit::list(),
             slow_limit: RateLimit::slow(),
             report_limit: RateLimit::report(),
@@ -1336,7 +1338,9 @@ impl Session {
         let Some(price) = price else {
             return Reply::error(ErrorCode::NotForSale, Tekst::KoopMarkt.tekst().to_owned());
         };
-        if !self.build_limit.allow(Instant::now()) {
+        // Kopen heeft een eigen limiet, zodat snel kopen het bouwen niet
+        // ophoudt. Het saldo controleert de database bij elke aankoop.
+        if !self.buy_limit.allow(Instant::now()) {
             return too_fast();
         }
         match self.state.db.buy(user, def, price, key).await {
