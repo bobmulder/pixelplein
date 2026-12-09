@@ -304,8 +304,8 @@ pub enum ClientMsg {
     ZetDier { id: u64 },
     /// Alleen beheerders: zet feature flag `flag` (een sleutel als
     /// `gastenboek`) op `stand`. Zonder `stand`, of met een lege `flag`,
-    /// zet de server niets en vertelt hij de standen. Het antwoord is een
-    /// [`ServerMsg::Notice`]; wie online is, krijgt een nieuwe
+    /// zet de server niets. Het antwoord is [`ServerMsg::FlagStanden`],
+    /// na een wijziging met een [`ServerMsg::Notice`]; wie online is, krijgt een nieuwe
     /// [`ServerMsg::Flags`] als er voor hem iets verandert.
     Flag {
         #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -337,6 +337,9 @@ pub enum ServerMsg {
     /// [`ServerMsg::Welcome`] en bij elke wijziging. Wat er niet in staat,
     /// staat uit.
     Flags { aan: Vec<String> },
+    /// Alleen voor beheerders: alle flags met hun stand, voor het venster
+    /// met schakelaars; antwoord op [`ClientMsg::Flag`].
+    FlagStanden { flags: Vec<crate::flags::FlagInfo> },
     /// Everything about a Plek the client just entered.
     RoomSnapshot {
         room: RoomInfo,

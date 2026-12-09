@@ -48,7 +48,11 @@ async fn player(addr: &str, name: &str) -> Result<(Bot, String), BotError> {
 
 async fn koop(bot: &mut Bot, soort: Soort, naam: &str, key: u32) -> Result<Huisdier, BotError> {
     bot.send(&ClientMsg::BuyDier {
-        look: DierLook { soort, kleur: 3 },
+        look: DierLook {
+            soort,
+            kleur: 3,
+            ras: 0,
+        },
         naam: naam.to_owned(),
         key,
     })
@@ -107,6 +111,7 @@ async fn een_hond_kopen_meenemen_aaien_en_commandos_geven() -> TestResult {
         look: DierLook {
             soort: Soort::Kat,
             kleur: 0,
+            ras: 0,
         },
         naam: "   ".to_owned(),
         key: 9,
@@ -259,6 +264,7 @@ async fn met_de_flag_uit_komen_er_geen_dieren() -> TestResult {
         look: DierLook {
             soort: Soort::Kat,
             kleur: 0,
+            ras: 0,
         },
         naam: "Minou".to_owned(),
         key: 2,
@@ -368,5 +374,75 @@ async fn een_dier_woont_in_je_eigen_plek() -> TestResult {
     })
     .await?;
     assert_eq!(komt(&mut anna).await?.id, bello.id);
+    Ok(())
+}
+
+#[tokio::test]
+async fn een_konijn_en_een_ras_kopen() -> TestResult {
+    let addr = server().await;
+    let (mut anna, token) = player(&addr, "Anna").await?;
+    let start = wallet(&mut anna).await?;
+
+    // Een ras dat de soort niet heeft, is niet te koop.
+    anna.send(&ClientMsg::BuyDier {
+        look: DierLook {
+            soort: Soort::Konijn,
+            kleur: 1,
+            ras: Soort::Konijn.rassen(),
+        },
+        naam: "Flap".to_owned(),
+        key: 1,
+    })
+    .await?;
+    anna.expect_error(ErrorCode::NotForSale).await?;
+
+    let hangoor = DierLook {
+        soort: Soort::Konijn,
+        kleur: 1,
+        ras: 1,
+    };
+    anna.send(&ClientMsg::BuyDier {
+        look: hangoor,
+        naam: "Flap".to_owned(),
+        key: 2,
+    })
+    .await?;
+    let flap = anna
+        .expect(WAIT, |msg| match msg {
+            ServerMsg::DierBought { key: 2, dier } => Some(dier.clone()),
+            _ => None,
+        })
+        .await?;
+    assert_eq!(flap.look, hangoor);
+    assert_eq!(wallet(&mut anna).await?, start - Soort::Konijn.prijs());
+
+    // Een poedel: het ras blijft bewaard, ook na opnieuw inloggen.
+    let poedel = DierLook {
+        soort: Soort::Hond,
+        kleur: 4,
+        ras: 3,
+    };
+    anna.send(&ClientMsg::BuyDier {
+        look: poedel,
+        naam: "Krul".to_owned(),
+        key: 3,
+    })
+    .await?;
+    anna.expect(WAIT, |msg| match msg {
+        ServerMsg::DierBought { key: 3, .. } => Some(()),
+        _ => None,
+    })
+    .await?;
+    drop(anna);
+    let mut anna = Bot::login_token(&format!("ws://{addr}/ws"), &token).await?;
+    anna.send(&ClientMsg::ListDieren).await?;
+    let dieren = anna
+        .expect(WAIT, |msg| match msg {
+            ServerMsg::Dieren { dieren } => Some(dieren.clone()),
+            _ => None,
+        })
+        .await?;
+    let looks: Vec<DierLook> = dieren.iter().map(|d| d.look).collect();
+    assert_eq!(looks, vec![hangoor, poedel]);
     Ok(())
 }

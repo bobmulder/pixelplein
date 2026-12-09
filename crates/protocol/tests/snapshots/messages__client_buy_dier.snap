@@ -2,4 +2,4 @@
 source: crates/protocol/tests/messages.rs
 expression: encode(&msg)
 ---
-{"t":"buy_dier","look":{"soort":"hond","kleur":3},"naam":"Bello","key":12}
+{"t":"buy_dier","look":{"soort":"konijn","kleur":3,"ras":1},"naam":"Bello","key":12}
