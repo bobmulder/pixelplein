@@ -1,0 +1,5 @@
+---
+source: crates/protocol/tests/messages.rs
+expression: encode(&msg)
+---
+{"t":"dier_updated","dier":{"id":4,"naam":"Bello","look":{"soort":"hond","kleur":3},"ervaring":7,"vol":80,"energie":95,"mee":true}}

@@ -29,6 +29,7 @@ pub mod buren;
 mod catalogue;
 mod codec;
 pub mod dagopdracht;
+pub mod dier;
 pub mod flags;
 pub mod gastenboek;
 mod ids;
@@ -54,6 +55,7 @@ pub use catalogue::{
 };
 pub use codec::{DecodeError, MAX_FRAME_BYTES, decode, encode};
 pub use dagopdracht::{Dagopdracht, OpdrachtKind};
+pub use dier::{Commando, DierActie, DierLook, DierStap, DierState, Huisdier, Soort};
 pub use flags::{ActieveFlags, Flag, FlagStand};
 pub use gastenboek::GastenboekEntry;
 pub use ids::{AvatarId, ItemId, RoomId, UserId};
