@@ -2057,6 +2057,28 @@ pub fn flat_tile_shape(def: &ItemDef, w: i16, l: i16, dx: i16, dy: i16, rot: u8)
     shape
 }
 
+/// De lichtstraal van een teleporter die iemand verstuurt of ontvangt:
+/// een lichte zuil met een paar vonkjes eromheen.
+pub fn beam_shape() -> ShapeBuilder {
+    let licht = blok::light(GLOW, 0.55);
+    let groups = vec![vec![
+        b((0.22, 0.78), (0.22, 0.78), (0.0, 84.0), licht),
+        b(
+            (0.34, 0.66),
+            (0.34, 0.66),
+            (84.0, 90.0),
+            blok::light(GLOW, 0.8),
+        ),
+        b((0.1, 0.18), (0.4, 0.48), (20.0, 26.0), BOLT_SPARK),
+        b((0.84, 0.92), (0.5, 0.58), (44.0, 50.0), BOLT_SPARK),
+        b((0.45, 0.53), (0.08, 0.16), (64.0, 70.0), BOLT_SPARK),
+    ]];
+    turned_shape(&groups, 1.0, 1.0, 0)
+}
+
+/// De vonkjes rond een lichtstraal.
+const BOLT_SPARK: Color = Color::srgb(1.0, 0.95, 0.7);
+
 /// Whether an item is drawn flat, per tile.
 pub fn is_flat(def: &ItemDef) -> bool {
     def.height == 0 && def.walkable && !def.cabin && !def.one_way && def.base() != "douche"
@@ -2202,6 +2224,17 @@ fn redraw_spul(
             0.0,
             SpulPiece,
         );
+        if def.interaction == pixelplein_protocol::Interaction::Teleport && spul.state(id) == 1 {
+            // De lichtstraal van wie erin stapt of eruit komt: over het
+            // poppetje heen, zodat het erin oplost.
+            let over = Vec3::new(0.0, 0.0, layer::NEAR_SPUL - layer::ITEM + 0.01);
+            commands.spawn((
+                Mesh2d(meshes.add(beam_shape().build())),
+                MeshMaterial2d(material.0.clone()),
+                Transform::from_translation(item_translation(item) + over),
+                SpulPiece,
+            ));
+        }
         if def.base() == "arcadekast" && spul.state(id) != 0 {
             let screen = ArcadeScreen {
                 def: def.key.clone(),
