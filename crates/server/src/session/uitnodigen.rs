@@ -5,8 +5,10 @@
 //! wie uitnodigt hier mag bouwen: net als opendoen na aanbellen. Verbannen
 //! blijft verbannen.
 //!
-//! Uitnodigen kan alleen naar vrienden: wie elkaar blokkeert, is geen
-//! vriend meer en kan elkaar dus ook niet uitnodigen.
+//! Uitnodigen kan alleen naar vrienden: wie blokkeert, is geen vriend meer
+//! en kan dus niet uitnodigen of uitgenodigd worden. Komt er toch een
+//! uitnodiging van een geblokkeerde speler, dan laat de sessie die weg
+//! (zie `hides` in blokkeren).
 
 use std::time::{Duration, Instant};
 

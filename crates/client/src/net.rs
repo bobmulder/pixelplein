@@ -288,6 +288,7 @@ fn handle_incoming(
             | ServerMsg::ChatHistory { .. }
             | ServerMsg::BuurChanged { .. }
             | ServerMsg::BuurRemoved { .. }
+            | ServerMsg::BlockList { .. }
             | ServerMsg::BuurRequested { .. }
             | ServerMsg::Invited { .. }
             | ServerMsg::BuurAsked { .. }

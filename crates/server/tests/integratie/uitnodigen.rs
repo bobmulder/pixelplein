@@ -197,7 +197,7 @@ async fn een_vriend_uitnodigen_door_een_dichte_deur() -> TestResult {
 }
 
 #[tokio::test]
-async fn naar_een_open_plek_en_niet_naar_wie_offline_is() -> TestResult {
+async fn naar_een_open_plek_niet_na_blokkeren_en_niet_naar_wie_offline_is() -> TestResult {
     let addr = server().await;
     let (mut mira, mira_id) = player(&addr, "Mira").await?;
     let (mut sem, sem_id) = player(&addr, "Sem").await?;
@@ -213,6 +213,17 @@ async fn naar_een_open_plek_en_niet_naar_wie_offline_is() -> TestResult {
         })
         .await?;
     assert_eq!(room, PLEIN_ID);
+
+    // Wie blokkeert, is geen vriend meer: geen uitnodigingen meer.
+    sem.send(&ClientMsg::Block { user: mira_id }).await?;
+    mira.expect(WAIT, |msg| {
+        matches!(msg, ServerMsg::BuurRemoved { user } if *user == sem_id).then_some(())
+    })
+    .await?;
+    invite(&mut mira, sem_id).await?;
+    assert_eq!(refused(&mut mira).await?, ErrorCode::NotBuren);
+    sem.send(&ClientMsg::Unblock { user: mira_id }).await?;
+    vrienden(&mut mira, mira_id, &mut sem, "Sem").await?;
 
     // Wie offline is, krijgt geen uitnodiging.
     drop(sem);
