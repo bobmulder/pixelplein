@@ -75,6 +75,8 @@ pub fn brief_seconds(kind: GestureKind) -> f32 {
         GestureKind::Clap | GestureKind::Point | GestureKind::Surprised => 2.0,
         GestureKind::Laugh | GestureKind::Angry => 2.5,
         GestureKind::Sad => 3.0,
+        GestureKind::Throw => 1.0,
+        GestureKind::Punch => 0.8,
         GestureKind::Dance | GestureKind::Sit | GestureKind::Sleep => 0.0,
     }
 }
@@ -298,6 +300,28 @@ impl Pose {
                 emote: Some((Emote::Anger, ((time * 12.0).sin() * 1.0).round())),
                 ..base
             },
+            GestureKind::Throw => {
+                // Bend the knees with the ball low, then jump and throw it
+                // up with both arms.
+                let up = (time - 0.3).max(0.0);
+                let hop = (up / 0.6 * std::f32::consts::PI).sin().max(0.0);
+                Self {
+                    lift: base.lift + (hop * 10.0).round() - if time < 0.3 { 1.0 } else { 0.0 },
+                    arms_up: (0.3..0.8).contains(&time),
+                    face: Some(Expression::Happy),
+                    ..base
+                }
+            }
+            GestureKind::Punch => {
+                // Two quick jabs with a step forward.
+                let jab = (time * 5.0 * std::f32::consts::PI).sin() > 0.0 && time < 0.6;
+                Self {
+                    point: jab,
+                    step: if jab { 1 } else { 0 },
+                    face: Some(Expression::Angry),
+                    ..base
+                }
+            }
             GestureKind::Dance | GestureKind::Sit | GestureKind::Sleep => self,
         }
     }
@@ -495,6 +519,7 @@ pub fn seat_posture(key: &str, height: Height, rot: u8, offset: (i8, i8)) -> (Po
         "zitzak" => (13, 3),
         "hangmat" => (17, 0),
         "klapstoel" => (16, 3),
+        "hometrainer" => (37, 2),
         _ => (16, 0),
     };
     let base = i32::from(height) * HALF_STEP;
@@ -1189,6 +1214,29 @@ mod tests {
         assert!(
             (0..20).any(|i| Pose::of(Some(GestureKind::Clap), i as f32 * 0.05).clap == Some(true))
         );
+
+        // Throwing: knees bent first, then up in the air with both arms.
+        let throw = |t: f32| Pose::STANDING.with_brief(GestureKind::Throw, t);
+        assert!(throw(0.1).lift < 0.0 && !throw(0.1).arms_up);
+        assert!(
+            throw(0.6).arms_up && throw(0.6).lift >= 8.0,
+            "{:?}",
+            throw(0.6)
+        );
+        assert_eq!(
+            throw(1.0),
+            Pose::STANDING.with_brief(GestureKind::Throw, 0.95)
+        );
+        // Punching: the arm shoots out and back, twice.
+        let jabs: Vec<bool> = (0..16)
+            .map(|i| {
+                Pose::STANDING
+                    .with_brief(GestureKind::Punch, i as f32 * 0.04)
+                    .point
+            })
+            .collect();
+        let outs = jabs.windows(2).filter(|w| !w[0] && w[1]).count() + usize::from(jabs[0]);
+        assert_eq!(outs, 2, "{jabs:?}");
     }
 
     #[test]

@@ -9,7 +9,7 @@ use pixelplein_bot::{Bot, BotError, JoinedRoom, post_json};
 use pixelplein_protocol::auth::{LoggedIn, REGISTER_PATH, Registration};
 use pixelplein_protocol::rooms::DEFAULT_ROOM_USERS;
 use pixelplein_protocol::{
-    AvatarId, ClientMsg, DICE_ROLLING, DoorMode, ErrorCode, ItemId, ItemState, RoomId,
+    AvatarId, ClientMsg, DICE_ROLLING, DoorMode, ErrorCode, GestureKind, ItemId, ItemState, RoomId,
     RoomSettings, RoomSummary, ServerMsg, Snack, TilePos,
 };
 use pixelplein_server::plein::{
@@ -478,5 +478,114 @@ async fn two_plates_in_one_plek_hop_you_across() -> TestResult {
         })
         .await?;
     assert_eq!(pos, b.pos);
+    Ok(())
+}
+
+/// Uses `def` from across the room: the avatar walks up to it, turns to
+/// it and makes `kind`, and the item runs through `states`.
+async fn hit_from_afar(def: &str, kind: GestureKind, states: [u8; 4]) -> TestResult {
+    let addr = server().await;
+    let mut owner = player(&addr, &format!("Sporter{}", states[2]), REGISTER_PATH).await?;
+    let room = create(&mut owner, "Sportzaal", "woonkamer").await?;
+    let joined = owner.join(room.id).await?;
+    let me = owner.avatar().expect("an avatar");
+    let start = own_pos(&owner, &joined).expect("a place");
+    let target = TilePos::new(4, 4);
+    let item = place(&mut owner, def, target).await?;
+    tokio::time::sleep(Duration::from_millis(250)).await;
+    use_item(&mut owner, item.id).await?;
+    let mut at = start;
+    let mut faced = None;
+    owner
+        .expect(WAIT, |msg| match msg {
+            ServerMsg::AvatarMoves { moves } => {
+                for step in moves.iter().filter(|s| s.id == me) {
+                    at = step.pos;
+                    faced = Some(step.dir);
+                }
+                None
+            }
+            ServerMsg::AvatarGesture { id, kind: Some(k) } if *id == me && *k == kind => Some(()),
+            _ => None,
+        })
+        .await?;
+    assert_ne!(at, start, "it walked up");
+    assert!(
+        (at.x - target.x).abs() <= 1 && (at.y - target.y).abs() <= 1 && at != target,
+        "{at:?} is next to {target:?}"
+    );
+    let dx = (target.x - at.x).signum();
+    let dy = (target.y - at.y).signum();
+    let towards = match (dx, dy) {
+        (1, 1) => pixelplein_protocol::Direction::South,
+        (1, 0) => pixelplein_protocol::Direction::SouthEast,
+        (1, -1) => pixelplein_protocol::Direction::East,
+        (0, -1) => pixelplein_protocol::Direction::NorthEast,
+        (-1, -1) => pixelplein_protocol::Direction::North,
+        (-1, 0) => pixelplein_protocol::Direction::NorthWest,
+        (-1, 1) => pixelplein_protocol::Direction::West,
+        _ => pixelplein_protocol::Direction::SouthWest,
+    };
+    assert_eq!(faced, Some(towards), "it turned to the {def}");
+    let mut seen = Vec::new();
+    for _ in 0..4 {
+        seen.push(changed(&mut owner, item.id).await?);
+    }
+    assert_eq!(seen, states);
+
+    // Standing next to it now: once more, at once and without walking.
+    tokio::time::sleep(Duration::from_millis(250)).await;
+    use_item(&mut owner, item.id).await?;
+    owner
+        .expect(WAIT, |msg| match msg {
+            ServerMsg::AvatarGesture { id, kind: Some(k) } if *id == me && *k == kind => Some(()),
+            _ => None,
+        })
+        .await?;
+    assert_eq!(changed(&mut owner, item.id).await?, states[0]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn the_avatar_walks_to_the_hoop_and_throws_the_ball_through_it() -> TestResult {
+    hit_from_afar("basketbalpaal", GestureKind::Throw, [1, 2, 3, 0]).await
+}
+
+#[tokio::test]
+async fn the_avatar_walks_to_the_punching_bag_and_it_swings() -> TestResult {
+    hit_from_afar("boksbal", GestureKind::Punch, [1, 2, 1, 0]).await
+}
+
+#[tokio::test]
+async fn the_pedals_turn_while_someone_sits_on_the_hometrainer() -> TestResult {
+    let addr = server().await;
+    let mut owner = player(&addr, "Fietser", REGISTER_PATH).await?;
+    let room = create(&mut owner, "Fitness", "woonkamer").await?;
+    let joined = owner.join(room.id).await?;
+    let me = owner.avatar().expect("an avatar");
+    let start = own_pos(&owner, &joined).expect("a place");
+    let bike = place(&mut owner, "hometrainer", TilePos::new(4, 4)).await?;
+    owner.send(&ClientMsg::WalkTo { pos: bike.pos }).await?;
+    owner
+        .expect(WAIT, |msg| match msg {
+            ServerMsg::AvatarGesture {
+                id,
+                kind: Some(GestureKind::Sit),
+            } if *id == me => Some(()),
+            _ => None,
+        })
+        .await?;
+    let mut seen = Vec::new();
+    for _ in 0..4 {
+        seen.push(changed(&mut owner, bike.id).await?);
+    }
+    assert_eq!(seen, [1, 2, 1, 2], "round and round");
+
+    // Getting off stops the pedals.
+    owner.send(&ClientMsg::WalkTo { pos: start }).await?;
+    let mut last = 1;
+    while last != 0 {
+        last = changed(&mut owner, bike.id).await?;
+    }
     Ok(())
 }

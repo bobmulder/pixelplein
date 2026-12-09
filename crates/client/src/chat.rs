@@ -117,6 +117,8 @@ pub fn command_of(kind: GestureKind) -> &'static str {
         GestureKind::Sad => "/huil",
         GestureKind::Angry => "/boos",
         GestureKind::Sleep => "/slaap",
+        GestureKind::Throw => "/gooi",
+        GestureKind::Punch => "/stoot",
     }
 }
 
@@ -139,6 +141,8 @@ pub fn gesture_command(line: &str) -> Option<Option<GestureKind>> {
         "huil" | "huilen" | "verdrietig" | "sad" | "cry" => GestureKind::Sad,
         "boos" | "angry" | "grr" => GestureKind::Angry,
         "slaap" | "slapen" | "zzz" | "sleep" => GestureKind::Sleep,
+        "gooi" | "gooien" | "throw" => GestureKind::Throw,
+        "stoot" | "stoten" | "boks" | "punch" => GestureKind::Punch,
         _ => return Some(None),
     };
     Some(Some(kind))

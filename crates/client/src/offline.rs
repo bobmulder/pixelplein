@@ -171,9 +171,11 @@ impl LocalRoom {
             Interaction::None => return Ok(SpulChange::Refused(Tekst::DitSpulNietsDoen.tekst())),
             // Without a server the fridge only opens and shuts.
             Interaction::Fridge | Interaction::IceCart => u8::from(state == 0),
-            Interaction::Toggle | Interaction::Cycle(_) | Interaction::Play(_) => {
-                def.interaction.next_state(state)
-            }
+            Interaction::Toggle
+            | Interaction::Cycle(_)
+            | Interaction::Play(_)
+            | Interaction::Throw
+            | Interaction::Punch => def.interaction.next_state(state),
             Interaction::Dice => {
                 // A fixed order that looks random enough for one player.
                 const ORDER: [u8; 6] = [4, 2, 6, 1, 5, 3];
