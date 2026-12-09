@@ -6,6 +6,7 @@ Deze lijst wordt bij elke uitrol vanzelf aangevuld (zie `scripts/changelog.py`).
 
 ## Woensdag 9 december 2026
 
+- Je kunt nu ook een bot melden: klik erop en kies Melden. De melding gaat naar de beheerders, over wie de bot zijn zinnen gaf. (#177)
 - Achter de schermen: wie gedempt is, kan ook via zijn bot niets nieuws meer laten zeggen. (#176)
 - De titelbalk van een venster (zoals de Markt of Plek aanpassen) springt niet meer naar het midden als je naar een korter tabblad wisselt. (#172)
 - Buitenbad De Plons is veel groter: een bad van 15 bij 10 tegels, met meer kleedhokjes, douches, ligbedden en banken om de sprongen te zien. (#174)
