@@ -6,6 +6,9 @@ Deze lijst wordt bij elke uitrol vanzelf aangevuld (zie `scripts/changelog.py`).
 
 ## Woensdag 9 december 2026
 
+- Achter de schermen: het beheerpaneel houdt op de testserver zijn eigen strenge beveiligingskop, en een fout in de webserverinstelling kan een uitrol niet meer platleggen. (#157)
+- Het spel start weer; het crashte bij het opstarten. (#154)
+- In de Markt kun je nu snel achter elkaar klikken; elke klik koopt er één, en je saldo en de teller lopen meteen mee. (#142)
 - Het cadeautje Wat is nieuw is voorlopig alleen voor beheerders (#149)
 - Teleporters per paar: een cabine, deur en kast die je per twee koopt en die je van de ene plek naar de andere brengen; de Markt heeft nu aparte pagina's Vloer en Onderweg. (#150)
 - Meldingen minder technisch: nieuwe versie met knop Vernieuwen (#153)
