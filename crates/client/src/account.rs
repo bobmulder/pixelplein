@@ -338,7 +338,10 @@ pub fn outcome(status: u16, body: &[u8], request: Request) -> AuthOutcome {
     }
     match serde_json::from_slice::<AuthError>(body) {
         Ok(err) => AuthOutcome::Refused(err.message),
-        Err(_) => AuthOutcome::Refused(tekst!(ServerAntwoordde, status)),
+        Err(_) => {
+            warn!("onverwacht antwoord van de server: {status}");
+            AuthOutcome::Refused(Tekst::ServerAntwoordde.tekst().to_owned())
+        }
     }
 }
 
@@ -352,7 +355,10 @@ fn post(url: String, body: Vec<u8>, inbox: AuthInbox, kind: Request) {
     ehttp::fetch(request, move |result| {
         let outcome = match result {
             Ok(response) => outcome(response.status, &response.bytes, kind),
-            Err(err) => AuthOutcome::Refused(tekst!(GeenVerbindingServer, err)),
+            Err(err) => {
+                warn!("geen verbinding met de server: {err}");
+                AuthOutcome::Refused(Tekst::GeenVerbindingServer.tekst().to_owned())
+            }
         };
         inbox.push(outcome);
     });

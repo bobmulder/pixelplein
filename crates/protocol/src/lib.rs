@@ -136,14 +136,14 @@ impl std::fmt::Display for VersionMismatch {
 impl std::error::Error for VersionMismatch {}
 
 impl From<VersionMismatch> for ServerMsg {
-    fn from(err: VersionMismatch) -> Self {
+    fn from(_: VersionMismatch) -> Self {
         ServerMsg::Error {
             code: ErrorCode::VersionMismatch,
-            message: format!(
-                "Je spel is niet de juiste versie (protocol {}, de server spreekt {PROTOCOL_VERSION}). \
-                 Ververs de pagina.",
-                err.client
-            ),
+            // For the player, without version numbers; the server's log
+            // has them (see the Display above).
+            message:
+                "Er is een nieuwe versie van Pixelplein. Vernieuw de pagina om verder te spelen."
+                    .to_owned(),
         }
     }
 }
@@ -165,7 +165,8 @@ mod tests {
             match ServerMsg::from(err) {
                 ServerMsg::Error { code, message } => {
                     assert_eq!(code, ErrorCode::VersionMismatch);
-                    assert!(message.contains(&v.to_string()));
+                    assert!(message.contains("nieuwe versie"));
+                    assert!(!message.contains("protocol"));
                 }
                 other => panic!("version {v}: expected an error message, got {other:?}"),
             }
