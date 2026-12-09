@@ -15,6 +15,7 @@
 
 pub mod api;
 pub mod automod;
+pub mod backup;
 pub mod buren;
 pub mod db;
 pub mod filter;

@@ -2,6 +2,7 @@
 //! linken en veel schijfruimte.
 
 mod accounts;
+mod backup;
 mod beheer;
 mod buren;
 mod interactief;

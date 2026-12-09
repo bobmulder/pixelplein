@@ -37,8 +37,23 @@ install -m 0644 "$dest/deploy/Caddyfile" /etc/caddy/Caddyfile
 install -m 0644 "$dest/deploy/pixelplein.service" /etc/systemd/system/
 install -m 0644 "$dest/deploy/pixelplein-update.service" /etc/systemd/system/
 install -m 0644 "$dest/deploy/pixelplein-update.timer" /etc/systemd/system/
+install -m 0644 "$dest/deploy/pixelplein-backup.service" /etc/systemd/system/
+install -m 0644 "$dest/deploy/pixelplein-backup.timer" /etc/systemd/system/
 install -m 0755 "$dest/deploy/update.sh" /usr/local/bin/pixelplein-update
+install -m 0755 "$dest/deploy/terugzetten.sh" /usr/local/bin/pixelplein-terugzetten
 systemctl daemon-reload
+systemctl enable --quiet --now pixelplein-backup.timer
+
+# Eerst een kopie van de database, voor het geval een migratie van de nieuwe
+# versie iets stuk maakt. De nieuwe server maakt hem zonder te migreren; de
+# nieuwste drie blijven staan. Mislukt het, dan gaat de uitrol toch door.
+DATA=/var/lib/pixelplein
+if [[ -f "$DATA/pixelplein.db" ]]; then
+  install -d -o pixelplein -g pixelplein -m 0700 "$DATA/backups"
+  runuser -u pixelplein -- env PIXELPLEIN_DB="sqlite://$DATA/pixelplein.db" \
+    "$dest/pixelplein-server" backup "$DATA/backups" 3 voor-uitrol \
+    || echo "Kopie voor de uitrol mislukt; de uitrol gaat door."
+fi
 
 ln -sfn "$dest" "$ROOT/current.new"
 mv -T "$ROOT/current.new" "$ROOT/current"
