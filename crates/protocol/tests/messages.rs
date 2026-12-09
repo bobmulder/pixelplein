@@ -184,6 +184,25 @@ fn client_samples() -> Vec<(&'static str, ClientMsg)> {
             },
         ),
         (
+            "list_rooms_recent",
+            ClientMsg::ListRooms {
+                tab: RoomTab::Recent,
+            },
+        ),
+        (
+            "list_rooms_frequent",
+            ClientMsg::ListRooms {
+                tab: RoomTab::Frequent,
+            },
+        ),
+        (
+            "list_rooms_buren",
+            ClientMsg::ListRooms {
+                tab: RoomTab::Buren,
+            },
+        ),
+        ("random_room", ClientMsg::RandomRoom),
+        (
             "set_favorite",
             ClientMsg::SetFavorite {
                 room_id: RoomId(101),
@@ -734,6 +753,7 @@ fn server_samples() -> Vec<(&'static str, ServerMsg)> {
                         max_users: 12,
                         door: DoorMode::Locked,
                         favorite: true,
+                        buren: vec!["Noor".into(), "Sem".into()],
                     },
                     RoomSummary {
                         id: RoomId(1),
@@ -743,6 +763,7 @@ fn server_samples() -> Vec<(&'static str, ServerMsg)> {
                         max_users: 100,
                         door: DoorMode::Open,
                         favorite: false,
+                        buren: Vec::new(),
                     },
                 ],
             },
@@ -758,6 +779,7 @@ fn server_samples() -> Vec<(&'static str, ServerMsg)> {
                     max_users: 25,
                     door: DoorMode::Open,
                     favorite: false,
+                    buren: Vec::new(),
                 },
             },
         ),
@@ -1219,6 +1241,7 @@ fn client_kind(msg: &ClientMsg) -> &'static str {
         ClientMsg::ListDagopdrachten => "list_dagopdrachten",
         ClientMsg::ListRooms { .. } => "list_rooms",
         ClientMsg::SetFavorite { .. } => "set_favorite",
+        ClientMsg::RandomRoom => "random_room",
         ClientMsg::CreateRoom { .. } => "create_room",
         ClientMsg::UpdateRoom { .. } => "update_room",
         ClientMsg::SaveLayout { .. } => "save_layout",
@@ -1291,6 +1314,7 @@ const CLIENT_KINDS: &[&str] = &[
     "list_dagopdrachten",
     "list_rooms",
     "set_favorite",
+    "random_room",
     "create_room",
     "update_room",
     "save_layout",
