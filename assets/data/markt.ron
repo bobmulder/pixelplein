@@ -87,6 +87,7 @@
         (def: "tegelvloer", price: 3),
         (def: "teleportplaat", price: 30),
         (def: "deurmat", price: 16),
+        (def: "rolpad", price: 14),
     ]),
     (name: "Muur", offers: [
         (def: "schilderij", price: 14),

@@ -180,6 +180,9 @@ pub enum Look {
     Field,
     /// A small block of status, such as the plek you are in.
     Pill,
+    /// A part of a [`Look::Pill`] you can click, such as the plek's name
+    /// in the status bar; [`On`] while what it opens is open.
+    PillDeel,
     /// The balance of Knopen.
     Saldo,
     /// A small count or label on top of something.
@@ -500,6 +503,16 @@ pub fn visual(look: Look, state: State) -> Visual {
             v.edges.top = Val::ZERO;
             v.edges.bottom = Val::Px(5.0);
             v.edge_colours.bottom = Color::srgb(0.898, 0.863, 0.796);
+            v
+        }
+        Look::PillDeel => {
+            let mut v = Visual::flat(Color::NONE, ROUND_PILL);
+            v.rim = 0.0;
+            if state.on {
+                v.background = colour::YELLOW.light;
+            } else if state.hover {
+                v.background = colour::PAPER.base;
+            }
             v
         }
         Look::Saldo => {
@@ -1493,11 +1506,14 @@ pub enum PixelIcon {
     GeluidUit,
     Rond,
     Hoek,
+    DraaiLinks,
+    DraaiRechts,
+    Dobbel,
     Boek,
 }
 
 impl PixelIcon {
-    pub const ALL: [PixelIcon; 20] = [
+    pub const ALL: [PixelIcon; 23] = [
         Self::Markt,
         Self::Rugzak,
         Self::Ruil,
@@ -1517,6 +1533,9 @@ impl PixelIcon {
         Self::GeluidUit,
         Self::Rond,
         Self::Hoek,
+        Self::DraaiLinks,
+        Self::DraaiRechts,
+        Self::Dobbel,
         Self::Boek,
     ];
 
@@ -1789,6 +1808,48 @@ impl PixelIcon {
                 ".##########.",
                 "............",
             ],
+            Self::DraaiLinks => [
+                "............",
+                ".##.####....",
+                ".#a#aaaa#...",
+                ".#aaa##aa#..",
+                ".#aa#...#a#.",
+                ".#aaa#..#a#.",
+                ".#####...#a#",
+                ".........#a#",
+                ".#a#.....#a#",
+                "..#a#...#a#.",
+                "...#aaaaa#..",
+                "....#####...",
+            ],
+            Self::DraaiRechts => [
+                "............",
+                "....####.##.",
+                "...#aaaa#a#.",
+                "..#aa##aaa#.",
+                ".#a#...#aa#.",
+                ".#a#..#aaa#.",
+                "#a#...#####.",
+                "#a#.........",
+                "#a#.....#a#.",
+                ".#a#...#a#..",
+                "..#aaaaa#...",
+                "...#####....",
+            ],
+            Self::Dobbel => [
+                "............",
+                ".##########.",
+                "#wwwwwwwwww#",
+                "#w##wwwwwww#",
+                "#w##wwwwwww#",
+                "#wwww##wwww#",
+                "#wwww##wwww#",
+                "#wwwwwww##w#",
+                "#wwwwwww##w#",
+                "#aaaaaaaaaa#",
+                ".##########.",
+                "............",
+            ],
             // Een open boek met regels op beide bladzijden.
             Self::Boek => [
                 "............",
@@ -1830,6 +1891,8 @@ impl PixelIcon {
             Self::GeluidUit => (TERRA, hex("E08D74")),
             Self::Rond => (hex("8A6AF0"), hex("C192F2")),
             Self::Hoek => (hex("8A6AF0"), hex("C192F2")),
+            Self::DraaiLinks | Self::DraaiRechts => (hex("3A6AB0"), hex("68ABCB")),
+            Self::Dobbel => (hex("B3A7A3"), hex("F6F2EA")),
             Self::Boek => (hex("B07A50"), hex("C39F80")),
         }
     }

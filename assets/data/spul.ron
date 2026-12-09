@@ -29,6 +29,7 @@
     (key: "dobbelsteen", name: "Dobbelsteen", width: 1, length: 1, height: 1, interaction: Dice),
     (key: "teleportplaat", name: "Teleportplaat", width: 1, length: 1, height: 0, walkable: true, interaction: Teleport),
     (key: "deurmat", name: "Deurmat", width: 1, length: 1, height: 0, walkable: true, interaction: Doormat),
+    (key: "rolpad", name: "Rolpad", width: 1, length: 1, height: 0, walkable: true, stackable: true, interaction: Rolpad, colours: 4),
     // Uit het design system "Grote koppen" (design/stijl/, ronde 1 en 2).
     // Getekend in crates/client/src/spul_ds.rs, gemaakt door ds_naar_rust.py.
     (key: "fauteuil", name: "Fauteuil", width: 1, length: 1, height: 1, sittable: true, colours: 4),

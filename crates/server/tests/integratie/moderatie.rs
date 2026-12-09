@@ -634,3 +634,46 @@ async fn reports_by_three_players_mute_automatically() -> TestResult {
     assert_eq!(log.first().map(|l| l.reason.as_str()), Some("meldingen"));
     Ok(())
 }
+
+#[tokio::test]
+async fn only_a_beheerder_announces_and_everyone_may_think() -> TestResult {
+    let (addr, db) = server().await;
+    let mut admin = beheerder(&addr, &db).await?;
+    let mut gast = player(&addr, "Denker").await?;
+    gast.join(PLEIN_ID).await?;
+
+    let announce = |text: &str| ClientMsg::Chat {
+        text: text.to_owned(),
+        mode: ChatMode::Announce,
+    };
+    gast.send(&announce("ik ben de baas")).await?;
+    gast.expect_error(ErrorCode::NoRights).await?;
+
+    admin.send(&announce("Het zwembad sluit zo")).await?;
+    let heard = gast
+        .expect(WAIT, |msg| match msg {
+            ServerMsg::ChatMessage { text, mode, .. } => Some((text.clone(), *mode)),
+            _ => None,
+        })
+        .await?;
+    assert_eq!(
+        heard,
+        ("Het zwembad sluit zo".to_owned(), ChatMode::Announce)
+    );
+
+    gast.send(&ClientMsg::Chat {
+        text: "zou er taart zijn?".to_owned(),
+        mode: ChatMode::Think,
+    })
+    .await?;
+    let thought = admin
+        .expect(WAIT, |msg| match msg {
+            ServerMsg::ChatMessage { text, mode, .. } if *mode == ChatMode::Think => {
+                Some(text.clone())
+            }
+            _ => None,
+        })
+        .await?;
+    assert_eq!(thought, "zou er taart zijn?");
+    Ok(())
+}

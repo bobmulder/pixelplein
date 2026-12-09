@@ -13,6 +13,9 @@ use crate::items::{Floor, Furniture, Item, ItemShape, PlaceError};
 use crate::path::{Terrain, find_path};
 use crate::{Height, RoomLayout, TilePos};
 
+mod rolpad;
+pub use rolpad::{Rolled, roll_offset};
+
 /// Ticks an avatar waits for a blocked tile before it drops its route.
 const MAX_WAIT_TICKS: u8 = 4;
 
