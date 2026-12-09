@@ -3,7 +3,8 @@
 //! how many plekken they have. Under it are what you can do with them:
 //! ask them to be your Vriend, open your chat with a Vriend, whisper,
 //! ruil, report, block, and for the owner of the plek and beheerders mute, send
-//! away and ban. On your own card you write your zin. Online only.
+//! away and ban. On your own card you write your zin and pick an action
+//! (wave, dance, a face, ...), as in the actions menu. Online only.
 //!
 //! The card is a cream card with a 2 px ink rim and a hard shadow (design
 //! 2.2, "Zondagmiddag"); its top strip has the colour of the avatar's
@@ -16,17 +17,19 @@ use bevy::window::PrimaryWindow;
 use pixelplein_protocol::kaartje::{MAX_ZIN_CHARS, day_text};
 use pixelplein_protocol::moderatie::BAN_DAYS;
 use pixelplein_protocol::{
-    AvatarId, ClientMsg, ErrorCode, Kaartje, ModAction, PLEIN_ID, ReportReason, ServerMsg, UserId,
+    AvatarId, ClientMsg, ErrorCode, GestureKind, Kaartje, ModAction, PLEIN_ID, ReportReason,
+    ServerMsg, UserId,
 };
 
 use crate::avatar::{AvatarView, Look, body_colour};
 use crate::buren::BurenUi;
 use crate::chat::{ChatInput, whisper_start};
+use crate::editor::gesture_label;
 use crate::input::{AvatarClicked, AvatarsClickable, TileClicked};
 use crate::moderatie::ModUi;
 use crate::net::{Incoming, Outgoing};
 use crate::palette;
-use crate::room::{self, KeyboardTaken, StatusLine};
+use crate::room::{self, GestureChosen, KeyboardTaken, StatusLine};
 use crate::ui_hit::{ButtonClicked, ClickButton, PointerOnUi, Solid, UiHitPlugin};
 use pixelplein_tekst::{Tekst, tekst};
 
@@ -34,6 +37,8 @@ use pixelplein_tekst::{Tekst, tekst};
 pub const CARD_WIDTH: f32 = 244.0;
 /// About the height of a card with every button, to keep it on screen.
 const CARD_HEIGHT: f32 = 286.0;
+/// Your own card has the actions instead of the buttons for others.
+const OWN_CARD_HEIGHT: f32 = 300.0;
 /// How far the card sits right of the click.
 const OFFSET_X: f32 = 22.0;
 /// The hard shadow.
@@ -70,6 +75,8 @@ pub struct Shown {
     pub ban: bool,
     pub everywhere: bool,
     pub edit_zin: bool,
+    /// The actions, on your own card.
+    pub gestures: bool,
 }
 
 /// The card and what it knows.
@@ -152,6 +159,7 @@ impl KaartjeUi {
             ban: touchable && mods.room.owner.is_some(),
             everywhere: other && mods.admin,
             edit_zin: !other && buren.member && account,
+            gestures: !other,
         }
     }
 
@@ -284,6 +292,8 @@ impl KaartjeUi {
                     None
                 }
             }
+            // Sent as a GestureChosen by `press_buttons`.
+            KaartjeButton::Gesture(_) => None,
             KaartjeButton::EditZin => {
                 if self.editing {
                     return self.save_zin();
@@ -380,6 +390,8 @@ pub enum KaartjeButton {
     Ban,
     Everywhere,
     EditZin,
+    /// An action of your own avatar, on your own card.
+    Gesture(GestureKind),
 }
 
 /// The parts of the card that move, colour and show.
@@ -387,6 +399,7 @@ pub enum KaartjeButton {
 enum Part {
     Card,
     Strip,
+    Gestures,
     Reasons,
     Moderation,
     Message,
@@ -494,6 +507,8 @@ fn row() -> Node {
 
 /// Two buttons side by side fill the card.
 const HALF: f32 = (CARD_WIDTH - 2.0 * 2.0 - 2.0 * 10.0 - 5.0) / 2.0;
+/// Three buttons side by side fill the card.
+const THIRD: f32 = (CARD_WIDTH - 2.0 * 2.0 - 2.0 * 10.0 - 2.0 * 5.0) / 3.0;
 
 fn spawn_card(mut commands: Commands) {
     commands
@@ -600,6 +615,26 @@ fn spawn_card(mut commands: Commands) {
                             r.spawn(button(Tekst::Meld.tekst(), KaartjeButton::Report, HALF));
                             r.spawn(labelled_button(KaartjeButton::Block, Label::Block, HALF));
                         });
+                        body.spawn((
+                            Part::Gestures,
+                            Node {
+                                flex_direction: FlexDirection::Column,
+                                row_gap: Val::Px(5.0),
+                                ..default()
+                            },
+                        ))
+                        .with_children(|g| {
+                            g.spawn(text(Tekst::Acties.tekst(), 11.0, palette::DOOR));
+                            g.spawn(row()).with_children(|r| {
+                                for kind in GestureKind::ALL {
+                                    r.spawn(button(
+                                        gesture_label(kind),
+                                        KaartjeButton::Gesture(kind),
+                                        THIRD,
+                                    ));
+                                }
+                            });
+                        });
                         body.spawn((Part::Reasons, row())).with_children(|r| {
                             for reason in ReportReason::ALL {
                                 r.spawn(button(
@@ -669,11 +704,17 @@ fn press_buttons(
     mut outgoing: MessageWriter<Outgoing>,
     mut status: ResMut<StatusLine>,
     chat: Option<ResMut<ChatInput>>,
+    mut gestures: MessageWriter<GestureChosen>,
 ) {
     for ButtonClicked(entity) in clicked.read() {
         let Ok(action) = buttons.get(*entity) else {
             continue;
         };
+        // An action goes the same way as one from the actions menu.
+        if let KaartjeButton::Gesture(kind) = *action {
+            gestures.write(GestureChosen(kind));
+            continue;
+        }
         if let Some(msg) = ui.press(*action, &mut mods, &mut buren) {
             if let ClientMsg::RuilAsk { .. } = msg {
                 status.0.clone_from(&ui.message);
@@ -728,7 +769,7 @@ fn show_card(
         (&mut Node, Option<&Part>, Option<&KaartjeButton>),
         Or<(With<Part>, With<KaartjeButton>)>,
     >,
-    mut strips: Query<&mut BackgroundColor, With<Part>>,
+    mut strips: Query<(&Part, &mut BackgroundColor)>,
     mut labels: Query<(&Label, &mut Text)>,
 ) {
     if !ui.is_changed() && !mods.is_changed() && !buren.is_changed() {
@@ -742,7 +783,15 @@ fn show_card(
         .min(window.x - CARD_WIDTH - 12.0)
         .max(8.0);
     let top = (ui.at.y - 70.0)
-        .min(window.y - CARD_HEIGHT - 64.0)
+        .min(
+            window.y
+                - if shown.gestures {
+                    OWN_CARD_HEIGHT
+                } else {
+                    CARD_HEIGHT
+                }
+                - 64.0,
+        )
         .max(52.0);
     for (mut node, part, action) in &mut nodes {
         let display = match (part, action) {
@@ -752,6 +801,7 @@ fn show_card(
                 displayed(ui.open())
             }
             (Some(Part::Strip), _) => continue,
+            (Some(Part::Gestures), _) => displayed(shown.gestures),
             (Some(Part::Reasons), _) => displayed(ui.reporting && shown.report),
             (Some(Part::Moderation), _) => {
                 displayed(shown.mute || shown.kick || shown.ban || shown.everywhere)
@@ -782,7 +832,7 @@ fn show_card(
             .map_or(palette::ACCENT, |(_, look)| {
                 palette::lighter(body_colour(&look.0), 0.35)
             });
-        for mut background in &mut strips {
+        for (_, mut background) in strips.iter_mut().filter(|(part, _)| **part == Part::Strip) {
             if background.0 != colour {
                 background.0 = colour;
             }
@@ -1096,7 +1146,8 @@ mod tests {
         );
         assert!(!ui.open());
 
-        // The owner's own card has none of that, but a zin to write.
+        // The owner's own card has none of that, but a zin to write and
+        // the actions.
         ui.show(AvatarId(1), Vec2::ZERO, &mods);
         ui.receive(&ServerMsg::Kaartje {
             kaartje: Kaartje {
@@ -1110,9 +1161,20 @@ mod tests {
             shown,
             Shown {
                 edit_zin: true,
+                gestures: true,
                 ..Shown::default()
             }
         );
+        // An action leaves the card open, to pick another.
+        assert_eq!(
+            ui.press(
+                KaartjeButton::Gesture(GestureKind::Wave),
+                &mut mods,
+                &mut buren
+            ),
+            None
+        );
+        assert!(ui.open());
     }
 
     #[test]
