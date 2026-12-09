@@ -94,7 +94,7 @@ pub struct ModUi {
 impl ModUi {
     /// Whether we may mute and send away here.
     pub fn moderator(&self) -> bool {
-        self.admin || self.room.is_owner
+        self.admin || self.room.is_owner || self.room.may_moderate
     }
 
     fn is_owner_name(&self, name: &str) -> bool {

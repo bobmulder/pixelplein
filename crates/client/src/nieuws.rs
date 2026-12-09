@@ -158,6 +158,10 @@ fn spawn(mut commands: Commands, bars: Option<Res<uikit::Toolbars>>, ui: Res<Nie
         PixelIcon::Cadeau,
         NieuwsKnop::Toggle,
     );
+    // Alleen in beeld als de flag aan staat (standaard alleen voor beheerders).
+    commands
+        .entity(tool)
+        .insert(crate::net::FlagKnop(pixelplein_protocol::Flag::WatIsNieuw));
     commands.entity(tool).with_children(|b| {
         b.spawn(uikit::text(
             Tekst::WatIsNieuw.tekst(),
