@@ -73,8 +73,8 @@ fn de_titelbalk_blijft_bovenaan_als_de_inhoud_krimpt() {
     app.update();
 
     let boven = |app: &mut App, e: Entity| {
-        let node = app.world().get::<ComputedNode>(e).unwrap();
-        let at = app.world().get::<UiGlobalTransform>(e).unwrap();
+        let node = app.world().get::<ComputedNode>(e).expect("gemeten");
+        let at = app.world().get::<UiGlobalTransform>(e).expect("geplaatst");
         at.translation.y - node.size().y / 2.0
     };
     let venster_boven = boven(&mut app, venster);
@@ -90,7 +90,10 @@ fn de_titelbalk_blijft_bovenaan_als_de_inhoud_krimpt() {
     assert_eq!(boven(&mut app, balk), venster_boven);
 
     // Een andere tab: de inhoud wordt kleiner dan het venster kan scrollen.
-    app.world_mut().get_mut::<Node>(inhoud).unwrap().height = Val::Px(250.0);
+    app.world_mut()
+        .get_mut::<Node>(inhoud)
+        .expect("node")
+        .height = Val::Px(250.0);
     app.update();
     app.update();
     assert_eq!(
