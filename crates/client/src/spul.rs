@@ -1097,11 +1097,51 @@ fn afscheiding(key: &str) -> Groups {
     }
 }
 
+/// Een voetbal: wit met zwarte vlakjes. Rolt hij (de stand wisselt elke
+/// tegel), dan zitten de vlakjes ergens anders.
+fn voetbal(state: u8) -> Groups {
+    let zwart = blok::INK;
+    // Rond: lagen die naar boven en onder smaller worden.
+    let mut p: Vec<Piece> = [
+        (0.43, 0.0, 2.0),
+        (0.37, 2.0, 5.0),
+        (0.34, 5.0, 12.0),
+        (0.37, 12.0, 15.0),
+        (0.43, 15.0, 17.0),
+    ]
+    .into_iter()
+    .map(|(lo, h0, h1)| b((lo, 1.0 - lo), (lo, 1.0 - lo), (h0, h1), WHITE))
+    .collect();
+    let (voor, zij) = (0.66, 0.66);
+    type Vlak = ((f32, f32), (f32, f32), (f32, f32));
+    let vlakjes: [Vlak; 4] = if state == 0 {
+        [
+            // Midden op de voorkant, op de zijkant, bovenop en onderaan.
+            ((0.44, 0.56), (voor, voor + 0.01), (6.0, 11.0)),
+            ((zij, zij + 0.01), (0.36, 0.46), (8.0, 13.0)),
+            ((0.45, 0.55), (0.45, 0.55), (17.0, 17.5)),
+            ((zij, zij + 0.01), (0.56, 0.64), (2.0, 5.0)),
+        ]
+    } else {
+        [
+            ((0.36, 0.46), (voor, voor + 0.01), (9.0, 14.0)),
+            ((zij, zij + 0.01), (0.5, 0.62), (5.0, 10.0)),
+            ((0.52, 0.57), (0.4, 0.5), (17.0, 17.5)),
+            ((0.54, 0.64), (voor, voor + 0.01), (2.0, 5.0)),
+        ]
+    };
+    for (u, v, h) in vlakjes {
+        p.push(b(u, v, h, zwart));
+    }
+    vec![p]
+}
+
 /// The pieces of an item showing `state`, facing `+v` (rotation 0).
 fn pieces(key: &str, state: u8) -> Groups {
     let w = WOOD;
     match key {
         "draaihekje" => draaihekje(state),
+        "voetbal" => voetbal(state),
         k if k.starts_with("plaat-") => plaat(k),
         "teleportcabine" | "teleportdeur" | "teleportkast" => teleporter(key),
         "zuil" | "balustrade" | "muurtje" | "afzetkoord" | "sokkel" => afscheiding(key),
@@ -2101,7 +2141,12 @@ const BOLT_SPARK: Color = Color::srgb(1.0, 0.95, 0.7);
 
 /// Whether an item is drawn flat, per tile.
 pub fn is_flat(def: &ItemDef) -> bool {
-    def.height == 0 && def.walkable && !def.cabin && !def.one_way && def.base() != "douche"
+    def.height == 0
+        && def.walkable
+        && !def.cabin
+        && !def.one_way
+        && def.base() != "douche"
+        && def.interaction != pixelplein_protocol::Interaction::Bal
 }
 
 /// Marks every entity that draws spul.
