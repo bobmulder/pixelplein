@@ -345,6 +345,7 @@ impl Kleding {
                 one_way: false,
                 colours: k.colours,
                 pool_only: false,
+                one_way: false,
             })
             .collect()
     }
