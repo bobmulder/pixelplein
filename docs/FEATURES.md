@@ -123,7 +123,7 @@ Maat van een idee: **S** is een middag, **M** is een mijlpaal van gewone grootte
 | ✅ | Eigenaar kan dempen (5 min), wegsturen en bannen uit de eigen plek | M15 |
 | ✅ | Beheerdersrol: overal modereren, ban van 7 dagen uit heel Pixelplein, meldingen afhandelen | M15 |
 | ✅ | Limieten op chat, lopen, bouwen, inloggen, registreren, melden en herhalen | M3, M15 |
-| ✅ | **Blokkeren**: op het visitekaartje (**Blokkeer**, met "Zeker?") of in het menu van een chatvenster. Daarna zie je de chat, het gefluister en de berichten van die speler niet meer, en die kan je geen vriendverzoek, ruilvraag of aanbelverzoek meer sturen; jullie zijn ook geen Vrienden meer. De ander merkt niets: wat die stuurt, komt gewoon niet aan. Wie je blokkeerde, staat in de Vrienden-lade onder Verzoeken, met **Deblokkeer**. Hoogstens 500 per account | PR #89, `crates/server/src/blokkeren.rs` |
+| ✅ | **Blokkeren**: op het visitekaartje (**Blokkeer**, met "Zeker?") of in het menu van een chatvenster. Daarna zie je de chat, het gefluister en de berichten van die speler niet meer, en die kan je geen vriendverzoek, ruilvraag of aanbelverzoek meer sturen; jullie zijn ook geen Vrienden meer. De ander merkt niets: wat die stuurt, komt gewoon niet aan. Wie je blokkeerde, staat in de Vrienden-lade onder Verzoeken, met **Deblokkeer**. Hoogstens 500 per account | PR #93, `crates/server/src/blokkeren.rs` |
 | 🟡 | Automatische moderatie: zelf dempen bij herhaald filtergebruik, spam en meldingen van drie spelers (ook over privéchats), met een melding voor de beheerders en een moderatielogboek (`pixelplein-server logboek`); zie [SECURITY.md](SECURITY.md) | security |
 
 ### Techniek en uitrol
