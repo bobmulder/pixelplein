@@ -7,6 +7,7 @@ mod backup;
 mod beheer;
 mod beheerpaneel;
 mod blokkeren;
+mod bots;
 mod buren;
 mod dagopdrachten;
 mod dier;

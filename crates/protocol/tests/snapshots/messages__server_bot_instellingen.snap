@@ -1,0 +1,5 @@
+---
+source: crates/protocol/tests/messages.rs
+expression: encode(&msg)
+---
+{"t":"bot_instellingen","item":7,"instellingen":{"naam":"Bram","zinnen":["Hoi!"],"rondlopen":true,"groeten":false}}

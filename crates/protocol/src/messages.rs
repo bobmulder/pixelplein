@@ -249,6 +249,12 @@ pub enum ClientMsg {
     /// per dag, niet aan jezelf en één per speler per dag. De server
     /// antwoordt met hun nieuwe [`ServerMsg::Kaartje`].
     GeefPluim { user: UserId },
+    /// Bewaar de naam en zinnen van de bot op laadpaal `item`; alleen
+    /// de eigenaar van de plek mag dat.
+    BotBewaar {
+        item: u64,
+        instellingen: crate::BotInstellingen,
+    },
     /// Vraag het gastenboek van de plek waar je bent; de server antwoordt
     /// met [`ServerMsg::Gastenboek`].
     Gastenboek,
@@ -550,6 +556,12 @@ pub enum ServerMsg {
     DierJoined { dier: DierState },
     /// Een dier ging weg uit de plek.
     DierLeft { id: u64 },
+    /// De instellingen van de bot op laadpaal `item`, om te veranderen:
+    /// de eigenaar dubbelklikte op de laadpaal.
+    BotInstellingen {
+        item: u64,
+        instellingen: crate::BotInstellingen,
+    },
     /// Alle stappen van dieren in één tik.
     DierMoves { stappen: Vec<DierStap> },
     /// Een dier doet iets; `None` is weer gewoon staan.

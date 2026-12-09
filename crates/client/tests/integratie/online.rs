@@ -43,6 +43,7 @@ fn avatar(id: u32, user: u64, name: &str, pos: TilePos, z: i16) -> AvatarState {
         gesture: None,
         asleep: false,
         appearance: Appearance::from_seed(u64::from(id)),
+        bot: None,
     }
 }
 

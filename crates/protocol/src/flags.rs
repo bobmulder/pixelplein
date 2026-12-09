@@ -75,11 +75,13 @@ pub enum Flag {
     Pluimen,
     /// Het venster "Wat is nieuw" (het cadeautje rechtsboven).
     WatIsNieuw,
+    /// Bots met een laadpaal die rondlopen, praten en groeten.
+    Bots,
 }
 
 impl Flag {
     /// Alle flags, in de volgorde van het beheerpaneel.
-    pub const ALLE: [Flag; 19] = [
+    pub const ALLE: [Flag; 20] = [
         Flag::Registreren,
         Flag::Markt,
         Flag::Ruilen,
@@ -99,6 +101,7 @@ impl Flag {
         Flag::Huisdieren,
         Flag::Pluimen,
         Flag::WatIsNieuw,
+        Flag::Bots,
     ];
 
     /// De vaste sleutel, op de draad en in de database.
@@ -123,6 +126,7 @@ impl Flag {
             Flag::Huisdieren => "huisdieren",
             Flag::Pluimen => "pluimen",
             Flag::WatIsNieuw => "wat_is_nieuw",
+            Flag::Bots => "bots",
         }
     }
 
@@ -157,6 +161,7 @@ impl Flag {
             Flag::Huisdieren => Tekst::FlagHuisdieren,
             Flag::Pluimen => Tekst::FlagPluimen,
             Flag::WatIsNieuw => Tekst::WatIsNieuw,
+            Flag::Bots => Tekst::FlagBots,
         }
         .tekst()
     }
@@ -183,6 +188,7 @@ impl Flag {
             Flag::Huisdieren => Tekst::FlagUitlegHuisdieren,
             Flag::Pluimen => Tekst::FlagUitlegPluimen,
             Flag::WatIsNieuw => Tekst::FlagUitlegWatIsNieuw,
+            Flag::Bots => Tekst::FlagUitlegBots,
         }
         .tekst()
     }

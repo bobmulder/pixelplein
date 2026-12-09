@@ -177,4 +177,7 @@
     (key: "teleportcabine", name: "Teleportcabine", width: 1, length: 1, height: 0, walkable: true, cabin: true, pair: true, interaction: Teleport, colours: 4),
     (key: "teleportdeur", name: "Teleportdeur", width: 1, length: 1, height: 0, walkable: true, cabin: true, pair: true, interaction: Teleport, colours: 4),
     (key: "teleportkast", name: "Teleportkast", width: 1, length: 1, height: 0, walkable: true, cabin: true, pair: true, interaction: Teleport, colours: 4),
+    // Bots: de laadpaal is het spul; de bot staat erop en loopt eromheen.
+    (key: "pleinbot", name: "Pleinbot", width: 1, length: 1, height: 0, walkable: true, interaction: Bot, colours: 4),
+    (key: "butlerbot", name: "Butlerbot", width: 1, length: 1, height: 0, walkable: true, interaction: Bot, colours: 4),
 ]

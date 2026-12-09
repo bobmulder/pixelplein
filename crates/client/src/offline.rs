@@ -191,6 +191,7 @@ impl LocalRoom {
                 return Ok(SpulChange::Refused(OFFLINE_TRAVEL.tekst()));
             }
             Interaction::Draw => return Ok(SpulChange::Refused(Tekst::BordAlleenOnline.tekst())),
+            Interaction::Bot => return Ok(SpulChange::Refused(Tekst::BotAlleenOnline.tekst())),
             Interaction::Aantrekken => {
                 return Ok(SpulChange::Refused(Tekst::AlleenEigenKledingAan.tekst()));
             }

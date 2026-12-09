@@ -190,4 +190,8 @@
         (def: "afzetkoord", price: 9),
         (def: "sokkel", price: 6),
     ]),
+    (name: "Bots", offers: [
+        (def: "pleinbot", price: 40),
+        (def: "butlerbot", price: 50),
+    ]),
 ]

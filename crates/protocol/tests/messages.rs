@@ -29,6 +29,7 @@ fn avatar(id: u32, name: &str) -> AvatarState {
             kleding: Gedragen::default(),
             haar: None,
         },
+        bot: None,
     }
 }
 
@@ -448,6 +449,18 @@ fn client_samples() -> Vec<(&'static str, ClientMsg)> {
             },
         ),
         ("geef_pluim", ClientMsg::GeefPluim { user: UserId(12) }),
+        (
+            "bot_bewaar",
+            ClientMsg::BotBewaar {
+                item: 7,
+                instellingen: pixelplein_protocol::BotInstellingen {
+                    naam: "Bram".into(),
+                    zinnen: vec!["Hoi!".into()],
+                    rondlopen: true,
+                    groeten: false,
+                },
+            },
+        ),
         ("gastenboek", ClientMsg::Gastenboek),
         (
             "write_gastenboek",
@@ -1321,6 +1334,18 @@ fn server_samples() -> Vec<(&'static str, ServerMsg)> {
         ),
         ("dier_left", ServerMsg::DierLeft { id: 4 }),
         (
+            "bot_instellingen",
+            ServerMsg::BotInstellingen {
+                item: 7,
+                instellingen: pixelplein_protocol::BotInstellingen {
+                    naam: "Bram".into(),
+                    zinnen: vec!["Hoi!".into()],
+                    rondlopen: true,
+                    groeten: false,
+                },
+            },
+        ),
+        (
             "dier_moves",
             ServerMsg::DierMoves {
                 stappen: vec![DierStap {
@@ -1423,6 +1448,7 @@ fn client_kind(msg: &ClientMsg) -> &'static str {
         ClientMsg::Kaartje { .. } => "kaartje",
         ClientMsg::SetZin { .. } => "set_zin",
         ClientMsg::GeefPluim { .. } => "geef_pluim",
+        ClientMsg::BotBewaar { .. } => "bot_bewaar",
         ClientMsg::Gastenboek => "gastenboek",
         ClientMsg::WriteGastenboek { .. } => "write_gastenboek",
         ClientMsg::WipeGastenboek { .. } => "wipe_gastenboek",
@@ -1578,6 +1604,7 @@ fn server_kind(msg: &ServerMsg) -> &'static str {
         ServerMsg::DierUpdated { .. } => "dier_updated",
         ServerMsg::DierJoined { .. } => "dier_joined",
         ServerMsg::DierLeft { .. } => "dier_left",
+        ServerMsg::BotInstellingen { .. } => "bot_instellingen",
         ServerMsg::DierMoves { .. } => "dier_moves",
         ServerMsg::DierDoes { .. } => "dier_does",
         ServerMsg::Error { .. } => "error",
@@ -1877,6 +1904,7 @@ fn every_gesture_has_a_name_on_the_wire() {
     // Awake is left out, so older snapshots read the same.
     let awake = avatar(1, "Noor");
     assert!(!encode(&awake).contains("asleep"));
+    assert!(!encode(&awake).contains("bot"), "een speler is geen bot");
     let asleep = AvatarState {
         asleep: true,
         ..avatar(1, "Noor")

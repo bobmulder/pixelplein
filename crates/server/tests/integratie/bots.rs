@@ -1,0 +1,225 @@
+//! Integratietests voor bots: een laadpaal brengt een bot mee, die groet
+//! wie binnenkomt en antwoordt op zijn naam; wie mag bouwen geeft hem een
+//! naam en zinnen; met de flag uit is er geen bot en kun je niets
+//! bewaren.
+
+use std::net::SocketAddr;
+use std::time::Duration;
+
+use pixelplein_bot::{Bot, BotError, post_json};
+use pixelplein_protocol::auth::{LoggedIn, REGISTER_PATH, Registration};
+use pixelplein_protocol::{
+    AvatarId, BotInstellingen, ChatMode, ClientMsg, ErrorCode, Flag, FlagStand, ItemId,
+    ItemState, RoomSummary, ServerMsg, TilePos,
+};
+use pixelplein_server::{AppState, Db, RoomTiming, ServerConfig, app_with_state};
+use tokio::net::TcpListener;
+
+type TestResult = Result<(), BotError>;
+
+const WAIT: Duration = Duration::from_secs(5);
+
+async fn server() -> String {
+    server_met_state().await.0
+}
+
+async fn server_met_state() -> (String, AppState) {
+    let config = ServerConfig {
+        timing: RoomTiming {
+            tick: Duration::from_millis(50),
+            idle_timeout: Duration::from_millis(300),
+            ..RoomTiming::default()
+        },
+        ..ServerConfig::default()
+    };
+    let state = AppState::new(config, Db::memory().await.expect("database"));
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let addr: SocketAddr = listener.local_addr().expect("local addr");
+    tokio::spawn(axum::serve(listener, app_with_state(state.clone())).into_future());
+    (addr.to_string(), state)
+}
+
+async fn player(addr: &str, name: &str, path: &str) -> Result<Bot, BotError> {
+    let creds = Registration {
+        name: name.to_owned(),
+        email: format!("{}@example.nl", name).to_lowercase(),
+        password: "geheimpje".to_owned(),
+        age_confirmed: true,
+    };
+    let (status, body) = post_json(addr, path, &creds).await?;
+    assert_eq!(status, 200, "{body}");
+    let session: LoggedIn = serde_json::from_str(&body).expect("ingelogd");
+    Bot::login_token(&format!("ws://{addr}/ws"), &session.token).await
+}
+
+async fn create(bot: &mut Bot, name: &str) -> Result<RoomSummary, BotError> {
+    bot.send(&ClientMsg::CreateRoom {
+        name: name.to_owned(),
+        layout: "kamertje".to_owned(),
+    })
+    .await?;
+    bot.expect(WAIT, |msg| match msg {
+        ServerMsg::RoomCreated { room } => Some(room.clone()),
+        _ => None,
+    })
+    .await
+}
+
+/// Koopt `def` op de Markt en zet het neer, gedraaid `rot`.
+async fn place(bot: &mut Bot, def: &str, pos: TilePos, rot: u8) -> Result<ItemState, BotError> {
+    static KEYS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1);
+    let key = KEYS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    bot.send(&ClientMsg::Buy {
+        def: def.to_owned(),
+        key,
+    })
+    .await?;
+    let id = bot
+        .expect(WAIT, |msg| match msg {
+            ServerMsg::Bought { key: k, item } if *k == key => Some(item.id),
+            _ => None,
+        })
+        .await?;
+    bot.send(&ClientMsg::PlaceOwned { id, pos, rot }).await?;
+    bot.expect(WAIT, |msg| match msg {
+        ServerMsg::ItemPlaced { item } if item.id == id => Some(item.clone()),
+        _ => None,
+    })
+    .await
+}
+
+/// Wacht tot de bot bij laadpaal `item` binnenkomt; zijn avatar en naam.
+async fn bot_komt(bot: &mut Bot, item: ItemId) -> Result<(AvatarId, String), BotError> {
+    bot.expect(WAIT, |msg| match msg {
+        ServerMsg::AvatarJoined { avatar } if avatar.bot == Some(item.0) => {
+            Some((avatar.id, avatar.name.clone()))
+        }
+        _ => None,
+    })
+    .await
+}
+
+/// Wacht tot `van` iets zegt.
+async fn zegt(bot: &mut Bot, van: AvatarId) -> Result<String, BotError> {
+    bot.expect(WAIT, |msg| match msg {
+        ServerMsg::ChatMessage { from, text, .. } if *from == van => Some(text.clone()),
+        _ => None,
+    })
+    .await
+}
+
+#[tokio::test]
+async fn een_bot_groet_antwoordt_en_krijgt_een_eigen_naam() -> TestResult {
+    let addr = server().await;
+    let mut owner = player(&addr, "Botbaas", REGISTER_PATH).await?;
+    let room = create(&mut owner, "Botkamer").await?;
+    owner.join(room.id).await?;
+    let paal = place(&mut owner, "pleinbot#2", TilePos::new(3, 3), 0).await?;
+    let (bot, naam) = bot_komt(&mut owner, paal.id).await?;
+    assert_eq!(naam, "Pleinbot (bot)", "een bot heet altijd (bot)");
+
+    // Dubbelklik op de laadpaal: de instellingen.
+    owner.send(&ClientMsg::UseItem { id: paal.id }).await?;
+    let nu = owner
+        .expect(WAIT, |msg| match msg {
+            ServerMsg::BotInstellingen { item, instellingen } if *item == paal.id.0 => {
+                Some(instellingen.clone())
+            }
+            _ => None,
+        })
+        .await?;
+    assert_eq!(nu.naam, "Pleinbot");
+    assert!(!nu.zinnen.is_empty());
+
+    owner
+        .send(&ClientMsg::BotBewaar {
+            item: paal.id.0,
+            instellingen: BotInstellingen {
+                naam: "  Bram ".into(),
+                zinnen: vec!["Hallo daar".into(), "   ".into()],
+                rondlopen: false,
+                groeten: true,
+            },
+        })
+        .await?;
+    let (_, naam) = bot_komt(&mut owner, paal.id).await?;
+    assert_eq!(naam, "Bram (bot)", "de nieuwe naam ziet iedereen meteen");
+
+    // Wie binnenkomt, wordt gegroet en ziet de bot.
+    let mut gast = player(&addr, "Gastje", REGISTER_PATH).await?;
+    let binnen = gast.join(room.id).await?;
+    assert!(
+        binnen.avatars.iter().any(|a| a.id == bot && a.bot == Some(paal.id.0)),
+        "de bot staat in de plek"
+    );
+    assert_eq!(zegt(&mut gast, bot).await?, "Hoi Gastje, welkom!");
+
+    // Zijn naam noemen: hij antwoordt met een van zijn zinnen.
+    gast.send(&ClientMsg::Chat {
+        text: "hoi bram, hoe gaat het?".into(),
+        mode: ChatMode::Say,
+    })
+    .await?;
+    assert_eq!(zegt(&mut gast, bot).await?, "Hallo daar");
+
+    // Een gast mag de bot niet instellen.
+    gast.send(&ClientMsg::UseItem { id: paal.id }).await?;
+    let nee = gast
+        .expect(WAIT, |msg| match msg {
+            ServerMsg::BotInstellingen { .. } => Some(()),
+            _ => None,
+        })
+        .await;
+    assert!(
+        matches!(nee, Err(BotError::Server { code: ErrorCode::NoRights, .. })),
+        "{nee:?}"
+    );
+
+    // Oppakken: de bot gaat mee.
+    owner.send(&ClientMsg::PickupItem { id: paal.id }).await?;
+    gast.expect(WAIT, |msg| match msg {
+        ServerMsg::AvatarLeft { id } if *id == bot => Some(()),
+        _ => None,
+    })
+    .await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn met_de_flag_uit_geen_bot() -> TestResult {
+    let (addr, state) = server_met_state().await;
+    let mut owner = player(&addr, "Botloos", REGISTER_PATH).await?;
+    let room = create(&mut owner, "Lege hal").await?;
+    owner.join(room.id).await?;
+    let paal = place(&mut owner, "butlerbot", TilePos::new(3, 3), 0).await?;
+    let (bot, _) = bot_komt(&mut owner, paal.id).await?;
+
+    state
+        .flags
+        .zet(&state.db, Flag::Bots, FlagStand::Uit, None)
+        .await
+        .expect("flag");
+    owner
+        .expect(WAIT, |msg| match msg {
+            ServerMsg::AvatarLeft { id } if *id == bot => Some(()),
+            _ => None,
+        })
+        .await?;
+    owner
+        .send(&ClientMsg::BotBewaar {
+            item: paal.id.0,
+            instellingen: BotInstellingen {
+                naam: "Jeeves".into(),
+                ..BotInstellingen::default()
+            },
+        })
+        .await?;
+    let code = owner
+        .expect(WAIT, |msg| match msg {
+            ServerMsg::Error { code, .. } => Some(*code),
+            _ => None,
+        })
+        .await?;
+    assert_eq!(code, ErrorCode::FeatureOff);
+    Ok(())
+}
