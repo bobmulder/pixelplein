@@ -6,6 +6,8 @@
 //!   `/api/email`, `/api/password` and `/api/account/delete` handle
 //!   accounts (see
 //!   [`pixelplein_protocol::auth`] and [`api`]).
+//! - `POST /api/beheer/flags` and `/api/beheer/flags/zet` let beheerders
+//!   see and switch the feature flags (see [`flags`]).
 //! - Every other path serves the browser client from the web folder
 //!   (`dist/` from `trunk build`, or `PIXELPLEIN_WEB_DIR`).
 //!
@@ -20,8 +22,11 @@ pub mod blokkeren;
 pub mod buren;
 pub mod dagopdracht;
 pub mod db;
+pub mod dier;
 pub mod filter;
+pub mod flags;
 pub mod gastenboek;
+pub mod inzicht;
 pub mod ip;
 pub mod kaartje;
 pub mod kleding;
@@ -36,6 +41,7 @@ pub mod registry;
 pub mod room;
 pub mod ruil;
 pub mod session;
+pub mod startplek;
 pub mod stoelendans;
 pub mod store;
 pub mod tekening;
@@ -168,13 +174,17 @@ pub struct AppState {
     register_limit: Arc<Mutex<limits::RateLimit>>,
     /// Words players may not use.
     pub filter: Arc<filter::WordFilter>,
+    /// Welke functies aan staan (zie [`flags`]).
+    pub flags: flags::Flags,
     pub config: ServerConfig,
 }
 
 impl AppState {
     pub fn new(config: ServerConfig, db: Db) -> Self {
+        let registry = RoomRegistry::new(config.timing);
         Self {
-            registry: RoomRegistry::new(config.timing),
+            flags: registry.flags().clone(),
+            registry,
             db,
             presence: buren::Presence::default(),
             ruilen: ruil::Ruilen::default(),
@@ -204,6 +214,12 @@ impl AppState {
         }
     }
 
+    /// Start de metingen van [`inzicht`] voor deze server.
+    pub fn spawn_metingen(&self) -> tokio::task::JoinHandle<()> {
+        let names = self.names.clone();
+        inzicht::spawn_metingen(self.db.clone(), self.registry.clone(), move || names.len())
+    }
+
     /// The same state with another word filter.
     pub fn with_filter(mut self, filter: filter::WordFilter) -> Self {
         self.filter = Arc::new(filter);
@@ -227,6 +243,7 @@ pub fn app_with_state(state: AppState) -> Router {
         ACCOUNT_PATH, DELETE_ACCOUNT_PATH, EMAIL_PATH, LOGIN_PATH, LOGOUT_PATH, PASSWORD_PATH,
         REGISTER_PATH,
     };
+    use pixelplein_protocol::flags::{FLAGS_PATH, FLAGS_ZET_PATH};
     Router::new()
         .route("/health", get(health))
         .route("/ws", get(ws))
@@ -237,6 +254,8 @@ pub fn app_with_state(state: AppState) -> Router {
         .route(EMAIL_PATH, post(api::change_email))
         .route(PASSWORD_PATH, post(api::change_password))
         .route(DELETE_ACCOUNT_PATH, post(api::delete_account))
+        .route(FLAGS_PATH, post(api::flags))
+        .route(FLAGS_ZET_PATH, post(api::zet_flag))
         .with_state(state)
 }
 
@@ -310,7 +329,10 @@ pub fn listen_addr() -> Result<SocketAddr, std::net::AddrParseError> {
 
 /// Serves the game for `state` on `listener` until ctrl-c is pressed.
 pub async fn serve(listener: TcpListener, state: AppState, web_dir: &Path) -> std::io::Result<()> {
-    serve_router(listener, with_web_client(app_with_state(state), web_dir)).await
+    let metingen = state.spawn_metingen();
+    let served = serve_router(listener, with_web_client(app_with_state(state), web_dir)).await;
+    metingen.abort();
+    served
 }
 
 /// Reads the database address from the environment, falling back to

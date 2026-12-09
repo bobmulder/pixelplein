@@ -1,12 +1,17 @@
 //! Plekken (design M9): the Plattegrond to go somewhere else, and for an
 //! owner the settings of their plek.
 //!
-//! - "Plattegrond" at the top right opens a list in five tabs: the Plekken
-//!   of the Plein, the most visited players' Plekken, your own, your
-//!   favorieten and a search. A click on a line goes there; a door with a
-//!   password asks for it first. The star behind a plek puts it in
+//! - "Plattegrond" at the top right opens a list in eight tabs. The first
+//!   row is for finding something: the Plekken of the Plein, the most
+//!   visited players' Plekken, where your Buren are and a search. The
+//!   second is about you: your own Plekken, your favorieten, where you were
+//!   lately and where you come often. A click on a line goes there; a door
+//!   with a password asks for it first. The star behind a plek puts it in
 //!   the tab Favorieten, or takes it out again. Under "Mijn plekken" you
 //!   make a new plek from one of six floor plans.
+//! - Above the tabs, "Vorige plek" and "Volgende plek" step back and forth
+//!   through the Plekken you were in, as in a browser, and "Zomaar ergens
+//!   heen" takes you to a Plek with people, chosen by the server.
 //! - "Plek aanpassen" shows up in your own plek: name, description, the
 //!   door (open, on slot, with a password), how many visitors fit, the
 //!   colours of wall and floor, and who else may build. At the bottom you
@@ -47,6 +52,9 @@ const VISIBLE_ROWS: f32 = 8.5;
 /// Builders and guests shown in the settings.
 pub const PEOPLE_ROWS: usize = 6;
 
+/// Plekken remembered for "Vorige plek" and "Volgende plek".
+pub const HISTORY_LEN: usize = 20;
+
 /// The tabs of the Plattegrond.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum Tab {
@@ -56,16 +64,24 @@ pub enum Tab {
     Mine,
     Favorites,
     Search,
+    Recent,
+    Frequent,
+    Buren,
 }
 
 impl Tab {
-    pub const ALL: [Tab; 5] = [
-        Tab::Plein,
-        Tab::Popular,
-        Tab::Mine,
-        Tab::Favorites,
-        Tab::Search,
-    ];
+    /// The first row of tabs: to find something.
+    pub const FIND: [Tab; 4] = [Tab::Plein, Tab::Popular, Tab::Buren, Tab::Search];
+    /// The second row: about you.
+    pub const YOURS: [Tab; 4] = [Tab::Mine, Tab::Favorites, Tab::Recent, Tab::Frequent];
+
+    /// Only for players with an account.
+    pub fn needs_account(self) -> bool {
+        matches!(
+            self,
+            Tab::Mine | Tab::Favorites | Tab::Recent | Tab::Frequent | Tab::Buren
+        )
+    }
 
     pub fn label(self) -> &'static str {
         match self {
@@ -74,6 +90,9 @@ impl Tab {
             Tab::Mine => Tekst::MijnPlekken.tekst(),
             Tab::Favorites => Tekst::Favorieten.tekst(),
             Tab::Search => Tekst::Zoeken.tekst(),
+            Tab::Recent => Tekst::NetBezocht.tekst(),
+            Tab::Frequent => Tekst::VaakHier.tekst(),
+            Tab::Buren => Tekst::BijBuren.tekst(),
         }
     }
 
@@ -87,6 +106,9 @@ impl Tab {
             Tab::Search => RoomTab::Search {
                 query: query.trim().to_owned(),
             },
+            Tab::Recent => RoomTab::Recent,
+            Tab::Frequent => RoomTab::Frequent,
+            Tab::Buren => RoomTab::Buren,
         }
     }
 
@@ -97,6 +119,9 @@ impl Tab {
             RoomTab::Mine => Tab::Mine,
             RoomTab::Favorites => Tab::Favorites,
             RoomTab::Search { .. } => Tab::Search,
+            RoomTab::Recent => Tab::Recent,
+            RoomTab::Frequent => Tab::Frequent,
+            RoomTab::Buren => Tab::Buren,
         }
     }
 }
@@ -238,6 +263,9 @@ pub fn row_text(room: &RoomSummary) -> String {
         parts.push(tekst!(VanEigenaar, owner));
     }
     parts.push(format!("{}/{}", room.users, room.max_users));
+    if !room.buren.is_empty() {
+        parts.push(tekst!(MetBuren, names = room.buren.join(", ")));
+    }
     if room.door != DoorMode::Open {
         parts.push(
             match room.door {
@@ -289,6 +317,14 @@ pub struct Plekken {
 
     /// Who rings at the door of the plek we are in, oldest first.
     pub bells: Vec<(UserId, String)>,
+
+    /// The Plekken we were in, oldest first, for "Vorige plek" and
+    /// "Volgende plek"; at most [`HISTORY_LEN`].
+    pub history: Vec<(RoomId, String)>,
+    /// Where in [`Self::history`] we are.
+    pub history_pos: usize,
+    /// We step to this place in the history, waiting for the server.
+    pub stepping: Option<usize>,
 
     pub focus: Option<Field>,
 }
@@ -365,6 +401,39 @@ impl Plekken {
         }
     }
 
+    /// The place in the history one step back or forward, if there is
+    /// one.
+    pub fn step(&self, back: bool) -> Option<usize> {
+        if back {
+            self.history_pos.checked_sub(1)
+        } else {
+            Some(self.history_pos + 1).filter(|&i| i < self.history.len())
+        }
+    }
+
+    /// We arrived in Plek `id`: by stepping to place `stepping` in the
+    /// history, or else as a new step that forgets the way forward.
+    pub fn arrived(&mut self, id: RoomId, name: &str, stepping: Option<usize>) {
+        if let Some(i) = stepping.filter(|&i| self.history.get(i).is_some_and(|(h, _)| *h == id)) {
+            self.history_pos = i;
+            self.history[i].1 = name.to_owned();
+            return;
+        }
+        if self
+            .history
+            .get(self.history_pos)
+            .is_some_and(|(h, _)| *h == id)
+        {
+            return;
+        }
+        self.history.truncate(self.history_pos + 1);
+        self.history.push((id, name.to_owned()));
+        if self.history.len() > HISTORY_LEN {
+            self.history.remove(0);
+        }
+        self.history_pos = self.history.len() - 1;
+    }
+
     fn show_message(&mut self, message: &str) {
         if self.settings_open {
             self.settings_message = message.to_owned();
@@ -388,6 +457,12 @@ pub enum PlekButton {
     Row(usize),
     /// Put a star on the plek on this line, or take it off.
     Star(usize),
+    /// Back to the plek before this one.
+    Previous,
+    /// Forward again, after "Vorige plek".
+    Next,
+    /// "Zomaar ergens heen": the server picks a plek with people.
+    Random,
     NewPlek,
     Layout(usize),
     Create,
@@ -662,13 +737,26 @@ fn spawn_map(panel: &mut ChildSpawnerCommands) {
         (),
         PlekButton::CloseMap,
     );
-    panel
-        .spawn(crate::uikit::segment_row())
-        .with_children(|tabs| {
-            for tab in Tab::ALL {
-                button_as(tabs, tab.label(), PlekButton::Tab(tab), 0.0, Look::Tab);
-            }
-        });
+    panel.spawn(row(6.0)).with_children(|nav| {
+        button(nav, Tekst::VorigePlek.tekst(), PlekButton::Previous, 0.0);
+        button(nav, Tekst::VolgendePlek.tekst(), PlekButton::Next, 0.0);
+        button_as(
+            nav,
+            Tekst::ZomaarErgensHeen.tekst(),
+            PlekButton::Random,
+            0.0,
+            Look::Primary,
+        );
+    });
+    for tabs in [Tab::FIND, Tab::YOURS] {
+        panel
+            .spawn(crate::uikit::segment_row())
+            .with_children(|row| {
+                for tab in tabs {
+                    button_as(row, tab.label(), PlekButton::Tab(tab), 0.0, Look::Tab);
+                }
+            });
+    }
     panel
         .spawn((Part::SearchRow, row(6.0)))
         .with_children(|search| {
@@ -1118,6 +1206,9 @@ fn receive(
                         Tab::Popular => Tekst::NuNiemandPlekkenSpelers.tekst(),
                         Tab::Mine => Tekst::HebtGeenEigenPlek.tekst(),
                         Tab::Favorites => Tekst::GeenFavorieten.tekst(),
+                        Tab::Recent => Tekst::GeenBezoeken.tekst(),
+                        Tab::Frequent => Tekst::NogNergensVaak.tekst(),
+                        Tab::Buren => Tekst::GeenBurenInPlek.tekst(),
                         Tab::Search => Tekst::GeenPlekkenGevonden.tekst(),
                         Tab::Plein => "",
                     }
@@ -1149,6 +1240,8 @@ fn receive(
                 plekken.picking = None;
                 plekken.map_message.clear();
                 plekken.draft = Draft::of(room);
+                let stepping = plekken.stepping.take();
+                plekken.arrived(room.id, &room.name, stepping);
                 // A new plek: show its settings straight away, so the owner
                 // sees who may come in and where to change it.
                 if plekken.just_made.take() == Some(room.id) && room.is_owner {
@@ -1200,6 +1293,7 @@ fn receive(
                     if plekken.joining.is_some() || plekken.map_open =>
                 {
                     let joining = plekken.joining.take();
+                    plekken.stepping = None;
                     plekken.locked = joining.filter(|_| *code == ErrorCode::RoomLocked);
                     plekken.ringing = false;
                     plekken.asks_password = false;
@@ -1295,12 +1389,15 @@ fn press_buttons(
                 p.creating = false;
                 p.asks_password = false;
                 p.focus = (tab == Tab::Search).then_some(Field::Search);
-                if tab == Tab::Mine && !is_member(session.as_deref()) {
+                if tab.needs_account() && !is_member(session.as_deref()) {
                     p.rooms.clear();
-                    p.map_message = Tekst::LogKnopInloggenEigen.tekst().to_owned();
-                } else if tab == Tab::Favorites && !is_member(session.as_deref()) {
-                    p.rooms.clear();
-                    p.map_message = Tekst::LogInFavorieten.tekst().to_owned();
+                    p.map_message = match tab {
+                        Tab::Mine => Tekst::LogKnopInloggenEigen,
+                        Tab::Favorites => Tekst::LogInFavorieten,
+                        _ => Tekst::LogInLijst,
+                    }
+                    .tekst()
+                    .to_owned();
                 } else {
                     ask_list(p, &mut outgoing);
                 }
@@ -1327,6 +1424,40 @@ fn press_buttons(
                         favorite: !room.favorite,
                     }));
                 }
+            }
+            PlekButton::Previous | PlekButton::Next => {
+                let back = *action == PlekButton::Previous;
+                if let Some(i) = p.step(back)
+                    && let Some((id, name)) = p.history.get(i).cloned()
+                {
+                    p.picking = None;
+                    go_to(
+                        p,
+                        &RoomSummary {
+                            id,
+                            name,
+                            owner: None,
+                            users: 0,
+                            max_users: 0,
+                            door: DoorMode::Open,
+                            favorite: false,
+                            buren: Vec::new(),
+                        },
+                        &current,
+                        &mut outgoing,
+                    );
+                    p.stepping = Some(i);
+                }
+            }
+            PlekButton::Random => {
+                p.picking = None;
+                p.joining = Some((RoomId(0), String::new()));
+                p.asks_password = false;
+                p.locked = None;
+                p.ringing = false;
+                p.stepping = None;
+                p.map_message = Tekst::OpZoekNaarPlek.tekst().to_owned();
+                outgoing.write(Outgoing(ClientMsg::RandomRoom));
             }
             PlekButton::NewPlek => {
                 p.creating = !p.creating;
@@ -1570,7 +1701,11 @@ fn show_texts(
     }
 }
 
-fn colour_buttons(plekken: Res<Plekken>, mut buttons: Query<(&PlekButton, &mut crate::uikit::On)>) {
+fn colour_buttons(
+    plekken: Res<Plekken>,
+    mut buttons: Query<(&PlekButton, &mut crate::uikit::On)>,
+    mut offs: Query<(&PlekButton, &mut crate::uikit::Off)>,
+) {
     for (action, mut on) in &mut buttons {
         let active = match action {
             PlekButton::Focus(field) => plekken.focus == Some(*field),
@@ -1584,6 +1719,14 @@ fn colour_buttons(plekken: Res<Plekken>, mut buttons: Query<(&PlekButton, &mut c
             _ => false,
         };
         on.set_if_neq(crate::uikit::On(active));
+    }
+    for (action, mut off) in &mut offs {
+        let unusable = match action {
+            PlekButton::Previous => plekken.step(true).is_none(),
+            PlekButton::Next => plekken.step(false).is_none(),
+            _ => continue,
+        };
+        off.set_if_neq(crate::uikit::Off(unusable));
     }
 }
 
@@ -1657,6 +1800,7 @@ mod tests {
             max_users: 25,
             door,
             favorite: false,
+            buren: Vec::new(),
         }
     }
 
@@ -1674,6 +1818,43 @@ mod tests {
             row_text(&summary(DoorMode::Private, Some("Bob"))),
             "Kelderbar | van Bob | 3/25 | privé"
         );
+        let with_buren = RoomSummary {
+            buren: vec!["Noor".to_owned(), "Sem".to_owned()],
+            ..summary(DoorMode::Open, None)
+        };
+        assert_eq!(row_text(&with_buren), "Kelderbar | 3/25 | met Noor, Sem");
+    }
+
+    #[test]
+    fn the_history_steps_back_and_forth_like_a_browser() {
+        let mut p = Plekken::default();
+        assert_eq!((p.step(true), p.step(false)), (None, None));
+        let (plein, cafe, kelder, park) = (RoomId(1), RoomId(4), RoomId(100), RoomId(5));
+        p.arrived(plein, "Het Plein", None);
+        p.arrived(cafe, "Café", None);
+        p.arrived(kelder, "Kelder", None);
+        // The same Plek again (a reconnect) is no new step.
+        p.arrived(kelder, "Kelder", None);
+        assert_eq!(p.history.len(), 3);
+        assert_eq!((p.step(true), p.step(false)), (Some(1), None));
+        // Back twice, forward once.
+        p.arrived(cafe, "Café", Some(1));
+        p.arrived(plein, "Het Plein", Some(0));
+        assert_eq!(p.step(true), None);
+        p.arrived(cafe, "Café", p.step(false));
+        assert_eq!(p.history_pos, 1);
+        // Somewhere new forgets the way forward.
+        p.arrived(park, "Park", None);
+        let ids: Vec<RoomId> = p.history.iter().map(|(id, _)| *id).collect();
+        assert_eq!(ids, [plein, cafe, park]);
+        assert_eq!(p.step(false), None);
+        // Only the last ones are kept.
+        for i in 0..HISTORY_LEN as u64 {
+            p.arrived(RoomId(200 + i), "Ergens", None);
+        }
+        assert_eq!(p.history.len(), HISTORY_LEN);
+        assert_eq!(p.history_pos, HISTORY_LEN - 1);
+        assert_eq!(p.history[0].0, RoomId(200));
     }
 
     #[test]
@@ -1721,9 +1902,14 @@ mod tests {
                 query: "kelder".to_owned()
             }
         );
-        for tab in Tab::ALL {
+        let all: Vec<Tab> = Tab::FIND.into_iter().chain(Tab::YOURS).collect();
+        for (i, &tab) in all.iter().enumerate() {
             assert_eq!(Tab::of(&tab.request("")), tab);
+            assert!(!all[..i].contains(&tab), "{tab:?} twice");
         }
+        assert_eq!(all.len(), 8);
+        assert!(!Tab::Plein.needs_account() && !Tab::Search.needs_account());
+        assert!(Tab::Recent.needs_account() && Tab::Buren.needs_account());
     }
 
     #[test]

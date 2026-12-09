@@ -18,8 +18,9 @@ use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use pixelplein_world::TilePos;
 
-use crate::avatar::{AvatarView, HEAD_TOP};
+use crate::avatar::{AvatarTile, AvatarView, HEAD_TOP};
 use crate::camera::WorldCamera;
+use crate::dieren::{DierHoogte, DierView, dier_at};
 use crate::iso::world_to_screen;
 use crate::room::{self, BuildRequest, CurrentRoom, RoomSpul};
 use crate::touch::{TouchPointer, pointer};
@@ -50,6 +51,13 @@ pub struct AvatarClicked {
     pub cursor: Vec2,
 }
 
+/// Een klik op een huisdier in de plek, net als [`AvatarClicked`].
+#[derive(Message, Clone, Copy, Debug, PartialEq)]
+pub struct DierClicked {
+    pub id: u64,
+    pub cursor: Vec2,
+}
+
 /// While this resource exists, a click on an avatar sends
 /// [`AvatarClicked`] and does not walk. Offline there is nothing to show,
 /// so the click walks as before.
@@ -72,6 +80,20 @@ pub fn avatar_at(world: Vec2, avatars: impl IntoIterator<Item = (u32, Vec3)>) ->
         })
         .max_by(|a, b| a.1.z.total_cmp(&b.1.z))
         .map(|(id, _)| id)
+}
+
+/// Whether `tile` holds spul you use by standing on it (a teleportplaat,
+/// a deurmat, a kleedhokje). Your own avatar then stands over it and would
+/// catch every click, so a click on yourself there goes to the floor: a
+/// double click uses the spul, as it does from further away.
+pub fn underfoot_spul(spul: &RoomSpul, tile: TilePos) -> bool {
+    use pixelplein_protocol::Interaction;
+    spul.usable_at(tile).is_some_and(|(_, def)| {
+        matches!(
+            def.interaction,
+            Interaction::Teleport | Interaction::Doormat | Interaction::Kleedhokje
+        )
+    })
 }
 
 /// Where the left button went down, while it is held.
@@ -130,6 +152,7 @@ impl Plugin for InputPlugin {
             .add_message::<TileClicked>()
             .add_message::<BuildClicked>()
             .add_message::<AvatarClicked>()
+            .add_message::<DierClicked>()
             .add_systems(
                 PreUpdate,
                 (hover_tile, click_tile)
@@ -189,12 +212,21 @@ fn hover_tile(
 /// The avatars on screen and where their feet are.
 type AvatarSpots<'w, 's> = Query<'w, 's, (&'static AvatarView, &'static Transform)>;
 
+/// Waar de huisdieren staan, en hoe hoog ze zijn.
+type DierSpots<'w, 's> =
+    Query<'w, 's, (&'static DierView, &'static Transform, &'static DierHoogte)>;
+
 /// What [`click_tile`] needs to find a clicked avatar.
 type AvatarClicking<'w, 's> = (
     Query<'w, 's, (&'static GlobalTransform, &'static Projection), WorldCamera>,
     Option<Res<'w, AvatarsClickable>>,
     AvatarSpots<'w, 's>,
     MessageWriter<'w, AvatarClicked>,
+    (
+        Res<'w, CurrentRoom>,
+        Query<'w, 's, (&'static AvatarView, &'static AvatarTile)>,
+    ),
+    (DierSpots<'w, 's>, MessageWriter<'w, DierClicked>),
 );
 
 #[allow(clippy::too_many_arguments)]
@@ -202,7 +234,7 @@ fn click_tile(
     ui: Option<Res<PointerOnUi>>,
     buttons: Res<ButtonInput<MouseButton>>,
     windows: Query<&Window, With<PrimaryWindow>>,
-    (cameras, clickable, avatars, mut avatar_clicks): AvatarClicking,
+    (cameras, clickable, avatars, mut avatar_clicks, (current, tiles), (dieren, mut dier_clicks)): AvatarClicking,
     touch: Option<Res<TouchPointer>>,
     hovered: Res<HoveredTile>,
     mut press: ResMut<PressStart>,
@@ -230,6 +262,41 @@ fn click_tile(
         // A click on a button or panel is not meant for the floor.
         let on_ui = ui.is_some_and(|ui| ui.any);
         let building = building.is_some_and(|b| b.open);
+        let mut clicked_tile = None;
+        // A click on a huisdier in front of every avatar shows its kaartje,
+        // and does not walk.
+        if is_click
+            && !on_ui
+            && !building
+            && clickable.is_some()
+            && let Some(cursor) = cursor
+            && let Some(world) = windows
+                .single()
+                .ok()
+                .zip(cameras.single().ok())
+                .and_then(|(window, camera)| cursor_world(window, touch.as_deref(), camera))
+            && let Some((id, voor)) = dier_at(
+                world,
+                dieren
+                    .iter()
+                    .map(|(view, at, hoog)| (view.id, at.translation, hoog.0)),
+            )
+            .and_then(|id| {
+                dieren
+                    .iter()
+                    .find(|(view, _, _)| view.id == id)
+                    .map(|(_, at, _)| (id, at.translation.z))
+            })
+            && avatar_at(
+                world,
+                avatars.iter().map(|(view, at)| (view.id, at.translation)),
+            )
+            .and_then(|a| avatars.iter().find(|(view, _)| view.id == a))
+            .is_none_or(|(_, at)| at.translation.z < voor)
+        {
+            dier_clicks.write(DierClicked { id, cursor });
+            return;
+        }
         // A click on an avatar shows who that is, and does not walk.
         if is_click
             && !on_ui
@@ -246,12 +313,24 @@ fn click_tile(
                 avatars.iter().map(|(view, at)| (view.id, at.translation)),
             )
         {
-            avatar_clicks.write(AvatarClicked { id, cursor });
-            return;
+            // Op een teleportplaat of deurmat telt een klik op jezelf als
+            // een klik op die tegel; anders opent je eigen kaartje.
+            let underfoot = (current.own == Some(id))
+                .then(|| tiles.iter().find(|(view, _)| view.id == id))
+                .flatten()
+                .map(|(_, tile)| tile.0)
+                .filter(|&tile| underfoot_spul(&spul, tile));
+            match underfoot {
+                Some(tile) => clicked_tile = Some(tile),
+                None => {
+                    avatar_clicks.write(AvatarClicked { id, cursor });
+                    return;
+                }
+            }
         }
         if is_click
             && !on_ui
-            && let Some(tile) = hovered.0
+            && let Some(tile) = clicked_tile.or(hovered.0)
         {
             if building {
                 build_clicks.write(BuildClicked(tile));
@@ -288,6 +367,15 @@ mod tests {
             item(2, "teleportplaat", 3),
             item(3, "stoel", 5),
         ])
+    }
+
+    #[test]
+    fn only_spul_you_step_on_lies_underfoot() {
+        let spul = spul();
+        assert!(underfoot_spul(&spul, TilePos::new(3, 0)), "teleportplaat");
+        assert!(!underfoot_spul(&spul, TilePos::new(1, 0)), "lamp");
+        assert!(!underfoot_spul(&spul, TilePos::new(5, 0)), "stoel");
+        assert!(!underfoot_spul(&spul, TilePos::new(7, 0)), "lege tegel");
     }
 
     #[test]

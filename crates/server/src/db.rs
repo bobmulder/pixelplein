@@ -218,6 +218,14 @@ impl Db {
             admin: false,
         };
         self.give_start(account.id).await?;
+        self.give_start_room(account.id, name).await?;
+        self.log_event(
+            crate::inzicht::EVENT_REGISTREREN,
+            Some(account.id),
+            None,
+            "",
+        )
+        .await;
         self.new_session(account).await
     }
 
@@ -256,6 +264,8 @@ impl Db {
             appearance: parse_look(look.as_deref()),
             admin: role == ADMIN_ROLE,
         };
+        self.log_event(crate::inzicht::EVENT_INLOGGEN, Some(account.id), None, "")
+            .await;
         self.new_session(account).await
     }
 
@@ -844,6 +854,8 @@ mod tests {
             .await
             .expect("friend");
         let (me_id, friend_id) = (me.account.id, friend.account.id);
+        let start = db.rooms_of(me_id, 10).await.expect("rooms")[0].id;
+        let friend_start = db.rooms_of(friend_id, 10).await.expect("rooms")[0].id;
         let mine = db
             .create_room(me_id, "Weg", "kamertje", 25)
             .await
@@ -876,7 +888,7 @@ mod tests {
             .await
             .expect("deleted");
         assert_eq!(gone.id, me_id);
-        assert_eq!(gone.rooms, [mine.id]);
+        assert_eq!(gone.rooms, [start, mine.id]);
         assert_eq!(gone.elsewhere, [(theirs.id, in_theirs)]);
         assert_eq!(gone.returned.len(), 1);
         assert_eq!(gone.returned[0].0, friend_id);
@@ -897,11 +909,15 @@ mod tests {
         let left = db.load_room(theirs.id).await.expect("load").expect("room");
         assert!(left.items.is_empty() && left.rights.is_empty());
         assert!(db.buren(friend_id).await.expect("buren").is_empty());
-        let (count,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM items")
+        let (count,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM items WHERE room_id IS NOT ?")
+            .bind(crate::store::room_db_id(friend_start))
             .fetch_one(&db.pool)
             .await
             .expect("count");
-        assert_eq!(count, 1, "only the plant of the friend is left");
+        assert_eq!(
+            count, 1,
+            "only the plant of the friend is left, besides their own first Plek"
+        );
         // The name is free again.
         assert!(
             db.register("Vertrekker", "vertrekker@example.nl", "geheimpje")

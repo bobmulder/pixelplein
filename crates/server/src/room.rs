@@ -8,6 +8,7 @@
 //! [`ServerMsg::AvatarMoves`].
 
 mod deur;
+mod dier;
 mod moderatie;
 mod quiz;
 mod rolpad;
@@ -137,6 +138,8 @@ pub enum RoomCmd {
     Chat {
         avatar: AvatarId,
         text: String,
+        /// De tekst van voor het woordfilter, als dat er iets uit weghaalde.
+        raw: Option<String>,
         mode: ChatMode,
     },
     /// The server muted the player of `avatar` by itself.
@@ -327,6 +330,29 @@ pub enum RoomCmd {
         until: std::time::Instant,
         reply: oneshot::Sender<()>,
     },
+    /// Het dier van `avatar` komt mee de plek in (of in plaats van het
+    /// dier dat er al was).
+    DierKomt {
+        avatar: AvatarId,
+        dier: crate::dier::DierRij,
+    },
+    /// Het dier van `avatar` gaat naar huis.
+    DierGaat {
+        avatar: AvatarId,
+    },
+    DierCommando {
+        avatar: AvatarId,
+        id: u64,
+        commando: pixelplein_protocol::Commando,
+    },
+    DierAaien {
+        avatar: AvatarId,
+        id: u64,
+    },
+    DierVoeren {
+        avatar: AvatarId,
+        id: u64,
+    },
 }
 
 /// The Plek actor stopped; look it up in the registry again.
@@ -447,6 +473,7 @@ pub fn spawn(
         open_doors: BTreeMap::new(),
         swings: BTreeMap::new(),
         pedalling: BTreeMap::new(),
+        dieren: BTreeMap::new(),
         db,
         game: def.game.then(Kleurvlak::default),
         stoelendans: def.stoelendans.then(stoelendans::Spel::default),
@@ -457,6 +484,7 @@ pub fn spawn(
         bells: BTreeMap::new(),
         closing: false,
         automod: registry.automod().clone(),
+        flags: registry.flags().clone(),
         doze: timing.doze,
         rolled_items: BTreeSet::new(),
         rolled_ticks: 0,
@@ -537,6 +565,8 @@ struct RoomActor {
     pedalling: BTreeMap<u64, u8>,
     /// The drawings on whiteboards, by item id.
     boards: BTreeMap<u64, tekening::Board>,
+    /// De huisdieren in de plek, op id.
+    dieren: BTreeMap<u64, dier::DierInPlek>,
     /// For Knopen won in a game.
     db: Db,
     /// The game of the Kleurvlak plek.
@@ -559,6 +589,8 @@ struct RoomActor {
     automod: Automod,
     /// How long an avatar does nothing before it falls asleep.
     doze: Duration,
+    /// Welke functies aan staan.
+    flags: crate::flags::Flags,
     /// Spul dat een rolpad verschoof en nog niet is opgeslagen.
     rolled_items: BTreeSet<u64>,
     /// Ticks sinds verschoven spul voor het laatst werd opgeslagen.
@@ -642,7 +674,18 @@ impl RoomActor {
             }
             RoomCmd::Leave { avatar } => self.leave(avatar),
             RoomCmd::WalkTo { avatar, pos } => self.walk_to(avatar, pos),
-            RoomCmd::Chat { avatar, text, mode } => self.chat(avatar, text, mode),
+            RoomCmd::Chat {
+                avatar,
+                text,
+                raw,
+                mode,
+            } => {
+                let hoort = matches!(mode, ChatMode::Say | ChatMode::Shout).then(|| text.clone());
+                self.chat(avatar, text, raw, mode);
+                if let Some(text) = hoort {
+                    self.dier_hoort(avatar, &text).await;
+                }
+            }
             RoomCmd::AutoMuted { avatar, mute } => self.auto_muted(avatar, mute).await,
             RoomCmd::Gesture { avatar, kind } => self.gesture(avatar, kind),
             RoomCmd::SetAppearance { avatar, appearance } => {
@@ -733,6 +776,15 @@ impl RoomActor {
                 self.change_access(|access| access.invite(user, until));
                 let _ = reply.send(());
             }
+            RoomCmd::DierKomt { avatar, dier } => self.dier_komt(avatar, dier),
+            RoomCmd::DierGaat { avatar } => self.dier_gaat(avatar),
+            RoomCmd::DierCommando {
+                avatar,
+                id,
+                commando,
+            } => self.dier_commando(avatar, id, commando).await,
+            RoomCmd::DierAaien { avatar, id } => self.dier_aaien(avatar, id),
+            RoomCmd::DierVoeren { avatar, id } => self.dier_voeren(avatar, id).await,
         }
     }
 
@@ -1195,6 +1247,11 @@ impl RoomActor {
             self.broadcast_except(id, &ServerMsg::AvatarJoined { avatar });
         }
         self.bells_on_join(id, user_id);
+        let (db, room) = (self.db.clone(), self.info.id);
+        tokio::spawn(async move {
+            db.log_event(crate::inzicht::EVENT_BEZOEK, Some(user_id), Some(room), "")
+                .await;
+        });
         self.count_users();
         tracing::debug!(room_id = %self.info.id, avatar = %id, "binnengekomen");
         Ok(id)
@@ -1223,6 +1280,7 @@ impl RoomActor {
         };
         self.send_to(id, snapshot);
         self.send_boards(id);
+        self.send_dieren(id);
         let holders: Vec<(AvatarId, Snack)> = self
             .members
             .iter()
@@ -1251,6 +1309,7 @@ impl RoomActor {
         if self.members.remove(&id).is_none() {
             return;
         }
+        self.dier_gaat(id);
         self.room.remove_avatar(id);
         if self.bad.as_mut().is_some_and(|bad| bad.gone(id)) {
             self.send_plank();
@@ -1556,7 +1615,7 @@ impl RoomActor {
         self.send_to(avatar, ServerMsg::RoomGuests { names });
     }
 
-    fn chat(&mut self, from: AvatarId, text: String, mode: ChatMode) {
+    fn chat(&mut self, from: AvatarId, text: String, raw: Option<String>, mode: ChatMode) {
         let Some(member) = self.members.get(&from) else {
             return;
         };
@@ -1564,7 +1623,18 @@ impl RoomActor {
             self.send_error(from, ErrorCode::Muted, tekst!(BentGedemptDezePlek, minutes));
             return;
         }
+        if let ChatMode::Whisper { target } = mode
+            && !self.members.contains_key(&target)
+        {
+            self.send_error(
+                from,
+                ErrorCode::BadTarget,
+                Tekst::SpelerDezePlek.tekst().to_owned(),
+            );
+            return;
+        }
         self.remember_chat(from, &text, mode);
+        self.keep_chat(from, &text, raw, mode);
         self.wake(from);
         if self.has_company() {
             self.opdracht(from, OpdrachtKind::Praat);
@@ -1575,14 +1645,6 @@ impl RoomActor {
                 self.broadcast(&msg);
             }
             ChatMode::Whisper { target } => {
-                if !self.members.contains_key(&target) {
-                    self.send_error(
-                        from,
-                        ErrorCode::BadTarget,
-                        Tekst::SpelerDezePlek.tekst().to_owned(),
-                    );
-                    return;
-                }
                 self.send_to(from, msg.clone());
                 if target != from {
                     self.send_to(target, msg);
@@ -1702,6 +1764,12 @@ impl RoomActor {
     }
 
     async fn tick(&mut self) {
+        let started = std::time::Instant::now();
+        self.tick_inner().await;
+        crate::inzicht::record_tick(started.elapsed());
+    }
+
+    async fn tick_inner(&mut self) {
         self.save_boards().await;
         self.roll_dice().await;
         self.shut_doors().await;
@@ -1710,8 +1778,11 @@ impl RoomActor {
         self.finish_snacks();
         let mut stepped = std::mem::take(&mut self.stepped);
         stepped.extend(self.walk().await);
-        self.roll(&stepped).await;
+        if self.flags.voor_iedereen(pixelplein_protocol::Flag::Rolpad) {
+            self.roll(&stepped).await;
+        }
         self.save_rolled(false).await;
+        self.dieren_tick();
         self.play().await;
         self.play_stoelendans().await;
         self.play_quiz().await;
@@ -1749,6 +1820,7 @@ impl RoomActor {
             })
             .collect();
         self.broadcast(&ServerMsg::AvatarMoves { moves });
+        self.turn_gates();
         if !arrived.is_empty() {
             self.update_seated();
             for id in arrived {
@@ -1756,6 +1828,31 @@ impl RoomActor {
             }
         }
         stepped
+    }
+
+    /// Opens the arms of every one-way gate someone stands in (state 1)
+    /// and shuts them again behind them (0). Only for the eye: walking
+    /// through is decided by the room, so this is not saved.
+    fn turn_gates(&mut self) {
+        let mut changed = Vec::new();
+        for (id, item) in self.room.furniture().iter() {
+            if !item.shape.one_way {
+                continue;
+            }
+            let taken = self.room.avatars().any(|(_, a)| item.covers(a.pos()));
+            if let Some(placed) = self.items.get_mut(&id)
+                && placed.state != u8::from(taken)
+            {
+                placed.state = u8::from(taken);
+                changed.push((id, placed.state));
+            }
+        }
+        for (id, state) in changed {
+            self.broadcast(&ServerMsg::ItemChanged {
+                id: ItemId(id),
+                state,
+            });
+        }
     }
 
     /// One tick of the game of Kleurvlak: colour tiles, tell the scores,

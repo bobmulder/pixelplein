@@ -38,6 +38,8 @@ pub struct GastenboekUi {
     pub just_opened: bool,
     pub me: Option<UserId>,
     pub admin: bool,
+    /// De server zette het gastenboek uit (feature flag).
+    pub uit: bool,
     /// De plek waar we zijn.
     pub room: RoomInfo,
     /// De boodschappen, nieuwste eerst.
@@ -58,7 +60,7 @@ pub struct GastenboekUi {
 impl GastenboekUi {
     /// Of deze plek een gastenboek heeft: alleen plekken van spelers.
     pub fn available(&self) -> bool {
-        self.room.owner.is_some()
+        self.room.owner.is_some() && !self.uit
     }
 
     /// Of we hier mogen schrijven: als bezoeker, niet in onze eigen plek.
@@ -90,6 +92,7 @@ impl GastenboekUi {
         matches!(
             msg,
             ServerMsg::Welcome { .. }
+                | ServerMsg::Flags { .. }
                 | ServerMsg::RoomSnapshot { .. }
                 | ServerMsg::RoomUpdated { .. }
                 | ServerMsg::Gastenboek { .. }
@@ -103,6 +106,13 @@ impl GastenboekUi {
             ServerMsg::Welcome { user, admin, .. } => {
                 self.me = Some(user.id);
                 self.admin = *admin;
+            }
+            ServerMsg::Flags { aan } => {
+                self.uit = !pixelplein_protocol::ActieveFlags::uit_keys(aan)
+                    .aan(pixelplein_protocol::Flag::Gastenboek);
+                if self.uit {
+                    self.open = false;
+                }
             }
             ServerMsg::RoomSnapshot { room, .. } => {
                 let same = room.id == self.room.id;
@@ -849,5 +859,19 @@ mod tests {
         });
         assert!(!ui.available() && !ui.open);
         assert_eq!(ui.press(GastenboekButton::Toggle), None);
+    }
+
+    #[test]
+    fn een_gastenboek_dat_uit_staat_verdwijnt() {
+        let mut ui = in_plek(false);
+        ui.open = true;
+        ui.receive(&ServerMsg::Flags {
+            aan: vec!["markt".into()],
+        });
+        assert!(!ui.available() && !ui.open);
+        ui.receive(&ServerMsg::Flags {
+            aan: vec!["gastenboek".into()],
+        });
+        assert!(ui.available());
     }
 }

@@ -165,8 +165,9 @@ async fn bad_plek_requests_are_refused() -> TestResult {
 async fn an_account_owns_at_most_ten_plekken() -> TestResult {
     let addr = server().await;
     let mut owner = player(&addr, "Verzamelaar").await?;
-    for i in 0..MAX_OWN_ROOMS {
-        if i > 0 && i % 5 == 0 {
+    // The ingerichte eerste plek counts as one.
+    for i in 1..MAX_OWN_ROOMS {
+        if i > 1 && (i - 1) % 5 == 0 {
             // New Plekken are rate limited: 5 per 30 seconds. Use a fresh
             // connection rather than waiting.
             owner.close().await;
@@ -219,12 +220,21 @@ async fn the_plattegrond_lists_plekken() -> TestResult {
     assert_eq!(kelder.owner.as_deref(), Some("Eigenaar"));
     assert_eq!((kelder.users, kelder.max_users), (0, DEFAULT_ROOM_USERS));
 
+    // Newest first; last the ingerichte eerste plek every account gets.
     let mine = list(&mut owner, RoomTab::Mine).await?;
     assert_eq!(
-        mine.iter().map(|r| r.id).collect::<Vec<_>>(),
-        [zolder.id, kelder.id]
+        mine.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(),
+        ["Zolderkamer", "Kelderbar", "Plek van Eigenaar"]
     );
-    assert!(list(&mut visitor, RoomTab::Mine).await?.is_empty());
+    assert_eq!(
+        &mine[..2].iter().map(|r| r.id).collect::<Vec<_>>(),
+        &[zolder.id, kelder.id]
+    );
+    let theirs = list(&mut visitor, RoomTab::Mine).await?;
+    assert_eq!(
+        theirs.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(),
+        ["Plek van Bezoeker"]
+    );
 
     let found = list(
         &mut visitor,
@@ -478,7 +488,8 @@ async fn a_private_plek_lets_only_guests_in_and_stays_off_the_lists() -> TestRes
     assert!(mine.iter().any(|r| r.id == room.id), "{mine:?}");
     let mine = list(&mut owner, RoomTab::Mine).await?;
     assert!(mine.iter().any(|r| r.id == room.id), "{mine:?}");
-    assert!(list(&mut stranger, RoomTab::Mine).await?.is_empty());
+    let theirs = list(&mut stranger, RoomTab::Mine).await?;
+    assert!(theirs.iter().all(|r| r.id != room.id), "{theirs:?}");
 
     // The stranger is refused, even with ringing; the guest walks in.
     let err = stranger.join(room.id).await;
@@ -856,5 +867,42 @@ async fn the_owner_draws_the_floor_plan() -> TestResult {
         })
         .await?;
     owner.expect_error(ErrorCode::NoRights).await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn een_nieuwe_speler_heeft_meteen_een_ingerichte_plek() -> TestResult {
+    use pixelplein_server::startplek::STARTPLEK_SPUL;
+
+    let addr = server().await;
+    let mut noor = player(&addr, "Noor").await?;
+    let mine = list(&mut noor, RoomTab::Mine).await?;
+    assert_eq!(mine.len(), 1, "{mine:?}");
+    assert_eq!(mine[0].name, "Plek van Noor");
+    assert_eq!(mine[0].owner.as_deref(), Some("Noor"));
+
+    let joined = noor.join(mine[0].id).await?;
+    assert!(joined.info.is_owner && joined.may_build);
+    let mut defs: Vec<&str> = joined.items.iter().map(|i| i.def.as_str()).collect();
+    defs.sort_unstable();
+    let mut expected: Vec<&str> = STARTPLEK_SPUL.iter().map(|(d, _, _)| *d).collect();
+    expected.sort_unstable();
+    assert_eq!(defs, expected);
+
+    // Het spul is van Noor zelf: oppakken zet het in haar rugzak.
+    let lamp = joined
+        .items
+        .iter()
+        .find(|i| i.def == "lamp")
+        .expect("lamp")
+        .id;
+    noor.send(&ClientMsg::PickupItem { id: lamp }).await?;
+    let back = noor
+        .expect(WAIT, |msg| match msg {
+            ServerMsg::RugzakAdded { item } => Some(item.clone()),
+            _ => None,
+        })
+        .await?;
+    assert_eq!((back.id, back.def.as_str()), (lamp, "lamp"));
     Ok(())
 }
