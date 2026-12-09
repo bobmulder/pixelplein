@@ -614,7 +614,6 @@ crate::teksten! {
 
     // ── Sessie, ruilen, Buren en Markt (server)
     BerichtBegrijptServer: "Dat ging niet goed. Vernieuw de pagina en probeer het opnieuw.",
-    ServerVerwachtTekstberichten: "Dat ging niet goed. Vernieuw de pagina en probeer het opnieuw.",
     KwamGeenHelloBericht: "Er kwam geen hello-bericht op tijd.",
     VerbindingKonBijhoudenProbeer: "Je verbinding kon het niet bijhouden. Probeer het opnieuw.",
     StuurEerstHelloBericht: "Stuur eerst een hello-bericht.",

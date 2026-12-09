@@ -97,7 +97,7 @@ pub async fn run(mut socket: WebSocket, state: AppState) {
             }
             Event::Frame(Some(Ok(Message::Binary(_)))) => Reply::error(
                 ErrorCode::BadMessage,
-                Tekst::ServerVerwachtTekstberichten.tekst().to_owned(),
+                Tekst::BerichtBegrijptServer.tekst().to_owned(),
             ),
             // axum answers pings itself.
             Event::Frame(Some(Ok(Message::Ping(_) | Message::Pong(_)))) => Reply::none(),
