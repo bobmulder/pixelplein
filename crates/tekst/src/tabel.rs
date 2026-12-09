@@ -465,7 +465,7 @@ crate::teksten! {
     Aan: "Aan",
     RegelBouwersModereren: "Bouwers mogen dempen, wegsturen en bannen",
     RegelStilte: "Stilte: alleen jij en je bouwers praten",
-    RegelRuilen: "Ruilen",
+    RegelRuilen: "Ruilen in deze plek",
     RegelDoorElkaarLopen: "Door elkaar heen lopen",
     EigenFilterwoorden: "Eigen filterwoorden (spaties ertussen; koek* vangt ook koekje)",
     SfeerlichtBestaatNiet: "Dat sfeerlicht bestaat niet.",
