@@ -103,10 +103,11 @@ impl RoomActor {
     }
 
     /// Who comes in may open the door: tell them who is waiting. Who came
-    /// in after ringing used up the open door.
+    /// in after ringing, or with an invitation, used up the open door.
     pub(super) fn bells_on_join(&mut self, avatar: AvatarId, user: UserId) {
         self.change_access(|access| {
             access.admitted.remove(&user);
+            access.invited.remove(&user);
         });
         self.stop_ringing(user);
         if !self.door_keepers().contains(&avatar) {

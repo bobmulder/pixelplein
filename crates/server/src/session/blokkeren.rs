@@ -173,7 +173,9 @@ impl Session {
             ServerMsg::ChatMessage { from, .. } => self.room_users.get(from).copied(),
             ServerMsg::PrivateMsg { msg } => Some(msg.from),
             ServerMsg::BuurRequested { request } => Some(request.user),
-            ServerMsg::RuilAsked { user, .. } | ServerMsg::Doorbell { user, .. } => Some(*user),
+            ServerMsg::RuilAsked { user, .. }
+            | ServerMsg::Doorbell { user, .. }
+            | ServerMsg::Invited { user, .. } => Some(*user),
             _ => None,
         };
         from.is_some_and(|user| self.blocked.contains(&user))

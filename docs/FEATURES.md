@@ -111,6 +111,7 @@ Maat van een idee: **S** is een middag, **M** is een mijlpaal van gewone grootte
 | ✅ | Plaatjes van het spul zelf in de Markt (kaartjes met naam, prijs en hoeveel je er al hebt), de rugzak (scrollt als hij vol is) en het ruilpaneel (wat jij en de ander geven). Getekend met dezelfde code als in de plek | PR #33 |
 | ✅ | Vrienden (was Buren): lade rechts met online vrienden en hun plek, **Ga naar**, **Ruil** en **Chat**; tabblad **Verzoeken** met ja/nee | M11, PR #62 |
 | ✅ | Chatvenster: elk gesprek een eigen venster rechtsonder in de kleur van de vriend, klein te maken tot een tegeltje; knop **Chats** met alle gesprekken en ongelezen tellers. De server bewaart gesprekken (500 berichten per vriend), ook aan wie offline is; **Oudere berichten** laadt verder terug; gelezen blijft gelezen; gesprek **melden** stuurt de laatste berichten mee naar de beheerders | M11, PR #62 |
+| ✅ | **Uitnodigen**: in de vriendenlade staat bij een online vriend die niet bij je is **Nodig uit**. Die krijgt bovenin een kaartje "Mira nodigt je uit in …" met **Ga erheen** en **Nee** (en een geluidje). Is de deur dicht voor die vriend (op slot, privé of met wachtwoord), dan gaat die één keer open, 10 minuten lang, maar alleen als wie uitnodigt er mag bouwen. Verbannen blijft verbannen; alleen naar vrienden (wie elkaar blokkeert, is geen vriend meer), hoogstens 5 per minuut | PR #92, `crates/server/src/session/uitnodigen.rs` |
 | ✅ | Ruilen met iedereen met een account in dezelfde plek (vanaf het visitekaartje of de vriendenlade): akkoord en bevestigen door beiden, alles of niets | M12, PR #39 |
 | ✅ | Minispel Kleurvlak: 2–4 teams, 90 s, scorebord, 15 Knopen voor het winnende team | M14 |
 | ✅ | **Stoelendans**: een eigen plek (mat in De Speelhal) met een verhoogde tribune en een speelveld. Na de startknop speelt de jukebox een willekeurige tijd (4 tot 11 s, geheim); als de muziek stopt, zet de server één stoel minder neer dan er spelers zijn, op willekeurige vrije plekken. Wie na 7 s niet stil op een stoel zit, valt af en loopt naar de tribune; wie afviel of later binnenkwam, mag het veld niet op tot het spel klaar is. Elke ronde een ander liedje. De laatste wint 15 Knopen (tot 6 keer per dag). Bord met ronde, aftelling en wie er afviel | `crates/server/src/stoelendans.rs`, `crates/client/src/stoelendans.rs` |
@@ -135,6 +136,7 @@ Maat van een idee: **S** is een middag, **M** is een mijlpaal van gewone grootte
 |---|---|---|
 | ✅ | Docker-image met server en browserclient, `docker compose up`, volume voor SQLite, healthcheck op `/health` | M16 |
 | ✅ | Online testserver op pixelplein.madebybob.dev (DigitalOcean), elke push naar `main` rolt automatisch uit | `deploy/` |
+| ✅ | Back-ups van de database op de Droplet: elke nacht om 4 uur (zeven blijven staan) en vlak voor elke uitrol (drie), gecontroleerd met `PRAGMA integrity_check`; terugzetten met `sudo pixelplein-terugzetten` | `deploy/README.md`, `crates/server/src/backup.rs` |
 | ✅ | Testbot en loadtest (`pixelplein-bot --users 50 --seconds 60`); elke bot maakt een eigen account (`PIXELPLEIN_NIEUWE_ACCOUNTS=1000` op de server voor veel bots) | M3, PR #32 |
 | ✅ | Controles in `scripts/check.sh`: fmt, clippy (ook wasm32), tests, trunk; `--snel` zonder trunk. Cloudomgeving met `scripts/cloud-setup.sh` | M0 |
 | ✅ | Snapshot- en roundtriptests voor elk protocolbericht | M2 |
@@ -188,7 +190,7 @@ Gegroepeerd per thema. Elk idee heeft een maat en de mijlpalen waar het op leunt
 
 | | Idee | Wat | Maat | Leunt op |
 |---|---|---|---|---|
-| ⬜ | **Uitnodigen** | Nodig een vriend uit naar je plek; die krijgt een melding met **Ga erheen**. | S | M11 |
+| ✅ | **Uitnodigen** | Gebouwd: zie *Uitnodigen* bij Economie en sociaal. | S | M11 |
 | ⬜ | **Verenigingen** | Groepen van spelers met een naam, een eigen kleur en een clubplek. Leden zien elkaar in een eigen lijst en hebben een groepschat. | L | M9, M11 |
 | ⬜ | **Prikbord op het Plein** | Spelers zetten er een activiteit op ("Kleurvlak om 20:00 in …"). Verloopt vanzelf. Gefilterd en te melden. | M | M15 |
 | ✅ | **Meer gebaren en gezichten** | Gebouwd: zie *Acties en gezichten* bij Praten en avatars. | S | M6 |
@@ -251,7 +253,6 @@ Gegroepeerd per thema. Elk idee heeft een maat en de mijlpalen waar het op leunt
 | | Idee | Wat | Maat | Leunt op |
 |---|---|---|---|---|
 | ⬜ | **Metrieken** | Aantal spelers, plekken en berichten per minuut op een `/metrics`-adres, voor monitoring. | S | M3 |
-| ⬜ | **Back-ups** | Elke nacht een kopie van de SQLite-database, met een script om terug te zetten. | S | M16 |
 | ⬜ | **Meerdere servers** | Plekken verdelen over meerdere processen; vraagt Postgres en een gedeelde berichtenbus. | L | Postgres |
 | ⬜ | **Nog kleinere wasm-download** | Laadscherm, compressie en zuinige build zijn gebouwd (PR #34). Wat rest: alleen de Bevy-onderdelen meenemen die we gebruiken, en hashbestanden lang laten cachen. | S | PR #34 |
 
@@ -263,7 +264,7 @@ Een volgorde die eerst de gaten dicht en daarna spelers langer laat blijven:
 
 1. **Beeldstijl afmaken**: Grote koppen staat (PR #19), alle meubels staan in het spel en de UI-panelen gebruiken de UI-kit. Hoekig is de standaard, rond blijft als keuze. Nog te doen: titelbalken met icoon voor de overige vensters (nu alleen de Markt), en de tekstballonnen in dezelfde stijl.
 2. **Kleine gaten**: klaar. Fluisteren in de client (PR #21); plek verwijderen, wachtwoord wijzigen, account verwijderen en aanbellen (PR #22).
-3. **Uitnodigen**: maakt het samen zijn rijker zonder nieuwe systemen. Het visitekaartje (PR #39) en de acties staan.
+3. ~~**Uitnodigen**~~: klaar (PR #92).
 4. **Dagopdrachten en een spulreeks**: een reden om terug te komen en iets om Knopen aan uit te geven. Dagopdrachten zijn klaar (PR #91).
 5. ~~**Telefoon en tablet**~~: klaar (PR #35). Getest in een nagebootste telefoon (Chromium), nog niet op een echt toestel.
 6. **Schakelaars**: spelers bouwen zelf spellen; de grootste stap, en wat het spel lang leuk houdt. Eigen plattegrond tekenen staat al (PR #37).

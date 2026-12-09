@@ -2,6 +2,7 @@
 //! linken en veel schijfruimte.
 
 mod accounts;
+mod backup;
 mod beheer;
 mod blokkeren;
 mod buren;
@@ -16,5 +17,6 @@ mod plekken;
 mod ruil;
 mod server;
 mod stoelendans;
+mod uitnodigen;
 mod whiteboard;
 mod zwembad;

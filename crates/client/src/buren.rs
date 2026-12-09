@@ -27,8 +27,8 @@ use bevy::window::PrimaryWindow;
 use pixelplein_protocol::auth::{MAX_NAME_CHARS, valid_name};
 use pixelplein_protocol::buren::{MAX_PRIVATE_CHARS, clean_private};
 use pixelplein_protocol::{
-    BlockedPlayer, Buur, BuurRequest, ClientMsg, ErrorCode, PrivateMessage, ReportReason,
-    ServerMsg, UserId,
+    BlockedPlayer, Buur, BuurPlace, BuurRequest, ClientMsg, ErrorCode, PrivateMessage,
+    ReportReason, ServerMsg, UserId,
 };
 
 use crate::account::AccountForm;
@@ -58,6 +58,9 @@ pub const MAX_WINDOWS: usize = 2;
 
 /// Minimised conversations shown as tiles.
 pub const MAX_TILES: usize = 3;
+
+/// Invitations kept at once; the newest shows, the oldest goes first.
+pub const MAX_INVITES: usize = 3;
 
 /// Messages shown in a chat window.
 pub const SHOWN_LINES: usize = 8;
@@ -149,6 +152,18 @@ pub struct BurenUi {
     pub message: String,
     /// Messages for the server that came from taking in others.
     pub outbox: Vec<ClientMsg>,
+    /// Invitations from Vrienden to their plek, the newest last.
+    pub invites: Vec<Uitnodiging>,
+    /// We invited someone and wait for the answer, to show it in the lade.
+    pub inviting: bool,
+}
+
+/// A Vriend invites you to the plek they are in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Uitnodiging {
+    pub user: UserId,
+    pub name: String,
+    pub room: BuurPlace,
 }
 
 /// What a key press asks for.
@@ -417,6 +432,45 @@ impl BurenUi {
             }
             ServerMsg::BuurRemoved { user } => {
                 self.list.retain(|b| b.user != *user);
+                self.invites.retain(|i| i.user != *user);
+            }
+            ServerMsg::Invited { user, .. } if self.is_blocked(*user) => {}
+            ServerMsg::Invited { user, name, room } => {
+                self.invites.retain(|i| i.user != *user);
+                self.invites.push(Uitnodiging {
+                    user: *user,
+                    name: name.clone(),
+                    room: room.clone(),
+                });
+                if self.invites.len() > MAX_INVITES {
+                    self.invites.remove(0);
+                }
+                return Some(tekst!(NodigtJeUit, name, room = room.name));
+            }
+            ServerMsg::RoomSnapshot { room, .. } => {
+                // Wherever we are invited to, there we are now.
+                self.invites.retain(|i| i.room.id != room.id);
+            }
+            ServerMsg::Notice { text } if self.inviting => {
+                self.inviting = false;
+                self.message.clone_from(text);
+            }
+            ServerMsg::Error { code, message }
+                if self.inviting
+                    && matches!(
+                        code,
+                        ErrorCode::NoRights
+                            | ErrorCode::BadTarget
+                            | ErrorCode::Banned
+                            | ErrorCode::NotInRoom
+                            | ErrorCode::RateLimited
+                            | ErrorCode::BuurAway
+                            | ErrorCode::NotBuren
+                    ) =>
+            {
+                self.inviting = false;
+                self.message.clone_from(message);
+                return Some(message.clone());
             }
             ServerMsg::BlockList { players } => {
                 self.blocked.clone_from(players);
@@ -506,6 +560,31 @@ impl BurenUi {
             }
         }
         BurenKey::Typed
+    }
+
+    /// Invites Vriend `n` of the list to the plek we are in.
+    pub fn invite(&mut self, n: usize) -> Option<ClientMsg> {
+        let buur = self.list.get(n).filter(|b| b.online)?;
+        self.inviting = true;
+        Some(ClientMsg::Invite { user: buur.user })
+    }
+
+    /// The invitation on screen: the newest.
+    pub fn shown_invite(&self) -> Option<&Uitnodiging> {
+        self.invites.last()
+    }
+
+    /// Answers the invitation on screen: going there enters its plek.
+    pub fn answer_invite(&mut self, go: bool) -> Option<ClientMsg> {
+        let invite = self.invites.pop()?;
+        if !go {
+            return None;
+        }
+        self.invites.retain(|i| i.room.id != invite.room.id);
+        Some(ClientMsg::JoinRoom {
+            room_id: invite.room.id,
+            password: None,
+        })
     }
 
     /// The request for the name in the field, if it is a valid name.
@@ -638,6 +717,10 @@ pub enum BurenButton {
     Follow(usize),
     /// Ask Vriend `n`, in the same plek, to ruil.
     Ruil(usize),
+    /// Invite Vriend `n` to the plek we are in.
+    Invite(usize),
+    /// Answer the invitation on screen: go there, or not.
+    AnswerInvite(bool),
     /// Open the chat with Vriend `n` in the list.
     Talk(usize),
     Accept(usize),
@@ -683,6 +766,8 @@ enum Part {
     TileUnread(usize),
     Badge,
     InboxBadge,
+    /// The card with an invitation.
+    Invite,
     Dot(usize),
     Face(usize),
     InboxFace(usize),
@@ -692,6 +777,7 @@ enum Part {
 /// Texts that change.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
 enum Label {
+    Invite,
     Badge,
     InboxBadge,
     TabVrienden,
@@ -972,6 +1058,7 @@ fn spawn_panels(mut commands: Commands, bars: Option<Res<crate::uikit::Toolbars>
 
     spawn_lade(&mut commands);
     spawn_inbox(&mut commands);
+    spawn_invite(&mut commands);
     for slot in 0..MAX_WINDOWS {
         spawn_window(&mut commands, slot);
     }
@@ -1000,6 +1087,62 @@ fn spawn_panels(mut commands: Commands, bars: Option<Res<crate::uikit::Toolbars>
                         tile.spawn(badge(Part::TileUnread(t), Label::TileUnread(t)));
                     });
             }
+        });
+}
+
+/// The card with an invitation, at the top in the middle, under the
+/// doorbell question.
+fn spawn_invite(commands: &mut Commands) {
+    commands
+        .spawn(Node {
+            position_type: PositionType::Absolute,
+            left: Val::Px(0.0),
+            right: Val::Px(0.0),
+            top: Val::Px(104.0),
+            justify_content: JustifyContent::Center,
+            ..default()
+        })
+        .with_children(|centre| {
+            centre
+                .spawn((
+                    Part::Invite,
+                    Solid,
+                    Node {
+                        display: Display::None,
+                        column_gap: Val::Px(8.0),
+                        align_items: AlignItems::Center,
+                        padding: UiRect::new(
+                            Val::Px(12.0),
+                            Val::Px(8.0),
+                            Val::Px(7.0),
+                            Val::Px(9.0),
+                        ),
+                        border: UiRect::all(Val::Px(2.0)),
+                        max_width: Val::Px(440.0),
+                        ..default()
+                    },
+                    BorderColor::all(palette::INK),
+                    BackgroundColor(REQUEST),
+                ))
+                .with_children(|card| {
+                    card.spawn((
+                        Label::Invite,
+                        text("", 14.0, palette::INK),
+                        Node {
+                            flex_shrink: 1.0,
+                            ..default()
+                        },
+                    ));
+                    card.spawn((
+                        face(BurenButton::AnswerInvite(true), Val::Auto, 30.0),
+                        children![text(Tekst::GaErheen.tekst(), 13.0, palette::INK)],
+                    ));
+                    card.spawn(button(
+                        Tekst::Nee.tekst(),
+                        BurenButton::AnswerInvite(false),
+                        Val::Auto,
+                    ));
+                });
         });
 }
 
@@ -1142,6 +1285,11 @@ fn spawn_lade(commands: &mut Commands) {
                             r.spawn(button(
                                 Tekst::GaNaar.tekst(),
                                 BurenButton::Follow(i),
+                                Val::Auto,
+                            ));
+                            r.spawn(button(
+                                Tekst::NodigUit.tekst(),
+                                BurenButton::Invite(i),
                                 Val::Auto,
                             ));
                             r.spawn(button(Tekst::Ruil.tekst(), BurenButton::Ruil(i), Val::Auto));
@@ -1584,6 +1732,16 @@ fn press_buttons(
                     ui.message = tekst!(GevraagdWilRuilen, name);
                 }
             }
+            BurenButton::Invite(i) => {
+                if let Some(msg) = ui.invite(i) {
+                    outgoing.write(Outgoing(msg));
+                }
+            }
+            BurenButton::AnswerInvite(go) => {
+                if let Some(msg) = ui.answer_invite(go) {
+                    outgoing.write(Outgoing(msg));
+                }
+            }
             BurenButton::Talk(i) => {
                 if let Some(user) = ui.list.get(i).map(|b| b.user.0) {
                     ui.open_chat(user);
@@ -1829,6 +1987,7 @@ fn show_panels(
                     .is_some_and(|c| c.unread > 0),
             ),
             (Some(Part::Badge), _) => displayed(ui.waiting() > 0),
+            (Some(Part::Invite), _) => displayed(member && ui.shown_invite().is_some()),
             (Some(Part::InboxBadge), _) => displayed(ui.unread() > 0),
             (Some(Part::Window(slot)), _) => {
                 let right = base + *slot as f32 * (CHAT_WIDTH + GAP);
@@ -1872,6 +2031,11 @@ fn show_panels(
             ),
             (None, Some(BurenButton::Follow(i))) => displayed(here(*i) == Some(false)),
             (None, Some(BurenButton::Ruil(i))) => displayed(here(*i) == Some(true)),
+            (None, Some(BurenButton::Invite(i))) => displayed(
+                current.id != 0
+                    && ui.list.get(*i).is_some_and(|b| b.online)
+                    && here(*i) != Some(true),
+            ),
             (None, Some(BurenButton::Older(slot))) => displayed(
                 ui.windows
                     .get(*slot)
@@ -1905,6 +2069,12 @@ fn show_panels(
     }
     for (label, mut text, mut colour) in &mut labels {
         let (content, tint) = match *label {
+            Label::Invite => (
+                ui.shown_invite()
+                    .map(|i| tekst!(NodigtJeUit, name = i.name, room = i.room.name))
+                    .unwrap_or_default(),
+                palette::INK,
+            ),
             Label::Badge => (ui.waiting().to_string(), palette::INK),
             Label::InboxBadge => (ui.unread().to_string(), palette::INK),
             Label::TabVrienden => (tekst!(VriendenAantal, n = ui.list.len()), palette::INK),
@@ -2108,7 +2278,7 @@ fn colour_buttons(ui: Res<BurenUi>, mut buttons: Query<(&BurenButton, &mut On)>)
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pixelplein_protocol::{BuurPlace, ChatSummary, PROTOCOL_VERSION, RoomId, UserInfo};
+    use pixelplein_protocol::{ChatSummary, PROTOCOL_VERSION, RoomId, UserInfo};
 
     fn buur(id: u64, name: &str, online: bool) -> Buur {
         Buur {
@@ -2277,6 +2447,71 @@ mod tests {
         );
         assert_eq!(ui.unread(), 1);
         assert_eq!(ui.inbox_order()[0], 2);
+    }
+
+    #[test]
+    fn invitations_show_the_newest_and_go_there() {
+        let mut ui = member();
+        let invited = |user: u64, name: &str, room: u64| ServerMsg::Invited {
+            user: UserId(user),
+            name: name.into(),
+            room: BuurPlace {
+                id: RoomId(room),
+                name: format!("Plek {room}"),
+            },
+        };
+        assert_eq!(
+            ui.receive(&invited(2, "Noor", 40)).as_deref(),
+            Some("Noor nodigt je uit in Plek 40.")
+        );
+        ui.receive(&invited(3, "Sem", 41));
+        // Noor again: the old invitation of Noor goes, the new one shows.
+        ui.receive(&invited(2, "Noor", 42));
+        assert_eq!(ui.invites.len(), 2);
+        assert_eq!(ui.shown_invite().map(|i| i.room.id), Some(RoomId(42)));
+        // No: the next one shows.
+        assert_eq!(ui.answer_invite(false), None);
+        assert_eq!(ui.shown_invite().map(|i| i.name.as_str()), Some("Sem"));
+        // Ga erheen: into the plek.
+        assert_eq!(
+            ui.answer_invite(true),
+            Some(ClientMsg::JoinRoom {
+                room_id: RoomId(41),
+                password: None
+            })
+        );
+        assert!(ui.shown_invite().is_none());
+        // Never more than a few; entering a plek takes its invitations away.
+        for n in 0..5 {
+            ui.receive(&invited(10 + n, "Lot", 50 + n));
+        }
+        assert_eq!(ui.invites.len(), MAX_INVITES);
+        ui.receive(&ServerMsg::RoomSnapshot {
+            room: pixelplein_protocol::RoomInfo {
+                id: RoomId(54),
+                ..Default::default()
+            },
+            layout: String::new(),
+            avatars: Vec::new(),
+            items: Vec::new(),
+        });
+        assert_eq!(ui.invites.len(), MAX_INVITES - 1);
+    }
+
+    #[test]
+    fn inviting_needs_an_online_vriend_and_shows_the_answer() {
+        let mut ui = member();
+        ui.receive(&ServerMsg::Buren {
+            buren: vec![buur(2, "Noor", true), buur(3, "Sem", false)],
+            requests: Vec::new(),
+        });
+        assert_eq!(ui.invite(1), None, "Sem is offline");
+        assert_eq!(ui.invite(0), Some(ClientMsg::Invite { user: UserId(2) }));
+        ui.receive(&ServerMsg::Notice {
+            text: "Je hebt Noor uitgenodigd.".into(),
+        });
+        assert_eq!(ui.message, "Je hebt Noor uitgenodigd.");
+        assert!(!ui.inviting);
     }
 
     #[test]

@@ -1,0 +1,11 @@
+[Unit]
+Description=Pixelplein: elke nacht om 4 uur een kopie van de database
+
+[Timer]
+OnCalendar=*-*-* 04:00:00 Europe/Amsterdam
+# Stond de server om 4 uur uit, dan maakt hij de kopie zodra hij weer aan is.
+Persistent=true
+AccuracySec=1m
+
+[Install]
+WantedBy=timers.target
