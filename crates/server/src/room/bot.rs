@@ -402,6 +402,12 @@ impl RoomActor {
         if self.items.get(&item).map(|p| p.interaction) != Some(Interaction::Bot) {
             return;
         }
+        // Wie hier gedempt is, praat ook niet via een bot.
+        let user = self.members.get(&avatar).map(|m| m.user.id);
+        if let Some(minutes) = user.and_then(|u| self.muted_minutes(u)) {
+            self.send_error(avatar, ErrorCode::Muted, tekst!(BotGedempt, minutes));
+            return;
+        }
         if let Some(db) = &self.store
             && let Err(err) = db.bewaar_bot(item, &inst).await
         {

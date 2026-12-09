@@ -23,6 +23,7 @@ Een doorlopende sessie zoekt en repareert beveiligingsproblemen: elk probleem wo
 | ✅ | **Meldingen over privéchats telden niet mee voor automatisch dempen.** Wie drie spelers in privéchats pestte, werd niet gedempt; alleen meldingen in een plek telden. En „gelezen tot hier” was een schrijfactie zonder limiet. | Middel | Een melding over een privéchat telt mee zoals in een plek: drie spelers melden binnen 30 minuten, dan automatisch gedempt, met een regel in het logboek en een bericht als ze online zijn. Gelezen-markeringen hoogstens 10 per 2 s. | #78 |
 | ✅ | **GitHub Actions op een beweeglijke tag** (`@v4`, `@v2`) en trunk zonder controle gedownload, in een uitrol-workflow met schrijfrechten. Wie zo'n tag of download overneemt, bouwt mee aan wat er op de testserver komt. | Laag | Elke action staat vast op een commit-SHA (met de tag erachter als commentaar); trunk wordt gecontroleerd met zijn SHA-256; `actions/checkout` bewaart het token niet in `.git`. | #86 |
 | ✅ | **AI-sleutel bleef geldig na het intrekken van de beheerdersrol.** Een sleutel voor de AI-moderator (`/mcp`) hoorde bij de beheerder die hem maakte, maar bleef werken als die geen beheerder meer was of het account weg was: een oud-beheerder hield zo een AI die mag dempen, bannen en privéchats rond meldingen lezen. | Middel | Een sleutel geldt alleen zolang wie hem maakte beheerder is (en het account bestaat). | #166 |
+| ✅ | **Gedempt praten via een bot.** Wie (automatisch of in een plek) gedempt was, kon zijn bot nog nieuwe zinnen geven; de bot zei die dan tegen iedereen. | Middel | Bot-zinnen bewaren weigert de server zolang je gedempt bent, overal of in die plek. | #PR |
 
 ## Automatische moderatie
 
@@ -45,6 +46,7 @@ Bij elke automatische demping komt er een melding van **Pixelplein (automatisch)
 
 ## Rondes
 
+- 9 dec, 21:20 UTC: bots, dierenvoer, teleporteren en paarden nagelopen. Gevonden: gedempt praten via een bot (opgelost). Open: een bot melden.
 - 9 dec, 19:20 UTC: AI-moderator en MCP-endpoint nagelopen: grenzen in de server (dempen ≤ 1 dag, ban ≤ 7 dagen, 30 acties per uur, nooit beheerders), sleutels als SHA-256. Gevonden: sleutel van een oud-beheerder bleef geldig (opgelost). Let op: wat spelers schrijven komt bij de AI terecht (prompt-injectie); de grenzen hierboven houden de schade klein.
 - 9 dec, 18:20 UTC: beheerpaneel nagelopen: rol per route, strikte CSP, spelerstekst als tekst. Kleinigheid: de paneellimiet telt per token, dus verzonnen tokens worden niet afgeremd (raden kan niet).
 - 9 dec, 02:20 UTC: `cargo audit`: serde 1.0.229 was teruggetrokken (yanked), bijgewerkt naar 1.0.230. Alleen `ttf-parser` (client, unmaintained) blijft over.
@@ -58,4 +60,5 @@ Bij elke automatische demping komt er een melding van **Pixelplein (automatisch)
 
 | | Wat | Waarom |
 |---|---|---|
+| ⬜ | Een bot melden | Een melding over een bot (geen speler) kan nu niet; die zou bij wie de zinnen gaf moeten landen. |
 | ⬜ | `cargo audit` in CI | Bekende lekken in afhankelijkheden vroeg zien. |
