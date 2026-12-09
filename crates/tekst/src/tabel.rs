@@ -782,6 +782,10 @@ crate::teksten! {
     AutomatischGedemptSpam: "Je stuurde te veel berichten achter elkaar. Je bent automatisch gedempt: {minutes} minuten niet praten.",
     AutomatischGedemptMeldingen: "Meerdere spelers hebben je gemeld. Je bent automatisch gedempt: {minutes} minuten niet praten. Een beheerder kijkt ernaar.",
     NogAutomatischGedempt: "Je bent automatisch gedempt. Over {minutes} min mag je weer praten.",
+    // Van de AI-moderator
+    ModeratieHeeftJeGedempt: "De moderatie heeft je gedempt: {minuten} min niet praten. Waarom: {reden}",
+    ModeratieWaarschuwing: "Waarschuwing van de moderatie: {tekst}",
+    ModeratieHeeftJeVerbannen: "De moderatie heeft je {dagen} dagen verbannen uit Pixelplein. Waarom: {reden}",
     PixelpleinAutomatisch: "Pixelplein (automatisch)",
     // Het moderatielogboek op de opdrachtregel
     LogMinuten: "{minutes} min",

@@ -96,6 +96,14 @@ const WAT = {
   inzage_prive: "privégesprek gelezen", whiteboard_gewist: "whiteboard gewist",
   filter_erbij: "filterwoord erbij", filter_weg: "filterwoord weg", filter_uit: "filterwoord uit",
   filter_aan: "filterwoord weer aan", filter_voorstel_af: "filtervoorstel afgewezen",
+  ai_waarschuwing: "AI: waarschuwing", ai_demping: "AI: gedempt", ai_ban: "AI: ban", ai_teruggedraaid: "AI-actie teruggedraaid",
+  gastenboek_gewist: "gastenboekbericht gewist", ai_pauze: "AI gepauzeerd", ai_hervat: "AI hervat",
+  ai_spelregels: "spelregels AI aangepast", ai_sleutel_gemaakt: "AI-sleutel gemaakt", ai_sleutel_ingetrokken: "AI-sleutel ingetrokken",
+};
+
+const AI_WAT = {
+  waarschuw: "Gewaarschuwd", demp: "Gedempt", ban: "Ban", melding_afgehandeld: "Melding afgehandeld",
+  gastenboek_gewist: "Gastenboekbericht gewist", filtervoorstel: "Filterwoord voorgesteld",
 };
 
 function logRegel(r) {
@@ -472,6 +480,70 @@ PAGINAS.flags = async () => {
   toon(await api("flags"));
   return [kop("Flags", "Zet functies aan of uit zonder uitrol. Alleen beheerders: dan proberen jullie het eerst zelf. Het werkt meteen voor iedereen die online is."),
     melding, venster("Functies", "geel", el("div", { class: "binnen" }, lijst))];
+};
+
+PAGINAS.ai = async () => {
+  const d = await api("ai");
+  const melding = el("p", { class: "fout", role: "alert" });
+  const doe = async (pad, body, opnieuw = true) => {
+    try { melding.textContent = ""; const r = await api(pad, body); if (opnieuw) route(); return r; }
+    catch (e) { if (!(e instanceof Uitgelogd)) melding.textContent = e.message; }
+  };
+
+  const pauze = el("button", { class: "b " + (d.gepauzeerd ? "g" : "t"), type: "button",
+    onclick: () => doe("ai/pauze", { pauze: !d.gepauzeerd }) }, d.gepauzeerd ? "Hervat de AI" : "Pauzeer de AI");
+
+  const mens = d.mens.filter((m) => !m.klaar);
+  const binnen = Math.max(0, ...d.sleutels.filter((k) => !k.ingetrokken).map((k) => k.laatst_gebruikt || 0));
+  const mensLijst = mens.length ? el("div", { class: "flags" }, mens.map((m) => el("div", { class: "sec flag" },
+    el("div", { class: "flagtekst" }, el("b", {}, m.onderwerp), el("div", {}, m.samenvatting),
+      el("div", { class: "stil klein" }, wanneer(m.op) + (m.melding ? " · melding " + m.melding : ""))),
+    el("button", { class: "b klein g", type: "button", onclick: () => doe("ai/mens/klaar", { id: m.id }) }, "Klaar"))))
+    : el("div", { class: "stil" }, "Niets dat op een mens wacht.");
+
+  const acties = tabel(["Wanneer", "Wat", "Wie", "Hoe lang", "Waarom", ""], d.acties.map((a) => [
+    wanneer(a.op), el("span", { class: "tag " + (a.ongedaan ? "grijs" : "paars") }, (AI_WAT[a.actie] || a.actie) + (a.ongedaan ? " (teruggedraaid)" : "")),
+    a.doel ? spelerLink(a.doel) : (a.detail || (a.melding ? "melding " + a.melding : "–")),
+    a.minuten ? (a.minuten >= 1440 ? Math.round(a.minuten / 1440) + " dagen" : a.minuten + " min") : "",
+    a.reden + (a.actie === "waarschuw" && a.detail ? " · “" + a.detail + "”" : ""),
+    a.terug_te_draaien ? el("button", { class: "b klein", type: "button", onclick: () => doe("ai/terugdraaien", { id: a.id }) }, "Terugdraaien") : ""]));
+
+  const regels = el("textarea", { class: "fld", rows: 12, "aria-label": "Spelregels voor de AI" });
+  regels.value = d.spelregels;
+  const sleutelUit = el("div");
+  const nieuweSleutel = async () => {
+    const r = await doe("ai/sleutel", {}, false);
+    if (!r) return;
+    const veld = el("input", { class: "fld", readonly: true, "aria-label": "Nieuwe sleutel" });
+    veld.value = r.sleutel;
+    sleutelUit.replaceChildren(el("p", {}, el("b", {}, "Je ziet deze sleutel maar één keer. "),
+      "Zet hem als geheim in de omgeving van de geplande taak (PIXELPLEIN_AI_SLEUTEL)."), veld);
+    veld.select();
+  };
+  const sleutels = tabel(["Sleutel", "Gemaakt door", "Wanneer", "Laatst gebruikt", ""], d.sleutels.map((k) => [
+    el("code", {}, k.begin + "…"), k.door, wanneer(k.op), k.laatst_gebruikt ? wanneer(k.laatst_gebruikt) : "nog niet",
+    k.ingetrokken ? el("span", { class: "tag grijs" }, "ingetrokken")
+      : el("button", { class: "b klein t", type: "button", onclick: () => doe("ai/sleutel/intrekken", { id: k.id }) }, "Intrekken")]));
+
+  return [
+    kop("AI-moderator", "Een AI handelt meldingen af binnen vaste grenzen: dempen tot een dag, bannen tot 7 dagen, "
+      + d.per_uur + " acties per uur, nooit Knopen, spul, rollen of accounts, en nooit beheerders. Alles is terug te zien en (waar het kan) terug te draaien.", pauze),
+    melding,
+    el("div", { class: "tegels" },
+      tegel("Status", d.gepauzeerd ? "Pauze" : "Actief", d.gepauzeerd ? "doet niets tot je hervat" : (binnen ? "laatst binnen " + wanneer(binnen) : "nog nooit binnen geweest"), d.gepauzeerd ? "terra" : "groen"),
+      tegel("Acties dit uur", getal(d.dit_uur), "van de " + d.per_uur),
+      tegel("Voor een mens", getal(mens.length), mens.length ? "wacht op jullie" : "niets open", mens.length ? "roze" : "")),
+    venster("Voor een mens", "roze", el("div", { class: "binnen" }, mensLijst)),
+    venster("Wat de AI deed", "paars", el("div", { class: "binnen" }, acties)),
+    el("div", { class: "rij" },
+      venster("Spelregels", "geel", el("div", { class: "binnen" }, regels,
+        el("span", { class: "knoppen" },
+          el("button", { class: "b g", type: "button", onclick: () => doe("ai/spelregels", { regels: regels.value }) }, "Bewaar"),
+          el("button", { class: "b", type: "button", onclick: () => { regels.value = d.standaard; } }, "Standaard terug")),
+        el("div", { class: "stil" }, "De AI leest deze regels bij elke ronde. De grenzen hierboven bewaakt de server zelf, wat hier ook staat."))),
+      venster("Sleutels", "papier", el("div", { class: "binnen" }, sleutels,
+        el("button", { class: "b bl", type: "button", onclick: nieuweSleutel }, "Nieuwe sleutel"), sleutelUit))),
+  ];
 };
 
 // ---------- route en inloggen ----------

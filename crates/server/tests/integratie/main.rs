@@ -2,6 +2,7 @@
 //! linken en veel schijfruimte.
 
 mod accounts;
+mod aimoderator;
 mod backup;
 mod beheer;
 mod beheerpaneel;
