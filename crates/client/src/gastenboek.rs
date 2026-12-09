@@ -398,17 +398,24 @@ fn spawn_panel(mut commands: Commands, bars: Option<Res<crate::uikit::Toolbars>>
         palette::PANEL_TEXT,
     ));
 
+    // Midden bovenin, zoals de Plattegrond.
+    let centre = commands
+        .spawn(Node {
+            position_type: PositionType::Absolute,
+            left: Val::Px(0.0),
+            right: Val::Px(0.0),
+            top: Val::Px(84.0),
+            justify_content: JustifyContent::Center,
+            ..default()
+        })
+        .id();
     commands
         .spawn((
             Part::Panel,
             Solid,
+            ChildOf(centre),
             Node {
                 display: Display::None,
-                position_type: PositionType::Absolute,
-                top: Val::Px(84.0),
-                left: Val::Px(0.0),
-                right: Val::Px(0.0),
-                margin: UiRect::horizontal(Val::Auto),
                 width: Val::Px(PANEL_WIDTH),
                 max_width: Val::Percent(96.0),
                 flex_direction: FlexDirection::Column,
