@@ -401,7 +401,7 @@ mod tests {
             (id: 1, key: "b", name: "B", model: Bril, kleur: (1, 2, 3), price: 5)])]"#;
         assert!(Kleding::parse(dubbel).is_err());
         let kleuren = r#"[(name: "A", stukken: [
-            (id: 1, key: "a", name: "A", model: Bril, kleur: (1, 2, 3), price: 5, colours: 7)])]"#;
+            (id: 1, key: "a", name: "A", model: Bril, kleur: (1, 2, 3), price: 5, colours: 9)])]"#;
         assert!(Kleding::parse(kleuren).is_err());
         let kleurloos = r#"[(name: "A", stukken: [
             (id: 1, key: "a", name: "A", model: Bril, price: 5)])]"#;
