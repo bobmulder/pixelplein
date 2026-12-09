@@ -990,50 +990,95 @@ fn tool_tips(
     }
 }
 
+/// The smallest a tool in the werkbalk gets on a phone.
+const MIN_TOOL_SIZE: f32 = 26.0;
+
+/// Width and height of a tool in the werkbalk on a phone with `room`
+/// pixels (of the UI) for `tools` tools: as large as fits in one row, so
+/// the werkbalk stays under the chat bar.
+pub fn compact_tool_size(room: f32, tools: usize) -> f32 {
+    if tools == 0 {
+        return COMPACT_TOOL_SIZE;
+    }
+    let n = tools as f32;
+    ((room - (n - 1.0) * COMPACT_TOOL_GAP) / n)
+        .floor()
+        .clamp(MIN_TOOL_SIZE, COMPACT_TOOL_SIZE)
+}
+
 /// On a phone the werkbalk gets smaller tools, so that it stays in one
-/// row under the chat bar; on a very narrow screen it may still wrap.
+/// row under the chat bar; only on a very narrow screen with many tools
+/// may it still wrap (and the chat bar then goes above it).
 #[allow(clippy::type_complexity)]
 fn fit_toolbars(
-    windows: Query<&Window, Changed<Window>>,
+    windows: Query<&Window>,
     compact: Option<Res<crate::mobiel::Compact>>,
-    added: Query<(), Added<InBar>>,
     mut rows: Query<(&ToolRow, &mut Node), Without<InBar>>,
     mut tools: Query<(&InBar, &mut Node, &Children), Without<ToolRow>>,
     mut icons: Query<&mut Node, (With<PixelIcon>, Without<InBar>, Without<ToolRow>)>,
 ) {
     let small = compact.as_ref().is_some_and(|c| c.0);
+    let mut room = None;
     if let Some(window) = windows.iter().next() {
         let scale = crate::mobiel::ui_scale(window.width());
+        let max = window.width() / scale - 2.0 * TOOLBAR_MARGIN;
+        room = Some(max);
         for (row, mut node) in &mut rows {
-            if row.0 == Bar::Bottom {
-                node.max_width = Val::Px(window.width() / scale - 2.0 * TOOLBAR_MARGIN);
+            if row.0 == Bar::Bottom && node.max_width != Val::Px(max) {
+                node.max_width = Val::Px(max);
             }
         }
     }
-    if !compact.is_some_and(|c| c.is_changed()) && added.is_empty() {
-        return;
-    }
+    let shown = tools
+        .iter()
+        .filter(|(bar, node, _)| bar.0 == Bar::Bottom && node.display != Display::None)
+        .count();
     let (size, gap, icon) = if small {
-        (COMPACT_TOOL_SIZE, COMPACT_TOOL_GAP, 2.5)
+        let size = compact_tool_size(room.unwrap_or(f32::MAX), shown);
+        (
+            size,
+            COMPACT_TOOL_GAP,
+            (size / 36.0 * 2.5 * 2.0).floor() / 2.0,
+        )
     } else {
         (TOOL_SIZE, TOOL_GAP, 3.0)
     };
+    // On a phone the row is exactly as wide as its tools (and a pixel):
+    // made to fit by itself, with a UiScale below 1 the rounding of the
+    // layout can push the last tool onto a second row.
+    let width = if small && shown > 0 {
+        let n = shown as f32;
+        Val::Px(n * size + (n - 1.0) * gap + 1.0)
+    } else {
+        Val::Auto
+    };
     for (row, mut node) in &mut rows {
-        if row.0 == Bar::Bottom {
+        if row.0 != Bar::Bottom {
+            continue;
+        }
+        if node.column_gap != Val::Px(gap) {
             node.column_gap = Val::Px(gap);
             node.row_gap = Val::Px(gap);
+        }
+        if node.width != width {
+            node.width = width;
         }
     }
     for (bar, mut node, children) in &mut tools {
         if bar.0 != Bar::Bottom {
             continue;
         }
-        node.width = Val::Px(size);
-        node.height = Val::Px(size);
+        if node.width != Val::Px(size) {
+            node.width = Val::Px(size);
+            node.height = Val::Px(size);
+        }
         for child in children {
             if let Ok(mut icon_node) = icons.get_mut(*child) {
-                icon_node.width = Val::Px(ICON_SIZE as f32 * icon);
-                icon_node.height = Val::Px(ICON_SIZE as f32 * icon);
+                let px = Val::Px(ICON_SIZE as f32 * icon);
+                if icon_node.width != px {
+                    icon_node.width = px;
+                    icon_node.height = px;
+                }
             }
         }
     }
@@ -1982,6 +2027,20 @@ mod tests {
         let node = app.world().get::<Node>(button).expect("there");
         assert_eq!(node.border.bottom, Val::Px(RIM), "pushed in: only the rim");
         assert_eq!(node.border_radius, BorderRadius::ZERO, "square corners");
+    }
+
+    #[test]
+    fn on_a_phone_the_werkbalk_fits_in_one_row() {
+        // 390 wide, 14 from both edges: nine tools fit at full size.
+        let room = 390.0 - 2.0 * TOOLBAR_MARGIN;
+        assert_eq!(compact_tool_size(room, 9), COMPACT_TOOL_SIZE);
+        // 320 wide (and the UI at 0.84): the tools shrink until they fit.
+        let room = 320.0 / crate::mobiel::ui_scale(320.0) - 2.0 * TOOLBAR_MARGIN;
+        let size = compact_tool_size(room, 11);
+        assert!(size < COMPACT_TOOL_SIZE);
+        assert!(11.0 * size + 10.0 * COMPACT_TOOL_GAP <= room);
+        // No tools yet: the usual size.
+        assert_eq!(compact_tool_size(room, 0), COMPACT_TOOL_SIZE);
     }
 
     #[test]

@@ -306,6 +306,8 @@ fn handle_incoming(
             | ServerMsg::TilesColoured { .. }
             // En Stoelendans deze.
             | ServerMsg::Stoelendans { .. }
+            // En de Quiz deze.
+            | ServerMsg::Quiz { .. }
             // And the Mensen panel these.
             | ServerMsg::Notice { .. }
             | ServerMsg::RoomBans { .. }
