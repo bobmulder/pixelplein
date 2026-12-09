@@ -369,7 +369,15 @@ fn handle_incoming(
             // And the Markt the dagopdrachten.
             | ServerMsg::Kledingkast { .. }
             | ServerMsg::KledingErbij { .. }
-            | ServerMsg::Dagopdrachten { .. } => {}
+            | ServerMsg::Dagopdrachten { .. }
+            // En de huisdieren deze.
+            | ServerMsg::Dieren { .. }
+            | ServerMsg::DierBought { .. }
+            | ServerMsg::DierUpdated { .. }
+            | ServerMsg::DierJoined { .. }
+            | ServerMsg::DierLeft { .. }
+            | ServerMsg::DierMoves { .. }
+            | ServerMsg::DierDoes { .. } => {}
             ServerMsg::Error { code, message } => {
                 if *code == ErrorCode::BannedEverywhere {
                     session.banned = true;
