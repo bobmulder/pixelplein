@@ -444,6 +444,7 @@ fn spawn_sheet(mut commands: Commands) {
                                     grid.spawn((
                                         ClickButton,
                                         Cell(pos),
+                                        crate::scrollen::EigenSleep,
                                         Node {
                                             width: Val::Px(CELL),
                                             height: Val::Px(CELL),
