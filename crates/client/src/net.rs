@@ -393,6 +393,7 @@ fn handle_incoming(
             | ServerMsg::DierJoined { .. }
             | ServerMsg::DierLeft { .. }
             | ServerMsg::BotInstellingen { .. }
+            | ServerMsg::DierRijder { .. }
             | ServerMsg::DierMoves { .. }
             | ServerMsg::DierDoes { .. }
             // En Wat je verdiende dit.

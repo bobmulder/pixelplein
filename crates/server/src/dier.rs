@@ -199,6 +199,7 @@ fn soort_uit(text: &str) -> Soort {
     match text {
         "kat" => Soort::Kat,
         "konijn" => Soort::Konijn,
+        "paard" => Soort::Paard,
         _ => Soort::Hond,
     }
 }
@@ -208,6 +209,7 @@ fn soort_naam(soort: Soort) -> &'static str {
         Soort::Hond => "hond",
         Soort::Kat => "kat",
         Soort::Konijn => "konijn",
+        Soort::Paard => "paard",
     }
 }
 

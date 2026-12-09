@@ -140,6 +140,8 @@ enum Staart {
     Krul,
     /// Een bolletje (konijn, poedel).
     Bol,
+    /// Een lange paardenstaart die naar beneden hangt.
+    Paard,
 }
 
 /// Het lijf, de poten, de kop en de rest, als blokjes.
@@ -156,6 +158,10 @@ struct Maten {
     bollen: bool,
     /// Donkere snuit, oren, poten en staart (siamees).
     punten: bool,
+    /// Een lange hals met manen (paard).
+    hals: bool,
+    /// Witte sokken boven de hoeven (trekpaard).
+    sokken: bool,
 }
 
 fn maten(look: DierLook) -> Maten {
@@ -168,6 +174,8 @@ fn maten(look: DierLook) -> Maten {
         staart: Staart::Kwispel,
         bollen: false,
         punten: false,
+        hals: false,
+        sokken: false,
     };
     let gewoon_kat = Maten {
         lijf: (-7.0, 6.0, 3.5, 5.0, 11.0),
@@ -181,6 +189,8 @@ fn maten(look: DierLook) -> Maten {
         staart: Staart::Kat { dik: 1.0 },
         bollen: false,
         punten: false,
+        hals: false,
+        sokken: false,
     };
     let konijn = Maten {
         lijf: (-6.0, 5.0, 4.0, 3.0, 11.0),
@@ -191,6 +201,23 @@ fn maten(look: DierLook) -> Maten {
         staart: Staart::Bol,
         bollen: false,
         punten: false,
+        hals: false,
+        sokken: false,
+    };
+    let paard = Maten {
+        lijf: (-12.0, 10.0, 5.0, 14.0, 24.0),
+        poot: 3.5,
+        kop: (12.0, 19.0, 3.5, 25.0, 31.0),
+        snuit: (4.0, 3.0),
+        oor: Oor::Punt {
+            hoog: 3.0,
+            kwast: false,
+        },
+        staart: Staart::Paard,
+        bollen: false,
+        punten: false,
+        hals: true,
+        sokken: false,
     };
     match (look.soort, look.ras) {
         // Tekkel: lang en laag, met lange flaporen.
@@ -267,12 +294,35 @@ fn maten(look: DierLook) -> Maten {
             ..konijn
         },
         (Soort::Konijn, _) => konijn,
+        // Pony: klein en stevig.
+        (Soort::Paard, 1) => Maten {
+            lijf: (-9.0, 7.0, 4.5, 10.0, 19.0),
+            poot: 3.5,
+            kop: (9.0, 15.0, 3.5, 19.0, 25.0),
+            snuit: (3.0, 2.5),
+            ..paard
+        },
+        // Trekpaard: groot en zwaar, met witte sokken.
+        (Soort::Paard, 2) => Maten {
+            lijf: (-13.0, 11.0, 6.0, 15.0, 27.0),
+            poot: 4.5,
+            kop: (13.0, 21.0, 4.0, 27.0, 34.0),
+            snuit: (4.0, 3.5),
+            sokken: true,
+            ..paard
+        },
+        (Soort::Paard, _) => paard,
     }
 }
 
 /// Het figuurtje van `look` in `frame`, met de pootjes op de oorsprong.
 pub fn dier_shape(look: DierLook, frame: DierFrame) -> ShapeBuilder {
     let kant = frame.kant;
+    let mut frame = frame;
+    if look.soort == Soort::Paard && frame.houding == Houding::Zitten {
+        // Een paard gaat niet zitten: het blijft staan.
+        frame.houding = Houding::Staan;
+    }
     let c = vacht(look.kleur);
     // Snuit en buik lichter; oren en staartpunt donkerder of lichter, zodat
     // ook een witte en een zwarte vacht vorm houden.
@@ -314,6 +364,18 @@ pub fn dier_shape(look: DierLook, frame: DierFrame) -> ShapeBuilder {
                 (achter, half - p, stap),
             ] {
                 doos((fx + d, fx + p + d), (sx, sx + p), (0.0, onder + 1.0), punt);
+                if m.sokken {
+                    doos(
+                        (fx + d - 0.5, fx + p + d + 0.5),
+                        (sx - 0.5, sx + p + 0.5),
+                        (0.0, 4.0),
+                        licht,
+                    );
+                }
+                if m.hals {
+                    // Donkere hoeven.
+                    doos((fx + d, fx + p + d), (sx, sx + p), (0.0, 1.5), INK);
+                }
                 if m.bollen {
                     doos(
                         (fx + d - 0.5, fx + p + d + 0.5),
@@ -419,12 +481,45 @@ pub fn dier_shape(look: DierLook, frame: DierFrame) -> ShapeBuilder {
             (lijf_boven - 4.0, lijf_boven - 1.0),
             licht,
         ),
+        Staart::Paard if ligt => doos(
+            (achter - 8.0, achter),
+            (-1.5 + zij, 1.5 + zij),
+            (0.0, 2.0),
+            donker,
+        ),
+        Staart::Paard => doos(
+            (achter - 3.0, achter),
+            (-1.5 + zij, 1.5 + zij),
+            ((lijf_onder - 6.0).max(0.0), lijf_boven - 1.0),
+            donker,
+        ),
     }
 
     // De kop, groot en vierkant, met snuit en oren.
     let (k0, k1) = (kop_achter + kop_naar, kop_voor + kop_naar);
     let (h0, h1) = (kop_onder + kop_zak, kop_boven + kop_zak);
     let (h0, h1) = if h0 < 0.0 { (0.0, h1 - h0) } else { (h0, h1) };
+    if m.hals {
+        // De hals schuin omhoog van de borst naar de kop, met manen.
+        // Twee blokken: van de borst omhoog, en schuin naar voren tot
+        // achter de kop.
+        let onder = (lijf_boven - 6.0).min(h0);
+        let midden = (onder + h1) / 2.0;
+        doos((voor - 6.0, voor), (-2.5, 2.5), (onder, midden + 2.0), c);
+        doos(
+            (voor - 3.0, k0 + 2.0),
+            (-2.5, 2.5),
+            (midden - 2.0, h1 - 1.0),
+            c,
+        );
+        doos(
+            (voor - 7.0, voor - 5.0),
+            (-1.0, 1.0),
+            (onder + 3.0, midden + 3.0),
+            donker,
+        );
+        doos((voor - 4.0, k0), (-1.0, 1.0), (h1 - 1.0, h1 + 1.0), donker);
+    }
     doos((k0, k1), (-kop_half, kop_half), (h0, h1), c);
     let (snuit, snuit_half) = m.snuit;
     doos(
@@ -562,6 +657,11 @@ pub fn kop_hoogte(look: DierLook) -> f32 {
     m.kop.4 + oor.max(4.0)
 }
 
+/// Hoe hoog de rug van een dier is: daar zit wie erop rijdt.
+pub fn rug_hoogte(look: DierLook) -> f32 {
+    maten(look).lijf.4
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -589,8 +689,10 @@ mod tests {
                         let shape = dier_shape(look, frame);
                         assert!(shape.triangle_count() > 30, "{soort:?} {houding:?}");
                         let (min, max) = shape.bounds().expect("iets getekend");
-                        // Kleiner dan een avatar, en op de vloer.
-                        assert!(max.y < 40.0 && min.y > -30.0, "{min} {max}");
+                        // Kleiner dan een avatar (een paard is groter), en
+                        // op de vloer.
+                        let hoog = if soort.rijdbaar() { 60.0 } else { 40.0 };
+                        assert!(max.y < hoog && min.y > -30.0, "{min} {max}");
                     }
                 }
             }
