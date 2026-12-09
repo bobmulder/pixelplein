@@ -16,6 +16,7 @@
 pub mod api;
 pub mod automod;
 pub mod backup;
+pub mod blokkeren;
 pub mod buren;
 pub mod dagopdracht;
 pub mod db;

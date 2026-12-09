@@ -24,6 +24,7 @@
 //! other game's server protocol.
 
 pub mod auth;
+pub mod blokkeren;
 pub mod buren;
 mod catalogue;
 mod codec;
@@ -40,6 +41,7 @@ pub mod tekening;
 mod types;
 pub mod zwembad;
 
+pub use blokkeren::BlockedPlayer;
 pub use buren::{Buur, BuurPlace, BuurRequest, ChatSummary, PrivateMessage};
 pub use catalogue::{
     Catalogue, DICE_ROLLING, Interaction, ItemDef, MAX_COLOURS, SPUL_RON, colour_key,
@@ -63,7 +65,7 @@ pub use zwembad::{DiveMove, DiveResult, Judging, Springplank};
 
 /// Version of the wire protocol. The server refuses clients that speak
 /// another version.
-pub const PROTOCOL_VERSION: u32 = 20;
+pub const PROTOCOL_VERSION: u32 = 21;
 
 /// Longest chat message, counted in characters (Unicode scalar values).
 /// Shared so the client can stop typing at the same limit the server

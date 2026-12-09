@@ -4,6 +4,7 @@
 mod accounts;
 mod backup;
 mod beheer;
+mod blokkeren;
 mod buren;
 mod dagopdrachten;
 mod interactief;

@@ -2,7 +2,7 @@
 //! with the name, their own short line (the zin), since when they play and
 //! how many plekken they have. Under it are what you can do with them:
 //! ask them to be your Vriend, open your chat with a Vriend, whisper,
-//! ruil, report, and for the owner of the plek and beheerders mute, send
+//! ruil, report, block, and for the owner of the plek and beheerders mute, send
 //! away and ban. On your own card you write your zin. Online only.
 //!
 //! The card is a cream card with a 2 px ink rim and a hard shadow (design
@@ -33,7 +33,7 @@ use pixelplein_tekst::{Tekst, tekst};
 /// Width of the card in logical pixels.
 pub const CARD_WIDTH: f32 = 244.0;
 /// About the height of a card with every button, to keep it on screen.
-const CARD_HEIGHT: f32 = 250.0;
+const CARD_HEIGHT: f32 = 286.0;
 /// How far the card sits right of the click.
 const OFFSET_X: f32 = 22.0;
 /// The hard shadow.
@@ -50,6 +50,7 @@ pub struct Target {
 /// A button that asks "Zeker?" before it acts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Confirm {
+    Block,
     Ban,
     Everywhere,
 }
@@ -62,6 +63,8 @@ pub struct Shown {
     pub whisper: bool,
     pub ruil: bool,
     pub report: bool,
+    /// Blokkeren, of deblokkeren als ze al geblokkeerd zijn.
+    pub block: bool,
     pub mute: bool,
     pub kick: bool,
     pub ban: bool,
@@ -135,12 +138,15 @@ impl KaartjeUi {
         let buur = buren.list.iter().any(|b| b.user == target.user);
         let owner = mods.room.owner.as_deref() == Some(target.name.as_str());
         let touchable = other && mods.moderator() && !owner;
+        // Wie geblokkeerd is, krijgt niets meer van ons.
+        let open = other && !buren.is_blocked(target.user);
         Shown {
-            ask_buur: other && buren.member && account && !buur,
-            message: other && buur,
-            whisper: other,
-            ruil: other && buren.member && account,
+            ask_buur: open && buren.member && account && !buur,
+            message: open && buur,
+            whisper: open,
+            ruil: open && buren.member && account,
             report: other,
+            block: other && buren.member && account,
             mute: touchable,
             kick: touchable && mods.room.id != PLEIN_ID,
             ban: touchable && mods.room.owner.is_some(),
@@ -223,6 +229,19 @@ impl KaartjeUi {
                     avatar: target.avatar,
                     reason,
                 })
+            }
+            KaartjeButton::Block => {
+                if buren.is_blocked(target.user) {
+                    self.message = tekst!(GedeblokkeerdNaam, name = target.name);
+                    Some(ClientMsg::Unblock { user: target.user })
+                } else if confirm == Some(Confirm::Block) {
+                    self.reporting = false;
+                    self.message = Tekst::Geblokkeerd.tekst().to_owned();
+                    Some(ClientMsg::Block { user: target.user })
+                } else {
+                    self.confirm = Some(Confirm::Block);
+                    None
+                }
             }
             KaartjeButton::Mute => {
                 let avatar = target.avatar;
@@ -355,6 +374,7 @@ pub enum KaartjeButton {
     Ruil,
     Report,
     Reason(ReportReason),
+    Block,
     Mute,
     Kick,
     Ban,
@@ -380,6 +400,7 @@ enum Label {
     Zin,
     About,
     AskBuur,
+    Block,
     Mute,
     Ban,
     Everywhere,
@@ -577,6 +598,7 @@ fn spawn_card(mut commands: Commands) {
                             ));
                             r.spawn(button(Tekst::Ruil.tekst(), KaartjeButton::Ruil, HALF));
                             r.spawn(button(Tekst::Meld.tekst(), KaartjeButton::Report, HALF));
+                            r.spawn(labelled_button(KaartjeButton::Block, Label::Block, HALF));
                         });
                         body.spawn((Part::Reasons, row())).with_children(|r| {
                             for reason in ReportReason::ALL {
@@ -740,6 +762,7 @@ fn show_card(
             (None, Some(KaartjeButton::Whisper)) => displayed(shown.whisper),
             (None, Some(KaartjeButton::Ruil)) => displayed(shown.ruil),
             (None, Some(KaartjeButton::Report)) => displayed(shown.report),
+            (None, Some(KaartjeButton::Block)) => displayed(shown.block),
             (None, Some(KaartjeButton::Mute)) => displayed(shown.mute),
             (None, Some(KaartjeButton::Kick)) => displayed(shown.kick),
             (None, Some(KaartjeButton::Ban)) => displayed(shown.ban),
@@ -782,6 +805,7 @@ fn show_card(
                 Some(t) if mods.room.owner.as_deref() == Some(t.name.as_str()) => {
                     Tekst::EigenaarDezePlek.tekst().to_owned()
                 }
+                Some(t) if buren.is_blocked(t.user) => Tekst::Geblokkeerd.tekst().to_owned(),
                 Some(t) if buren.list.iter().any(|b| b.user == t.user) => {
                     Tekst::JeVriend.tekst().to_owned()
                 }
@@ -799,6 +823,10 @@ fn show_card(
             Label::Mute => match target {
                 Some(t) if mods.muted.contains(&t.avatar) => Tekst::LaatPraten.tekst().to_owned(),
                 _ => Tekst::Demp.tekst().to_owned(),
+            },
+            Label::Block => match target {
+                Some(t) if buren.is_blocked(t.user) => Tekst::Deblokkeer.tekst().to_owned(),
+                _ => sure(Confirm::Block, Tekst::Blokkeer),
             },
             Label::Ban => sure(Confirm::Ban, Tekst::BanUitPlek),
             Label::Everywhere => sure(Confirm::Everywhere, Tekst::BanOveral),
@@ -824,6 +852,7 @@ fn colour_buttons(
 ) {
     for (entity, action, mut background) in &mut buttons {
         let warn = match action {
+            KaartjeButton::Block => ui.confirm == Some(Confirm::Block),
             KaartjeButton::Ban => ui.confirm == Some(Confirm::Ban),
             KaartjeButton::Everywhere => ui.confirm == Some(Confirm::Everywhere),
             _ => false,
@@ -960,6 +989,46 @@ mod tests {
         );
         assert_eq!(buren.windows, [2]);
         assert!(!ui.open());
+    }
+
+    #[test]
+    fn blokkeren_vraagt_eerst_zeker_en_verbergt_dan_de_knoppen() {
+        let (mut mods, mut buren) = in_plek(false, false);
+        buren.receive(&ServerMsg::BuurChanged {
+            buur: Buur {
+                user: UserId(2),
+                name: "Pim".into(),
+                online: true,
+                place: None,
+            },
+        });
+        let mut ui = KaartjeUi::default();
+        ui.show(AvatarId(2), Vec2::ZERO, &mods);
+        ui.receive(&ServerMsg::Kaartje { kaartje: pim() });
+        assert!(ui.shown(&mods, &buren).block);
+        // De eerste klik vraagt "Zeker?", de tweede blokkeert.
+        assert_eq!(ui.press(KaartjeButton::Block, &mut mods, &mut buren), None);
+        assert_eq!(ui.confirm, Some(Confirm::Block));
+        assert_eq!(
+            ui.press(KaartjeButton::Block, &mut mods, &mut buren),
+            Some(ClientMsg::Block { user: UserId(2) })
+        );
+        // De server haalt Pim uit de Vrienden en zet hem op de lijst.
+        buren.receive(&ServerMsg::BuurRemoved { user: UserId(2) });
+        buren.receive(&ServerMsg::BlockList {
+            players: vec![pixelplein_protocol::BlockedPlayer {
+                user: UserId(2),
+                name: "Pim".into(),
+            }],
+        });
+        let shown = ui.shown(&mods, &buren);
+        assert!(!shown.ask_buur && !shown.message && !shown.whisper && !shown.ruil);
+        assert!(shown.report && shown.block);
+        // Nog een klik deblokkeert meteen.
+        assert_eq!(
+            ui.press(KaartjeButton::Block, &mut mods, &mut buren),
+            Some(ClientMsg::Unblock { user: UserId(2) })
+        );
     }
 
     #[test]
