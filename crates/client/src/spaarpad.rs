@@ -14,7 +14,7 @@ use pixelplein_protocol::{ClientMsg, Pad, PadStand, ServerMsg};
 
 use crate::icoon::{IconPlugin, ItemIcon};
 use crate::markt::MarktUi;
-use crate::net::{Incoming, Outgoing};
+use crate::net::{Incoming, Outgoing, ServerFlags};
 use crate::room;
 use crate::spul::catalogue;
 use crate::ui_hit::{ButtonClicked, ClickButton, UiHitPlugin};
@@ -564,13 +564,16 @@ fn close_for_markt(markt: Option<Res<MarktUi>>, mut ui: ResMut<SpaarpadUi>) {
 fn show_pill(
     paden: Res<MijnPaden>,
     ui: Res<SpaarpadUi>,
+    flags: Option<Res<ServerFlags>>,
     mut pills: Query<(&mut Node, &mut On), With<PadPill>>,
     mut texts: Query<&mut Text, With<PillText>>,
 ) {
-    if !paden.is_changed() && !ui.is_changed() {
+    let flags_changed = flags.as_ref().is_some_and(|f| f.is_changed());
+    if !paden.is_changed() && !ui.is_changed() && !flags_changed {
         return;
     }
-    let tekst = pil_tekst(&paden.paden());
+    let aan = flags.is_none_or(|f| f.aan(pixelplein_protocol::Flag::Spaarpad));
+    let tekst = pil_tekst(&paden.paden()).filter(|_| aan);
     for (mut node, mut on) in &mut pills {
         let display = if tekst.is_some() {
             Display::Flex

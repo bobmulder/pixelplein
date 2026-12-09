@@ -11,7 +11,8 @@ use pixelplein_protocol::auth::{LoggedIn, REGISTER_PATH, Registration};
 use pixelplein_protocol::markt::{DAY_BONUS, START_KNOPEN};
 use pixelplein_protocol::spaarpad::{aantal, open_paden};
 use pixelplein_protocol::{
-    ChatMode, ClientMsg, GestureKind, Pad, PadStand, RoomSummary, ServerMsg, Teller, UserId,
+    ChatMode, ClientMsg, ErrorCode, Flag, FlagStand, GestureKind, Pad, PadStand, RoomSummary,
+    ServerMsg, Teller, UserId,
 };
 use pixelplein_server::knopen::today;
 use pixelplein_server::{AppState, Db, RoomTiming, ServerConfig, app_with_state};
@@ -22,6 +23,10 @@ type TestResult = Result<(), BotError>;
 const WAIT: Duration = Duration::from_secs(5);
 
 async fn server(spaarpad: bool) -> String {
+    server_met_state(spaarpad).await.0
+}
+
+async fn server_met_state(spaarpad: bool) -> (String, AppState) {
     let config = ServerConfig {
         timing: RoomTiming {
             tick: Duration::from_millis(50),
@@ -33,8 +38,8 @@ async fn server(spaarpad: bool) -> String {
     let state = AppState::new(config, Db::memory().await.expect("database"));
     let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
     let addr: SocketAddr = listener.local_addr().expect("local addr");
-    tokio::spawn(axum::serve(listener, app_with_state(state)).into_future());
-    addr.to_string()
+    tokio::spawn(axum::serve(listener, app_with_state(state.clone())).into_future());
+    (addr.to_string(), state)
 }
 
 async fn speler(addr: &str, name: &str) -> Result<(Bot, UserId), BotError> {
@@ -186,5 +191,40 @@ async fn zonder_spaarpad_geen_stand() -> TestResult {
     let (mut cor, _) = speler(&addr, "Cor").await?;
     cor.send(&ClientMsg::ListSpaarpad).await?;
     assert!(stand(&mut cor).await?.is_empty());
+    Ok(())
+}
+
+#[tokio::test]
+async fn met_de_flag_uit_geen_stand_en_geen_stappen() -> TestResult {
+    let (addr, state) = server_met_state(true).await;
+    state
+        .flags
+        .zet(&state.db, Flag::Spaarpad, FlagStand::Uit, None)
+        .await
+        .expect("flag");
+    let (mut dirk, _) = speler(&addr, "Dirk").await?;
+    dirk.send(&ClientMsg::ListSpaarpad).await?;
+    dirk.expect_error(ErrorCode::FeatureOff).await?;
+    // Wat hij doet, telt niet: kopen staat op het Spaarpad, maar komt
+    // niet in de database.
+    dirk.send(&ClientMsg::Buy {
+        def: "stoel".into(),
+        key: 1,
+    })
+    .await?;
+    let msgs = drain(&mut dirk).await?;
+    assert!(
+        !msgs.iter().any(|m| matches!(m, ServerMsg::Spaarpad { .. })),
+        "{msgs:?}"
+    );
+    let id = dirk.user().expect("welcome").id;
+    assert!(
+        state
+            .db
+            .spaarpad(id, Pad::Start)
+            .await
+            .expect("pad")
+            .is_empty()
+    );
     Ok(())
 }

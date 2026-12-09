@@ -71,6 +71,7 @@ Maat van een idee: **S** is een middag, **M** is een mijlpaal van gewone grootte
 | ✅ | Zitten op stoel, kruk, barkruk, bank, parkbank, fauteuil, bed en wc | M7, PR #43 |
 | ✅ | De Proefplek: iedereen bouwt gratis, begint na een minuut leeg weer zoals nieuw | M7 |
 | ✅ | Eigen plekken maken uit zes plattegronden of een klein tekenvel, hoogstens tien per account | M9, PR #37 |
+| ✅ | **Ingerichte eerste plek**: een nieuw account krijgt meteen een eigen plek, *Plek van (naam)*, in het kamertje van zes bij zes met een bank tegen de muur, een salontafel op een kleed, een fauteuil, een plant en een lamp. Het spul is van de speler zelf: oppakken zet het in de rugzak, verschuiven en weggooien kan zoals altijd. De plek staat in de Plattegrond onder *Mijn plekken* en telt mee voor de tien eigen plekken (`crates/server/src/startplek.rs`) | 3.8, PR #128 |
 | ✅ | Eigen plattegrond tekenen: tegels aan/uit, hoogte en deur in een tekenvel van bovenaf (hoogstens 24×24); losse delen (niet lopend bereikbaar vanaf de deur) mogen en kleuren paars, te verbinden met teleportplaten (PR #97); de server controleert één deur en de maat. Spul op weggehaalde tegels gaat terug naar de rugzak, wie daar stond gaat naar de deur, iedereen in de plek ziet de nieuwe vorm meteen. Het tekenvel en zijn vijf gereedschappen passen in het venster (visuele doorloop) | PR #37, `crates/client/src/tekenen.rs` |
 | ✅ | Plekinstellingen: naam, omschrijving, deur (open, op slot, wachtwoord, privé), max. bezoekers, muur- en vloerkleur | M9, PR #56 |
 | ✅ | Bouwrechten geven en afnemen | M9 |
@@ -146,6 +147,7 @@ Maat van een idee: **S** is een middag, **M** is een mijlpaal van gewone grootte
 | ✅ | Beheerdersrol: overal modereren, ban van 7 dagen uit heel Pixelplein, meldingen afhandelen | M15 |
 | ✅ | Limieten op chat, lopen, bouwen, inloggen, registreren, melden en herhalen | M3, M15 |
 | ✅ | **Blokkeren**: op het visitekaartje (**Blokkeer**, met "Zeker?") of in het menu van een chatvenster. Daarna zie je de chat, het gefluister en de berichten van die speler niet meer, en die kan je geen vriendverzoek, ruilvraag of aanbelverzoek meer sturen; jullie zijn ook geen Vrienden meer. De ander merkt niets: wat die stuurt, komt gewoon niet aan. Wie je blokkeerde, staat in de Vrienden-lade onder Verzoeken, met **Deblokkeer**. Hoogstens 500 per account | PR #93, `crates/server/src/blokkeren.rs` |
+| ✅ | **Feature flags**: beheerders zetten functies aan, uit of alleen voor beheerders, zonder nieuwe uitrol. Vijftien flags: nieuwe accounts, Markt, ruilen, privéberichten, gastenboek, whiteboard, rolpad, Kleurvlak, Stoelendans, Quiz, springplank, dagopdrachten, plek maken, plattegrond tekenen en favorieten. De server bewaart de stand in de database (tabel `flags`), dwingt hem af ("De Markt staat even uit.") en vertelt elke client bij inloggen en bij elke wijziging welke flags aan staan; de Markt en het gastenboek verdwijnen dan uit de werkbalk. Opruimen en melden blijft altijd kunnen. Schakelen: `/flag naam aan\|uit\|beheerders` in de chat (`/flag` toont alles), `pixelplein-server flag naam stand` op de server (binnen 15 s door) of de API `POST /api/beheer/flags` en `/api/beheer/flags/zet` voor het beheerpaneel; elke wijziging staat in het moderatielogboek. Nieuwe functies komen voortaan achter een eigen flag (AGENTS.md). Protocol 29 | `crates/protocol/src/flags.rs`, `crates/server/src/flags.rs` |
 | 🟡 | Automatische moderatie: zelf dempen bij herhaald filtergebruik, spam en meldingen van drie spelers (ook over privéchats), met een melding voor de beheerders en een moderatielogboek (`pixelplein-server logboek`); zie [SECURITY.md](SECURITY.md) | security |
 
 ### Techniek en uitrol
@@ -202,6 +204,7 @@ Verzoeken die Bob zelf deed, met hun stand. Een wens die gebouwd is, gaat naar *
 | ✅ | Kleding in de Markt (hoeden, accessoires, shirts, jasjes, broeken, rokken, jurken, schoenen) | Gebouwd: Kleding in de Markt met paspoppen en kledingkast |
 | 🟡 | Haarkleur en huidskleur los van de kledingkleur, en verschillende soorten kleding kiezen | Protocol en server klaar (haar is een eigen keuze); de kledingkast en de rij Haar in het Uiterlijk-venster volgen |
 | ✅ | Eén plek om te lezen wat er wanneer is uitgebracht | Gebouwd: `docs/CHANGELOG.md` per dag, vult zichzelf bij elke uitrol; in het spel de knop **Wat is nieuw** (cadeautje rechtsboven) |
+| ✅ | Functies makkelijk aan en uit zetten met feature flags | Gebouwd: Feature flags, zie *Moderatie en beheer* |
 
 ---
 
@@ -304,7 +307,7 @@ Ideeën na een middag rondkijken in een bestaand spel uit hetzelfde genre: wat d
 
 | | Idee | Wat | Waarde | Maat | Leunt op |
 |---|---|---|---|---|---|
-| ⬜ | **Ingerichte eerste plek** | Een nieuw account krijgt meteen een eigen plek met wat basisspul erin (bank, lamp, plant, kleed), in plaats van niets. Een nieuwe speler heeft dan direct iets om te laten zien en mee te schuiven. | hoog | S | M9, M10 |
+| ✅ | **Ingerichte eerste plek** | Gebouwd (PR #128). Een nieuw account krijgt meteen een eigen plek met wat basisspul erin (bank, lamp, plant, kleed), in plaats van niets. Een nieuwe speler heeft dan direct iets om te laten zien en mee te schuiven. | hoog | S | M9, M10 |
 | ⬜ | **Thuisplek** | Kies in de Plattegrond (of bij Plek aanpassen) een plek waar je na het inloggen begint, in plaats van Het Plein. | midden | S | M9 |
 | ✅ | **Zomaar ergens heen** | Gebouwd (PR #126). Een grote knop in de Plattegrond die je naar een willekeurige open plek met mensen erin brengt. Goed tegen "ik weet niet waar ik heen moet". | hoog | S | M9 |
 | ✅ | **Meer lijsten in de Plattegrond** | Gebouwd (PR #126), zonder *Plekken van vrienden*. Tabbladen of kopjes voor *Net bezocht* (je laatste tien plekken), *Waar vrienden zijn*, *Plekken van vrienden* en *Waar ik vaak kom*. Plus vorige en volgende plek met twee pijltjes. | hoog | S | M9, M11 |
@@ -370,7 +373,7 @@ Een volgorde die eerst de gaten dicht en daarna spelers langer laat blijven:
 
 **Top vijf uit de rondgang van 9 december** (zie 3.8), allemaal klein of middelgroot en zonder nieuwe afhankelijkheden:
 
-1. **Ingerichte eerste plek** (S): een nieuwe speler heeft meteen iets van zichzelf.
+1. ✅ **Ingerichte eerste plek** (S): een nieuwe speler heeft meteen iets van zichzelf. Gebouwd in PR #128.
 2. **Pluim geven** (S): een dagelijks, positief gebaar tussen spelers, met een teller op het kaartje.
 3. ~~**Meer lijsten in de Plattegrond en Zomaar ergens heen**~~: klaar (PR #126).
 4. ~~**Spaarpad**~~ (M): klaar (PR #133), met een Winterpad in december.

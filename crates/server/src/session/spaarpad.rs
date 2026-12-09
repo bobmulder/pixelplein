@@ -11,10 +11,15 @@ use super::{Reply, Session, internal, needs_account, too_fast};
 use crate::knopen::today;
 
 impl Session {
+    /// Of de spaarpaden aan staan: op deze server en met de flag.
+    fn spaarpad_aan(&self) -> bool {
+        self.state.config.spaarpad && self.flag_aan(pixelplein_protocol::Flag::Spaarpad)
+    }
+
     /// Hoe ver we zijn op de paden die vandaag open zijn, of niets als dat
     /// niet lukt.
     pub(super) async fn spaarpad_lijst(&self) -> Option<ServerMsg> {
-        if !self.state.config.spaarpad {
+        if !self.spaarpad_aan() {
             return None;
         }
         let user = self.account()?;
@@ -44,9 +49,7 @@ impl Session {
         }
         match self.spaarpad_lijst().await {
             Some(msg) => Reply::send(msg),
-            None if !self.state.config.spaarpad => {
-                Reply::send(ServerMsg::Spaarpad { paden: Vec::new() })
-            }
+            None if !self.spaarpad_aan() => Reply::send(ServerMsg::Spaarpad { paden: Vec::new() }),
             None => internal(),
         }
     }
@@ -54,7 +57,7 @@ impl Session {
     /// We deden iets dat `teller` telt: een stap op elk open pad waar hij
     /// op staat, met wat dat opleverde.
     pub(super) async fn pad_stap(&mut self, teller: Teller) -> Reply {
-        let Some(user) = self.account().filter(|_| self.state.config.spaarpad) else {
+        let Some(user) = self.account().filter(|_| self.spaarpad_aan()) else {
             return Reply::none();
         };
         let mut msgs = Vec::new();
