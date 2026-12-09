@@ -386,6 +386,7 @@ fn handle_incoming(
             // En de huisdieren deze.
             | ServerMsg::Dieren { .. }
             | ServerMsg::DierBought { .. }
+            | ServerMsg::Voerbak { .. }
             | ServerMsg::DierUpdated { .. }
             | ServerMsg::DierJoined { .. }
             | ServerMsg::DierLeft { .. }

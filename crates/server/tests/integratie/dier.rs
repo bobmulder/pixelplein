@@ -10,9 +10,10 @@ use pixelplein_protocol::auth::{LoggedIn, REGISTER_PATH, Registration};
 use pixelplein_protocol::markt::START_KNOPEN;
 use pixelplein_protocol::{
     ChatMode, ClientMsg, DierActie, DierLook, DierState, ErrorCode, Huisdier, PLEIN_ID, ServerMsg,
-    Soort,
+    Soort, Voer, Voerbak,
 };
 use pixelplein_server::{AppState, Db, ServerConfig, app_with_state};
+use pixelplein_tekst::Tekst;
 use pixelplein_world::TilePos;
 use tokio::net::TcpListener;
 
@@ -183,7 +184,11 @@ async fn een_hond_kopen_meenemen_aaien_en_commandos_geven() -> TestResult {
     .await?;
 
     // Een nieuwe hond heeft nog geen honger.
-    anna.send(&ClientMsg::FeedDier { id: bello.id }).await?;
+    anna.send(&ClientMsg::FeedDier {
+        id: bello.id,
+        voer: Voer::Brokjes,
+    })
+    .await?;
     let text = anna
         .expect(WAIT, |msg| match msg {
             ServerMsg::Notice { text } => Some(text.clone()),
@@ -444,5 +449,125 @@ async fn een_konijn_en_een_ras_kopen() -> TestResult {
         .await?;
     let looks: Vec<DierLook> = dieren.iter().map(|d| d.look).collect();
     assert_eq!(looks, vec![hangoor, poedel]);
+    Ok(())
+}
+
+async fn voerbak(bot: &mut Bot) -> Result<Voerbak, BotError> {
+    bot.expect(WAIT, |msg| match msg {
+        ServerMsg::Voerbak { voerbak } => Some(*voerbak),
+        _ => None,
+    })
+    .await
+}
+
+async fn notice(bot: &mut Bot) -> Result<String, BotError> {
+    bot.expect(WAIT, |msg| match msg {
+        ServerMsg::Notice { text } => Some(text.clone()),
+        _ => None,
+    })
+    .await
+}
+
+#[tokio::test]
+async fn voer_kopen_en_voeren_uit_de_voerbak() -> TestResult {
+    use pixelplein_protocol::dier::{START_VOER, VOER_PER_KEER};
+    use pixelplein_protocol::{Flag, FlagStand};
+    use pixelplein_server::dier::{HONGER_PER, Toestand};
+
+    let db = Db::memory().await.expect("database");
+    let state = AppState::new(ServerConfig::default(), db.clone());
+    let flags = state.flags.clone();
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let addr = listener.local_addr().expect("local addr").to_string();
+    tokio::spawn(axum::serve(listener, app_with_state(state)).into_future());
+
+    let (mut anna, _) = player(&addr, "Anna").await?;
+    let bello = koop(&mut anna, Soort::Hond, "Bello", 1).await?;
+    // Bij een nieuw dier zitten er al brokjes in de voerbak.
+    anna.send(&ClientMsg::ListDieren).await?;
+    let bak = voerbak(&mut anna).await?;
+    assert_eq!(
+        bak,
+        Voerbak {
+            brokjes: START_VOER,
+            lekkernij: 0
+        }
+    );
+
+    // Bello heeft half honger (voor hij de plek in komt).
+    let nu = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("tijd")
+        .as_secs();
+    let nu = i64::try_from(nu).expect("tijd");
+    let honger = Toestand {
+        ervaring: 0,
+        gevoerd: nu - HONGER_PER * 50,
+        energie: 100,
+        energie_at: nu,
+    };
+    db.bewaar_dier(bello.id, &honger).await.expect("honger");
+    anna.join(PLEIN_ID).await?;
+    anna.send(&ClientMsg::TakeDier { id: Some(bello.id) })
+        .await?;
+    komt(&mut anna).await?;
+
+    // Zonder lekkernijen gaat het niet.
+    anna.send(&ClientMsg::FeedDier {
+        id: bello.id,
+        voer: Voer::Lekkernij,
+    })
+    .await?;
+    assert_eq!(notice(&mut anna).await?, Tekst::GeenLekkernij.tekst());
+
+    anna.send(&ClientMsg::BuyVoer {
+        voer: Voer::Lekkernij,
+        key: 10,
+    })
+    .await?;
+    assert_eq!(voerbak(&mut anna).await?.lekkernij, VOER_PER_KEER);
+    // Het saldo komt mee (de dagopdracht Markt kan er net iets bij doen).
+    assert!(wallet(&mut anna).await? < START_KNOPEN);
+
+    // Een lekkernij vult een beetje, brokjes maken hem vol.
+    anna.send(&ClientMsg::FeedDier {
+        id: bello.id,
+        voer: Voer::Lekkernij,
+    })
+    .await?;
+    assert_eq!(voerbak(&mut anna).await?.lekkernij, VOER_PER_KEER - 1);
+    let dier = anna
+        .expect(WAIT, |msg| match msg {
+            ServerMsg::DierUpdated { dier } => Some(dier.clone()),
+            _ => None,
+        })
+        .await?;
+    assert_eq!(dier.vol, 75);
+    assert_eq!(dier.ervaring, Voer::Lekkernij.ervaring());
+    anna.send(&ClientMsg::FeedDier {
+        id: bello.id,
+        voer: Voer::Brokjes,
+    })
+    .await?;
+    assert_eq!(voerbak(&mut anna).await?.brokjes, START_VOER - 1);
+    let dier = anna
+        .expect(WAIT, |msg| match msg {
+            ServerMsg::DierUpdated { dier } => Some(dier.clone()),
+            _ => None,
+        })
+        .await?;
+    assert_eq!(dier.vol, 100);
+
+    // Met de flag uit is voer niet te koop.
+    flags
+        .zet(&db, Flag::Dierenvoer, FlagStand::Uit, None)
+        .await
+        .expect("flag uit");
+    anna.send(&ClientMsg::BuyVoer {
+        voer: Voer::Brokjes,
+        key: 11,
+    })
+    .await?;
+    anna.expect_error(ErrorCode::FeatureOff).await?;
     Ok(())
 }
