@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Pixelplein · beheer</title>
+<link rel="stylesheet" href="/beheer/beheer.css">
+<script src="/beheer/beheer.js" defer></script>
+</head>
+<body>
+<div id="inloggen" class="inloggen" hidden>
+  <form id="inlogform" class="win klein">
+    <div class="bar blauw">Pixelplein · beheer</div>
+    <div class="binnen">
+      <label>Naam of e-mailadres<input class="fld" name="login" autocomplete="username" required></label>
+      <label>Wachtwoord<input class="fld" name="password" type="password" autocomplete="current-password" required></label>
+      <p id="inlogfout" class="fout" role="alert"></p>
+      <button class="b g" type="submit">Inloggen</button>
+      <p class="stil">Alleen voor beheerders. Je blijft ingelogd tot je dit tabblad sluit.</p>
+    </div>
+  </form>
+</div>
+<div id="paneel" class="paneel" hidden>
+  <nav class="zij" aria-label="Beheer">
+    <div class="merk"><div class="logo px">P</div><div><div class="px merknaam">Pixelplein</div><div class="ondertitel">BEHEER</div></div></div>
+    <a class="nav" href="#overzicht" data-pagina="overzicht"><i class="geel"></i>Overzicht</a>
+    <a class="nav" href="#meldingen" data-pagina="meldingen"><i class="roze"></i>Meldingen<span id="navmeldingen" class="tag roze" hidden></span></a>
+    <a class="nav" href="#chats" data-pagina="chats"><i class="lucht"></i>Chats</a>
+    <a class="nav" href="#knopen" data-pagina="knopen"><i class="goud"></i>Knopen</a>
+    <a class="nav" href="#statistieken" data-pagina="statistieken"><i class="groen"></i>Statistieken</a>
+    <a class="nav" href="#spelers" data-pagina="spelers"><i class="blauw"></i>Spelers</a>
+    <a class="nav" href="#woordfilter" data-pagina="woordfilter"><i class="paars"></i>Woordfilter</a>
+    <a class="nav" href="#flags" data-pagina="flags"><i class="oranje"></i>Flags</a>
+    <a class="nav" href="#logboek" data-pagina="logboek"><i class="papier"></i>Logboek</a>
+    <div class="wie">Ingelogd als <b id="ikNaam"></b><br><a href="/">Naar het spel</a> · <button id="uitloggen" class="link" type="button">Uitloggen</button></div>
+  </nav>
+  <main id="inhoud" class="inhoud" tabindex="-1"></main>
+</div>
+</body>
+</html>
