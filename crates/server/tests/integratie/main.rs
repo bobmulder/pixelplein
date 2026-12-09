@@ -12,6 +12,7 @@ mod favorieten;
 mod flags;
 mod gastenboek;
 mod interactief;
+mod inzicht;
 mod kaartje;
 mod kleding;
 mod kleurvlak;

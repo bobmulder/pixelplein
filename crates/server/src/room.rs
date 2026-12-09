@@ -139,6 +139,8 @@ pub enum RoomCmd {
     Chat {
         avatar: AvatarId,
         text: String,
+        /// De tekst van voor het woordfilter, als dat er iets uit weghaalde.
+        raw: Option<String>,
         mode: ChatMode,
     },
     /// The server muted the player of `avatar` by itself.
@@ -692,9 +694,14 @@ impl RoomActor {
             }
             RoomCmd::Leave { avatar } => self.leave(avatar),
             RoomCmd::WalkTo { avatar, pos } => self.walk_to(avatar, pos),
-            RoomCmd::Chat { avatar, text, mode } => {
+            RoomCmd::Chat {
+                avatar,
+                text,
+                raw,
+                mode,
+            } => {
                 let hoort = matches!(mode, ChatMode::Say | ChatMode::Shout).then(|| text.clone());
-                self.chat(avatar, text, mode);
+                self.chat(avatar, text, raw, mode);
                 if let Some(text) = hoort {
                     self.dier_hoort(avatar, &text).await;
                 }
@@ -1273,6 +1280,11 @@ impl RoomActor {
             self.broadcast_except(id, &ServerMsg::AvatarJoined { avatar });
         }
         self.bells_on_join(id, user_id);
+        let (db, room) = (self.db.clone(), self.info.id);
+        tokio::spawn(async move {
+            db.log_event(crate::inzicht::EVENT_BEZOEK, Some(user_id), Some(room), "")
+                .await;
+        });
         self.count_users();
         tracing::debug!(room_id = %self.info.id, avatar = %id, "binnengekomen");
         Ok(id)
@@ -1642,7 +1654,7 @@ impl RoomActor {
         self.send_to(avatar, ServerMsg::RoomGuests { names });
     }
 
-    fn chat(&mut self, from: AvatarId, text: String, mode: ChatMode) {
+    fn chat(&mut self, from: AvatarId, text: String, raw: Option<String>, mode: ChatMode) {
         let Some(member) = self.members.get(&from) else {
             return;
         };
@@ -1650,6 +1662,7 @@ impl RoomActor {
             self.send_error(from, ErrorCode::Muted, tekst!(BentGedemptDezePlek, minutes));
             return;
         }
+<<<<<<< HEAD
         if self.info.options.quiet && !self.access().may_build(member.user.id) {
             self.send_error(
                 from,
@@ -1662,7 +1675,20 @@ impl RoomActor {
             Some(filter) => filter.censor(&text),
             None => text,
         };
+=======
+        if let ChatMode::Whisper { target } = mode
+            && !self.members.contains_key(&target)
+        {
+            self.send_error(
+                from,
+                ErrorCode::BadTarget,
+                Tekst::SpelerDezePlek.tekst().to_owned(),
+            );
+            return;
+        }
+>>>>>>> origin/main
         self.remember_chat(from, &text, mode);
+        self.keep_chat(from, &text, raw, mode);
         self.wake(from);
         if self.has_company() {
             self.opdracht(from, OpdrachtKind::Praat);
@@ -1673,14 +1699,6 @@ impl RoomActor {
                 self.broadcast(&msg);
             }
             ChatMode::Whisper { target } => {
-                if !self.members.contains_key(&target) {
-                    self.send_error(
-                        from,
-                        ErrorCode::BadTarget,
-                        Tekst::SpelerDezePlek.tekst().to_owned(),
-                    );
-                    return;
-                }
                 self.send_to(from, msg.clone());
                 if target != from {
                     self.send_to(target, msg);
@@ -1800,6 +1818,12 @@ impl RoomActor {
     }
 
     async fn tick(&mut self) {
+        let started = std::time::Instant::now();
+        self.tick_inner().await;
+        crate::inzicht::record_tick(started.elapsed());
+    }
+
+    async fn tick_inner(&mut self) {
         self.save_boards().await;
         self.roll_dice().await;
         self.shut_doors().await;

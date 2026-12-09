@@ -51,6 +51,44 @@ impl RoomActor {
         self.chat_log.push_back(line);
     }
 
+    /// Bewaart een chatregel voor de beheerders (zie [`crate::inzicht`]),
+    /// zonder de plek op te houden.
+    pub(super) fn keep_chat(
+        &mut self,
+        from: AvatarId,
+        text: &str,
+        raw: Option<String>,
+        mode: ChatMode,
+    ) {
+        let Some(member) = self.members.get(&from) else {
+            return;
+        };
+        let target = match mode {
+            ChatMode::Whisper { target } => self
+                .members
+                .get(&target)
+                .map(|m| (m.user.id, m.user.name.clone())),
+            _ => None,
+        };
+        let line = crate::inzicht::NewChatLine {
+            room: self.info.id,
+            room_name: self.info.name.clone(),
+            user: member.user.id,
+            user_name: member.user.name.clone(),
+            mode: crate::inzicht::mode_key(mode),
+            target,
+            text: text.to_owned(),
+            raw,
+        };
+        crate::inzicht::count_chat();
+        let db = self.db.clone();
+        tokio::spawn(async move {
+            if let Err(err) = db.log_chat(&line).await {
+                tracing::warn!(%err, "chatregel bewaren mislukt");
+            }
+        });
+    }
+
     /// Names of the players banned from this Plek.
     pub(super) fn ban_names(&self) -> Vec<String> {
         self.access().banned.into_values().collect()

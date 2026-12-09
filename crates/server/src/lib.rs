@@ -26,6 +26,7 @@ pub mod dier;
 pub mod filter;
 pub mod flags;
 pub mod gastenboek;
+pub mod inzicht;
 pub mod ip;
 pub mod kaartje;
 pub mod kleding;
@@ -213,6 +214,12 @@ impl AppState {
         }
     }
 
+    /// Start de metingen van [`inzicht`] voor deze server.
+    pub fn spawn_metingen(&self) -> tokio::task::JoinHandle<()> {
+        let names = self.names.clone();
+        inzicht::spawn_metingen(self.db.clone(), self.registry.clone(), move || names.len())
+    }
+
     /// The same state with another word filter.
     pub fn with_filter(mut self, filter: filter::WordFilter) -> Self {
         self.filter = Arc::new(filter);
@@ -322,7 +329,10 @@ pub fn listen_addr() -> Result<SocketAddr, std::net::AddrParseError> {
 
 /// Serves the game for `state` on `listener` until ctrl-c is pressed.
 pub async fn serve(listener: TcpListener, state: AppState, web_dir: &Path) -> std::io::Result<()> {
-    serve_router(listener, with_web_client(app_with_state(state), web_dir)).await
+    let metingen = state.spawn_metingen();
+    let served = serve_router(listener, with_web_client(app_with_state(state), web_dir)).await;
+    metingen.abort();
+    served
 }
 
 /// Reads the database address from the environment, falling back to
