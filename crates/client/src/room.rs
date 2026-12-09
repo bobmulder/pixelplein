@@ -199,6 +199,17 @@ pub enum BuildRequest {
 #[derive(Resource, Default, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MyKnopen(pub Option<u32>);
 
+/// De patronen die de speler kocht (sleutels uit
+/// `pixelplein_protocol::patroon`), zoals de server ze stuurde.
+#[derive(Resource, Default, Debug, Clone, PartialEq, Eq)]
+pub struct MijnPatronen(pub Vec<String>);
+
+impl MijnPatronen {
+    pub fn heeft(&self, patroon: &pixelplein_protocol::patroon::Patroon) -> bool {
+        patroon.gratis() || self.0.contains(&patroon.key())
+    }
+}
+
 /// What is in the player's rugzak (design M10), oldest first.
 #[derive(Resource, Default, Debug, Clone, PartialEq, Eq)]
 pub struct MyRugzak(pub Vec<RugzakItem>);
@@ -416,6 +427,7 @@ pub fn register(app: &mut App) {
         .init_resource::<PlekDetails>()
         .init_resource::<MyKnopen>()
         .init_resource::<MyRugzak>()
+        .init_resource::<MijnPatronen>()
         .add_message::<crate::melding::Melding>()
         .add_message::<BuildRequest>()
         .add_message::<RoomChosen>()

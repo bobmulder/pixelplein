@@ -21,6 +21,7 @@ use dashmap::mapref::entry::Entry;
 use pixelplein_protocol::buren::{MAX_PRIVATE_CHARS, clean_private};
 use pixelplein_protocol::dagopdracht::OpdrachtKind;
 use pixelplein_protocol::markt::PAY;
+use pixelplein_protocol::patroon;
 use pixelplein_protocol::rooms::{
     DEFAULT_ROOM_USERS, MAX_FAVORITES, MAX_LISTED_ROOMS, MAX_OWN_ROOMS, MAX_REMEMBERED_VISITS,
     MAX_SEARCH_CHARS, MIN_FREQUENT_VISITS, check_drawn_layout, layout, settings_problem,
@@ -41,6 +42,7 @@ use crate::buren::{Asked, DIRECT_CAPACITY};
 use crate::flags::Standen;
 use crate::knopen::{BuyError, today};
 use crate::limits::{RateLimit, Repeats, clean_chat};
+use crate::patronen::KoopFout;
 use crate::plein::{BUILTIN_ROOMS, Entry as Door, builtin_room};
 use crate::room::{OUTBOX_CAPACITY, RoomCmd, RoomEvent, RoomGone, RoomHandle, markt};
 use crate::ruil::{Ruil, Swap};
@@ -303,6 +305,7 @@ struct Session {
     walk_limit: RateLimit,
     look_limit: RateLimit,
     build_limit: RateLimit,
+    buy_limit: RateLimit,
     list_limit: RateLimit,
     slow_limit: RateLimit,
     report_limit: RateLimit,
@@ -360,6 +363,7 @@ impl Session {
             walk_limit: RateLimit::walk(),
             look_limit: RateLimit::appearance(),
             build_limit: RateLimit::build(),
+            buy_limit: RateLimit::buy(),
             list_limit: RateLimit::list(),
             slow_limit: RateLimit::slow(),
             report_limit: RateLimit::report(),
@@ -524,6 +528,7 @@ impl Session {
                 .await
             }
             ClientMsg::Buy { def, key } => self.buy(&def, key).await,
+            ClientMsg::KoopPatroon { patroon, key } => self.koop_patroon(&patroon, key).await,
             ClientMsg::Aantrekken { item } => self.aantrekken(item).await,
             ClientMsg::ListRugzak => self.list_rugzak().await,
             ClientMsg::ListDagopdrachten => self.list_dagopdrachten().await,
@@ -714,6 +719,10 @@ impl Session {
         match self.state.db.rugzak(info.id).await {
             Ok(items) => reply.msgs.push(ServerMsg::Rugzak { items }),
             Err(err) => tracing::error!(%err, "rugzak opzoeken mislukt"),
+        }
+        match self.state.db.patronen(info.id).await {
+            Ok(patronen) => reply.msgs.push(ServerMsg::Patronen { patronen }),
+            Err(err) => tracing::error!(%err, "patronen opzoeken mislukt"),
         }
         match self.state.db.kledingkast(info.id).await {
             Ok(stukken) => reply.msgs.push(ServerMsg::Kledingkast { stukken }),
@@ -1390,7 +1399,9 @@ impl Session {
         let Some(price) = price else {
             return Reply::error(ErrorCode::NotForSale, Tekst::KoopMarkt.tekst().to_owned());
         };
-        if !self.build_limit.allow(Instant::now()) {
+        // Kopen heeft een eigen limiet, zodat snel kopen het bouwen niet
+        // ophoudt. Het saldo controleert de database bij elke aankoop.
+        if !self.buy_limit.allow(Instant::now()) {
             return too_fast();
         }
         match self.state.db.buy(user, def, price, key).await {
@@ -1421,6 +1432,44 @@ impl Session {
             ),
             Err(BuyError::Db(err)) => {
                 tracing::error!(%err, "kopen mislukt");
+                internal()
+            }
+        }
+    }
+
+    /// Koopt een patroon voor muur of vloer, of een uitzicht.
+    async fn koop_patroon(&mut self, sleutel: &str, key: u32) -> Reply {
+        let Some(user) = self.account() else {
+            return needs_account();
+        };
+        let Some(patroon) = patroon::met_key(sleutel).filter(|p| !p.gratis()) else {
+            return Reply::error(ErrorCode::NotForSale, Tekst::KoopMarkt.tekst().to_owned());
+        };
+        if !self.build_limit.allow(Instant::now()) {
+            return too_fast();
+        }
+        match self.state.db.koop_patroon(user, patroon, key).await {
+            Ok(knopen) => {
+                let mut msgs = vec![
+                    ServerMsg::PatroonGekocht {
+                        key,
+                        patroon: patroon.key(),
+                    },
+                    ServerMsg::Wallet { knopen, bonus: 0 },
+                ];
+                msgs.extend(self.opdracht(OpdrachtKind::Markt).await.msgs);
+                Reply { msgs, close: false }
+            }
+            Err(KoopFout::NietGenoegKnopen) => Reply::error(
+                ErrorCode::NotEnoughKnopen,
+                Tekst::DaarvoorHebGenoegKnopen.tekst().to_owned(),
+            ),
+            Err(KoopFout::HebJeAl) => Reply::error(
+                ErrorCode::NotForSale,
+                Tekst::PatroonHebJeAl.tekst().to_owned(),
+            ),
+            Err(KoopFout::Db(err)) => {
+                tracing::error!(%err, "patroon kopen mislukt");
                 internal()
             }
         }
@@ -1984,6 +2033,33 @@ impl Session {
         settings.description = self.state.filter.censor(&settings.description);
         if !self.list_limit.allow(Instant::now()) {
             return too_fast();
+        }
+        // Alleen de eigenaar mag de instellingen bewaren (dat kijkt de plek
+        // na), dus wat deze speler kocht is wat de eigenaar kocht.
+        if settings.wall_pattern != 0 || settings.floor_pattern != 0 || settings.view != 0 {
+            let Some(user) = self.account() else {
+                return needs_account();
+            };
+            let eigen = match self.state.db.patronen(user).await {
+                Ok(eigen) => eigen,
+                Err(err) => {
+                    tracing::error!(%err, "patronen opzoeken mislukt");
+                    return internal();
+                }
+            };
+            let mag = [
+                (patroon::Soort::Behang, settings.wall_pattern),
+                (patroon::Soort::Vloer, settings.floor_pattern),
+                (patroon::Soort::Uitzicht, settings.view),
+            ]
+            .into_iter()
+            .all(|(soort, nr)| patroon::mag_kiezen(soort, nr, &eigen));
+            if !mag {
+                return Reply::error(
+                    ErrorCode::BadSettings,
+                    Tekst::PatroonEerstKopen.tekst().to_owned(),
+                );
+            }
         }
         let password_hash = match settings.password.take() {
             Some(password) => {

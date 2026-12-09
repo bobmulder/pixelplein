@@ -1463,6 +1463,9 @@ impl RoomActor {
         self.info.max_users = settings.max_users;
         self.info.wall = settings.wall;
         self.info.floor = settings.floor;
+        self.info.wall_pattern = settings.wall_pattern;
+        self.info.floor_pattern = settings.floor_pattern;
+        self.info.view = settings.view;
         self.word_filter = own_filter(&settings.options.filter_words);
         self.room.set_walk_through(settings.options.walk_through);
         self.shared

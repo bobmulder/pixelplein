@@ -5,20 +5,25 @@
 //! How to earn Knopen and the dagopdrachten live in the Knopen window
 //! ([`crate::verdiensten`]); the Markt has a button that opens it.
 //!
-//! Every click gets its own purchase key, and while a purchase waits for
-//! the server, further clicks are ignored: a double click buys once. The
-//! server would not charge the same key twice either.
+//! Elke klik koopt er één, ook als je snel achter elkaar klikt: een klik
+//! gaat in een wachtrij en hoeft niet op het antwoord van de vorige te
+//! wachten. De wachtrij stuurt de aankopen in het tempo dat de server
+//! toelaat ([`STUUR_TUSSEN`]), en het saldo in het paneel telt wat nog
+//! onderweg is al mee. Elke aankoop heeft een eigen sleutel; de server
+//! rekent dezelfde sleutel nooit twee keer af en controleert zelf het saldo.
 
+use std::collections::VecDeque;
 use std::sync::OnceLock;
 
 use bevy::prelude::*;
+use pixelplein_protocol::patroon::{self, Patroon, Soort};
 use pixelplein_protocol::{ClientMsg, ErrorCode, MAX_COLOURS, Markt, ServerMsg, colour_key};
 
 use crate::icoon::{IconPlugin, ItemIcon};
 use crate::kleding::MijnKleding;
 use crate::melding::Melding;
 use crate::net::{Incoming, Outgoing, Session};
-use crate::room::{self, MyKnopen, MyRugzak};
+use crate::room::{self, MijnPatronen, MyKnopen, MyRugzak};
 use crate::spul::{catalogue, colour_swatch};
 use crate::ui_hit::{ButtonClicked, ClickButton, UiHitPlugin};
 use crate::uikit::{self, Accent, Look, Off, On, PixelIcon};
@@ -37,18 +42,26 @@ pub struct MarktUi {
     pub open: bool,
     /// Index in the Markt's pages.
     pub page: usize,
-    /// The purchase waiting for the server.
-    pub pending: Option<u32>,
+    /// Aankopen die geklikt zijn maar nog niet naar de server gingen.
+    pub wachtrij: VecDeque<Aankoop>,
+    /// Aankopen die naar de server gingen en op antwoord wachten, de
+    /// oudste voorop: de server antwoordt in volgorde.
+    pub onderweg: VecDeque<Aankoop>,
     /// The key for the next purchase.
     pub next_key: u32,
     pub message: String,
-    /// When (in seconds since start) the last offer was clicked: a second
-    /// click soon after belongs to the same double click.
-    pub last_offer_click: Option<f64>,
+    /// Wanneer (in seconden sinds de start) de laatste aankoop verstuurd
+    /// is, of mag worden na een "te snel" van de server.
+    pub laatst_gestuurd: Option<f64>,
     /// The colour chosen with the swatches; 0 is each item's own.
     pub colour: u8,
     /// De pagina's van Kleding staan open, niet die van spul.
     pub kleding: bool,
+    /// De pagina's Muur en vloer staan open (behang, vloeren en
+    /// uitzichten), niet die van spul of kleding.
+    pub plek: bool,
+    /// Welke soort patronen daar open staat.
+    pub plek_soort: Soort,
 }
 
 impl Default for MarktUi {
@@ -56,14 +69,17 @@ impl Default for MarktUi {
         Self {
             open: false,
             page: 0,
-            pending: None,
+            wachtrij: VecDeque::new(),
+            onderweg: VecDeque::new(),
             // Keys must differ from those of earlier visits, which the
             // server remembers: start somewhere random.
             next_key: crate::random_below(u32::MAX),
             message: String::new(),
-            last_offer_click: None,
+            laatst_gestuurd: None,
             colour: 0,
             kleding: false,
+            plek: false,
+            plek_soort: Soort::Behang,
         }
     }
 }
@@ -82,22 +98,106 @@ impl MarktUi {
         }
     }
 
-    /// A click on offer `def`: the message to send, unless a purchase is
-    /// still underway.
-    pub fn buy(&mut self, def: &str) -> Option<ClientMsg> {
-        if self.pending.is_some() {
-            return None;
+    /// Een klik op patroon `patroon`: de aankoop gaat achteraan in de
+    /// wachtrij, net als spul. Geeft `false` als de wachtrij al vol is.
+    pub fn koop_patroon(&mut self, patroon: &Patroon) -> bool {
+        if self.wachtend() >= MAX_WACHTEND {
+            return false;
         }
         let key = self.next_key;
         self.next_key = self.next_key.wrapping_add(1);
-        self.pending = Some(key);
+        self.wachtrij.push_back(Aankoop {
+            def: patroon.key(),
+            price: patroon.prijs,
+            key,
+        });
+        self.message = tekst!(Kopen, name = patroon_titel(patroon));
+        true
+    }
+
+    /// Een klik op `def` voor `price` Knopen: de aankoop gaat achteraan
+    /// in de wachtrij. Geeft `false` als de wachtrij al vol is.
+    pub fn buy(&mut self, def: &str, price: u32) -> bool {
+        if self.wachtend() >= MAX_WACHTEND {
+            return false;
+        }
+        let key = self.next_key;
+        self.next_key = self.next_key.wrapping_add(1);
+        self.wachtrij.push_back(Aankoop {
+            def: def.to_owned(),
+            price,
+            key,
+        });
         let name = catalogue().get(def).map_or(def, |d| d.name.as_str());
         self.message = tekst!(Kopen, name);
-        Some(ClientMsg::Buy {
-            def: def.to_owned(),
-            key,
-        })
+        true
     }
+
+    /// De volgende aankoop uit de wachtrij om te versturen, als het tempo
+    /// van de server dat op tijdstip `now` toelaat.
+    pub fn stuur(&mut self, now: f64) -> Option<ClientMsg> {
+        if self.onderweg.len() >= MAX_ONDERWEG
+            || self.laatst_gestuurd.is_some_and(|t| now - t < STUUR_TUSSEN)
+        {
+            return None;
+        }
+        let aankoop = self.wachtrij.pop_front()?;
+        self.laatst_gestuurd = Some(now);
+        // Een patroon heeft een eigen bericht; het staat in dezelfde rij.
+        let msg = if patroon::met_key(&aankoop.def).is_some() {
+            ClientMsg::KoopPatroon {
+                patroon: aankoop.def.clone(),
+                key: aankoop.key,
+            }
+        } else {
+            ClientMsg::Buy {
+                def: aankoop.def.clone(),
+                key: aankoop.key,
+            }
+        };
+        self.onderweg.push_back(aankoop);
+        Some(msg)
+    }
+
+    /// Hoeveel aankopen er geklikt zijn en nog niet bevestigd.
+    pub fn wachtend(&self) -> usize {
+        self.wachtrij.len() + self.onderweg.len()
+    }
+
+    /// Hoeveel van `def` er nog onderweg is.
+    pub fn wachtend_van(&self, def: &str) -> usize {
+        self.wachtrij
+            .iter()
+            .chain(&self.onderweg)
+            .filter(|a| a.def == def)
+            .count()
+    }
+
+    /// Het saldo als alles wat nog onderweg is gekocht wordt.
+    pub fn saldo(&self, knopen: Option<u32>) -> Option<u32> {
+        let gereserveerd: u32 = self
+            .wachtrij
+            .iter()
+            .chain(&self.onderweg)
+            .map(|a| a.price)
+            .sum();
+        knopen.map(|k| k.saturating_sub(gereserveerd))
+    }
+
+    /// Niets is meer onderweg (een nieuwe verbinding, of de server zei dat
+    /// het niet kan).
+    pub fn leeg(&mut self) {
+        self.wachtrij.clear();
+        self.onderweg.clear();
+    }
+}
+
+/// Eén geklikte aankoop.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Aankoop {
+    pub def: String,
+    pub price: u32,
+    pub key: u32,
 }
 
 /// What a button of the Markt does.
@@ -112,6 +212,34 @@ pub enum MarktButton {
     Colour(u8),
     /// Naar de pagina's van Kleding (`true`) of van spul.
     Soort(bool),
+    /// Naar de pagina's Muur en vloer.
+    Plek,
+    /// De pagina met patronen van deze soort.
+    PlekPagina(Soort),
+}
+
+/// Wat er van `soort` te koop is, op nummer.
+pub fn patroon_aanbod(soort: Soort) -> Vec<&'static Patroon> {
+    patroon::van(soort).iter().filter(|p| !p.gratis()).collect()
+}
+
+/// De naam van een patroon op een kaart: met een hoofdletter.
+pub fn patroon_titel(patroon: &Patroon) -> String {
+    let naam = patroon.naam.tekst();
+    let mut chars = naam.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().chain(chars).collect(),
+        None => String::new(),
+    }
+}
+
+/// De naam van een tab van Muur en vloer.
+fn plek_tab(soort: Soort) -> &'static str {
+    match soort {
+        Soort::Behang => Tekst::MarktBehang.tekst(),
+        Soort::Vloer => Tekst::MarktVloeren.tekst(),
+        Soort::Uitzicht => Tekst::MarktUitzicht.tekst(),
+    }
 }
 
 /// De uitleg over kleding, boven de pagina's van Kleding.
@@ -154,8 +282,19 @@ struct Balance;
 #[derive(Component)]
 struct MarktMessage;
 
-/// Clicks on offers closer together than this are one double click.
-pub const DOUBLE_CLICK: f64 = 0.45;
+/// Zoveel seconden zitten er minstens tussen twee verstuurde aankopen: vier
+/// per seconde, ruim onder de limiet van de server ([`MAX_ONDERWEG`] past
+/// er ook binnen).
+pub const STUUR_TUSSEN: f64 = 0.25;
+
+/// Zoveel aankopen mogen tegelijk op antwoord van de server wachten.
+pub const MAX_ONDERWEG: usize = 4;
+
+/// Zoveel klikken mogen er hooguit klaarstaan of onderweg zijn.
+pub const MAX_WACHTEND: usize = 20;
+
+/// Na een "te snel" van de server wacht de wachtrij zo lang.
+const NA_TE_SNEL: f64 = 1.0;
 
 /// Most offers on one page.
 const MAX_OFFERS: usize = 8;
@@ -184,6 +323,7 @@ impl Plugin for MarktPlugin {
                 (
                     receive,
                     press_buttons,
+                    stuur_wachtrij,
                     close_for_other_panels,
                     close_when_off,
                 )
@@ -381,6 +521,10 @@ fn spawn_panel(mut commands: Commands, bars: Option<Res<uikit::Toolbars>>) {
                                 uikit::button(Look::Tab, label, Some(120.0)),
                             ));
                         }
+                        row.spawn((
+                            MarktButton::Plek,
+                            uikit::button(Look::Tab, Tekst::MuurEnVloer.tekst(), Some(140.0)),
+                        ));
                     });
                     panel.spawn((
                         KledingHint,
@@ -395,6 +539,12 @@ fn spawn_panel(mut commands: Commands, bars: Option<Res<uikit::Toolbars>>) {
                     panel.spawn(uikit::tab_row()).with_children(|tabs| {
                         for (i, page) in markt().pages().iter().enumerate() {
                             tabs.spawn((MarktButton::Page(i), uikit::tab(page.name.clone())));
+                        }
+                        for soort in Soort::ALL {
+                            tabs.spawn((
+                                MarktButton::PlekPagina(soort),
+                                uikit::tab(plek_tab(soort).to_owned()),
+                            ));
                         }
                     });
                     panel
@@ -479,13 +629,34 @@ fn is_member(session: Option<&Session>) -> bool {
 
 fn receive(
     mut incoming: MessageReader<Incoming>,
+    time: Res<Time>,
     mut ui: ResMut<MarktUi>,
+    mut patronen: ResMut<MijnPatronen>,
     mut meldingen: MessageWriter<Melding>,
 ) {
     for Incoming(msg) in incoming.read() {
         match msg {
-            ServerMsg::Bought { key, item } if ui.pending == Some(*key) => {
-                ui.pending = None;
+            ServerMsg::Patronen { patronen: lijst } => {
+                patronen.set_if_neq(MijnPatronen(lijst.clone()));
+            }
+            ServerMsg::PatroonGekocht {
+                key,
+                patroon: sleutel,
+            } => {
+                if !patronen.0.contains(sleutel) {
+                    patronen.0.push(sleutel.clone());
+                }
+                if ui.onderweg.iter().any(|a| a.key == *key) {
+                    ui.onderweg.retain(|a| a.key != *key);
+                    let name = patroon::met_key(sleutel)
+                        .map(patroon_titel)
+                        .unwrap_or_default();
+                    ui.message = tekst!(PatroonGekocht, name);
+                    meldingen.write(Melding::gelukt(ui.message.clone()));
+                }
+            }
+            ServerMsg::Bought { key, item } if ui.onderweg.iter().any(|a| a.key == *key) => {
+                ui.onderweg.retain(|a| a.key != *key);
                 let def = catalogue().get(&item.def);
                 let name = def.map_or(item.def.as_str(), |d| d.name.as_str());
                 let pair = def.is_some_and(|d| d.pair);
@@ -496,8 +667,10 @@ fn receive(
                 };
                 meldingen.write(Melding::gelukt(ui.message.clone()));
             }
+            // De server antwoordt in volgorde: een fout hoort bij de oudste
+            // aankoop die onderweg is.
             ServerMsg::Error { code, message }
-                if ui.pending.is_some()
+                if !ui.onderweg.is_empty()
                     && matches!(
                         code,
                         ErrorCode::NotEnoughKnopen
@@ -507,23 +680,37 @@ fn receive(
                             | ErrorCode::Internal
                     ) =>
             {
-                ui.pending = None;
+                if *code == ErrorCode::RateLimited {
+                    // Even te snel: probeer het straks opnieuw, met een
+                    // nieuwe sleutel (de oude is niet afgerekend).
+                    if let Some(mut aankoop) = ui.onderweg.pop_front() {
+                        aankoop.key = ui.next_key;
+                        ui.next_key = ui.next_key.wrapping_add(1);
+                        ui.wachtrij.push_front(aankoop);
+                    }
+                    ui.laatst_gestuurd = Some(time.elapsed_secs_f64() + NA_TE_SNEL);
+                    continue;
+                }
+                // Geen Knopen meer, rugzak vol: de rest lukt ook niet.
+                ui.leeg();
                 ui.message.clone_from(message);
                 meldingen.write(Melding::fout(message.clone()));
             }
             // A new connection: nothing is underway any more.
-            ServerMsg::Welcome { .. } => ui.pending = None,
+            ServerMsg::Welcome { .. } => ui.leeg(),
             _ => {}
         }
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn press_buttons(
     mut clicked: MessageReader<ButtonClicked>,
     buttons: Query<&MarktButton>,
     mut ui: ResMut<MarktUi>,
     session: Option<Res<Session>>,
     knopen: Res<MyKnopen>,
+    patronen: Res<MijnPatronen>,
     time: Res<Time>,
     mut outgoing: MessageWriter<Outgoing>,
 ) {
@@ -535,23 +722,36 @@ fn press_buttons(
         match *action {
             MarktButton::Toggle => {
                 ui.open = !ui.open;
-                if ui.pending.is_none() {
+                if ui.wachtend() == 0 {
                     ui.message.clear();
                 }
             }
             MarktButton::Close => ui.open = false,
             MarktButton::Page(i) => ui.page = i.min(markt().pages().len().saturating_sub(1)),
             MarktButton::Soort(kleding) => {
-                if ui.kleding != kleding {
+                if ui.kleding != kleding || ui.plek {
                     ui.kleding = kleding;
+                    ui.plek = false;
                     ui.page = first_page(kleding);
                 }
             }
+            MarktButton::Plek => ui.plek = true,
+            MarktButton::PlekPagina(soort) => ui.plek_soort = soort,
             MarktButton::Colour(n) => ui.colour = n.min(MAX_COLOURS),
             MarktButton::Offer(i) => {
-                let double = ui.last_offer_click.is_some_and(|t| now - t < DOUBLE_CLICK);
-                ui.last_offer_click = Some(now);
-                if double {
+                if ui.plek {
+                    let Some(&patroon) = patroon_aanbod(ui.plek_soort).get(i) else {
+                        continue;
+                    };
+                    if !is_member(session.as_deref()) {
+                        ui.message = Tekst::LogKnopInloggenKnopen.tekst().to_owned();
+                    } else if patronen.heeft(patroon) || ui.wachtend_van(&patroon.key()) > 0 {
+                        ui.message = Tekst::PatroonHebJeAl.tekst().to_owned();
+                    } else if let Some(missing) = shortfall(patroon.prijs, ui.saldo(knopen.0)) {
+                        ui.message = tekst!(NogKnopenTeWeinig, missing);
+                    } else {
+                        ui.koop_patroon(patroon);
+                    }
                     continue;
                 }
                 let Some(offer) = markt().pages().get(ui.page).and_then(|p| p.offers.get(i)) else {
@@ -561,16 +761,30 @@ fn press_buttons(
                     ui.message = Tekst::LogKnopInloggenKnopen.tekst().to_owned();
                     continue;
                 }
-                if let Some(missing) = shortfall(offer.price, knopen.0) {
+                // Wat al geklikt is telt mee: zo klik je niet meer weg dan
+                // je hebt.
+                if let Some(missing) = shortfall(offer.price, ui.saldo(knopen.0)) {
                     ui.message = tekst!(NogKnopenTeWeinig, missing);
                     continue;
                 }
                 let def = ui.in_colour(&offer.def);
-                if let Some(msg) = ui.buy(&def) {
-                    outgoing.write(Outgoing(msg));
-                }
+                ui.buy(&def, offer.price);
             }
         }
+    }
+    if let Some(msg) = ui.stuur(now) {
+        outgoing.write(Outgoing(msg));
+    }
+}
+
+/// Stuurt de wachtrij leeg in het tempo van de server, ook als er even niet
+/// geklikt wordt.
+fn stuur_wachtrij(time: Res<Time>, mut ui: ResMut<MarktUi>, mut outgoing: MessageWriter<Outgoing>) {
+    if ui.wachtrij.is_empty() {
+        return;
+    }
+    if let Some(msg) = ui.stuur(time.elapsed_secs_f64()) {
+        outgoing.write(Outgoing(msg));
     }
 }
 
@@ -591,6 +805,7 @@ fn show_panel(
     knopen: Res<MyKnopen>,
     rugzak: Res<MyRugzak>,
     kast: Option<Res<MijnKleding>>,
+    patronen: Res<MijnPatronen>,
     session: Option<Res<Session>>,
     mut nodes: ParamSet<(
         Query<&mut Node, With<MarktPanel>>,
@@ -616,6 +831,7 @@ fn show_panel(
         && !rugzak.is_changed()
         && !session_changed
         && !kast_changed
+        && !patronen.is_changed()
     {
         return;
     }
@@ -623,25 +839,70 @@ fn show_panel(
     for mut node in &mut nodes.p0() {
         node.display = show(ui.open);
     }
-    let page = markt().pages().get(ui.page);
-    let offer = |i: usize| page.and_then(|p| p.offers.get(i));
+    let page = markt().pages().get(ui.page).filter(|_| !ui.plek);
+    let aanbod = if ui.plek {
+        patroon_aanbod(ui.plek_soort)
+    } else {
+        Vec::new()
+    };
+    // Kleding telt ook als hij al in je kledingkast hangt.
+    let in_kast = |def: &str| {
+        let stuk = pixelplein_protocol::kleding::kleding().van_spul(def);
+        usize::from(stuk.is_some_and(|(_, s)| kast.as_ref().is_some_and(|k| k.heeft(s))))
+    };
+    let cards: Vec<Kaart> = if ui.plek {
+        aanbod
+            .iter()
+            .map(|p| {
+                let van_jou = patronen.heeft(p) || ui.wachtend_van(&p.key()) > 0;
+                Kaart {
+                    icon: p.key(),
+                    name: patroon_titel(p),
+                    price: p.prijs,
+                    badge: van_jou.then(|| Tekst::PatroonVanJou.tekst().to_owned()),
+                    owned: van_jou,
+                    paar: false,
+                }
+            })
+            .collect()
+    } else {
+        page.map_or_else(Vec::new, |p| {
+            p.offers
+                .iter()
+                .map(|o| {
+                    let def = ui.in_colour(&o.def);
+                    let n = rugzak.count(&def) + in_kast(&def) + ui.wachtend_van(&def);
+                    Kaart {
+                        name: catalogue()
+                            .get(&o.def)
+                            .map_or(o.def.clone(), |d| d.name.clone()),
+                        icon: def,
+                        price: o.price,
+                        badge: owned_text(n),
+                        owned: false,
+                        paar: catalogue().get(&o.def).is_some_and(|d| d.pair),
+                    }
+                })
+                .collect()
+        })
+    };
     for (mut node, action) in &mut nodes.p1() {
         match action {
-            MarktButton::Offer(i) => node.display = show(offer(*i).is_some()),
+            MarktButton::Offer(i) => node.display = show(cards.get(*i).is_some()),
             MarktButton::Page(i) => {
                 let here = markt()
                     .pages()
                     .get(*i)
-                    .is_some_and(|p| p.kleding == ui.kleding);
+                    .is_some_and(|p| p.kleding == ui.kleding && !ui.plek);
                 node.display = show(here);
             }
+            MarktButton::PlekPagina(_) => node.display = show(ui.plek),
             _ => {}
         }
     }
     for mut node in &mut nodes.p4() {
-        node.display = show(ui.kleding);
+        node.display = show(ui.kleding && !ui.plek);
     }
-    let shown = |i: usize| offer(i).map(|o| ui.in_colour(&o.def));
     let colourful = page.is_some_and(|p| {
         p.offers
             .iter()
@@ -650,53 +911,48 @@ fn show_panel(
     for mut node in &mut nodes.p3() {
         node.display = show(colourful);
     }
-    // Kleding telt ook als hij al in je kledingkast hangt.
-    let in_kast = |def: &str| {
-        let stuk = pixelplein_protocol::kleding::kleding().van_spul(def);
-        usize::from(stuk.is_some_and(|(_, s)| kast.as_ref().is_some_and(|k| k.heeft(s))))
-    };
-    let owned = |i: usize| shown(i).map_or(0, |def| rugzak.count(&def) + in_kast(&def));
     for (mut node, OwnedBadge(i)) in &mut nodes.p2() {
-        node.display = show(owned(*i) > 0);
+        node.display = show(cards.get(*i).is_some_and(|c| c.badge.is_some()));
     }
     for (mut icon, OfferIcon(i)) in &mut icons {
-        let def = shown(*i);
+        let def = cards.get(*i).map(|c| c.icon.clone());
         if icon.def != def {
             icon.def = def;
         }
     }
     for (mut text, OfferName(i)) in &mut texts.p0() {
-        if let Some(o) = offer(*i) {
-            let name = catalogue()
-                .get(&o.def)
-                .map_or(o.def.as_str(), |d| d.name.as_str());
-            name.clone_into(&mut text.0);
+        if let Some(c) = cards.get(*i) {
+            c.name.clone_into(&mut text.0);
         }
     }
     let member = is_member(session.as_deref());
     for (mut text, OfferPrice(i)) in &mut texts.p1() {
-        if let Some(o) = offer(*i) {
-            let pair = catalogue().get(&o.def).is_some_and(|d| d.pair);
-            text.0 = if pair {
-                tekst!(PrijsKnopenPaar, price = o.price)
+        if let Some(c) = cards.get(*i) {
+            text.0 = if c.paar {
+                tekst!(PrijsKnopenPaar, price = c.price)
             } else {
-                price_text(o.price)
+                price_text(c.price)
             };
         }
     }
     // Spul you cannot pay for yet looks grey, but can still be clicked
-    // to hear how many Knopen are missing.
+    // to hear how many Knopen are missing. Een patroon dat al van je is,
+    // ook.
     for (action, mut off) in &mut tiles {
         if let MarktButton::Offer(i) = action {
-            let affordable =
-                offer(*i).is_none_or(|o| !member || knopen.0.is_some_and(|k| k >= o.price));
+            let affordable = cards.get(*i).is_none_or(|c| {
+                !c.owned && (!member || ui.saldo(knopen.0).is_some_and(|k| k >= c.price))
+            });
             off.set_if_neq(Off(!affordable));
         }
     }
     for (mut text, OwnedLabel(i)) in &mut texts.p2() {
-        text.0 = owned_text(owned(*i)).unwrap_or_default();
+        text.0 = cards
+            .get(*i)
+            .and_then(|c| c.badge.clone())
+            .unwrap_or_default();
     }
-    let balance = match knopen.0 {
+    let balance = match ui.saldo(knopen.0) {
         Some(k) if member => tekst!(HebtKnopen, k),
         _ => Tekst::LogInVoorKnopen.tekst().to_owned(),
     };
@@ -708,12 +964,28 @@ fn show_panel(
     }
 }
 
+/// Een kaart in de Markt, van spul, kleding of een patroon.
+struct Kaart {
+    /// Wat [`ItemIcon`] tekent: een sleutel uit de catalogus of een patroon.
+    icon: String,
+    name: String,
+    price: u32,
+    /// Het labeltje rechtsboven, zoals "2x" of "van jou".
+    badge: Option<String>,
+    /// Een patroon dat al van je is.
+    owned: bool,
+    /// Kleding die per paar verkocht wordt (de prijs zegt "per paar").
+    paar: bool,
+}
+
 fn colour_buttons(ui: Res<MarktUi>, mut buttons: Query<(&MarktButton, &mut On)>) {
     for (action, mut on) in &mut buttons {
         let active = match action {
             MarktButton::Page(i) => *i == ui.page,
             MarktButton::Colour(n) => *n == ui.colour,
-            MarktButton::Soort(kleding) => *kleding == ui.kleding,
+            MarktButton::Soort(kleding) => *kleding == ui.kleding && !ui.plek,
+            MarktButton::Plek => ui.plek,
+            MarktButton::PlekPagina(soort) => *soort == ui.plek_soort,
             MarktButton::Toggle => ui.open,
             _ => false,
         };
@@ -726,18 +998,63 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_second_click_waits_for_the_first_purchase() {
+    fn een_patroon_gaat_met_een_eigen_bericht_door_de_wachtrij() {
         let mut ui = MarktUi::default();
-        let first = ui.buy("stoel").expect("buys");
-        assert!(ui.buy("stoel").is_none(), "the double click is ignored");
-        let ClientMsg::Buy { key, .. } = first else {
-            panic!("a purchase");
+        let strepen = patroon::met_key("behang:strepen").expect("strepen");
+        assert!(ui.koop_patroon(strepen));
+        assert_eq!(ui.wachtend_van("behang:strepen"), 1);
+        assert_eq!(ui.saldo(Some(100)), Some(100 - strepen.prijs));
+        let Some(ClientMsg::KoopPatroon { patroon, .. }) = ui.stuur(0.0) else {
+            panic!("een patroon wordt met KoopPatroon gekocht");
         };
-        ui.pending = None;
-        let ClientMsg::Buy { key: next, .. } = ui.buy("stoel").expect("buys again") else {
-            panic!("a purchase");
+        assert_eq!(patroon, "behang:strepen");
+    }
+
+    #[test]
+    fn snelle_klikken_gaan_in_de_wachtrij_in_het_tempo_van_de_server() {
+        let mut ui = MarktUi::default();
+        assert!(ui.buy("stoel", 10));
+        assert!(
+            ui.buy("stoel", 10),
+            "een tweede klik wacht niet op de eerste"
+        );
+        assert!(ui.buy("bank", 25));
+        assert_eq!(ui.wachtend(), 3);
+        assert_eq!(ui.wachtend_van("stoel"), 2);
+        assert_eq!(ui.saldo(Some(100)), Some(55), "het saldo telt alles mee");
+        assert_eq!(ui.saldo(Some(30)), Some(0));
+        assert_eq!(ui.saldo(None), None);
+
+        let Some(ClientMsg::Buy { key, .. }) = ui.stuur(1.0) else {
+            panic!("de eerste gaat meteen");
+        };
+        assert!(ui.stuur(1.1).is_none(), "de volgende wacht even");
+        let Some(ClientMsg::Buy { key: next, .. }) = ui.stuur(1.0 + STUUR_TUSSEN) else {
+            panic!("en gaat daarna");
         };
         assert_ne!(key, next, "every purchase has its own key");
+        assert_eq!(ui.onderweg.len(), 2);
+        assert_eq!(
+            ui.wachtend(),
+            3,
+            "onderweg telt mee tot de server antwoordt"
+        );
+
+        // Niet meer dan MAX_ONDERWEG tegelijk zonder antwoord.
+        let mut ui = MarktUi::default();
+        for _ in 0..MAX_WACHTEND {
+            assert!(ui.buy("stoel", 1));
+        }
+        assert!(!ui.buy("stoel", 1), "de wachtrij is vol");
+        let mut t = 0.0;
+        let mut gestuurd = 0;
+        for _ in 0..100 {
+            t += STUUR_TUSSEN;
+            gestuurd += usize::from(ui.stuur(t).is_some());
+        }
+        assert_eq!(gestuurd, MAX_ONDERWEG);
+        ui.leeg();
+        assert_eq!(ui.wachtend(), 0);
     }
 
     #[test]
@@ -747,7 +1064,9 @@ mod tests {
         ui.colour = 2;
         assert_eq!(ui.in_colour("stoel"), "stoel#2");
         assert_eq!(ui.in_colour("piano"), "piano", "a piano has one colour");
-        let Some(ClientMsg::Buy { def, .. }) = ui.buy(&ui.in_colour("bank")) else {
+        let bank = ui.in_colour("bank");
+        assert!(ui.buy(&bank, 10));
+        let Some(ClientMsg::Buy { def, .. }) = ui.stuur(0.0) else {
             panic!("a purchase");
         };
         assert_eq!(def, "bank#2");

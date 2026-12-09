@@ -6,6 +6,13 @@ Deze lijst wordt bij elke uitrol vanzelf aangevuld (zie `scripts/changelog.py`).
 
 ## Woensdag 9 december 2026
 
+- Achter de schermen: het beheerpaneel houdt op de testserver zijn eigen strenge beveiligingskop, en een fout in de webserverinstelling kan een uitrol niet meer platleggen. (#157)
+- Het spel start weer; het crashte bij het opstarten. (#154)
+- In de Markt kun je nu snel achter elkaar klikken; elke klik koopt er één, en je saldo en de teller lopen meteen mee. (#142)
+- Het cadeautje Wat is nieuw is voorlopig alleen voor beheerders (#149)
+- Teleporters per paar: een cabine, deur en kast die je per twee koopt en die je van de ene plek naar de andere brengen; de Markt heeft nu aparte pagina's Vloer en Onderweg. (#150)
+- Meldingen minder technisch: nieuwe versie met knop Vernieuwen (#153)
+- Achter de schermen: een AI-moderator handelt meldingen af binnen vaste grenzen (dempen tot een dag, bannen tot 7 dagen), en beheerders zien en draaien alles terug in het beheerpaneel. (#148)
 - Pluimen: geef elke dag drie andere spelers een pluim via hun visitekaartje; zij krijgen er een Knoop voor (#137)
 - Plek aanpassen: tabbladen Sfeer en Regels (#135)
 - In Uiterlijk kies je nu je kapsel en haarkleur los van je huid en kleren, en in het tabblad Kleding trek je je eigen shirt, jas, broek, rok, jurk en schoenen aan, ook wat je in de Markt kocht. (#147)
