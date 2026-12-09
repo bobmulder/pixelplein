@@ -192,6 +192,8 @@ pub enum ErrorCode {
     RateLimited,
     /// Something went wrong on the server.
     Internal,
+    /// Die functie staat uit (zie [`Flag`](crate::Flag)).
+    FeatureOff,
 }
 
 /// The logged-in player, as the server sees them.

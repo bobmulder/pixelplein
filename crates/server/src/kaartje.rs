@@ -54,7 +54,8 @@ mod tests {
         let kaartje = db.kaartje(mira).await.expect("query").expect("found");
         assert_eq!(kaartje.name, "Mira");
         assert_eq!(kaartje.zin, "");
-        assert_eq!(kaartje.plekken, 0);
+        // De ingerichte eerste plek telt mee.
+        assert_eq!(kaartje.plekken, 1);
         assert!(kaartje.since > 0);
 
         db.set_zin(mira, "Altijd in voor Kleurvlak")

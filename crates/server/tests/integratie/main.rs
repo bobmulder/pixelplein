@@ -8,6 +8,7 @@ mod blokkeren;
 mod buren;
 mod dagopdrachten;
 mod favorieten;
+mod flags;
 mod gastenboek;
 mod interactief;
 mod kaartje;

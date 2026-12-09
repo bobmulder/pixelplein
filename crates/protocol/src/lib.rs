@@ -29,6 +29,7 @@ pub mod buren;
 mod catalogue;
 mod codec;
 pub mod dagopdracht;
+pub mod flags;
 pub mod gastenboek;
 mod ids;
 pub mod kaartje;
@@ -53,6 +54,7 @@ pub use catalogue::{
 };
 pub use codec::{DecodeError, MAX_FRAME_BYTES, decode, encode};
 pub use dagopdracht::{Dagopdracht, OpdrachtKind};
+pub use flags::{ActieveFlags, Flag, FlagStand};
 pub use gastenboek::GastenboekEntry;
 pub use ids::{AvatarId, ItemId, RoomId, UserId};
 pub use kaartje::Kaartje;
