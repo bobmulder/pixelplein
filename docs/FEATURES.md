@@ -76,6 +76,7 @@ Maat van een idee: **S** is een middag, **M** is een mijlpaal van gewone grootte
 | ✅ | Bouwrechten geven en afnemen | M9 |
 | ✅ | **Privé en vaste gasten**: de deur kies je in **Plek aanpassen** met vier knoppen (Open, Op slot, Wachtwoord, Privé) en een regel uitleg. Een privéplek staat niet bij Populair of Zoeken en alleen de eigenaar, bouwers en vaste gasten komen binnen; aanbellen kan daar niet. **Vaste gasten** (naam typen, **Altijd binnen**) komen door elke deur zonder bellen of wachtwoord, maar bouwen niet; hoogstens 50 per plek. Onder *Mijn plekken* staan ook de plekken waar je vaste gast bent of mag bouwen. Na het maken van een plek gaan de instellingen meteen open | PR #56 |
 | ✅ | Plattegrond: Pleinplekken, populair, mijn plekken, favorieten, zoeken | M9 |
+| ✅ | **Meer lijsten in de Plattegrond**: tabs *Net bezocht*, *Vaak hier* (twee keer of vaker) en *Bij buren* (met de namen van je buren op de regel), in twee rijen: vinden en over jou. *Vorige plek* en *Volgende plek* stappen als in een browser terug en vooruit. *Zomaar ergens heen* brengt je naar een willekeurige open plek met mensen, anders naar Het Plein. De server onthoudt per account de laatste 100 plekken | PR #126 |
 | ✅ | **Favoriete plekken**: een ster achter elke plek in de Plattegrond, ook bij Het Plein en de andere plekken van Pixelplein zelf. De tab *Favorieten* toont ze, laatst gekozen bovenaan; hoogstens 30 per account. Een plek die privé wordt, valt eruit voor wie er niet welkom is; een weggegooide plek verdwijnt | PR #98 |
 | ✅ | **Pleinplekken**: vijf publieke plekken die Pixelplein zelf inricht en die er altijd zijn: Koffiehuis Het Kopje, Het Stadspark, De Lounge, De Speelhal (met de matten naar Kleurvlak, Stoelendans en de Quiz) en De Leeszaal. Ze staan in de Plattegrond onder *Het Plein*; op het terras van Het Plein ligt een deurmat naar elk van hen, en in elke plek een mat terug | PR #25 |
 | ✅ | Plek weggooien (met een tweede klik): iedereen gaat naar Het Plein, spul gaat terug naar de rugzak van wie het neerzette | PR #22 |
@@ -306,8 +307,8 @@ Ideeën na een middag rondkijken in een bestaand spel uit hetzelfde genre: wat d
 |---|---|---|---|---|---|
 | ⬜ | **Ingerichte eerste plek** | Een nieuw account krijgt meteen een eigen plek met wat basisspul erin (bank, lamp, plant, kleed), in plaats van niets. Een nieuwe speler heeft dan direct iets om te laten zien en mee te schuiven. | hoog | S | M9, M10 |
 | ⬜ | **Thuisplek** | Kies in de Plattegrond (of bij Plek aanpassen) een plek waar je na het inloggen begint, in plaats van Het Plein. | midden | S | M9 |
-| ⬜ | **Zomaar ergens heen** | Een grote knop in de Plattegrond die je naar een willekeurige open plek met mensen erin brengt. Goed tegen "ik weet niet waar ik heen moet". | hoog | S | M9 |
-| ⬜ | **Meer lijsten in de Plattegrond** | Tabbladen of kopjes voor *Net bezocht* (je laatste tien plekken), *Waar vrienden zijn*, *Plekken van vrienden* en *Waar ik vaak kom*. Plus vorige en volgende plek met twee pijltjes. | hoog | S | M9, M11 |
+| ✅ | **Zomaar ergens heen** | Gebouwd (PR #126). Een grote knop in de Plattegrond die je naar een willekeurige open plek met mensen erin brengt. Goed tegen "ik weet niet waar ik heen moet". | hoog | S | M9 |
+| ✅ | **Meer lijsten in de Plattegrond** | Gebouwd (PR #126), zonder *Plekken van vrienden*. Tabbladen of kopjes voor *Net bezocht* (je laatste tien plekken), *Waar vrienden zijn*, *Plekken van vrienden* en *Waar ik vaak kom*. Plus vorige en volgende plek met twee pijltjes. | hoog | S | M9, M11 |
 | ⬜ | **Plekkaartje in de Plattegrond** | Een i-knop bij elke plek met een plaatje, eigenaar, sinds wanneer, aantal bezoekers en of je er mag ruilen, zonder dat je erheen hoeft. Zoeken kan ook op eigenaar en op twee eigen trefwoorden per plek. Het plaatje komt van *Plekfoto* (3.2). | midden | M | M9, Plekfoto |
 | ⬜ | **Nu te doen** | Een eigenaar zet zijn plek een of twee uur in een lijst *Nu te doen* in de Plattegrond, met een korte zin en een soort (feest, spel, ruilmarkt, bouwen). Verloopt vanzelf, door het woordfilter, te melden. De snelle variant van het *Prikbord op het Plein* (3.1). | hoog | M | M9, M15 |
 | ⬜ | **Deel je plek** | Knop **Link kopiëren** in de plek; de link opent Pixelplein meteen in die plek (na inloggen). | midden | S | M9 |
@@ -372,6 +373,6 @@ Een volgorde die eerst de gaten dicht en daarna spelers langer laat blijven:
 
 1. **Ingerichte eerste plek** (S): een nieuwe speler heeft meteen iets van zichzelf.
 2. **Pluim geven** (S): een dagelijks, positief gebaar tussen spelers, met een teller op het kaartje.
-3. **Meer lijsten in de Plattegrond en Zomaar ergens heen** (S): makkelijker plekken met mensen vinden.
+3. ~~**Meer lijsten in de Plattegrond en Zomaar ergens heen**~~: klaar (PR #126).
 4. **Spaarpad** (M): rondleiding en reden om terug te komen in één, gebouwd op de dagopdrachten.
 5. **Teruglezen** (S): de chat van de plek terugzien, ook handig bij melden.
