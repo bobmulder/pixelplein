@@ -500,7 +500,20 @@ fn client_samples() -> Vec<(&'static str, ClientMsg)> {
             },
         ),
         ("stroke_dier", ClientMsg::StrokeDier { id: 4 }),
-        ("feed_dier", ClientMsg::FeedDier { id: 4 }),
+        (
+            "feed_dier",
+            ClientMsg::FeedDier {
+                id: 4,
+                voer: Voer::Lekkernij,
+            },
+        ),
+        (
+            "buy_voer",
+            ClientMsg::BuyVoer {
+                voer: Voer::Brokjes,
+                key: 13,
+            },
+        ),
         ("zet_dier", ClientMsg::ZetDier { id: 4 }),
     ]
 }
@@ -1368,6 +1381,15 @@ fn server_samples() -> Vec<(&'static str, ServerMsg)> {
                 dier: huisdier(),
             },
         ),
+        (
+            "voerbak",
+            ServerMsg::Voerbak {
+                voerbak: Voerbak {
+                    brokjes: 3,
+                    lekkernij: 5,
+                },
+            },
+        ),
         ("dier_updated", ServerMsg::DierUpdated { dier: huisdier() }),
         (
             "dier_joined",
@@ -1506,6 +1528,7 @@ fn client_kind(msg: &ClientMsg) -> &'static str {
         ClientMsg::CommandDier { .. } => "command_dier",
         ClientMsg::StrokeDier { .. } => "stroke_dier",
         ClientMsg::FeedDier { .. } => "feed_dier",
+        ClientMsg::BuyVoer { .. } => "buy_voer",
         ClientMsg::ZetDier { .. } => "zet_dier",
         ClientMsg::Ping { .. } => "ping",
         ClientMsg::Flag { .. } => "flag",
@@ -1581,6 +1604,7 @@ const CLIENT_KINDS: &[&str] = &[
     "command_dier",
     "stroke_dier",
     "feed_dier",
+    "buy_voer",
     "ping",
     "flag",
 ];
@@ -1654,6 +1678,7 @@ fn server_kind(msg: &ServerMsg) -> &'static str {
         ServerMsg::Gastenboek { .. } => "gastenboek",
         ServerMsg::Dieren { .. } => "dieren",
         ServerMsg::DierBought { .. } => "dier_bought",
+        ServerMsg::Voerbak { .. } => "voerbak",
         ServerMsg::DierUpdated { .. } => "dier_updated",
         ServerMsg::DierJoined { .. } => "dier_joined",
         ServerMsg::DierLeft { .. } => "dier_left",
@@ -1722,6 +1747,7 @@ const SERVER_KINDS: &[&str] = &[
     "gastenboek",
     "dieren",
     "dier_bought",
+    "voerbak",
     "dier_updated",
     "dier_joined",
     "dier_left",

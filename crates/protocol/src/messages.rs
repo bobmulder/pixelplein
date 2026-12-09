@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::blokkeren::BlockedPlayer;
 use crate::buren::{Buur, BuurPlace, BuurRequest, ChatSummary, PrivateMessage};
 use crate::dagopdracht::Dagopdracht;
-use crate::dier::{Commando, DierActie, DierLook, DierStap, DierState, Huisdier};
+use crate::dier::{Commando, DierActie, DierLook, DierStap, DierState, Huisdier, Voer, Voerbak};
 use crate::flags::FlagStand;
 use crate::gastenboek::GastenboekEntry;
 use crate::ids::{AvatarId, ItemId, RoomId, UserId};
@@ -289,8 +289,16 @@ pub enum ClientMsg {
     CommandDier { id: u64, commando: Commando },
     /// Aai dier `id` in de plek waar je bent.
     StrokeDier { id: u64 },
-    /// Voer je eigen dier `id`, dat met je mee is.
-    FeedDier { id: u64 },
+    /// Voer je eigen dier `id` met `voer` uit je voerbak.
+    FeedDier {
+        id: u64,
+        #[serde(default)]
+        voer: Voer,
+    },
+    /// Koop [`crate::dier::VOER_PER_KEER`] porties `voer`. Met dezelfde
+    /// `key` gebeurt het maar één keer. De server antwoordt met
+    /// [`ServerMsg::Voerbak`] en [`ServerMsg::Wallet`].
+    BuyVoer { voer: Voer, key: u32 },
     /// Laat je dier `id` wonen in de plek waar je bent (alleen een eigen
     /// plek). Daar loopt het rond, ook als je er niet bent; het gaat niet
     /// meer mee. [`ClientMsg::TakeDier`] haalt het weer op. De server
@@ -566,6 +574,9 @@ pub enum ServerMsg {
     Dieren { dieren: Vec<Huisdier> },
     /// De aankoop `key` ging door; `dier` is van jou.
     DierBought { key: u32, dier: Huisdier },
+    /// Wat er in je voerbak zit, na kopen of voeren, en samen met
+    /// [`ServerMsg::Dieren`].
+    Voerbak { voerbak: Voerbak },
     /// Hoe het nu met je dier gaat, na eten, aaien of een commando.
     DierUpdated { dier: Huisdier },
     /// Er kwam een dier in de plek, of het was er al toen je binnenkwam.

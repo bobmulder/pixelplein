@@ -8,7 +8,7 @@
 use std::collections::VecDeque;
 
 use pixelplein_protocol::dier::MAX_DIEREN_IN_PLEK;
-use pixelplein_protocol::dier::{Commando, DierActie, DierStap, DierState};
+use pixelplein_protocol::dier::{Commando, DierActie, DierStap, DierState, Voer};
 use pixelplein_protocol::{AvatarId, ErrorCode, Flag, RoomId, ServerMsg, TilePos};
 use pixelplein_tekst::{Tekst, tekst};
 use pixelplein_world::{Terrain, can_step, find_path};
@@ -392,26 +392,67 @@ impl RoomActor {
         });
     }
 
-    /// `avatar` voert het eigen dier `id`.
-    pub(super) async fn dier_voeren(&mut self, avatar: AvatarId, id: u64) {
+    /// `avatar` voert het eigen dier `id` met `voer`; met `betalen` kost
+    /// dat een portie uit de voerbak van de baas.
+    pub(super) async fn dier_voeren(
+        &mut self,
+        avatar: AvatarId,
+        id: u64,
+        voer: Voer,
+        betalen: bool,
+    ) {
         if !self.eigen_dier(avatar, id) {
             return;
         }
         let now = unix_now();
-        let Some(dier) = self.dieren.get_mut(&id) else {
+        let Some((naam, baas, wil, niveau)) = self.dieren.get(&id).map(|d| {
+            (
+                d.rij.naam.clone(),
+                d.rij.baas,
+                d.rij.toestand.wil(now, voer),
+                d.rij.toestand.niveau(),
+            )
+        }) else {
             return;
         };
-        if !dier.rij.toestand.wil_eten(now) {
-            let text = tekst!(DierGeenHonger, name = dier.rij.naam);
+        if !wil {
+            let text = tekst!(DierGeenHonger, name = naam);
             self.send_to(avatar, ServerMsg::Notice { text });
             return;
         }
-        dier.rij.toestand.voer(now);
+        if betalen {
+            match self.db.eet_voer(baas, voer).await {
+                Ok(Some(voerbak)) => self.send_to(avatar, ServerMsg::Voerbak { voerbak }),
+                Ok(None) => {
+                    let text = match voer {
+                        Voer::Brokjes => Tekst::GeenBrokjes,
+                        Voer::Lekkernij => Tekst::GeenLekkernij,
+                    }
+                    .tekst()
+                    .to_owned();
+                    self.send_to(avatar, ServerMsg::Notice { text });
+                    return;
+                }
+                Err(err) => {
+                    tracing::error!(%err, dier = id, "voer pakken mislukt");
+                    return;
+                }
+            }
+        }
+        let Some(dier) = self.dieren.get_mut(&id) else {
+            return;
+        };
+        dier.rij.toestand.eet(now, voer);
         dier.stil = 0;
+        let nu = dier.rij.toestand.niveau();
         self.broadcast(&ServerMsg::DierDoes {
             id,
             actie: Some(DierActie::Eet),
         });
+        if nu > niveau {
+            let text = tekst!(DierNiveauOmhoog, name = naam, niveau = nu);
+            self.send_to(avatar, ServerMsg::Notice { text });
+        }
         self.dier_bewaren(id, now).await;
     }
 

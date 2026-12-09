@@ -5,14 +5,15 @@
 
 use std::time::Instant;
 
-use pixelplein_protocol::dier::{Commando, DierLook, clean_naam};
-use pixelplein_protocol::{ErrorCode, OpdrachtKind, RoomId, ServerMsg};
-use pixelplein_tekst::Tekst;
+use pixelplein_protocol::dier::{Commando, DierLook, MAX_VOER, Voer, clean_naam};
+use pixelplein_protocol::{ErrorCode, Flag, OpdrachtKind, RoomId, ServerMsg};
+use pixelplein_tekst::{Tekst, tekst};
 
 use super::{Reply, Session, internal, needs_account, too_fast};
 use crate::db::unix_now;
 use crate::dier::KoopDierFout;
 use crate::room::RoomCmd;
+use crate::voer::KoopVoerFout;
 
 impl Session {
     pub(super) async fn buy_dier(&mut self, look: DierLook, naam: &str, key: u32) -> Reply {
@@ -79,7 +80,14 @@ impl Session {
             Ok(rijen) => {
                 let now = unix_now();
                 let dieren = rijen.iter().map(|r| r.huisdier(now)).collect();
-                Reply::send(ServerMsg::Dieren { dieren })
+                let mut msgs = vec![ServerMsg::Dieren { dieren }];
+                if self.flag_aan(Flag::Dierenvoer) {
+                    match self.state.db.voerbak(me).await {
+                        Ok(voerbak) => msgs.push(ServerMsg::Voerbak { voerbak }),
+                        Err(err) => tracing::error!(%err, "voerbak opzoeken mislukt"),
+                    }
+                }
+                Reply { msgs, close: false }
             }
             Err(err) => {
                 tracing::error!(%err, "dieren opzoeken mislukt");
@@ -200,11 +208,54 @@ impl Session {
             .await
     }
 
-    pub(super) async fn feed_dier(&mut self, id: u64) -> Reply {
+    /// Voert dier `id`. Met de flag `dierenvoer` uit is voeren gratis,
+    /// en alleen met brokjes.
+    pub(super) async fn feed_dier(&mut self, id: u64, voer: Voer) -> Reply {
         if !self.gesture_limit.allow(Instant::now()) {
             return too_fast();
         }
-        self.send_to_room(|avatar| RoomCmd::DierVoeren { avatar, id })
-            .await
+        let betalen = self.flag_aan(Flag::Dierenvoer);
+        let voer = if betalen { voer } else { Voer::Brokjes };
+        self.send_to_room(|avatar| RoomCmd::DierVoeren {
+            avatar,
+            id,
+            voer,
+            betalen,
+        })
+        .await
+    }
+
+    /// Koopt een paar porties dierenvoer.
+    pub(super) async fn buy_voer(&mut self, voer: Voer, key: u32) -> Reply {
+        let Some(me) = self.account() else {
+            return needs_account();
+        };
+        if !self.slow_limit.allow(Instant::now()) {
+            return too_fast();
+        }
+        match self.state.db.buy_voer(me, voer, key).await {
+            Ok((voerbak, knopen)) => Reply {
+                msgs: vec![
+                    ServerMsg::Voerbak { voerbak },
+                    ServerMsg::Wallet { knopen, bonus: 0 },
+                ],
+                close: false,
+            },
+            Err(KoopVoerFout::NietGenoegKnopen) => Reply::error(
+                ErrorCode::NotEnoughKnopen,
+                Tekst::DaarvoorHebGenoegKnopen.tekst().to_owned(),
+            ),
+            Err(KoopVoerFout::Vol) => {
+                Reply::error(ErrorCode::NotForSale, tekst!(VoerbakVol, max = MAX_VOER))
+            }
+            Err(KoopVoerFout::SleutelGebruikt) => {
+                tracing::warn!(key, "aankoopsleutel al gebruikt");
+                internal()
+            }
+            Err(KoopVoerFout::Db(err)) => {
+                tracing::error!(%err, "voer kopen mislukt");
+                internal()
+            }
+        }
     }
 }

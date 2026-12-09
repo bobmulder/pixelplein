@@ -65,6 +65,78 @@ impl Soort {
     }
 }
 
+/// Eten voor je dieren, te koop in het venster Dieren. Een dier voeren
+/// kost een portie uit je voerbak (als de flag `dierenvoer` aan staat).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Voer {
+    /// Gewoon eten: daarna is het dier helemaal vol.
+    #[default]
+    Brokjes,
+    /// Een lekkernij: een beetje eten, en het dier leert er wat van
+    /// (ervaring). Mag ook als het dier geen honger heeft.
+    Lekkernij,
+}
+
+impl Voer {
+    pub const ALL: [Self; 2] = [Self::Brokjes, Self::Lekkernij];
+
+    /// Wat [`VOER_PER_KEER`] porties kosten, in Knopen.
+    pub fn prijs(self) -> u32 {
+        match self {
+            Self::Brokjes => 15,
+            Self::Lekkernij => 25,
+        }
+    }
+
+    /// Hoeveel procent buik een portie vult.
+    pub fn vult(self) -> u8 {
+        match self {
+            Self::Brokjes => 100,
+            Self::Lekkernij => 25,
+        }
+    }
+
+    /// Hoeveel ervaring een portie geeft.
+    pub fn ervaring(self) -> u32 {
+        match self {
+            Self::Brokjes => 0,
+            Self::Lekkernij => 3,
+        }
+    }
+}
+
+/// Zoveel porties koop je in één keer.
+pub const VOER_PER_KEER: u16 = 5;
+/// Zoveel porties van één soort passen hoogstens in je voerbak.
+pub const MAX_VOER: u16 = 99;
+/// Zoveel porties brokjes krijg je bij elk dier dat je koopt.
+pub const START_VOER: u16 = 3;
+
+/// Wat er in je voerbak zit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct Voerbak {
+    pub brokjes: u16,
+    pub lekkernij: u16,
+}
+
+impl Voerbak {
+    /// Hoeveel porties `voer` er zijn.
+    pub fn van(&self, voer: Voer) -> u16 {
+        match voer {
+            Voer::Brokjes => self.brokjes,
+            Voer::Lekkernij => self.lekkernij,
+        }
+    }
+
+    pub fn zet(&mut self, voer: Voer, aantal: u16) {
+        match voer {
+            Voer::Brokjes => self.brokjes = aantal,
+            Voer::Lekkernij => self.lekkernij = aantal,
+        }
+    }
+}
+
 /// Hoe een dier eruitziet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct DierLook {
