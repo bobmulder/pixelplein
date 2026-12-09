@@ -8,6 +8,7 @@
 //! [`ServerMsg::AvatarMoves`].
 
 mod deur;
+mod dier;
 mod moderatie;
 mod quiz;
 mod rolpad;
@@ -327,6 +328,29 @@ pub enum RoomCmd {
         until: std::time::Instant,
         reply: oneshot::Sender<()>,
     },
+    /// Het dier van `avatar` komt mee de plek in (of in plaats van het
+    /// dier dat er al was).
+    DierKomt {
+        avatar: AvatarId,
+        dier: crate::dier::DierRij,
+    },
+    /// Het dier van `avatar` gaat naar huis.
+    DierGaat {
+        avatar: AvatarId,
+    },
+    DierCommando {
+        avatar: AvatarId,
+        id: u64,
+        commando: pixelplein_protocol::Commando,
+    },
+    DierAaien {
+        avatar: AvatarId,
+        id: u64,
+    },
+    DierVoeren {
+        avatar: AvatarId,
+        id: u64,
+    },
 }
 
 /// The Plek actor stopped; look it up in the registry again.
@@ -447,6 +471,7 @@ pub fn spawn(
         open_doors: BTreeMap::new(),
         swings: BTreeMap::new(),
         pedalling: BTreeMap::new(),
+        dieren: BTreeMap::new(),
         db,
         game: def.game.then(Kleurvlak::default),
         stoelendans: def.stoelendans.then(stoelendans::Spel::default),
@@ -538,6 +563,8 @@ struct RoomActor {
     pedalling: BTreeMap<u64, u8>,
     /// The drawings on whiteboards, by item id.
     boards: BTreeMap<u64, tekening::Board>,
+    /// De huisdieren in de plek, op id.
+    dieren: BTreeMap<u64, dier::DierInPlek>,
     /// For Knopen won in a game.
     db: Db,
     /// The game of the Kleurvlak plek.
@@ -645,7 +672,13 @@ impl RoomActor {
             }
             RoomCmd::Leave { avatar } => self.leave(avatar),
             RoomCmd::WalkTo { avatar, pos } => self.walk_to(avatar, pos),
-            RoomCmd::Chat { avatar, text, mode } => self.chat(avatar, text, mode),
+            RoomCmd::Chat { avatar, text, mode } => {
+                let hoort = matches!(mode, ChatMode::Say | ChatMode::Shout).then(|| text.clone());
+                self.chat(avatar, text, mode);
+                if let Some(text) = hoort {
+                    self.dier_hoort(avatar, &text).await;
+                }
+            }
             RoomCmd::AutoMuted { avatar, mute } => self.auto_muted(avatar, mute).await,
             RoomCmd::Gesture { avatar, kind } => self.gesture(avatar, kind),
             RoomCmd::SetAppearance { avatar, appearance } => {
@@ -736,6 +769,15 @@ impl RoomActor {
                 self.change_access(|access| access.invite(user, until));
                 let _ = reply.send(());
             }
+            RoomCmd::DierKomt { avatar, dier } => self.dier_komt(avatar, dier),
+            RoomCmd::DierGaat { avatar } => self.dier_gaat(avatar),
+            RoomCmd::DierCommando {
+                avatar,
+                id,
+                commando,
+            } => self.dier_commando(avatar, id, commando).await,
+            RoomCmd::DierAaien { avatar, id } => self.dier_aaien(avatar, id),
+            RoomCmd::DierVoeren { avatar, id } => self.dier_voeren(avatar, id).await,
         }
     }
 
@@ -1226,6 +1268,7 @@ impl RoomActor {
         };
         self.send_to(id, snapshot);
         self.send_boards(id);
+        self.send_dieren(id);
         let holders: Vec<(AvatarId, Snack)> = self
             .members
             .iter()
@@ -1254,6 +1297,7 @@ impl RoomActor {
         if self.members.remove(&id).is_none() {
             return;
         }
+        self.dier_gaat(id);
         self.room.remove_avatar(id);
         if self.bad.as_mut().is_some_and(|bad| bad.gone(id)) {
             self.send_plank();
@@ -1717,6 +1761,7 @@ impl RoomActor {
             self.roll(&stepped).await;
         }
         self.save_rolled(false).await;
+        self.dieren_tick();
         self.play().await;
         self.play_stoelendans().await;
         self.play_quiz().await;

@@ -31,6 +31,21 @@ fn avatar(id: u32, name: &str) -> AvatarState {
     }
 }
 
+fn huisdier() -> Huisdier {
+    Huisdier {
+        id: 4,
+        naam: "Bello".into(),
+        look: DierLook {
+            soort: Soort::Hond,
+            kleur: 3,
+        },
+        ervaring: 7,
+        vol: 80,
+        energie: 95,
+        mee: true,
+    }
+}
+
 /// One sample per client message, named after its tag.
 fn client_samples() -> Vec<(&'static str, ClientMsg)> {
     vec![
@@ -445,6 +460,29 @@ fn client_samples() -> Vec<(&'static str, ClientMsg)> {
                 reason: ReportReason::Language,
             },
         ),
+        (
+            "buy_dier",
+            ClientMsg::BuyDier {
+                look: DierLook {
+                    soort: Soort::Hond,
+                    kleur: 3,
+                },
+                naam: "Bello".into(),
+                key: 12,
+            },
+        ),
+        ("list_dieren", ClientMsg::ListDieren),
+        ("take_dier", ClientMsg::TakeDier { id: Some(4) }),
+        ("take_dier_none", ClientMsg::TakeDier { id: None }),
+        (
+            "command_dier",
+            ClientMsg::CommandDier {
+                id: 4,
+                commando: Commando::Zit,
+            },
+        ),
+        ("stroke_dier", ClientMsg::StrokeDier { id: 4 }),
+        ("feed_dier", ClientMsg::FeedDier { id: 4 }),
     ]
 }
 
@@ -1228,6 +1266,60 @@ fn server_samples() -> Vec<(&'static str, ServerMsg)> {
             },
         ),
         (
+            "dieren",
+            ServerMsg::Dieren {
+                dieren: vec![huisdier()],
+            },
+        ),
+        (
+            "dier_bought",
+            ServerMsg::DierBought {
+                key: 12,
+                dier: huisdier(),
+            },
+        ),
+        ("dier_updated", ServerMsg::DierUpdated { dier: huisdier() }),
+        (
+            "dier_joined",
+            ServerMsg::DierJoined {
+                dier: DierState {
+                    id: 4,
+                    baas: UserId(12),
+                    baas_naam: "Mira".into(),
+                    naam: "Bello".into(),
+                    look: DierLook {
+                        soort: Soort::Kat,
+                        kleur: 7,
+                    },
+                    niveau: 2,
+                    pos: TilePos::new(3, 4),
+                    z: 0,
+                    dir: Direction::SouthWest,
+                    pose: Some(DierActie::Zit),
+                },
+            },
+        ),
+        ("dier_left", ServerMsg::DierLeft { id: 4 }),
+        (
+            "dier_moves",
+            ServerMsg::DierMoves {
+                stappen: vec![DierStap {
+                    id: 4,
+                    pos: TilePos::new(4, 4),
+                    z: 0,
+                    dir: Direction::SouthEast,
+                }],
+            },
+        ),
+        (
+            "dier_does",
+            ServerMsg::DierDoes {
+                id: 4,
+                actie: Some(DierActie::Spring),
+            },
+        ),
+        ("dier_stands", ServerMsg::DierDoes { id: 4, actie: None }),
+        (
             "ruil_done",
             ServerMsg::RuilDone {
                 gave: vec![ItemId(40)],
@@ -1314,6 +1406,12 @@ fn client_kind(msg: &ClientMsg) -> &'static str {
         ClientMsg::WriteGastenboek { .. } => "write_gastenboek",
         ClientMsg::WipeGastenboek { .. } => "wipe_gastenboek",
         ClientMsg::ReportGastenboek { .. } => "report_gastenboek",
+        ClientMsg::BuyDier { .. } => "buy_dier",
+        ClientMsg::ListDieren => "list_dieren",
+        ClientMsg::TakeDier { .. } => "take_dier",
+        ClientMsg::CommandDier { .. } => "command_dier",
+        ClientMsg::StrokeDier { .. } => "stroke_dier",
+        ClientMsg::FeedDier { .. } => "feed_dier",
         ClientMsg::Ping { .. } => "ping",
         ClientMsg::Flag { .. } => "flag",
     }
@@ -1381,6 +1479,12 @@ const CLIENT_KINDS: &[&str] = &[
     "write_gastenboek",
     "wipe_gastenboek",
     "report_gastenboek",
+    "buy_dier",
+    "list_dieren",
+    "take_dier",
+    "command_dier",
+    "stroke_dier",
+    "feed_dier",
     "ping",
     "flag",
 ];
@@ -1447,6 +1551,13 @@ fn server_kind(msg: &ServerMsg) -> &'static str {
         ServerMsg::Reports { .. } => "reports",
         ServerMsg::Kaartje { .. } => "kaartje",
         ServerMsg::Gastenboek { .. } => "gastenboek",
+        ServerMsg::Dieren { .. } => "dieren",
+        ServerMsg::DierBought { .. } => "dier_bought",
+        ServerMsg::DierUpdated { .. } => "dier_updated",
+        ServerMsg::DierJoined { .. } => "dier_joined",
+        ServerMsg::DierLeft { .. } => "dier_left",
+        ServerMsg::DierMoves { .. } => "dier_moves",
+        ServerMsg::DierDoes { .. } => "dier_does",
         ServerMsg::Error { .. } => "error",
         ServerMsg::Pong { .. } => "pong",
     }
@@ -1505,6 +1616,13 @@ const SERVER_KINDS: &[&str] = &[
     "reports",
     "kaartje",
     "gastenboek",
+    "dieren",
+    "dier_bought",
+    "dier_updated",
+    "dier_joined",
+    "dier_left",
+    "dier_moves",
+    "dier_does",
     "error",
     "pong",
 ];

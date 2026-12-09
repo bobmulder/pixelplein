@@ -1,0 +1,5 @@
+---
+source: crates/protocol/tests/messages.rs
+expression: encode(&msg)
+---
+{"t":"dier_moves","stappen":[{"id":4,"pos":{"x":4,"y":4},"z":0,"dir":"south_east"}]}
