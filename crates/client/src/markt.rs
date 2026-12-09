@@ -2,8 +2,8 @@
 //! the spul for sale, by page, and what the player has in Knopen. A click
 //! on an offer buys one; it goes into the rugzak. Online only.
 //!
-//! Under the balance stand today's dagopdrachten: three small things to do
-//! for Knopen, with a star for each one done.
+//! How to earn Knopen and the dagopdrachten live in the Knopen window
+//! ([`crate::verdiensten`]); the Markt has a button that opens it.
 //!
 //! Every click gets its own purchase key, and while a purchase waits for
 //! the server, further clicks are ignored: a double click buys once. The
@@ -12,12 +12,8 @@
 use std::sync::OnceLock;
 
 use bevy::prelude::*;
-use pixelplein_protocol::dagopdracht::{ALLES_KLAAR, BELONING, PER_DAG};
-use pixelplein_protocol::markt::{DAY_BONUS, PAY, PAY_INTERVAL_SECS, PAYS_PER_DAY};
 use pixelplein_protocol::patroon::{self, Patroon, Soort};
-use pixelplein_protocol::{
-    ClientMsg, Dagopdracht, ErrorCode, MAX_COLOURS, Markt, ServerMsg, colour_key,
-};
+use pixelplein_protocol::{ClientMsg, ErrorCode, MAX_COLOURS, Markt, ServerMsg, colour_key};
 
 use crate::icoon::{IconPlugin, ItemIcon};
 use crate::kleding::MijnKleding;
@@ -27,6 +23,7 @@ use crate::room::{self, MijnPatronen, MyKnopen, MyRugzak};
 use crate::spul::{catalogue, colour_swatch};
 use crate::ui_hit::{ButtonClicked, ClickButton, UiHitPlugin};
 use crate::uikit::{self, Accent, Look, Off, On, PixelIcon};
+use crate::verdiensten::{VerdienstenKnop, VerdienstenPlugin};
 use pixelplein_tekst::{Tekst, tekst};
 
 /// The built-in Markt, read once.
@@ -207,24 +204,7 @@ struct OwnedLabel(usize);
 struct Balance;
 
 #[derive(Component)]
-struct EarnHint;
-
-#[derive(Component)]
 struct MarktMessage;
-
-/// Today's dagopdrachten, as the server last sent them.
-#[derive(Resource, Default, Debug, Clone, PartialEq, Eq)]
-pub struct MijnOpdrachten(pub Vec<Dagopdracht>);
-
-#[derive(Component)]
-struct OpdrachtenBlok;
-
-/// The icon before dagopdracht `n`: a Knoop while open, a star when done.
-#[derive(Component)]
-struct OpdrachtIcoon(usize);
-
-#[derive(Component)]
-struct OpdrachtTekst(usize);
 
 /// Clicks on offers closer together than this are one double click.
 pub const DOUBLE_CLICK: f64 = 0.45;
@@ -244,10 +224,12 @@ impl Plugin for MarktPlugin {
         if !app.is_plugin_added::<IconPlugin>() {
             app.add_plugins(IconPlugin);
         }
+        if !app.is_plugin_added::<VerdienstenPlugin>() {
+            app.add_plugins(VerdienstenPlugin);
+        }
         app.add_message::<Incoming>()
             .add_message::<Outgoing>()
             .init_resource::<MarktUi>()
-            .init_resource::<MijnOpdrachten>()
             .add_systems(Startup, spawn_panel)
             .add_systems(
                 Update,
@@ -262,7 +244,7 @@ impl Plugin for MarktPlugin {
             )
             .add_systems(
                 Update,
-                (show_panel, colour_buttons, show_opdrachten).in_set(room::RoomSystems::Views),
+                (show_panel, colour_buttons).in_set(room::RoomSystems::Views),
             );
     }
 }
@@ -425,8 +407,23 @@ fn spawn_panel(mut commands: Commands, bars: Option<Res<uikit::Toolbars>>) {
                             right.spawn((MarktButton::Close, uikit::close_button()));
                         },
                     );
-                    panel.spawn((EarnHint, text(&earn_hint(), 13.0, uikit::MUTED)));
-                    spawn_opdrachten(panel);
+                    panel
+                        .spawn(Node {
+                            justify_content: JustifyContent::FlexEnd,
+                            ..default()
+                        })
+                        .with_children(|rij| {
+                            rij.spawn((
+                                VerdienstenKnop::Open,
+                                ClickButton,
+                                Look::Button,
+                                uikit::button_node(None),
+                                children![
+                                    uikit::icon_node(PixelIcon::Knoop, 1.5),
+                                    uikit::label(Tekst::ZoVerdienJeKnopen.tekst())
+                                ],
+                            ));
+                        });
                     panel.spawn(uikit::segment_row()).with_children(|row| {
                         for (kleding, label) in
                             [(false, Tekst::Spul.tekst()), (true, Tekst::Kleding.tekst())]
@@ -522,102 +519,10 @@ fn spawn_panel(mut commands: Commands, bars: Option<Res<uikit::Toolbars>>) {
         });
 }
 
-fn spawn_opdrachten(panel: &mut ChildSpawnerCommands) {
-    panel
-        .spawn((
-            OpdrachtenBlok,
-            Look::Tile,
-            Node {
-                display: Display::None,
-                flex_direction: FlexDirection::Column,
-                row_gap: Val::Px(6.0),
-                padding: UiRect::all(Val::Px(10.0)),
-                ..default()
-            },
-        ))
-        .with_children(|blok| {
-            blok.spawn(uikit::bold(Tekst::Dagopdrachten.tekst(), 14.0, uikit::INK));
-            blok.spawn(text(&opdrachten_uitleg(), 12.0, uikit::MUTED));
-            for i in 0..PER_DAG {
-                blok.spawn(Node {
-                    column_gap: Val::Px(8.0),
-                    align_items: AlignItems::Center,
-                    ..default()
-                })
-                .with_children(|rij| {
-                    rij.spawn((OpdrachtIcoon(i), uikit::icon_node(PixelIcon::Knoop, 1.5)));
-                    rij.spawn((OpdrachtTekst(i), text("", 13.0, uikit::INK)));
-                });
-            }
-        });
-}
-
-/// What dagopdrachten are worth, under their heading.
-pub fn opdrachten_uitleg() -> String {
-    tekst!(
-        DagopdrachtenUitleg,
-        beloning = BELONING,
-        alles = ALLES_KLAAR
-    )
-}
-
-#[allow(clippy::type_complexity)]
-fn show_opdrachten(
-    opdrachten: Res<MijnOpdrachten>,
-    mut blok: Query<&mut Node, With<OpdrachtenBlok>>,
-    mut icons: Query<(&mut PixelIcon, &OpdrachtIcoon)>,
-    mut texts: Query<(&mut Text, &mut TextColor, &OpdrachtTekst)>,
-) {
-    if !opdrachten.is_changed() {
-        return;
-    }
-    for mut node in &mut blok {
-        node.display = if opdrachten.0.is_empty() {
-            Display::None
-        } else {
-            Display::Flex
-        };
-    }
-    for (mut icon, OpdrachtIcoon(i)) in &mut icons {
-        let done = opdrachten.0.get(*i).is_some_and(|o| o.done);
-        icon.set_if_neq(if done {
-            PixelIcon::Ster
-        } else {
-            PixelIcon::Knoop
-        });
-    }
-    for (mut text, mut colour, OpdrachtTekst(i)) in &mut texts {
-        let Some(o) = opdrachten.0.get(*i) else {
-            text.0.clear();
-            continue;
-        };
-        o.kind.tekst().clone_into(&mut text.0);
-        colour.set_if_neq(TextColor(if o.done { uikit::MUTED } else { uikit::INK }));
-    }
-}
-
 /// How many Knopen the player still needs for `price`; `None` if they can
 /// pay it, or if we do not know their balance (guests).
 pub fn shortfall(price: u32, knopen: Option<u32>) -> Option<u32> {
     knopen.and_then(|k| price.checked_sub(k)).filter(|&n| n > 0)
-}
-
-/// How to earn Knopen, under the balance in the Markt.
-pub fn earn_hint() -> String {
-    let minutes = PAY_INTERVAL_SECS / 60;
-    let day = DAY_BONUS;
-    let most = PAY * PAYS_PER_DAY;
-    let win = pixelplein_protocol::kleurvlak::REWARD;
-    let wins = pixelplein_protocol::kleurvlak::REWARDS_PER_DAY;
-    tekst!(
-        MeerKnopenVerdienen,
-        day,
-        pay = PAY,
-        minutes,
-        most,
-        win,
-        wins
-    )
 }
 
 /// The price on a card.
@@ -637,7 +542,6 @@ fn is_member(session: Option<&Session>) -> bool {
 fn receive(
     mut incoming: MessageReader<Incoming>,
     mut ui: ResMut<MarktUi>,
-    mut opdrachten: ResMut<MijnOpdrachten>,
     mut patronen: ResMut<MijnPatronen>,
     mut meldingen: MessageWriter<Melding>,
 ) {
@@ -661,9 +565,6 @@ fn receive(
                     ui.message = tekst!(PatroonGekocht, name);
                     meldingen.write(Melding::gelukt(ui.message.clone()));
                 }
-            }
-            ServerMsg::Dagopdrachten { opdrachten: lijst } => {
-                opdrachten.set_if_neq(MijnOpdrachten(lijst.clone()));
             }
             ServerMsg::Bought { key, item } if ui.pending == Some(*key) => {
                 ui.pending = None;
@@ -717,10 +618,6 @@ fn press_buttons(
         match *action {
             MarktButton::Toggle => {
                 ui.open = !ui.open;
-                // A new day may have begun since the list came.
-                if ui.open && is_member(session.as_deref()) {
-                    outgoing.write(Outgoing(ClientMsg::ListDagopdrachten));
-                }
                 if ui.pending.is_none() {
                     ui.message.clear();
                 }
@@ -1028,15 +925,6 @@ mod tests {
             None,
             "guests are told to log in instead"
         );
-        assert!(earn_hint().contains("25 per dag"), "{}", earn_hint());
-        assert!(earn_hint().contains("5 per 10 minuten"), "{}", earn_hint());
         assert!(markt().pages().iter().all(|p| p.offers.len() <= MAX_OFFERS));
-    }
-
-    #[test]
-    fn dagopdrachten_say_what_they_are_worth() {
-        let uitleg = opdrachten_uitleg();
-        assert!(uitleg.contains(&format!("{BELONING} Knopen")), "{uitleg}");
-        assert!(uitleg.contains(&format!("{ALLES_KLAAR} extra")), "{uitleg}");
     }
 }

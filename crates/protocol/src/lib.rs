@@ -46,6 +46,7 @@ pub mod ruil;
 pub mod stoelendans;
 pub mod tekening;
 mod types;
+pub mod verdiensten;
 pub mod zwembad;
 
 pub use blokkeren::BlockedPlayer;
@@ -78,7 +79,7 @@ pub use zwembad::{DiveMove, DiveResult, Judging, Springplank};
 
 /// Version of the wire protocol. The server refuses clients that speak
 /// another version.
-pub const PROTOCOL_VERSION: u32 = 30;
+pub const PROTOCOL_VERSION: u32 = 31;
 
 /// Longest chat message, counted in characters (Unicode scalar values).
 /// Shared so the client can stop typing at the same limit the server

@@ -6,6 +6,7 @@
 //! format shows up in review (and should raise `PROTOCOL_VERSION`).
 
 use pixelplein_protocol::kleding::{Gedragen, Stuk};
+use pixelplein_protocol::verdiensten::{Bron, Mutatie, Verdienste};
 use pixelplein_protocol::*;
 
 fn avatar(id: u32, name: &str) -> AvatarState {
@@ -185,6 +186,7 @@ fn client_samples() -> Vec<(&'static str, ClientMsg)> {
         ("list_rugzak", ClientMsg::ListRugzak),
         ("aantrekken", ClientMsg::Aantrekken { item: ItemId(31) }),
         ("list_dagopdrachten", ClientMsg::ListDagopdrachten),
+        ("list_verdiensten", ClientMsg::ListVerdiensten),
         (
             "set_item_target",
             ClientMsg::SetItemTarget {
@@ -708,6 +710,36 @@ fn server_samples() -> Vec<(&'static str, ServerMsg)> {
             ServerMsg::Wallet {
                 knopen: 190,
                 bonus: 0,
+            },
+        ),
+        (
+            "verdiensten",
+            ServerMsg::Verdiensten {
+                bronnen: vec![
+                    Verdienste {
+                        bron: Bron::Aanwezig,
+                        vandaag: 10,
+                        totaal: 120,
+                    },
+                    Verdienste {
+                        bron: Bron::Pluimen,
+                        vandaag: 0,
+                        totaal: 3,
+                    },
+                ],
+                uitgegeven: 40,
+                recent: vec![
+                    Mutatie {
+                        delta: 5,
+                        reden: "aanwezig".into(),
+                        wanneer: 1_796_800_000,
+                    },
+                    Mutatie {
+                        delta: -40,
+                        reden: "markt:stoel".into(),
+                        wanneer: 1_796_790_000,
+                    },
+                ],
             },
         ),
         (
@@ -1360,6 +1392,7 @@ fn client_kind(msg: &ClientMsg) -> &'static str {
         ClientMsg::Aantrekken { .. } => "aantrekken",
         ClientMsg::ListRugzak => "list_rugzak",
         ClientMsg::ListDagopdrachten => "list_dagopdrachten",
+        ClientMsg::ListVerdiensten => "list_verdiensten",
         ClientMsg::ListRooms { .. } => "list_rooms",
         ClientMsg::SetFavorite { .. } => "set_favorite",
         ClientMsg::RandomRoom => "random_room",
@@ -1511,6 +1544,7 @@ fn server_kind(msg: &ServerMsg) -> &'static str {
         ServerMsg::DrawingDots { .. } => "drawing_dots",
         ServerMsg::Wallet { .. } => "wallet",
         ServerMsg::Dagopdrachten { .. } => "dagopdrachten",
+        ServerMsg::Verdiensten { .. } => "verdiensten",
         ServerMsg::Bought { .. } => "bought",
         ServerMsg::Patronen { .. } => "patronen",
         ServerMsg::PatroonGekocht { .. } => "patroon_gekocht",

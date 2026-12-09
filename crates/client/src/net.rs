@@ -379,7 +379,9 @@ fn handle_incoming(
             | ServerMsg::DierJoined { .. }
             | ServerMsg::DierLeft { .. }
             | ServerMsg::DierMoves { .. }
-            | ServerMsg::DierDoes { .. } => {}
+            | ServerMsg::DierDoes { .. }
+            // En Wat je verdiende dit.
+            | ServerMsg::Verdiensten { .. } => {}
             ServerMsg::Error { code, message } => {
                 if *code == ErrorCode::BannedEverywhere {
                     session.banned = true;

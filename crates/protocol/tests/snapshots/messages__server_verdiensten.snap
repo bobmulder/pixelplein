@@ -1,0 +1,5 @@
+---
+source: crates/protocol/tests/messages.rs
+expression: encode(&msg)
+---
+{"t":"verdiensten","bronnen":[{"bron":"aanwezig","vandaag":10,"totaal":120},{"bron":"pluimen","vandaag":0,"totaal":3}],"uitgegeven":40,"recent":[{"delta":5,"reden":"aanwezig","wanneer":1796800000},{"delta":-40,"reden":"markt:stoel","wanneer":1796790000}]}
