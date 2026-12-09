@@ -377,6 +377,10 @@ pub struct AvatarStep {
     /// Height in half steps.
     pub z: i16,
     pub dir: Direction,
+    /// Carried by a rolpad instead of walking: it glides without walking
+    /// and keeps looking the way it looked.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub rolled: bool,
 }
 
 /// A piece of Spul placed in a Plek.

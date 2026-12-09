@@ -211,6 +211,7 @@ fn handle_incoming(
                     id: step.id.0,
                     to: step.pos,
                     z: step.z,
+                    rolled: step.rolled,
                 }));
             }
             ServerMsg::ChatMessage { from, text, mode } => {

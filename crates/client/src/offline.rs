@@ -185,7 +185,8 @@ impl LocalRoom {
             Interaction::Teleport
             | Interaction::Doormat
             | Interaction::Kleedhokje
-            | Interaction::Springplank => {
+            | Interaction::Springplank
+            | Interaction::Rolpad => {
                 return Ok(SpulChange::Refused(OFFLINE_TRAVEL.tekst()));
             }
             Interaction::Draw => return Ok(SpulChange::Refused(Tekst::BordAlleenOnline.tekst())),
@@ -422,6 +423,7 @@ fn tick_room(
                     id: step.id,
                     to: step.to,
                     z: step.z,
+                    rolled: false,
                 }),
         );
         if let Some(kind) = local.update_seat() {
