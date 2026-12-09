@@ -56,6 +56,8 @@ const MAG_LOS: &[&str] = &[
     "gebruik: pixelplein-server knopen NAAM AANTAL",
     "{name} heeft nu {balance} Knopen.",
     "Er is geen account dat {name} heet.",
+    // Het begin van een regel in docs/CHANGELOG.md die niet in het spel komt.
+    "Achter de schermen",
     // Back-ups maken en controleren (deploy/README.md).
     "gebruik: pixelplein-server backup MAP [AANTAL] [SOORT]",
     "AANTAL moet een getal groter dan 0 zijn.",

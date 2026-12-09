@@ -1,7 +1,8 @@
 //! The avatars (design 2.2, style "Grote koppen"): block figures with a
 //! big head, drawn by [`crate::figuur`] from each avatar's [`Appearance`].
-//! They appear on [`AvatarAppeared`], glide from tile to tile in
-//! [`TICK_SECONDS`] on [`AvatarStepped`], turn to where they walk and
+//! They appear on [`AvatarAppeared`], glide from tile to tile on
+//! [`AvatarStepped`] in the time the server takes for the step (a diagonal
+//! step longer than a straight one, see [`step_secs`]), turn to where they walk and
 //! put one leg in front of the other on the way. Gestures change the
 //! frame: a raised arm to wave, both arms up and a hop to dance, lower to
 //! sit, a jump, clapping hands, a pointing arm, and a face for a moment
@@ -190,6 +191,8 @@ pub struct AvatarMotion {
     pub to: Vec3,
     /// 0 at the start of a step, 1 when it has arrived.
     pub progress: f32,
+    /// How long the step takes, in seconds.
+    pub secs: f32,
     /// Carried by a rolpad: it glides, without walking or bobbing.
     pub glide: bool,
 }
@@ -201,6 +204,7 @@ impl AvatarMotion {
             from: at,
             to: at,
             progress: 1.0,
+            secs: TICK_SECONDS,
             glide: false,
         }
     }
@@ -216,6 +220,30 @@ impl AvatarMotion {
             self.to.z
         };
         at
+    }
+
+    /// Begint een stap van de tegel `from_tile` naar `to_tile`, getekend
+    /// op `to`, vanaf waar het nu getekend wordt. Een rolpad schuift in
+    /// één tick; lopen duurt zo lang als de server erover doet.
+    pub fn start(&mut self, to: Vec3, from_tile: TilePos, to_tile: TilePos, glide: bool) {
+        *self = Self {
+            from: self.translation(),
+            to,
+            progress: 0.0,
+            secs: if glide {
+                TICK_SECONDS
+            } else {
+                step_secs(from_tile, to_tile)
+            },
+            glide,
+        };
+    }
+
+    /// Schuift de stap `dt` seconden verder.
+    pub fn advance(&mut self, dt: f32) {
+        if self.progress < 1.0 {
+            self.progress = (self.progress + dt / self.secs.max(0.01)).min(1.0);
+        }
     }
 
     /// Height of the bob above the floor.
@@ -873,21 +901,23 @@ fn start_steps(
     for step in stepped.read() {
         for (view, mut motion, mut facing, mut tile) in &mut avatars {
             if view.id == step.id {
-                tile.0 = step.to;
+                let from_tile = std::mem::replace(&mut tile.0, step.to);
                 let from = motion.translation();
                 let to = standing_translation(step.to, step.z);
                 if !step.rolled {
                     *facing = facing.after((to - from).truncate());
                 }
-                *motion = AvatarMotion {
-                    from,
-                    to,
-                    progress: 0.0,
-                    glide: step.rolled,
-                };
+                motion.start(to, from_tile, step.to, step.rolled);
             }
         }
     }
+}
+
+/// Seconden die een stap van `from` naar de buurtegel `to` duurt, net als
+/// op de server: schuin is de weg langer, dus duurt de stap ook langer.
+pub fn step_secs(from: TilePos, to: TilePos) -> f32 {
+    f32::from(pixelplein_world::step_parts(from, to)) * TICK_SECONDS
+        / f32::from(pixelplein_world::WALK_PARTS)
 }
 
 /// Puts sitting avatars in the posture of what they sit on, facing the way
@@ -1071,7 +1101,6 @@ fn animate(
     (mut shadows, current): (Query<&mut Visibility, With<Shadow>>, Res<CurrentRoom>),
 ) {
     let dt = time.delta_secs();
-    let advance = dt / TICK_SECONDS;
     let mut assets = assets;
     let now = time.elapsed_secs();
     for (
@@ -1086,9 +1115,7 @@ fn animate(
         (tile, plank, mut air, springt),
     ) in &mut avatars
     {
-        if motion.progress < 1.0 {
-            motion.progress = (motion.progress + advance).min(1.0);
-        }
+        motion.advance(dt);
         gesture.advance(dt);
         // Whole pixels only, so the pixel grid does not shimmer while
         // walking.
@@ -1233,6 +1260,7 @@ mod tests {
             from,
             to,
             progress: 0.0,
+            secs: TICK_SECONDS,
             glide: false,
         };
         assert_eq!(motion.translation(), Vec3::new(0.0, 0.0, 12.0));
@@ -1243,6 +1271,38 @@ mod tests {
         motion.progress = 1.0;
         assert_eq!(motion.translation(), to);
         assert!(motion.bob().abs() < 1e-4);
+    }
+
+    /// Tegels over de vloer per seconde voor één stap van `from` naar `to`,
+    /// zoals [`start_steps`] en [`animate`] hem op het scherm tekenen.
+    fn floor_speed(from: TilePos, to: TilePos) -> f32 {
+        let mut motion = AvatarMotion::idle(standing_translation(from, 0));
+        motion.start(standing_translation(to, 0), from, to, false);
+        let dt = 1.0 / 60.0;
+        let mut secs = 0.0;
+        while motion.progress < 1.0 {
+            motion.advance(dt);
+            secs += dt;
+        }
+        let dx = f32::from(to.x - from.x);
+        let dy = f32::from(to.y - from.y);
+        dx.hypot(dy) / secs
+    }
+
+    #[test]
+    fn diagonal_and_straight_steps_are_equally_fast_on_screen() {
+        let o = TilePos::new(5, 5);
+        let straight = [(1, 0), (-1, 0), (0, 1), (0, -1)];
+        let diagonal = [(1, 1), (-1, -1), (1, -1), (-1, 1)];
+        let reference = floor_speed(o, TilePos::new(6, 5));
+        for (dx, dy) in straight.into_iter().chain(diagonal) {
+            let speed = floor_speed(o, TilePos::new(5 + dx, 5 + dy));
+            let ratio = speed / reference;
+            assert!(
+                (0.9..=1.1).contains(&ratio),
+                "stap ({dx}, {dy}): {speed:.2} tegels per seconde, recht {reference:.2}"
+            );
+        }
     }
 
     #[test]

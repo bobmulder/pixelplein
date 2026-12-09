@@ -30,6 +30,7 @@ Maat van een idee: **S** is een middag, **M** is een mijlpaal van gewone grootte
 | ✅ | Server met 500 ms-tick per plek, één actor per actieve plek, lege plek stopt na een minuut | M3 |
 | ✅ | Browserclient (Bevy naar WebAssembly) en native client, offline-modus zonder server | M4, M5 |
 | ✅ | Camera slepen en zoomen, avatars bewegen vloeiend tussen tegels | M4, M5 |
+| ✅ | Gelijke loopsnelheid in alle richtingen: een schuine stap is √2 keer zo lang over de vloer en duurt dus ook langer (0,7 s tegen 0,5 s recht). De server loopt in vijfden van een tick, de client tekent elke stap in dezelfde tijd. Was een bug: schuin liep 1,41 keer zo snel | `crates/world/src/room.rs`, `crates/client/src/avatar.rs` |
 | ✅ | Verbindingsstatus en zelf opnieuw verbinden (1, 2, 4 … tot 10 s) | M5 |
 | ✅ | Bediening op telefoon en tablet: tikken om te lopen en op knoppen, slepen om te schuiven, knijpen om te zoomen; het toetsenbord van de telefoon opent met een tik op de chatbalk, of in een open formulier (inloggen, Plattegrond, Vrienden, chat) met een tik in dat formulier. Op een smal scherm staan de status en de chatbalk onderin, past de plek op het scherm en passen de panelen; de chatbalk wijkt voor **Uiterlijk** en de rugzak | PR #35, `crates/client/src/touch.rs`, `toetsenbord.rs`, `mobiel.rs` |
 | ✅ | **Scrollen in panelen op de telefoon**: een paneel dat niet op het scherm past (zoals de Markt), wordt zo hoog als er plek is (boven de werkbalk) en scrolt; met een vinger sleep je de inhoud omhoog en omlaag, en na loslaten glijdt hij even door. Een tik blijft een klik, slepen klikt niet. Ook de Vriendenlade en de rugzak scrollen met de vinger; het muiswiel scrolt elk scrollend vak. Op het tekenvel en het whiteboard blijft slepen tekenen | `crates/client/src/scrollen.rs` |
@@ -193,6 +194,7 @@ Verzoeken die Bob zelf deed, met hun stand. Een wens die gebouwd is, gaat naar *
 | ✅ | Whiteboard interactief: tekenen in een venster met een paint-achtig tooltje | Gebouwd: Tekenen op het whiteboard (PR #59) |
 | ✅ | Het zwembad, waar mensen lyrisch over waren: onderzoek, eigen voorbeelden, plan en bouwen | Gebouwd: Buitenbad De Plons; plan met onderzoek: https://claude.ai/artifact/Eax2C6986ffV6w3vXoyq2L |
 | ✅ | Uiterlijk kiezen visueel aantrekkelijker, met preview en voorbeelden | Gebouwd: Uiterlijk-venster met grote preview, draaien, Verras me en voorbeeldplaatjes (PR #110) |
+| ✅ | Eén plek om te lezen wat er wanneer is uitgebracht | Gebouwd: `docs/CHANGELOG.md` per dag, vult zichzelf bij elke uitrol; in het spel de knop **Wat is nieuw** (cadeautje rechtsboven) |
 
 ---
 
