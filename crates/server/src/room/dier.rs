@@ -1,29 +1,35 @@
 //! Huisdieren in een plek: het dier van een speler komt met die speler
 //! binnen, loopt achter hem aan, gaat soms zitten of liggen of snuffelt een
 //! stukje rond, en doet wat de baas zegt (als het wil). Iedereen kan het
-//! aaien. Honger, energie en ervaring staan in [`crate::dier`].
+//! aaien. Een dier kan ook in een plek van zijn baas wonen: dan loopt het
+//! daar rond bij zijn eigen tegel, ook als de baas er niet is. Honger,
+//! energie en ervaring staan in [`crate::dier`].
 
 use std::collections::VecDeque;
 
+use pixelplein_protocol::dier::MAX_DIEREN_IN_PLEK;
 use pixelplein_protocol::dier::{Commando, DierActie, DierStap, DierState};
-use pixelplein_protocol::{AvatarId, ErrorCode, ServerMsg, TilePos};
+use pixelplein_protocol::{AvatarId, ErrorCode, Flag, RoomId, ServerMsg, TilePos};
 use pixelplein_tekst::{Tekst, tekst};
 use pixelplein_world::{Terrain, can_step, find_path};
 
 use super::{RoomActor, facing};
 use crate::db::unix_now;
-use crate::dier::{DierRij, Gehoor};
+use crate::dier::{DierRij, Gehoor, ZetDierFout};
 
 /// Tikken (van een halve seconde) dat een dier stilstaat voor het iets
 /// gaat doen: zitten, liggen of een stukje rondsnuffelen.
 const STIL_TIKKEN: u16 = 14;
 /// Zo ver snuffelt een dier rond, in tegels van waar het staat.
 const SNUFFEL: i16 = 2;
+/// Zo ver loopt een dier dat in de plek woont van zijn eigen tegel.
+const THUIS_RONDJE: i16 = 3;
 
 /// Een dier in de plek.
 pub(super) struct DierInPlek {
     pub rij: DierRij,
-    pub baas: AvatarId,
+    /// De baas die het meeneemt; `None` voor een dier dat hier woont.
+    pub baas: Option<AvatarId>,
     pub baas_naam: String,
     pub pos: TilePos,
     pub z: i16,
@@ -87,7 +93,10 @@ impl RoomActor {
         // Een dier heeft één baas: komt het via een andere sessie binnen,
         // dan gaat het daar weg.
         if let Some(oud) = self.dieren.get(&rij.id).map(|d| d.baas) {
-            self.dier_gaat(oud);
+            match oud {
+                Some(oud) => self.dier_gaat(oud),
+                None => self.dier_weg(rij.id),
+            }
         }
         let pos = pixelplein_world::neighbours(&self.room.floor(), bij)
             .find(|&p| self.dier_hoogte(p).is_some())
@@ -95,7 +104,7 @@ impl RoomActor {
         let z = self.dier_hoogte(pos).unwrap_or(0);
         let dier = DierInPlek {
             rij,
-            baas: avatar,
+            baas: Some(avatar),
             baas_naam,
             pos,
             z,
@@ -115,7 +124,7 @@ impl RoomActor {
         let weg: Vec<u64> = self
             .dieren
             .iter()
-            .filter(|(_, d)| d.baas == avatar)
+            .filter(|(_, d)| d.baas == Some(avatar))
             .map(|(&id, _)| id)
             .collect();
         for id in weg {
@@ -133,14 +142,22 @@ impl RoomActor {
             .filter(|(_, d)| self.dier_hoogte(d.pos).is_none())
             .map(|(&id, _)| id)
             .collect();
+        let deur = self.room.layout().door();
         for id in verkeerd {
-            let baas = self.dieren.get(&id).map(|d| d.baas);
-            let bij = baas.and_then(|b| self.room.avatar(b)).map(|a| a.pos());
+            let baas = self.dieren.get(&id).and_then(|d| d.baas);
+            let bij = match baas {
+                Some(b) => self.room.avatar(b).map(|a| a.pos()),
+                // Wie hier woont, begint opnieuw bij de deur.
+                None => Some(deur),
+            };
             let z = bij.and_then(|p| self.dier_hoogte(p));
             if let (Some(dier), Some(bij)) = (self.dieren.get_mut(&id), bij) {
                 dier.pos = bij;
                 dier.z = z.unwrap_or(0);
                 dier.route.clear();
+                if let Some(thuis) = dier.rij.plek.as_mut() {
+                    thuis.pos = bij;
+                }
             }
         }
         let states: Vec<DierState> = self.dieren.values().map(DierInPlek::state).collect();
@@ -155,20 +172,24 @@ impl RoomActor {
         let mut acties = Vec::new();
         let ids: Vec<u64> = self.dieren.keys().copied().collect();
         for id in ids {
-            let Some(baas_pos) = self
-                .dieren
-                .get(&id)
-                .and_then(|d| self.room.avatar(d.baas))
-                .map(|a| a.pos())
-            else {
+            let Some(dier) = self.dieren.get(&id) else {
                 continue;
             };
+            // Achter de baas aan; wie hier woont, blijft bij zijn tegel.
+            let (anker, volgen) = match dier.baas {
+                Some(baas) => match self.room.avatar(baas) {
+                    Some(a) => (a.pos(), true),
+                    None => continue,
+                },
+                None => (dier.rij.plek.as_ref().map_or(dier.pos, |t| t.pos), false),
+            };
+            let baas_pos = anker;
             let water = |p: TilePos| self.room.layout().is_water(p);
             let floor = self.room.floor();
             let Some(dier) = self.dieren.get_mut(&id) else {
                 continue;
             };
-            if dier.volgt && afstand(dier.pos, baas_pos) > 1 {
+            if volgen && dier.volgt && afstand(dier.pos, baas_pos) > 1 {
                 let goed = dier
                     .route
                     .back()
@@ -220,13 +241,14 @@ impl RoomActor {
                 });
                 acties.push((id, dier.pose));
             } else if dier.volgt && keus >= 60 {
-                // Een stukje rondsnuffelen, niet te ver van de baas.
+                // Een stukje rondsnuffelen, niet te ver van de baas of van
+                // de eigen tegel.
+                let ver = if volgen { SNUFFEL } else { THUIS_RONDJE };
                 let dx = i16::try_from(worp(5)).unwrap_or(2) - SNUFFEL;
                 let dy = i16::try_from(worp(5)).unwrap_or(2) - SNUFFEL;
-                let doel = dier
-                    .pos
-                    .offset(dx, dy)
-                    .filter(|&p| p != baas_pos && afstand(p, baas_pos) <= SNUFFEL && !water(p));
+                let doel = dier.pos.offset(dx, dy).filter(|&p| {
+                    (!volgen || p != baas_pos) && afstand(p, baas_pos) <= ver && !water(p)
+                });
                 if let Some(route) = doel.and_then(|d| find_path(&floor, dier.pos, d, water)) {
                     dier.route = route.into();
                     if dier.pose.take().is_some() {
@@ -246,7 +268,12 @@ impl RoomActor {
     /// Het dier `id` van `avatar`, als het van `avatar` is; zegt het als
     /// dat niet zo is.
     fn eigen_dier(&mut self, avatar: AvatarId, id: u64) -> bool {
-        if self.dieren.get(&id).is_some_and(|d| d.baas == avatar) {
+        let user = self.members.get(&avatar).map(|m| m.user.id);
+        if self
+            .dieren
+            .get(&id)
+            .is_some_and(|d| Some(d.rij.baas) == user)
+        {
             return true;
         }
         self.send_error(
@@ -272,6 +299,7 @@ impl RoomActor {
         let gehoor = dier.rij.toestand.hoor(commando, now, worp);
         let mut actie = None;
         let mut notice = None;
+        let mut kom_naar = false;
         match gehoor {
             Gehoor::Doet => {
                 dier.stil = 0;
@@ -280,6 +308,10 @@ impl RoomActor {
                         dier.volgt = true;
                         if dier.pose.take().is_some() {
                             actie = Some(None);
+                        }
+                        // Wie hier woont, komt één keer naar je toe.
+                        if dier.baas.is_none() {
+                            kom_naar = true;
                         }
                     }
                     Commando::Blijf => {
@@ -313,6 +345,9 @@ impl RoomActor {
         if let Some(actie) = actie {
             self.broadcast(&ServerMsg::DierDoes { id, actie });
         }
+        if kom_naar {
+            self.dier_kom_naar(id, avatar);
+        }
         if let Some(text) = notice {
             self.send_to(avatar, ServerMsg::Notice { text });
         }
@@ -332,7 +367,11 @@ impl RoomActor {
         let commando = self
             .dieren
             .values()
-            .filter(|d| d.baas == avatar)
+            .filter(|d| {
+                d.baas == Some(avatar)
+                    || (d.baas.is_none()
+                        && self.members.get(&avatar).map(|m| m.user.id) == Some(d.rij.baas))
+            })
             .find_map(|d| Commando::uit_chat(&d.rij.naam, text).map(|c| (d.rij.id, c)));
         if let Some((id, commando)) = commando {
             self.dier_commando(avatar, id, commando).await;
@@ -378,14 +417,158 @@ impl RoomActor {
 
     /// Bewaart hoe het met dier `id` gaat en vertelt het de baas.
     async fn dier_bewaren(&mut self, id: u64, now: i64) {
-        let Some((baas, rij)) = self.dieren.get(&id).map(|d| (d.baas, d.rij.clone())) else {
+        let Some((mee, rij)) = self
+            .dieren
+            .get(&id)
+            .map(|d| (d.baas.is_some(), d.rij.clone()))
+        else {
             return;
         };
         if let Err(err) = self.db.bewaar_dier(id, &rij.toestand).await {
             tracing::error!(%err, dier = id, "dier bewaren mislukt");
         }
         let mut dier = rij.huisdier(now);
-        dier.mee = true;
-        self.send_to(baas, ServerMsg::DierUpdated { dier });
+        dier.mee = mee;
+        let baas: Vec<AvatarId> = self
+            .members
+            .iter()
+            .filter(|(_, m)| m.user.id == rij.baas)
+            .map(|(&a, _)| a)
+            .collect();
+        for avatar in baas {
+            self.send_to(avatar, ServerMsg::DierUpdated { dier: dier.clone() });
+        }
+    }
+
+    /// Wie hier woont, komt naar `avatar` toe.
+    fn dier_kom_naar(&mut self, id: u64, avatar: AvatarId) {
+        let Some(bij) = self.room.avatar(avatar).map(|a| a.pos()) else {
+            return;
+        };
+        let water = |p: TilePos| self.room.layout().is_water(p);
+        let floor = self.room.floor();
+        if let Some(dier) = self.dieren.get_mut(&id) {
+            let mut route = find_path(&floor, dier.pos, bij, water).unwrap_or_default();
+            route.pop();
+            dier.route = route.into();
+        }
+    }
+
+    /// De dieren die hier wonen, bij het starten van de plek.
+    pub(super) async fn load_dieren(&mut self) {
+        if self.store.is_none() || !self.flags.voor_iedereen(Flag::Huisdieren) {
+            return;
+        }
+        let dieren = match self.db.dieren_in_plek(self.info.id).await {
+            Ok(dieren) => dieren,
+            Err(err) => {
+                tracing::error!(%err, room_id = %self.info.id, "dieren laden mislukt");
+                return;
+            }
+        };
+        for (rij, baas_naam) in dieren.into_iter().take(MAX_DIEREN_IN_PLEK) {
+            self.dier_woont(rij, baas_naam);
+        }
+    }
+
+    /// Een dier woont hier: het staat op zijn eigen tegel (of bij de deur
+    /// als die er niet meer is).
+    fn dier_woont(&mut self, rij: DierRij, baas_naam: String) {
+        let thuis = rij.plek.as_ref().map(|t| t.pos);
+        let pos = thuis
+            .filter(|&p| self.dier_hoogte(p).is_some())
+            .unwrap_or_else(|| self.room.layout().door());
+        let z = self.dier_hoogte(pos).unwrap_or(0);
+        let mut rij = rij;
+        if let Some(t) = rij.plek.as_mut() {
+            t.pos = pos;
+        }
+        let dier = DierInPlek {
+            rij,
+            baas: None,
+            baas_naam,
+            pos,
+            z,
+            dir: pixelplein_protocol::Direction::SouthEast,
+            route: VecDeque::new(),
+            volgt: true,
+            pose: None,
+            stil: 0,
+        };
+        let state = dier.state();
+        self.dieren.insert(dier.rij.id, dier);
+        self.broadcast(&ServerMsg::DierJoined { dier: state });
+    }
+
+    /// Dier `id` woont hier niet meer (de baas nam het mee).
+    pub(super) fn dier_weg(&mut self, id: u64) {
+        if self.dieren.get(&id).is_some_and(|d| d.baas.is_none()) {
+            self.dieren.remove(&id);
+            self.broadcast(&ServerMsg::DierLeft { id });
+        }
+    }
+
+    /// `avatar` laat het eigen dier `id` hier wonen, waar het staat of
+    /// naast de baas. Het antwoord is de plek waar het eerst woonde, of
+    /// `None` als het niet lukte.
+    pub(super) async fn dier_zetten(
+        &mut self,
+        avatar: AvatarId,
+        id: u64,
+    ) -> Option<Option<RoomId>> {
+        let user = self.members.get(&avatar).map(|m| m.user.clone())?;
+        if self.store.is_none() || !self.owner_of(avatar) {
+            self.send_error(
+                avatar,
+                ErrorCode::NoRights,
+                Tekst::DierAlleenEigenPlek.tekst().to_owned(),
+            );
+            return None;
+        }
+        let bij = self.room.avatar(avatar).map(|a| a.pos())?;
+        let pos = match self.dieren.get(&id) {
+            Some(d) => d.pos,
+            None => pixelplein_world::neighbours(&self.room.floor(), bij)
+                .find(|&p| self.dier_hoogte(p).is_some())
+                .unwrap_or(bij),
+        };
+        let (rij, woonde) = match self.db.zet_dier_neer(user.id, id, self.info.id, pos).await {
+            Ok(Ok(antwoord)) => antwoord,
+            Ok(Err(fout)) => {
+                let text = match fout {
+                    ZetDierFout::NietVanJou => Tekst::DierBestaatNiet.tekst().to_owned(),
+                    ZetDierFout::PlekVol => {
+                        tekst!(DierPlekVol, max = MAX_DIEREN_IN_PLEK)
+                    }
+                };
+                self.send_error(avatar, ErrorCode::CannotUse, text);
+                return None;
+            }
+            Err(err) => {
+                tracing::error!(%err, dier = id, "dier neerzetten mislukt");
+                return None;
+            }
+        };
+        match self.dieren.get_mut(&id) {
+            // Het liep al mee: nu woont het hier, waar het staat.
+            Some(dier) => {
+                dier.baas = None;
+                dier.rij = rij;
+                dier.route.clear();
+            }
+            None => self.dier_woont(rij, user.name.clone()),
+        }
+        let naam = self
+            .dieren
+            .get(&id)
+            .map(|d| d.rij.naam.clone())
+            .unwrap_or_default();
+        self.send_to(
+            avatar,
+            ServerMsg::Notice {
+                text: tekst!(DierWoontHier, name = naam),
+            },
+        );
+        Some(woonde)
     }
 }
