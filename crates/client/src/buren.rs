@@ -681,7 +681,7 @@ pub fn when(sent_at: i64, now: i64, offset: i64) -> String {
 }
 
 /// Seconds since 1970 and the local offset in seconds.
-fn clock_now() -> (i64, i64) {
+pub(crate) fn clock_now() -> (i64, i64) {
     #[cfg(target_arch = "wasm32")]
     {
         let date = js_sys::Date::new_0();

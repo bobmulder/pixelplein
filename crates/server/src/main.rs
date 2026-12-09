@@ -88,6 +88,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let filter = pixelplein_server::filter::WordFilter::from_env()?;
     tracing::info!("woordfilter met {} woorden", filter.len());
     let config = pixelplein_server::ServerConfig::from_env();
+    if let Err(err) = pixelplein_server::filterbeheer::herlaad(&db, &filter).await {
+        tracing::warn!(%err, "aanpassingen van het woordfilter laden mislukt");
+    }
     let state = pixelplein_server::AppState::new(config, db.clone()).with_filter(filter);
     state.flags.laad(&db).await?;
     state.flags.herlaad_vanzelf(db.clone());

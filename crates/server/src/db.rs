@@ -174,6 +174,18 @@ impl Db {
         email: &str,
         password: &str,
     ) -> Result<NewSession, DbError> {
+        self.register_met(name, email, password, true).await
+    }
+
+    /// Als [`Db::register`]; met `startplek` krijgt het account meteen een
+    /// ingerichte eerste plek (de flag [`Flag::Startplek`](pixelplein_protocol::Flag::Startplek)).
+    pub async fn register_met(
+        &self,
+        name: &str,
+        email: &str,
+        password: &str,
+        startplek: bool,
+    ) -> Result<NewSession, DbError> {
         if !valid_name(name) {
             return Err(DbError::Refused(AuthErrorCode::BadName));
         }
@@ -218,7 +230,9 @@ impl Db {
             admin: false,
         };
         self.give_start(account.id).await?;
-        self.give_start_room(account.id, name).await?;
+        if startplek {
+            self.give_start_room(account.id, name).await?;
+        }
         self.log_event(
             crate::inzicht::EVENT_REGISTREREN,
             Some(account.id),

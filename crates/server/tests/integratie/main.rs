@@ -4,6 +4,7 @@
 mod accounts;
 mod backup;
 mod beheer;
+mod beheerpaneel;
 mod blokkeren;
 mod buren;
 mod dagopdrachten;
@@ -27,5 +28,6 @@ mod ruil;
 mod server;
 mod stoelendans;
 mod uitnodigen;
+mod verdiensten;
 mod whiteboard;
 mod zwembad;

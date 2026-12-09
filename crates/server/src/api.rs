@@ -127,7 +127,12 @@ pub async fn register(
     }
     let result = state
         .db
-        .register(&body.name, &body.email, &body.password)
+        .register_met(
+            &body.name,
+            &body.email,
+            &body.password,
+            state.flags.aan(Flag::Startplek, false),
+        )
         .await;
     if result.is_ok() {
         tracing::info!(name = %body.name, "account gemaakt");
