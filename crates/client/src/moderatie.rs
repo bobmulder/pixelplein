@@ -437,7 +437,19 @@ impl Plugin for ModeratiePlugin {
             .add_systems(
                 Update,
                 (show_panel, colour_buttons).in_set(room::RoomSystems::Views),
-            );
+            )
+            .add_systems(Update, people_button.before(room::RoomSystems::Sources));
+    }
+}
+
+/// "N aanwezig" in the status bar opens the panel.
+fn people_button(mut commands: Commands, parts: Query<Entity, Added<crate::hud::MensenDeel>>) {
+    for entity in &parts {
+        commands.entity(entity).insert((
+            ModButton::Toggle,
+            ClickButton,
+            crate::uikit::Tip(Tekst::Mensen.tekst().to_owned()),
+        ));
     }
 }
 
@@ -513,20 +525,7 @@ fn clipped(width: f32, label: Label, size: f32, color: Color) -> impl Bundle {
     )
 }
 
-fn spawn_panel(mut commands: Commands, bars: Option<Res<crate::uikit::Toolbars>>) {
-    // The button, in the werkbalk.
-    let toggle = crate::uikit::spawn_tool(
-        &mut commands,
-        bars.as_deref(),
-        crate::uikit::Bar::Bottom,
-        crate::uikit::slot::MENSEN,
-        crate::uikit::PixelIcon::Mensen,
-        ModButton::Toggle,
-    );
-    commands
-        .entity(toggle)
-        .with_child(text(Tekst::Mensen.tekst(), 13.0, palette::PANEL_TEXT));
-
+fn spawn_panel(mut commands: Commands) {
     // The window, in the middle under the top row.
     let centre = commands
         .spawn(Node {

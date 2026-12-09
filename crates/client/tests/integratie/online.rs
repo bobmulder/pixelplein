@@ -830,7 +830,13 @@ fn the_plattegrond_and_the_plek_settings_become_messages() {
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(
             TICK_SECONDS / 4.0,
         )))
-        .add_plugins((NetLogicPlugin, AvatarPlugin, ChatPlugin, PlekkenPlugin));
+        .add_plugins((
+            NetLogicPlugin,
+            AvatarPlugin,
+            ChatPlugin,
+            PlekkenPlugin,
+            pixelplein_client::hud::HudPlugin,
+        ));
     app.update();
     enter_room(&mut app);
     app.update();
@@ -1042,7 +1048,13 @@ fn spul_states_follow_the_server_and_use_becomes_messages() {
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(
             TICK_SECONDS / 4.0,
         )))
-        .add_plugins((NetLogicPlugin, AvatarPlugin, ChatPlugin, PlekkenPlugin));
+        .add_plugins((
+            NetLogicPlugin,
+            AvatarPlugin,
+            ChatPlugin,
+            PlekkenPlugin,
+            pixelplein_client::hud::HudPlugin,
+        ));
     app.update();
     enter_room(&mut app);
     let lamp = ItemState {
