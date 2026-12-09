@@ -117,7 +117,7 @@ pub struct MensenDeel;
 /// A part of the status bar.
 fn deel() -> Node {
     Node {
-        height: Val::Px(28.0),
+        height: Val::Px(26.0),
         padding: UiRect::axes(Val::Px(10.0), Val::ZERO),
         column_gap: Val::Px(6.0),
         align_items: AlignItems::Center,
@@ -162,7 +162,7 @@ fn spawn_status(mut commands: Commands) {
                 StatusPill,
                 Look::Pill,
                 Node {
-                    padding: UiRect::all(Val::Px(4.0)),
+                    padding: UiRect::axes(Val::Px(3.0), Val::Px(2.0)),
                     ..pill()
                 },
             ))

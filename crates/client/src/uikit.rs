@@ -506,7 +506,7 @@ pub fn visual(look: Look, state: State) -> Visual {
             v
         }
         Look::PillDeel => {
-            let mut v = Visual::flat(WHITE, ROUND_PILL);
+            let mut v = Visual::flat(Color::NONE, ROUND_PILL);
             v.rim = 0.0;
             if state.on {
                 v.background = colour::YELLOW.light;
