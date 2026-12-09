@@ -22,5 +22,6 @@ mod ruil;
 mod server;
 mod stoelendans;
 mod uitnodigen;
+mod verdiensten;
 mod whiteboard;
 mod zwembad;

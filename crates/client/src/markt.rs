@@ -25,6 +25,7 @@ use crate::room::{self, MyKnopen, MyRugzak};
 use crate::spul::{catalogue, colour_swatch};
 use crate::ui_hit::{ButtonClicked, ClickButton, UiHitPlugin};
 use crate::uikit::{self, Accent, Look, Off, On, PixelIcon};
+use crate::verdiensten::{VerdienstenKnop, VerdienstenPlugin};
 use pixelplein_tekst::{Tekst, tekst};
 
 /// The built-in Markt, read once.
@@ -172,6 +173,9 @@ impl Plugin for MarktPlugin {
         }
         if !app.is_plugin_added::<IconPlugin>() {
             app.add_plugins(IconPlugin);
+        }
+        if !app.is_plugin_added::<VerdienstenPlugin>() {
+            app.add_plugins(VerdienstenPlugin);
         }
         app.add_message::<Incoming>()
             .add_message::<Outgoing>()
@@ -341,7 +345,32 @@ fn spawn_panel(mut commands: Commands, bars: Option<Res<uikit::Toolbars>>) {
                             right.spawn((MarktButton::Close, uikit::close_button()));
                         },
                     );
-                    panel.spawn((EarnHint, text(&earn_hint(), 13.0, uikit::MUTED)));
+                    panel
+                        .spawn(Node {
+                            align_items: AlignItems::Center,
+                            column_gap: Val::Px(12.0),
+                            ..default()
+                        })
+                        .with_children(|rij| {
+                            rij.spawn((
+                                EarnHint,
+                                text(&earn_hint(), 13.0, uikit::MUTED),
+                                Node {
+                                    flex_shrink: 1.0,
+                                    ..default()
+                                },
+                            ));
+                            rij.spawn((
+                                VerdienstenKnop::Open,
+                                ClickButton,
+                                Look::Button,
+                                Node {
+                                    flex_shrink: 0.0,
+                                    ..uikit::button_node(None)
+                                },
+                                children![uikit::label(Tekst::WatJeVerdiende.tekst())],
+                            ));
+                        });
                     spawn_opdrachten(panel);
                     // Tabs wrap onto a next row when there are many pages.
                     panel.spawn(uikit::tab_row()).with_children(|tabs| {

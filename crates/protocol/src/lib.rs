@@ -42,6 +42,7 @@ pub mod ruil;
 pub mod stoelendans;
 pub mod tekening;
 mod types;
+pub mod verdiensten;
 pub mod zwembad;
 
 pub use blokkeren::BlockedPlayer;

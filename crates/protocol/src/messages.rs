@@ -10,6 +10,7 @@ use crate::ids::{AvatarId, ItemId, RoomId, UserId};
 use crate::kaartje::Kaartje;
 use crate::kleurvlak::{ColouredTile, KleurvlakState};
 use crate::markt::RugzakItem;
+use crate::verdiensten::{Mutatie, Verdienste};
 use crate::moderatie::{ModAction, Report, ReportReason};
 use crate::quiz::QuizState;
 use crate::rooms::{RoomSettings, RoomSummary, RoomTab};
@@ -96,6 +97,9 @@ pub enum ClientMsg {
     /// Ask for today's dagopdrachten; the server answers
     /// [`ServerMsg::Dagopdrachten`]. Needs an account.
     ListDagopdrachten,
+    /// Ask where your Knopen came from; the server answers
+    /// [`ServerMsg::Verdiensten`]. Needs an account.
+    ListVerdiensten,
     /// Ask what is in your rugzak; the server answers
     /// [`ServerMsg::Rugzak`].
     ListRugzak,
@@ -334,6 +338,15 @@ pub enum ServerMsg {
     /// Today's dagopdrachten and which are done; sent after logging in,
     /// on [`ClientMsg::ListDagopdrachten`] and whenever one is done.
     Dagopdrachten { opdrachten: Vec<Dagopdracht> },
+    /// Wat je verdiende, op [`ClientMsg::ListVerdiensten`]: per bron (in de
+    /// volgorde van [`Bron::ALL`](crate::verdiensten::Bron::ALL)) vandaag
+    /// en in totaal, wat je in totaal uitgaf, en de laatste regels van het
+    /// logboek van je Knopen, nieuwste eerst.
+    Verdiensten {
+        bronnen: Vec<Verdienste>,
+        uitgegeven: u32,
+        recent: Vec<Mutatie>,
+    },
     /// The purchase `key` went through; `item` is in your rugzak now.
     Bought { key: u32, item: RugzakItem },
     /// Everything in your rugzak.

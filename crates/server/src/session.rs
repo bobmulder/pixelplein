@@ -9,6 +9,7 @@ mod kaartje;
 mod moderatie;
 mod tekening;
 mod uitnodigen;
+mod verdiensten;
 
 use std::collections::{HashMap, HashSet};
 use std::time::Instant;
@@ -487,6 +488,7 @@ impl Session {
             ClientMsg::Buy { def, key } => self.buy(&def, key).await,
             ClientMsg::ListRugzak => self.list_rugzak().await,
             ClientMsg::ListDagopdrachten => self.list_dagopdrachten().await,
+            ClientMsg::ListVerdiensten => self.list_verdiensten().await,
             ClientMsg::AskBuur { name } => self.ask_buur(&name).await,
             ClientMsg::AnswerBuur { user, accept } => self.answer_buur(user, accept).await,
             ClientMsg::RemoveBuur { user } => self.remove_buur(user).await,

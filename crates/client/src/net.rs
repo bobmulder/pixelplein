@@ -320,7 +320,9 @@ fn handle_incoming(
             | ServerMsg::Drawing { .. }
             | ServerMsg::DrawingDots { .. }
             // And the Markt the dagopdrachten.
-            | ServerMsg::Dagopdrachten { .. } => {}
+            | ServerMsg::Dagopdrachten { .. }
+            // En Wat je verdiende dit.
+            | ServerMsg::Verdiensten { .. } => {}
             ServerMsg::Error { code, message } => {
                 if *code == ErrorCode::BannedEverywhere {
                     session.banned = true;
