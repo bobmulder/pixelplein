@@ -6,6 +6,9 @@ Deze lijst wordt bij elke uitrol vanzelf aangevuld (zie `scripts/changelog.py`).
 
 ## Woensdag 9 december 2026
 
+- Teleporteren is netter: één klik op een teleportplaat of teleporter is genoeg, en je verdwijnt in een lichtstraal en komt uit een oplichtende plaat in plaats van te verspringen. (#175)
+- Er zijn nu paarden (rijpaard, pony en trekpaard), en op je eigen paard kun je rijden; beheerders proberen het eerst. (#171)
+- Bots! Koop een Pleinbot of Butlerbot, zet zijn laadpaal neer en geef hem een naam en zinnen: hij loopt rond, groet bezoekers en antwoordt als je zijn naam zegt. (#170)
 - Koop brokjes en lekkernijen voor je huisdier in het venster Dieren; een lekkernij geeft je dier ook wat ervaring. (#169)
 - Beheerders zetten functies nu aan en uit in een overzichtelijk venster met schakelaars (knop rechtsboven of `/flag`), in plaats van de lange lijst in de chat. (#167)
 - Je kunt nu ook een konijn kopen, en voor elk dier een ras kiezen, zoals een tekkel, poedel, siamees of hangoorkonijn. (#165)

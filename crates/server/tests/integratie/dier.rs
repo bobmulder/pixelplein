@@ -571,3 +571,98 @@ async fn voer_kopen_en_voeren_uit_de_voerbak() -> TestResult {
     anna.expect_error(ErrorCode::FeatureOff).await?;
     Ok(())
 }
+
+#[tokio::test]
+async fn op_een_paard_rijden() -> TestResult {
+    use pixelplein_protocol::{Flag, FlagStand};
+
+    let db = Db::memory().await.expect("database");
+    let state = AppState::new(ServerConfig::default(), db.clone());
+    let flags = state.flags.clone();
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let addr = listener.local_addr().expect("local addr").to_string();
+    tokio::spawn(axum::serve(listener, app_with_state(state)).into_future());
+
+    let (mut anna, _) = player(&addr, "Anna").await?;
+    let (mut bram, _) = player(&addr, "Bram").await?;
+    db.grant_knopen("Anna", 500).await.expect("knopen");
+    let paard = DierLook {
+        soort: Soort::Paard,
+        kleur: 2,
+        ras: 1,
+    };
+    let koop_paard = |key| ClientMsg::BuyDier {
+        look: paard,
+        naam: "Storm".to_owned(),
+        key,
+    };
+
+    // Paarden staan eerst alleen aan voor beheerders.
+    anna.send(&koop_paard(1)).await?;
+    anna.expect_error(ErrorCode::FeatureOff).await?;
+    flags
+        .zet(&db, Flag::Paarden, FlagStand::Aan, None)
+        .await
+        .expect("flag aan");
+    anna.send(&koop_paard(2)).await?;
+    let storm = anna
+        .expect(WAIT, |msg| match msg {
+            ServerMsg::DierBought { key: 2, dier } => Some(dier.clone()),
+            _ => None,
+        })
+        .await?;
+    let bello = koop(&mut anna, Soort::Hond, "Bello", 3).await?;
+
+    bram.join(PLEIN_ID).await?;
+    anna.join(PLEIN_ID).await?;
+    let me = anna.avatar().expect("avatar");
+    anna.send(&ClientMsg::TakeDier { id: Some(bello.id) })
+        .await?;
+    komt(&mut anna).await?;
+    // Op een hond rijd je niet.
+    anna.send(&ClientMsg::RijDier { id: Some(bello.id) })
+        .await?;
+    anna.expect_error(ErrorCode::CannotUse).await?;
+
+    anna.send(&ClientMsg::TakeDier { id: Some(storm.id) })
+        .await?;
+    bram.expect(WAIT, |msg| match msg {
+        ServerMsg::DierJoined { dier } if dier.id == storm.id => Some(()),
+        _ => None,
+    })
+    .await?;
+    anna.send(&ClientMsg::RijDier { id: Some(storm.id) })
+        .await?;
+    let rijder = |id: u64| {
+        move |msg: &ServerMsg| match msg {
+            ServerMsg::DierRijder { id: d, rijder } if *d == id => Some(*rijder),
+            _ => None,
+        }
+    };
+    assert_eq!(bram.expect(WAIT, rijder(storm.id)).await?, Some(me));
+
+    // Wie later binnenkomt, ziet meteen wie erop zit.
+    let (mut cas, _) = player(&addr, "Cas").await?;
+    cas.join(PLEIN_ID).await?;
+    let gezien = cas
+        .expect(WAIT, |msg| match msg {
+            ServerMsg::DierJoined { dier } if dier.id == storm.id => Some(dier.clone()),
+            _ => None,
+        })
+        .await?;
+    assert_eq!(gezien.rijder, Some(me));
+
+    // Afstappen.
+    anna.send(&ClientMsg::RijDier { id: None }).await?;
+    assert_eq!(bram.expect(WAIT, rijder(storm.id)).await?, None);
+
+    // Met de flag uit stap je niet meer op.
+    flags
+        .zet(&db, Flag::Paarden, FlagStand::Uit, None)
+        .await
+        .expect("flag uit");
+    anna.send(&ClientMsg::RijDier { id: Some(storm.id) })
+        .await?;
+    anna.expect_error(ErrorCode::FeatureOff).await?;
+    Ok(())
+}

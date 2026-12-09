@@ -29,6 +29,7 @@ fn avatar(id: u32, name: &str) -> AvatarState {
             kleding: Gedragen::default(),
             haar: None,
         },
+        bot: None,
     }
 }
 
@@ -462,6 +463,18 @@ fn client_samples() -> Vec<(&'static str, ClientMsg)> {
             },
         ),
         ("geef_pluim", ClientMsg::GeefPluim { user: UserId(12) }),
+        (
+            "bot_bewaar",
+            ClientMsg::BotBewaar {
+                item: 7,
+                instellingen: pixelplein_protocol::BotInstellingen {
+                    naam: "Bram".into(),
+                    zinnen: vec!["Hoi!".into()],
+                    rondlopen: true,
+                    groeten: false,
+                },
+            },
+        ),
         ("gastenboek", ClientMsg::Gastenboek),
         (
             "write_gastenboek",
@@ -507,6 +520,8 @@ fn client_samples() -> Vec<(&'static str, ClientMsg)> {
                 voer: Voer::Lekkernij,
             },
         ),
+        ("rij_dier", ClientMsg::RijDier { id: Some(4) }),
+        ("rij_dier_af", ClientMsg::RijDier { id: None }),
         (
             "buy_voer",
             ClientMsg::BuyVoer {
@@ -1392,6 +1407,13 @@ fn server_samples() -> Vec<(&'static str, ServerMsg)> {
         ),
         ("dier_updated", ServerMsg::DierUpdated { dier: huisdier() }),
         (
+            "dier_rijder",
+            ServerMsg::DierRijder {
+                id: 4,
+                rijder: Some(AvatarId(3)),
+            },
+        ),
+        (
             "dier_joined",
             ServerMsg::DierJoined {
                 dier: DierState {
@@ -1409,10 +1431,23 @@ fn server_samples() -> Vec<(&'static str, ServerMsg)> {
                     z: 0,
                     dir: Direction::SouthWest,
                     pose: Some(DierActie::Zit),
+                    rijder: Some(AvatarId(3)),
                 },
             },
         ),
         ("dier_left", ServerMsg::DierLeft { id: 4 }),
+        (
+            "bot_instellingen",
+            ServerMsg::BotInstellingen {
+                item: 7,
+                instellingen: pixelplein_protocol::BotInstellingen {
+                    naam: "Bram".into(),
+                    zinnen: vec!["Hoi!".into()],
+                    rondlopen: true,
+                    groeten: false,
+                },
+            },
+        ),
         (
             "dier_moves",
             ServerMsg::DierMoves {
@@ -1518,6 +1553,7 @@ fn client_kind(msg: &ClientMsg) -> &'static str {
         ClientMsg::Kaartje { .. } => "kaartje",
         ClientMsg::SetZin { .. } => "set_zin",
         ClientMsg::GeefPluim { .. } => "geef_pluim",
+        ClientMsg::BotBewaar { .. } => "bot_bewaar",
         ClientMsg::Gastenboek => "gastenboek",
         ClientMsg::WriteGastenboek { .. } => "write_gastenboek",
         ClientMsg::WipeGastenboek { .. } => "wipe_gastenboek",
@@ -1529,6 +1565,7 @@ fn client_kind(msg: &ClientMsg) -> &'static str {
         ClientMsg::StrokeDier { .. } => "stroke_dier",
         ClientMsg::FeedDier { .. } => "feed_dier",
         ClientMsg::BuyVoer { .. } => "buy_voer",
+        ClientMsg::RijDier { .. } => "rij_dier",
         ClientMsg::ZetDier { .. } => "zet_dier",
         ClientMsg::Ping { .. } => "ping",
         ClientMsg::Flag { .. } => "flag",
@@ -1605,6 +1642,7 @@ const CLIENT_KINDS: &[&str] = &[
     "stroke_dier",
     "feed_dier",
     "buy_voer",
+    "rij_dier",
     "ping",
     "flag",
 ];
@@ -1679,9 +1717,11 @@ fn server_kind(msg: &ServerMsg) -> &'static str {
         ServerMsg::Dieren { .. } => "dieren",
         ServerMsg::DierBought { .. } => "dier_bought",
         ServerMsg::Voerbak { .. } => "voerbak",
+        ServerMsg::DierRijder { .. } => "dier_rijder",
         ServerMsg::DierUpdated { .. } => "dier_updated",
         ServerMsg::DierJoined { .. } => "dier_joined",
         ServerMsg::DierLeft { .. } => "dier_left",
+        ServerMsg::BotInstellingen { .. } => "bot_instellingen",
         ServerMsg::DierMoves { .. } => "dier_moves",
         ServerMsg::DierDoes { .. } => "dier_does",
         ServerMsg::Error { .. } => "error",
@@ -1748,6 +1788,7 @@ const SERVER_KINDS: &[&str] = &[
     "dieren",
     "dier_bought",
     "voerbak",
+    "dier_rijder",
     "dier_updated",
     "dier_joined",
     "dier_left",
@@ -1985,6 +2026,7 @@ fn every_gesture_has_a_name_on_the_wire() {
     // Awake is left out, so older snapshots read the same.
     let awake = avatar(1, "Noor");
     assert!(!encode(&awake).contains("asleep"));
+    assert!(!encode(&awake).contains("bot"), "een speler is geen bot");
     let asleep = AvatarState {
         asleep: true,
         ..avatar(1, "Noor")

@@ -443,6 +443,9 @@ pub struct AvatarState {
     pub asleep: bool,
     #[serde(default)]
     pub appearance: Appearance,
+    /// Een bot, geen speler: de laadpaal waar hij bij hoort.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bot: Option<u64>,
 }
 
 /// One avatar's step during a tick: where it stands now.

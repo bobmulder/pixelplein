@@ -81,11 +81,15 @@ pub enum Flag {
     Spaarpad,
     /// Dierenvoer kopen; voeren kost dan een portie. Uit is voeren gratis.
     Dierenvoer,
+    /// Bots met een laadpaal die rondlopen, praten en groeten.
+    Bots,
+    /// Paarden kopen en erop rijden.
+    Paarden,
 }
 
 impl Flag {
     /// Alle flags, in de volgorde van het beheerpaneel.
-    pub const ALLE: [Flag; 22] = [
+    pub const ALLE: [Flag; 24] = [
         Flag::Registreren,
         Flag::Markt,
         Flag::Ruilen,
@@ -108,6 +112,8 @@ impl Flag {
         Flag::Patronen,
         Flag::Spaarpad,
         Flag::Dierenvoer,
+        Flag::Bots,
+        Flag::Paarden,
     ];
 
     /// De vaste sleutel, op de draad en in de database.
@@ -135,6 +141,8 @@ impl Flag {
             Flag::Patronen => "patronen",
             Flag::Spaarpad => "spaarpad",
             Flag::Dierenvoer => "dierenvoer",
+            Flag::Bots => "bots",
+            Flag::Paarden => "paarden",
         }
     }
 
@@ -172,6 +180,8 @@ impl Flag {
             Flag::Patronen => Tekst::FlagPatronen,
             Flag::Spaarpad => Tekst::Spaarpad,
             Flag::Dierenvoer => Tekst::Dierenvoer,
+            Flag::Bots => Tekst::FlagBots,
+            Flag::Paarden => Tekst::Paarden,
         }
         .tekst()
     }
@@ -201,6 +211,8 @@ impl Flag {
             Flag::Patronen => Tekst::FlagUitlegPatronen,
             Flag::Spaarpad => Tekst::FlagUitlegSpaarpad,
             Flag::Dierenvoer => Tekst::FlagUitlegDierenvoer,
+            Flag::Bots => Tekst::FlagUitlegBots,
+            Flag::Paarden => Tekst::FlagUitlegPaarden,
         }
         .tekst()
     }
@@ -210,6 +222,8 @@ impl Flag {
         match self {
             // Bob wil eerst zelf kijken of spelers dit moeten zien.
             Flag::WatIsNieuw => FlagStand::Beheerders,
+            // Nieuw: eerst laten proberen door beheerders op de testserver.
+            Flag::Paarden => FlagStand::Beheerders,
             _ => FlagStand::Aan,
         }
     }

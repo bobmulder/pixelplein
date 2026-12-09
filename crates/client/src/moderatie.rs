@@ -162,8 +162,11 @@ impl ModUi {
             }
             ServerMsg::RoomSnapshot { room, avatars, .. } => {
                 self.room = room.clone();
+                // Bots staan niet bij Mensen: je kunt ze niet melden of
+                // wegsturen, en hun kaartje is er niet.
                 self.people = avatars
                     .iter()
+                    .filter(|a| a.bot.is_none())
                     .map(|a| Person {
                         avatar: a.id,
                         user: a.user,
@@ -183,12 +186,14 @@ impl ModUi {
             }
             ServerMsg::AvatarJoined { avatar } => {
                 self.people.retain(|p| p.avatar != avatar.id);
-                self.people.push(Person {
-                    avatar: avatar.id,
-                    user: avatar.user,
-                    name: avatar.name.clone(),
-                });
-                self.sort();
+                if avatar.bot.is_none() {
+                    self.people.push(Person {
+                        avatar: avatar.id,
+                        user: avatar.user,
+                        name: avatar.name.clone(),
+                    });
+                    self.sort();
+                }
             }
             ServerMsg::AvatarLeft { id } => {
                 self.people.retain(|p| p.avatar != *id);
@@ -951,6 +956,7 @@ mod tests {
             gesture: None,
             asleep: false,
             appearance: pixelplein_protocol::Appearance::default(),
+            bot: None,
         }
     }
 

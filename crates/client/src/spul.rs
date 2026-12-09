@@ -73,6 +73,10 @@ const RUG_EDGE: Color = Color::srgb(0.965, 0.922, 0.847);
 const TILE: Color = Color::srgb(0.941, 0.867, 0.706);
 const PLATE: Color = Color::srgb(0.353, 0.392, 0.533);
 const GLOW: Color = Color::srgb(0.498, 0.878, 0.941);
+/// De rand van de laadpaal van een bot, in de kleur van de bot.
+const BOT_PAD: Color = Color::srgb(0.95, 0.45, 0.62);
+/// De bliksem op de laadpaal van een bot.
+const BOLT: Color = Color::srgb(1.0, 0.85, 0.25);
 const MAT: Color = Color::srgb(0.659, 0.459, 0.310);
 const BAND: Color = Color::srgb(0.290, 0.271, 0.376);
 const ROLLER: Color = Color::srgb(0.596, 0.576, 0.659);
@@ -2024,6 +2028,22 @@ pub fn flat_tile_shape(def: &ItemDef, w: i16, l: i16, dx: i16, dy: i16, rot: u8)
         shape.polygon(&corners(0.14), blok::shade(GLOW, 0.34));
         shape.polygon(&corners(0.22), GLOW);
         shape.polygon(&corners(0.34), blok::light(GLOW, 0.5));
+    } else if def.interaction == pixelplein_protocol::Interaction::Bot {
+        // De laadpaal van een bot: een donkere plaat met een gekleurde
+        // rand en een gele bliksem in het midden.
+        shape.polygon(&corners(0.04), blok::shade(PLATE, 0.3));
+        shape.polygon(&corners(0.12), tint(BOT_PAD, colour));
+        shape.polygon(&corners(0.2), PLATE);
+        let bolt = [
+            point(0.06, -0.24, up),
+            point(-0.12, 0.04, up),
+            point(0.0, 0.04, up),
+            point(-0.06, 0.24, up),
+            point(0.12, -0.04, up),
+            point(0.0, -0.04, up),
+        ];
+        shape.polygon(&bolt[..3], BOLT);
+        shape.polygon(&bolt[3..], BOLT);
     } else if def.base() == "deurmat" {
         shape.polygon(&corners(0.06), blok::shade(MAT, 0.34));
         shape.polygon(&corners(0.12), MAT);
@@ -2056,6 +2076,28 @@ pub fn flat_tile_shape(def: &ItemDef, w: i16, l: i16, dx: i16, dy: i16, rot: u8)
     }
     shape
 }
+
+/// De lichtstraal van een teleporter die iemand verstuurt of ontvangt:
+/// een lichte zuil met een paar vonkjes eromheen.
+pub fn beam_shape() -> ShapeBuilder {
+    let licht = blok::light(GLOW, 0.55);
+    let groups = vec![vec![
+        b((0.22, 0.78), (0.22, 0.78), (0.0, 84.0), licht),
+        b(
+            (0.34, 0.66),
+            (0.34, 0.66),
+            (84.0, 90.0),
+            blok::light(GLOW, 0.8),
+        ),
+        b((0.1, 0.18), (0.4, 0.48), (20.0, 26.0), BOLT_SPARK),
+        b((0.84, 0.92), (0.5, 0.58), (44.0, 50.0), BOLT_SPARK),
+        b((0.45, 0.53), (0.08, 0.16), (64.0, 70.0), BOLT_SPARK),
+    ]];
+    turned_shape(&groups, 1.0, 1.0, 0)
+}
+
+/// De vonkjes rond een lichtstraal.
+const BOLT_SPARK: Color = Color::srgb(1.0, 0.95, 0.7);
 
 /// Whether an item is drawn flat, per tile.
 pub fn is_flat(def: &ItemDef) -> bool {
@@ -2202,6 +2244,17 @@ fn redraw_spul(
             0.0,
             SpulPiece,
         );
+        if def.interaction == pixelplein_protocol::Interaction::Teleport && spul.state(id) == 1 {
+            // De lichtstraal van wie erin stapt of eruit komt: over het
+            // poppetje heen, zodat het erin oplost.
+            let over = Vec3::new(0.0, 0.0, layer::NEAR_SPUL - layer::ITEM + 0.01);
+            commands.spawn((
+                Mesh2d(meshes.add(beam_shape().build())),
+                MeshMaterial2d(material.0.clone()),
+                Transform::from_translation(item_translation(item) + over),
+                SpulPiece,
+            ));
+        }
         if def.base() == "arcadekast" && spul.state(id) != 0 {
             let screen = ArcadeScreen {
                 def: def.key.clone(),

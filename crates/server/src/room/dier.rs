@@ -39,6 +39,8 @@ pub(super) struct DierInPlek {
     volgt: bool,
     pose: Option<DierActie>,
     stil: u16,
+    /// Wie erop rijdt: dan staat het waar de rijder staat.
+    rijder: Option<AvatarId>,
 }
 
 impl DierInPlek {
@@ -54,6 +56,7 @@ impl DierInPlek {
             z: self.z,
             dir: self.dir,
             pose: self.pose,
+            rijder: self.rijder,
         }
     }
 }
@@ -113,6 +116,7 @@ impl RoomActor {
             volgt: true,
             pose: None,
             stil: 0,
+            rijder: None,
         };
         let state = dier.state();
         self.dieren.insert(dier.rij.id, dier);
@@ -175,6 +179,26 @@ impl RoomActor {
             let Some(dier) = self.dieren.get(&id) else {
                 continue;
             };
+            // Een bereden paard staat waar de rijder staat (de clients
+            // tekenen het onder de rijder); in het water stapt die af.
+            if let Some(rijder) = dier.rijder {
+                let Some((pos, z)) = self.room.avatar(rijder).map(|a| (a.pos(), a.z())) else {
+                    continue;
+                };
+                if self.room.layout().is_water(pos) {
+                    self.afstappen(id);
+                    continue;
+                }
+                if let Some(dier) = self.dieren.get_mut(&id) {
+                    if dier.pos != pos {
+                        dier.dir = facing(dier.pos, pos);
+                    }
+                    dier.pos = pos;
+                    dier.z = z;
+                    dier.route.clear();
+                }
+                continue;
+            }
             // Achter de baas aan; wie hier woont, blijft bij zijn tegel.
             let (anker, volgen) = match dier.baas {
                 Some(baas) => match self.room.avatar(baas) {
@@ -289,6 +313,10 @@ impl RoomActor {
         if !self.eigen_dier(avatar, id) {
             return;
         }
+        // Een paard waar je op zit, loopt al waar jij loopt.
+        if self.dieren.get(&id).is_some_and(|d| d.rijder.is_some()) {
+            return;
+        }
         let now = unix_now();
         let worp = u8::try_from(worp(100)).unwrap_or(0);
         let Some(dier) = self.dieren.get_mut(&id) else {
@@ -389,6 +417,88 @@ impl RoomActor {
         self.broadcast(&ServerMsg::DierDoes {
             id,
             actie: Some(DierActie::Blij),
+        });
+    }
+
+    /// `avatar` stapt op het eigen paard `id`, of met `None` van het
+    /// paard waar het op zit.
+    pub(super) fn dier_rijden(&mut self, avatar: AvatarId, id: Option<u64>) {
+        let Some(id) = id else {
+            let bereden: Vec<u64> = self
+                .dieren
+                .iter()
+                .filter(|(_, d)| d.rijder == Some(avatar))
+                .map(|(&id, _)| id)
+                .collect();
+            for id in bereden {
+                self.afstappen(id);
+            }
+            return;
+        };
+        if !self.eigen_dier(avatar, id) {
+            return;
+        }
+        let Some(dier) = self.dieren.get(&id) else {
+            return;
+        };
+        let melding = if !dier.rij.look.soort.rijdbaar() {
+            Some(Tekst::AlleenPaardRijden.tekst().to_owned())
+        } else if dier.baas != Some(avatar) {
+            Some(tekst!(PaardEerstMee, name = dier.rij.naam))
+        } else {
+            None
+        };
+        if let Some(text) = melding {
+            self.send_error(avatar, ErrorCode::CannotUse, text);
+            return;
+        }
+        let Some((pos, z)) = self.room.avatar(avatar).map(|a| (a.pos(), a.z())) else {
+            return;
+        };
+        if self.room.layout().is_water(pos) {
+            self.send_error(
+                avatar,
+                ErrorCode::CannotUse,
+                Tekst::PaardGeenWater.tekst().to_owned(),
+            );
+            return;
+        }
+        let Some(dier) = self.dieren.get_mut(&id) else {
+            return;
+        };
+        let dir = dier.dir;
+        dier.pos = pos;
+        dier.z = z;
+        dier.route.clear();
+        dier.pose = None;
+        dier.volgt = true;
+        dier.rijder = Some(avatar);
+        self.broadcast(&ServerMsg::DierMoves {
+            stappen: vec![DierStap { id, pos, z, dir }],
+        });
+        self.broadcast(&ServerMsg::DierRijder {
+            id,
+            rijder: Some(avatar),
+        });
+    }
+
+    /// Wie op dier `id` rijdt, stapt af; het paard blijft staan.
+    fn afstappen(&mut self, id: u64) {
+        let Some(dier) = self.dieren.get_mut(&id) else {
+            return;
+        };
+        if dier.rijder.take().is_none() {
+            return;
+        }
+        let stap = DierStap {
+            id,
+            pos: dier.pos,
+            z: dier.z,
+            dir: dier.dir,
+        };
+        self.broadcast(&ServerMsg::DierRijder { id, rijder: None });
+        self.broadcast(&ServerMsg::DierMoves {
+            stappen: vec![stap],
         });
     }
 
@@ -535,6 +645,7 @@ impl RoomActor {
             volgt: true,
             pose: None,
             stil: 0,
+            rijder: None,
         };
         let state = dier.state();
         self.dieren.insert(dier.rij.id, dier);
@@ -590,6 +701,7 @@ impl RoomActor {
                 return None;
             }
         };
+        self.afstappen(id);
         match self.dieren.get_mut(&id) {
             // Het liep al mee: nu woont het hier, waar het staat.
             Some(dier) => {

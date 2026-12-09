@@ -667,3 +667,31 @@ async fn a_lamp_does_not_switch_while_you_walk_away() -> TestResult {
     assert!(early.is_err(), "the lamp switched from afar: {early:?}");
     Ok(())
 }
+
+#[tokio::test]
+async fn erop_lopen_is_genoeg_en_de_plaat_licht_op() -> TestResult {
+    let addr = server().await;
+    let mut bot = guest(&addr, "Stapper").await?;
+    let mut watcher = guest(&addr, "Kijker").await?;
+    watcher.join(PLEIN_ID).await?;
+    bot.join(PLEIN_ID).await?;
+
+    // Eén klik op de plaat: lopen, en daar gaat hij vanzelf.
+    bot.send(&ClientMsg::WalkTo {
+        pos: PLEIN_TELEPORT_AT,
+    })
+    .await?;
+    // Wie kijkt, ziet de plaat eerst oplichten.
+    watcher
+        .expect(WAIT, |msg| match msg {
+            ServerMsg::ItemChanged { id, state } if *id == ItemId(BUILTIN_TELEPORT) => {
+                (*state == 1).then_some(())
+            }
+            _ => None,
+        })
+        .await?;
+    let there = bot.arrival().await?;
+    assert_eq!(there.id, PROEFPLEK_ID);
+    assert_eq!(own_pos(&bot, &there), Some(PROEFPLEK_TELEPORT_AT));
+    Ok(())
+}

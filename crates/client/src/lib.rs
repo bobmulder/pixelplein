@@ -45,6 +45,7 @@ pub mod account;
 pub mod avatar;
 pub mod bekleding;
 pub mod blok;
+pub mod botvenster;
 pub mod build;
 pub mod buren;
 pub mod camera;
@@ -238,7 +239,8 @@ impl Plugin for PixelpleinPlugin {
                     ))
                     .add_plugins(kleding::KledingPlugin)
                     .add_plugins(huisdieren::HuisdierenPlugin)
-                    .add_plugins(flagvenster::FlagVensterPlugin);
+                    .add_plugins(flagvenster::FlagVensterPlugin)
+                    .add_plugins(botvenster::BotPlugin);
             }
         }
     }

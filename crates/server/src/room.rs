@@ -7,6 +7,7 @@
 //! [`pixelplein_world::step_parts`]). The steps of a part go out in one
 //! [`ServerMsg::AvatarMoves`].
 
+mod bot;
 mod deur;
 mod dier;
 mod moderatie;
@@ -87,6 +88,10 @@ pub type Outbox = mpsc::Sender<RoomEvent>;
 const DICE_TICKS: u8 = 2;
 /// Ticks a fridge door stays open.
 const DOOR_TICKS: u8 = 3;
+/// Ticks dat je in de lichtstraal van een teleporter staat voor je gaat.
+const TELEPORT_TICKS: u8 = 2;
+/// Ticks dat een teleporter oplicht.
+const BEAM_TICKS: u8 = 3;
 /// The catalogue key of the hometrainer, whose pedals turn while someone
 /// sits on it.
 const HOMETRAINER: &str = "hometrainer";
@@ -223,6 +228,12 @@ pub enum RoomCmd {
         avatar: AvatarId,
         id: ItemId,
     },
+    /// Bewaar de naam en zinnen van een bot; de sessie schoonde ze op.
+    BotBewaar {
+        avatar: AvatarId,
+        item: u64,
+        instellingen: pixelplein_protocol::BotInstellingen,
+    },
     /// Draw dots on a whiteboard; the session checked them.
     Draw {
         avatar: AvatarId,
@@ -345,6 +356,11 @@ pub enum RoomCmd {
         avatar: AvatarId,
         id: u64,
         commando: pixelplein_protocol::Commando,
+    },
+    /// `avatar` stapt op het eigen paard `id`, of met `None` eraf.
+    DierRijden {
+        avatar: AvatarId,
+        id: Option<u64>,
     },
     DierAaien {
         avatar: AvatarId,
@@ -508,6 +524,7 @@ pub fn spawn(
         swings: BTreeMap::new(),
         pedalling: BTreeMap::new(),
         dieren: BTreeMap::new(),
+        bots: BTreeMap::new(),
         db,
         game: def.game.then(Kleurvlak::default),
         stoelendans: def.stoelendans.then(stoelendans::Spel::default),
@@ -520,6 +537,8 @@ pub fn spawn(
         automod: registry.automod().clone(),
         flags: registry.flags().clone(),
         doze: timing.doze,
+        beaming: BTreeMap::new(),
+        beams: BTreeMap::new(),
         rolled_items: BTreeSet::new(),
         rolled_ticks: 0,
         stepped: BTreeSet::new(),
@@ -601,6 +620,8 @@ struct RoomActor {
     boards: BTreeMap<u64, tekening::Board>,
     /// De huisdieren in de plek, op id.
     dieren: BTreeMap<u64, dier::DierInPlek>,
+    /// De bots bij hun laadpalen, op avatar.
+    bots: bot::Bots,
     /// For Knopen won in a game.
     db: Db,
     /// The game of the Kleurvlak plek.
@@ -627,6 +648,10 @@ struct RoomActor {
     doze: Duration,
     /// Welke functies aan staan.
     flags: crate::flags::Flags,
+    /// Wie in een teleporter staat, met de plaat en de ticks tot hij gaat.
+    beaming: BTreeMap<AvatarId, (u64, u8)>,
+    /// Teleporters die oplichten, met de ticks tot ze doven.
+    beams: BTreeMap<u64, u8>,
     /// Spul dat een rolpad verschoof en nog niet is opgeslagen.
     rolled_items: BTreeSet<u64>,
     /// Ticks sinds verschoven spul voor het laatst werd opgeslagen.
@@ -769,6 +794,11 @@ impl RoomActor {
                 add,
             } => self.set_guest(avatar, user, name, add).await,
             RoomCmd::UseItem { avatar, id } => self.use_item(avatar, id.0).await,
+            RoomCmd::BotBewaar {
+                avatar,
+                item,
+                instellingen,
+            } => self.bot_bewaar(avatar, item, instellingen).await,
             RoomCmd::Draw { avatar, id, dots } => self.draw(avatar, id, &dots),
             RoomCmd::WipeDrawing { avatar, id, admin } => {
                 self.wipe_drawing(avatar, id, admin).await;
@@ -821,6 +851,7 @@ impl RoomActor {
                 commando,
             } => self.dier_commando(avatar, id, commando).await,
             RoomCmd::DierAaien { avatar, id } => self.dier_aaien(avatar, id),
+            RoomCmd::DierRijden { avatar, id } => self.dier_rijden(avatar, id),
             RoomCmd::DierVoeren {
                 avatar,
                 id,
@@ -1118,6 +1149,7 @@ impl RoomActor {
     /// het rooster gehaald.
     async fn forget_item(&mut self, id: u64) {
         self.items.remove(&id);
+        self.beams.remove(&id);
         self.rolling.remove(&id);
         self.swings.remove(&id);
         self.pedalling.remove(&id);
@@ -1268,6 +1300,9 @@ impl RoomActor {
             // Something may stand on the plate now; then the door it is.
             let _ = self.room.place_avatar(id, plate.pos);
         }
+        if let Some(plate) = arrive {
+            self.beam(plate);
+        }
         self.members.insert(
             id,
             Member {
@@ -1306,6 +1341,9 @@ impl RoomActor {
             self.broadcast_except(id, &ServerMsg::AvatarJoined { avatar });
         }
         self.bells_on_join(id, user_id);
+        if let Some(name) = self.members.get(&id).map(|m| m.user.name.clone()) {
+            self.bots_groeten(&name);
+        }
         let (db, room) = (self.db.clone(), self.info.id);
         tokio::spawn(async move {
             db.log_event(crate::inzicht::EVENT_BEZOEK, Some(user_id), Some(room), "")
@@ -1322,11 +1360,12 @@ impl RoomActor {
         let Some(user_id) = self.members.get(&id).map(|m| m.user.id) else {
             return;
         };
-        let avatars = self
+        let mut avatars: Vec<AvatarState> = self
             .members
             .keys()
             .filter_map(|&a| self.avatar_state(a))
             .collect();
+        avatars.extend(self.bot_states());
         let snapshot = ServerMsg::RoomSnapshot {
             room: self.info_for(user_id),
             layout: self.layout_text.clone(),
@@ -1365,6 +1404,7 @@ impl RoomActor {
     }
 
     fn leave(&mut self, id: AvatarId) {
+        self.beaming.remove(&id);
         if self.members.remove(&id).is_none() {
             return;
         }
@@ -1741,6 +1781,9 @@ impl RoomActor {
         if self.has_company() {
             self.opdracht(from, OpdrachtKind::Praat);
         }
+        if matches!(mode, ChatMode::Say | ChatMode::Shout) {
+            self.bots_horen(&text);
+        }
         let msg = ServerMsg::ChatMessage { from, text, mode };
         match mode {
             ChatMode::Say | ChatMode::Shout | ChatMode::Think | ChatMode::Announce => {
@@ -1884,7 +1927,9 @@ impl RoomActor {
             self.roll(&stepped).await;
         }
         self.save_rolled(false).await;
+        self.beam_tick().await;
         self.dieren_tick();
+        self.bots_tick().await;
         self.play().await;
         self.play_stoelendans().await;
         self.play_quiz().await;
@@ -1911,6 +1956,8 @@ impl RoomActor {
                 let dir = direction(step);
                 if let Some(member) = self.members.get_mut(&step.id) {
                     member.dir = dir;
+                } else if let Some(bot) = self.bots.get_mut(&step.id) {
+                    bot.dir = dir;
                 }
                 AvatarStep {
                     id: step.id,
@@ -2136,6 +2183,10 @@ impl RoomActor {
     /// An avatar stopped walking: a teleport plate it meant to use, or a
     /// deurmat it stepped on, takes it away.
     async fn arrive(&mut self, avatar: AvatarId) {
+        if !self.members.contains_key(&avatar) {
+            // Een bot gaat niet door deurmatten of teleporters.
+            return;
+        }
         let Some(pos) = self.room.avatar(avatar).map(|a| a.pos()) else {
             return;
         };
@@ -2167,6 +2218,13 @@ impl RoomActor {
             .map(|p| p.interaction);
         if on == Some(Interaction::Kleedhokje) {
             self.change_clothes(avatar);
+            return;
+        }
+        // Erop lopen is genoeg: niet nog eens dubbelklikken.
+        if on == Some(Interaction::Teleport)
+            && let Some((plate, _)) = self.room.furniture().top_at(pos, None)
+        {
+            self.teleport(avatar, plate).await;
             return;
         }
         let mat = self
@@ -2408,7 +2466,63 @@ impl RoomActor {
     }
 
     /// Sends an avatar that stands on a teleport plate to its pair.
+    /// Stapt `avatar` in teleporter `plate`: de plaat licht op en na
+    /// [`TELEPORT_TICKS`] ticks gaat hij (zie [`RoomActor::beam_tick`]).
+    /// Wie intussen wegloopt, blijft.
     async fn teleport(&mut self, avatar: AvatarId, plate: u64) {
+        if self.beaming.contains_key(&avatar) {
+            return;
+        }
+        self.beaming.insert(avatar, (plate, TELEPORT_TICKS));
+        self.beam(plate);
+    }
+
+    /// Laat teleporter `plate` even oplichten (staat 1), alleen om te
+    /// zien: dat wordt niet bewaard.
+    fn beam(&mut self, plate: u64) {
+        if self
+            .items
+            .get(&plate)
+            .is_some_and(|p| p.interaction == Interaction::Teleport)
+        {
+            self.show_state(plate, 1);
+            self.beams.insert(plate, BEAM_TICKS);
+        }
+    }
+
+    /// Eén tick van teleporteren: wie lang genoeg in de lichtstraal stond
+    /// gaat, en platen die lang genoeg oplichtten doven.
+    async fn beam_tick(&mut self) {
+        let mut klaar = Vec::new();
+        for (&avatar, (plate, ticks)) in &mut self.beaming {
+            *ticks = ticks.saturating_sub(1);
+            if *ticks == 0 {
+                klaar.push((avatar, *plate));
+            }
+        }
+        for (avatar, plate) in klaar {
+            self.beaming.remove(&avatar);
+            // Nog op de plaat (of erin), niet weggelopen.
+            if self.stands_on(avatar, plate)
+                && !self.room.avatar(avatar).is_some_and(|a| a.is_walking())
+            {
+                self.teleport_now(avatar, plate).await;
+            }
+        }
+        let mut uit = Vec::new();
+        for (&plate, ticks) in &mut self.beams {
+            *ticks = ticks.saturating_sub(1);
+            if *ticks == 0 {
+                uit.push(plate);
+            }
+        }
+        for plate in uit {
+            self.beams.remove(&plate);
+            self.show_state(plate, 0);
+        }
+    }
+
+    async fn teleport_now(&mut self, avatar: AvatarId, plate: u64) {
         let link = self.items.get(&plate).and_then(|p| p.link);
         let pair = match (link, &self.store) {
             (Some(link), _) => Some(link),
@@ -2449,6 +2563,7 @@ impl RoomActor {
         if let Some(state) = self.avatar_state(avatar) {
             self.broadcast(&ServerMsg::AvatarJoined { avatar: state });
         }
+        self.beam(item);
     }
 
     /// Changes what an item shows, keeps it and tells everyone.
@@ -2505,6 +2620,7 @@ impl RoomActor {
                 Tekst::DitSpulNietsDoen.tekst().to_owned(),
             ),
             Interaction::Draw => self.open_board(avatar, id),
+            Interaction::Bot => self.bot_openen(avatar, id),
             Interaction::Aantrekken => self.wear(avatar, id).await,
             Interaction::Toggle
             | Interaction::Cycle(_)
@@ -2762,7 +2878,9 @@ impl RoomActor {
     }
 
     fn avatar_state(&self, id: AvatarId) -> Option<AvatarState> {
-        let member = self.members.get(&id)?;
+        let Some(member) = self.members.get(&id) else {
+            return self.bot_state(id);
+        };
         let avatar = self.room.avatar(id)?;
         Some(AvatarState {
             id,
@@ -2774,6 +2892,7 @@ impl RoomActor {
             gesture: member.gesture,
             asleep: member.asleep,
             appearance: member.appearance,
+            bot: None,
         })
     }
 
