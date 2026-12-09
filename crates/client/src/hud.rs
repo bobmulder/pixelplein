@@ -35,8 +35,10 @@ struct StatusPill;
 #[derive(Component, Debug, Clone, Copy, Default)]
 pub struct StatusRow;
 
-#[derive(Component)]
-struct KnopenPill;
+/// Je Knopen in de statusbalk. Online opent een klik Wat je verdiende:
+/// [`crate::verdiensten`] maakt er zijn knop van.
+#[derive(Component, Debug, Clone, Copy, Default)]
+pub struct KnopenPill;
 
 #[derive(Component)]
 struct KnopenText;
