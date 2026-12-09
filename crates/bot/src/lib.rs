@@ -230,7 +230,7 @@ impl Bot {
             .await?;
         let me = self.user.as_ref().map(|u| u.id);
         self.avatar = avatars.iter().find(|a| Some(a.user) == me).map(|a| a.id);
-        let layout = RoomLayout::parse(&layout).map_err(BotError::Layout)?;
+        let layout = RoomLayout::parse_with_islands(&layout).map_err(BotError::Layout)?;
         Ok(JoinedRoom {
             id: room.id,
             layout,
