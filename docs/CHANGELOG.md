@@ -4,8 +4,14 @@ Hier staat wat er op welke dag is uitgebracht. Elke regel is één update die op
 
 Deze lijst wordt bij elke uitrol vanzelf aangevuld (zie `scripts/changelog.py`). In het spel staat hetzelfde onder de knop **Wat is nieuw** rechtsboven.
 
+## Donderdag 10 december 2026
+
+- Op je paard stap je nu met één knop: klik je paard en kies Opstappen, ook als het nog in je plek woonde. (#179)
+
 ## Woensdag 9 december 2026
 
+- Het vuur in de open haard en het kampvuur knispert nu zachter en doffer, met af en toe een houtplofje. (#180)
+- Achter de schermen: elke wijziging wordt voor het mergen gecontroleerd op bekende lekken in de gebruikte bibliotheken. (#178)
 - Je kunt nu ook een bot melden: klik erop en kies Melden. De melding gaat naar de beheerders, over wie de bot zijn zinnen gaf. (#177)
 - Achter de schermen: wie gedempt is, kan ook via zijn bot niets nieuws meer laten zeggen. (#176)
 - De titelbalk van een venster (zoals de Markt of Plek aanpassen) springt niet meer naar het midden als je naar een korter tabblad wisselt. (#172)
