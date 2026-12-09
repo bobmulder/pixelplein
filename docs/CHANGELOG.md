@@ -6,6 +6,8 @@ Deze lijst wordt bij elke uitrol vanzelf aangevuld (zie `scripts/changelog.py`).
 
 ## Woensdag 9 december 2026
 
+- Rolpad: de band loopt zichtbaar mee (#141)
+- Huisdieren: koop een hond of kat die met je meeloopt (#122)
 - Douche en bad: erin gaan, en pas dan loopt het water (#134)
 - Scrolt een lang venster zoals de Markt, dan blijft de titelbalk met het kruisje bovenaan staan. (#139)
 - Afscheidingen: zuil, balustrade, muurtje, afzetkoord en sokkel in negen kleuren (#138)
