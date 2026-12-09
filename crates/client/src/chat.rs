@@ -15,8 +15,9 @@ use bevy::input::keyboard::{Key, KeyboardInput};
 use bevy::prelude::*;
 
 use crate::avatar::{AvatarName, AvatarView, HEAD_TOP, Look, body_colour};
+use crate::melding::Melding;
 use crate::palette;
-use crate::room::{self, ChatSaid, ChatTyped, GestureChosen, StatusLine};
+use crate::room::{self, ChatSaid, ChatTyped, GestureChosen};
 use pixelplein_protocol::GestureKind;
 use pixelplein_tekst::{Tekst, tekst};
 
@@ -210,7 +211,7 @@ fn type_chat(
     mut input: ResMut<ChatInput>,
     mut typed: MessageWriter<ChatTyped>,
     mut gestures: MessageWriter<GestureChosen>,
-    mut status: ResMut<StatusLine>,
+    mut meldingen: MessageWriter<Melding>,
 ) {
     if taken.any() {
         keys.clear();
@@ -225,7 +226,12 @@ fn type_chat(
                 Some(Some(kind)) => {
                     gestures.write(GestureChosen(kind));
                 }
-                Some(None) => status.0 = tekst!(OnbekendGebaar, list = all_commands()),
+                Some(None) => {
+                    meldingen.write(Melding::let_op(tekst!(
+                        OnbekendGebaar,
+                        list = all_commands()
+                    )));
+                }
                 None => {
                     typed.write(ChatTyped(line));
                 }

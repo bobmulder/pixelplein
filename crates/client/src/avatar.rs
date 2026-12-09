@@ -16,8 +16,8 @@ use bevy::prelude::*;
 use pixelplein_protocol::{Appearance, Direction, DiveMove, GestureKind, Snack};
 use pixelplein_world::{Height, TilePos};
 
-use crate::figuur::{self, Emote, Expression, Frame, Outfit, Posture, View};
-use crate::iso::{layer, tile_translation};
+use crate::figuur::{self, Bed, Emote, Expression, Frame, Outfit, Posture, View};
+use crate::iso::{layer, row_depth, tile_translation};
 use crate::palette;
 use crate::render::WATER_SINK;
 use crate::room::{
@@ -503,9 +503,14 @@ pub struct Seated(pub Posture);
 /// the drawings in `spul.rs` and `spul_ds.rs`.
 pub fn seat_posture(key: &str, height: Height, rot: u8, offset: (i8, i8)) -> (Posture, Direction) {
     let facing = Direction::from_rotation(rot);
-    if key == "bed" {
+    let bed = match key {
+        "bed" => Some(Bed::Bed),
+        "ligbed" => Some(Bed::Ligbed),
+        _ => None,
+    };
+    if let Some(bed) = bed {
         let (dx, dy) = offset;
-        return (Posture::Lie { rot, dx, dy }, facing);
+        return (Posture::Lie { bed, rot, dx, dy }, facing);
     }
     // The top of the seat and how far the backrest pushes the hips
     // forward (negative) or lets them back (positive), in pixels.
@@ -532,6 +537,20 @@ pub fn seat_posture(key: &str, height: Height, rot: u8, offset: (i8, i8)) -> (Po
         },
         facing,
     )
+}
+
+/// How much further to the front someone lying on a bed is drawn than the
+/// tile they stand on: a bed is drawn at the depth of its front tile, so
+/// whoever lies on its back tile goes in that row too, over the bed and
+/// still under the rows in front of it.
+pub fn lying_depth(posture: Posture) -> f32 {
+    let Posture::Lie { rot, dx, dy, .. } = posture else {
+        return 0.0;
+    };
+    // Every bed is one tile by two; turned a quarter, it lies along x.
+    let (w, l) = if rot % 4 == 2 { (2, 1) } else { (1, 2) };
+    let rows = (w - 1 - i32::from(dx)).max(0) + (l - 1 - i32::from(dy)).max(0);
+    row_depth(rows)
 }
 
 /// Sitting on the floor, or on something the client does not know.
@@ -954,7 +973,8 @@ fn animate(
         // Whole pixels only, so the pixel grid does not shimmer while
         // walking.
         let at = motion.translation();
-        transform.translation = Vec3::new(at.x.round(), at.y.round(), at.z);
+        let over_bed = lying_depth(seated.0);
+        transform.translation = Vec3::new(at.x.round(), at.y.round(), at.z + over_bed);
         let pose = Pose::of_gesture(&gesture);
         let walking = motion.progress < 1.0 && motion.from != motion.to;
         let mut frame = frame_held(
@@ -1273,11 +1293,45 @@ mod tests {
         assert_eq!(
             seat_posture("bed", 1, 2, (1, 0)).0,
             Posture::Lie {
+                bed: Bed::Bed,
                 rot: 2,
                 dx: 1,
                 dy: 0
             }
         );
+    }
+
+    #[test]
+    fn lying_on_a_bed_is_drawn_over_the_bed() {
+        use crate::spul::{catalogue, item_translation};
+        use pixelplein_world::Item;
+        for key in ["bed", "ligbed"] {
+            let def = catalogue().get(key).expect("in the catalogue");
+            for rot in [0, 2, 4, 6] {
+                let item = Item {
+                    shape: def.shape(),
+                    pos: TilePos::new(3, 3),
+                    rot,
+                    z: 0,
+                };
+                let bed = item_translation(&item).z;
+                let (w, l) = item.shape.size(rot);
+                for dx in 0..w {
+                    for dy in 0..l {
+                        let tile = TilePos::new(3 + dx, 3 + dy);
+                        let (posture, _) = seat_posture(key, 1, rot, (dx as i8, dy as i8));
+                        assert!(matches!(posture, Posture::Lie { .. }), "{key}");
+                        let z = tile_translation(tile, 1, layer::AVATAR).z + lying_depth(posture);
+                        assert!(z > bed, "{key} rot {rot} on {tile:?}: {z} under {bed}");
+                        // Still under someone on the row in front of the bed.
+                        let next =
+                            tile_translation(TilePos::new(3 + w, 3 + l - 1), 0, layer::AVATAR);
+                        assert!(z < next.z, "{key} rot {rot} on {tile:?}");
+                    }
+                }
+            }
+        }
+        assert_eq!(lying_depth(Posture::Stand), 0.0);
     }
 
     #[test]
