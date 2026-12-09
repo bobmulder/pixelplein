@@ -4,6 +4,7 @@
 mod blokkeren;
 mod dagopdracht;
 mod deur;
+mod gastenboek;
 mod kaartje;
 mod moderatie;
 mod tekening;
@@ -510,6 +511,10 @@ impl Session {
             ClientMsg::HandleReport { id } => self.handle_report(id).await,
             ClientMsg::Kaartje { user } => self.kaartje(user).await,
             ClientMsg::SetZin { zin } => self.set_zin(&zin).await,
+            ClientMsg::Gastenboek => self.gastenboek().await,
+            ClientMsg::WriteGastenboek { text } => self.write_gastenboek(&text).await,
+            ClientMsg::WipeGastenboek { id } => self.wipe_gastenboek(id).await,
+            ClientMsg::ReportGastenboek { id, reason } => self.report_gastenboek(id, reason).await,
             ClientMsg::KleurvlakStart => {
                 if self.room.is_none() {
                     return not_in_room();
