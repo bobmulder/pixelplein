@@ -6,19 +6,23 @@
 //! staan in de tabel `bots`, bij de laadpaal.
 //!
 //! Met de flag `bots` uit staan de laadpalen er nog, zonder bot.
+//!
+//! Met de flag `bot_gedrag` is hij levendiger: hij zwaait terug, kijkt naar
+//! wie tegen hem praat, danst als er muziek aan staat en dut in als het
+//! lang stil is. Daarvoor zegt hij niets nieuws: alleen gebaren.
 
 use std::collections::BTreeMap;
 
 use pixelplein_protocol::bot::{BotInstellingen, INVUL_AANTAL, INVUL_NAAM, INVUL_PLEK};
 use pixelplein_protocol::{
-    Appearance, AvatarId, AvatarState, ChatMode, Direction, ErrorCode, Eyes, Flag, Hat,
-    Interaction, Pattern, ServerMsg, TilePos, split_colour,
+    Appearance, AvatarId, AvatarState, AvatarStep, ChatMode, Direction, ErrorCode, Eyes, Flag,
+    GestureKind, Hat, Interaction, Pattern, ServerMsg, TilePos, split_colour,
 };
 use pixelplein_tekst::{Tekst, tekst};
 
 use pixelplein_world::Terrain;
 
-use super::RoomActor;
+use super::{RoomActor, facing};
 
 /// Zo ver loopt een bot van zijn laadpaal, in tegels.
 const AFSTAND: i16 = 3;
@@ -34,6 +38,11 @@ const RUST: u16 = 8;
 /// Zo dichtbij (in tegels) moet je staan voor een bot je trefwoord hoort,
 /// als je zijn naam niet noemt en niet roept.
 const OREN: i16 = 5;
+/// Ticks zonder dat iemand iets zegt, binnenkomt of zwaait voor een bot
+/// indut: drie minuten.
+const SLAAP: u16 = 360;
+/// Spul waarop muziek speelt zolang het aan staat: dan danst een bot.
+const MUZIEK: [&str; 2] = ["jukebox", "platenspeler"];
 
 /// Een bot in de plek.
 pub(super) struct BotInPlek {
@@ -49,6 +58,13 @@ pub(super) struct BotInPlek {
     rust: u16,
     /// Wat hij straks zegt, met de ticks tot het zover is.
     straks: Vec<(u16, String)>,
+    /// Een gebaar dat blijft: dansen.
+    gesture: Option<GestureKind>,
+    asleep: bool,
+    /// Ticks dat het al stil is om hem heen.
+    stil: u16,
+    /// Ticks tot hij terugzwaait; 0 als hij dat niet gaat doen.
+    zwaai: u16,
 }
 
 impl BotInPlek {
@@ -157,8 +173,8 @@ impl RoomActor {
             pos: avatar.pos(),
             z: avatar.z(),
             dir: bot.dir,
-            gesture: None,
-            asleep: false,
+            gesture: bot.gesture,
+            asleep: bot.asleep,
             appearance: bot.uiterlijk(),
             bot: Some(bot.item),
         })
@@ -218,6 +234,10 @@ impl RoomActor {
                 wandel: tussen(WANDEL),
                 rust: 0,
                 straks: Vec::new(),
+                gesture: None,
+                asleep: false,
+                stil: 0,
+                zwaai: 0,
             },
         );
         if let Some(avatar) = self.bot_state(id) {
@@ -252,13 +272,150 @@ impl RoomActor {
             self.bot_komt(item).await;
         }
         let mensen = !self.members.is_empty();
+        let gedrag = self.flags.voor_iedereen(Flag::BotGedrag);
+        let muziek = gedrag
+            && self
+                .items
+                .values()
+                .any(|p| p.state > 0 && MUZIEK.contains(&split_colour(&p.def).0));
         let ids: Vec<AvatarId> = self.bots.keys().copied().collect();
         for id in ids {
-            self.bot_doet(id, mensen);
+            let bezig = self.bot_leeft(id, gedrag, muziek);
+            self.bot_doet(id, mensen && !bezig, bezig);
         }
     }
 
-    fn bot_doet(&mut self, id: AvatarId, mensen: bool) {
+    /// Wat een levendige bot uit zichzelf doet: terugzwaaien, dansen bij
+    /// muziek, indutten als het stil is. `true` als hij slaapt of danst:
+    /// dan loopt hij niet en begint hij niet uit zichzelf te praten.
+    fn bot_leeft(&mut self, id: AvatarId, gedrag: bool, muziek: bool) -> bool {
+        let Some(bot) = self.bots.get_mut(&id) else {
+            return false;
+        };
+        let mut gebaar = None;
+        if !gedrag {
+            // De flag ging uit: wakker en niet meer dansen.
+            bot.zwaai = 0;
+            bot.stil = 0;
+            if bot.asleep || bot.gesture.is_some() {
+                bot.asleep = false;
+                bot.gesture = None;
+                gebaar = Some(None);
+            }
+        } else {
+            if bot.zwaai > 0 {
+                bot.zwaai -= 1;
+                if bot.zwaai == 0 {
+                    gebaar = Some(Some(GestureKind::Wave));
+                }
+            }
+            let danst = bot.gesture == Some(GestureKind::Dance);
+            bot.stil = bot.stil.saturating_add(1);
+            if muziek && !danst {
+                bot.gesture = Some(GestureKind::Dance);
+                bot.asleep = false;
+                gebaar = Some(bot.gesture);
+            } else if !muziek && danst {
+                bot.gesture = None;
+                gebaar = Some(None);
+            } else if !danst && !bot.asleep && bot.stil >= SLAAP && bot.straks.is_empty() {
+                bot.asleep = true;
+                gebaar = Some(Some(GestureKind::Sleep));
+            }
+        }
+        let stil = bot.asleep || bot.gesture.is_some();
+        if stil {
+            let _ = self.room.stop(id);
+        }
+        if let Some(kind) = gebaar {
+            self.broadcast(&ServerMsg::AvatarGesture { id, kind });
+        }
+        stil
+    }
+
+    /// Er gebeurt iets in de plek: slapende bots worden wakker.
+    fn bots_wakker(&mut self) {
+        let mut wakker = Vec::new();
+        for (&id, bot) in &mut self.bots {
+            bot.stil = 0;
+            if bot.asleep {
+                bot.asleep = false;
+                wakker.push((id, bot.gesture));
+            }
+        }
+        for (id, kind) in wakker {
+            self.broadcast(&ServerMsg::AvatarGesture { id, kind });
+        }
+    }
+
+    /// Bot `id` draait zich naar `pos`, als hij stilstaat.
+    fn bot_kijkt(&mut self, id: AvatarId, pos: TilePos) {
+        let Some(avatar) = self.room.avatar(id) else {
+            return;
+        };
+        if avatar.is_walking() || avatar.pos() == pos {
+            return;
+        }
+        let (staat, z) = (avatar.pos(), avatar.z());
+        let dir = facing(staat, pos);
+        let Some(bot) = self.bots.get_mut(&id) else {
+            return;
+        };
+        if bot.dir == dir {
+            return;
+        }
+        bot.dir = dir;
+        self.broadcast(&ServerMsg::AvatarMoves {
+            moves: vec![AvatarStep {
+                id,
+                pos: staat,
+                z,
+                dir,
+                rolled: false,
+            }],
+        });
+    }
+
+    /// `van` zwaaide: levendige bots vlakbij zwaaien terug en kijken hem
+    /// aan.
+    pub(super) fn bots_zien_zwaaien(&mut self, van: AvatarId) {
+        if self.bots.is_empty() || !self.flags.voor_iedereen(Flag::BotGedrag) {
+            return;
+        }
+        self.bots_wakker();
+        let Some(waar) = self.room.avatar(van).map(|a| a.pos()) else {
+            return;
+        };
+        let dichtbij = self.bots_bij(waar, false);
+        for id in dichtbij {
+            if let Some(bot) = self.bots.get_mut(&id)
+                && bot.zwaai == 0
+            {
+                bot.zwaai = BEDENKTIJD;
+            }
+            self.bot_kijkt(id, waar);
+        }
+    }
+
+    /// De bots die iemand op `waar` hoort: binnen [`OREN`] tegels, of
+    /// allemaal als hij roept.
+    fn bots_bij(&self, waar: TilePos, roept: bool) -> Vec<AvatarId> {
+        self.bots
+            .keys()
+            .copied()
+            .filter(|&id| {
+                roept
+                    || self.room.avatar(id).is_some_and(|a| {
+                        let b = a.pos();
+                        (waar.x - b.x).abs().max((waar.y - b.y).abs()) <= OREN
+                    })
+            })
+            .collect()
+    }
+
+    /// Praten en lopen. `mensen`: er is iemand om naar te luisteren;
+    /// `bezig`: hij danst of slaapt en blijft staan.
+    fn bot_doet(&mut self, id: AvatarId, mensen: bool, bezig: bool) {
         let invullen = self.flags.voor_iedereen(Flag::BotTrefwoorden);
         let plek = self.info.name.clone();
         let aantal = self.members.len();
@@ -303,7 +460,7 @@ impl RoomActor {
         }
         // Rondlopen, of terug naar de laadpaal.
         let mut doel = None;
-        if !loopt {
+        if !loopt && !bezig {
             if bot.inst.rondlopen {
                 bot.wandel = bot.wandel.saturating_sub(1);
                 if bot.wandel == 0 {
@@ -369,17 +526,15 @@ impl RoomActor {
         let waar = self.room.avatar(from).map(|a| a.pos());
         let plek = self.info.name.clone();
         let aantal = self.members.len();
-        let dichtbij: Vec<AvatarId> = self
-            .bots
-            .keys()
-            .copied()
-            .filter(|&id| {
-                matches!(mode, ChatMode::Shout)
-                    || waar
-                        .zip(self.room.avatar(id).map(|a| a.pos()))
-                        .is_some_and(|(a, b)| (a.x - b.x).abs().max((a.y - b.y).abs()) <= OREN)
-            })
-            .collect();
+        let dichtbij = match waar {
+            Some(waar) => self.bots_bij(waar, matches!(mode, ChatMode::Shout)),
+            None => Vec::new(),
+        };
+        let gedrag = self.flags.voor_iedereen(Flag::BotGedrag);
+        if gedrag {
+            self.bots_wakker();
+        }
+        let mut kijken = Vec::new();
         for (id, bot) in &mut self.bots {
             if bot.rust > 0 {
                 continue;
@@ -408,11 +563,20 @@ impl RoomActor {
             };
             bot.rust = RUST;
             bot.straks.push((BEDENKTIJD, antwoord));
+            kijken.push(*id);
+        }
+        if let Some(waar) = waar.filter(|_| gedrag) {
+            for id in kijken {
+                self.bot_kijkt(id, waar);
+            }
         }
     }
 
     /// `naam` kwam binnen: bots die groeten, zeggen hallo.
     pub(super) fn bots_groeten(&mut self, naam: &str) {
+        if self.flags.voor_iedereen(Flag::BotGedrag) {
+            self.bots_wakker();
+        }
         for bot in self.bots.values_mut() {
             if bot.inst.groeten {
                 bot.straks.push((BEDENKTIJD, tekst!(BotGroet, naam)));
