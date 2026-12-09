@@ -518,6 +518,17 @@ fn text(label: &str, size: f32, color: Color) -> impl Bundle {
 
 /// A button whose label can change (see [`ButtonText`]).
 fn button(parent: &mut ChildSpawnerCommands, label: &str, action: PlekButton, width: f32) {
+    button_as(parent, label, action, width, crate::uikit::Look::Button);
+}
+
+/// A button with another look of the kit: a tab, the main button, danger.
+fn button_as(
+    parent: &mut ChildSpawnerCommands,
+    label: &str,
+    action: PlekButton,
+    width: f32,
+    look: crate::uikit::Look,
+) {
     parent
         .spawn((
             ClickButton,
@@ -530,7 +541,7 @@ fn button(parent: &mut ChildSpawnerCommands, label: &str, action: PlekButton, wi
                 border_radius: BorderRadius::all(Val::Px(8.0)),
                 ..default()
             },
-            crate::uikit::Look::Button,
+            look,
         ))
         .with_children(|b| {
             b.spawn((ButtonText(action), text(label, 13.0, palette::PANEL_TEXT)));
@@ -570,18 +581,6 @@ fn column(gap: f32) -> Node {
     Node {
         flex_direction: FlexDirection::Column,
         row_gap: Val::Px(gap),
-        ..default()
-    }
-}
-
-fn panel_node(width: f32) -> Node {
-    Node {
-        display: Display::None,
-        flex_direction: FlexDirection::Column,
-        row_gap: Val::Px(8.0),
-        padding: UiRect::all(Val::Px(14.0)),
-        width: Val::Px(width),
-        border_radius: BorderRadius::all(Val::Px(14.0)),
         ..default()
     }
 }
@@ -633,7 +632,7 @@ fn spawn_panels(mut commands: Commands, bars: Option<Res<crate::uikit::Toolbars>
                 .spawn((
                     Part::Map,
                     Solid,
-                    panel_node(MAP_WIDTH),
+                    crate::uikit::window_node(MAP_WIDTH),
                     crate::uikit::Look::Panel,
                 ))
                 .with_children(spawn_map);
@@ -641,7 +640,7 @@ fn spawn_panels(mut commands: Commands, bars: Option<Res<crate::uikit::Toolbars>
                 .spawn((
                     Part::Settings,
                     Solid,
-                    panel_node(380.0),
+                    crate::uikit::window_node(SETTINGS_WIDTH),
                     crate::uikit::Look::Panel,
                 ))
                 .with_children(spawn_settings);
@@ -649,30 +648,34 @@ fn spawn_panels(mut commands: Commands, bars: Option<Res<crate::uikit::Toolbars>
     spawn_doorbell(&mut commands);
 }
 
-/// Width of the Plattegrond panel; inside, minus the padding, there is
-/// room for [`MAP_INNER`] pixels.
-const MAP_WIDTH: f32 = 520.0;
-const MAP_INNER: f32 = MAP_WIDTH - 28.0;
-
 /// Width of the star behind a line of the Plattegrond.
 const STAR_WIDTH: f32 = 34.0;
 
 fn spawn_map(panel: &mut ChildSpawnerCommands) {
-    panel.spawn(text(Tekst::Plattegrond.tekst(), 16.0, palette::PANEL_TEXT));
-    let tab_width = (MAP_INNER - 6.0 * (Tab::ALL.len() - 1) as f32) / Tab::ALL.len() as f32;
-    panel.spawn(row(6.0)).with_children(|tabs| {
-        for tab in Tab::ALL {
-            button(tabs, tab.label(), PlekButton::Tab(tab), tab_width.floor());
-        }
-    });
+    use crate::uikit::{Accent, Look, PixelIcon};
+    crate::uikit::spawn_window_bar(
+        panel,
+        Accent::Green,
+        PixelIcon::Kaart,
+        Tekst::Plattegrond.tekst(),
+        (),
+        PlekButton::CloseMap,
+    );
+    panel
+        .spawn(crate::uikit::segment_row())
+        .with_children(|tabs| {
+            for tab in Tab::ALL {
+                button_as(tabs, tab.label(), PlekButton::Tab(tab), 0.0, Look::Tab);
+            }
+        });
     panel
         .spawn((Part::SearchRow, row(6.0)))
         .with_children(|search| {
-            field(search, Field::Search, MAP_INNER - 80.0);
+            field(search, Field::Search, MAP_INNER - 90.0);
             button(search, Tekst::Zoek.tekst(), PlekButton::Search, 74.0);
         });
     let list = Node {
-        max_height: Val::Px(VISIBLE_ROWS as f32 * 32.0 - 4.0),
+        max_height: Val::Px(VISIBLE_ROWS as f32 * 38.0 - 4.0),
         overflow: Overflow::scroll_y(),
         ..column(4.0)
     };
@@ -684,7 +687,7 @@ fn spawn_map(panel: &mut ChildSpawnerCommands) {
                     PlekButton::Row(i),
                     Node {
                         width: Val::Px(MAP_INNER - STAR_WIDTH - 6.0),
-                        height: Val::Px(28.0),
+                        height: Val::Px(34.0),
                         padding: UiRect::horizontal(Val::Px(10.0)),
                         align_items: AlignItems::Center,
                         overflow: Overflow::clip(),
@@ -706,7 +709,7 @@ fn spawn_map(panel: &mut ChildSpawnerCommands) {
                     crate::uikit::Tip(Tekst::ZetSter.tekst().to_owned()),
                     Node {
                         width: Val::Px(STAR_WIDTH),
-                        height: Val::Px(28.0),
+                        height: Val::Px(34.0),
                         justify_content: JustifyContent::Center,
                         align_items: AlignItems::Center,
                         border_radius: BorderRadius::all(Val::Px(8.0)),
@@ -728,7 +731,7 @@ fn spawn_map(panel: &mut ChildSpawnerCommands) {
         .with_children(|part| {
             part.spawn((PasswordLabel, text("", 13.0, palette::PANEL_HINT)));
             part.spawn(row(6.0)).with_children(|r| {
-                field(r, Field::DoorPassword, 284.0);
+                field(r, Field::DoorPassword, MAP_INNER - 140.0);
                 button(
                     r,
                     Tekst::NaarBinnen.tekst(),
@@ -743,25 +746,43 @@ fn spawn_map(panel: &mut ChildSpawnerCommands) {
     panel
         .spawn((Part::Create, column(6.0)))
         .with_children(|part| {
-            button(part, Tekst::NieuwePlek.tekst(), PlekButton::NewPlek, 130.0);
+            button_as(
+                part,
+                Tekst::NieuwePlek.tekst(),
+                PlekButton::NewPlek,
+                130.0,
+                Look::Primary,
+            );
             part.spawn((Part::CreateForm, column(6.0)))
                 .with_children(|form| {
                     form.spawn(text(Tekst::NaamPlek.tekst(), 13.0, palette::PANEL_HINT));
-                    field(form, Field::NewName, 412.0);
+                    field(form, Field::NewName, MAP_INNER);
                     form.spawn(text(Tekst::Plattegrond.tekst(), 13.0, palette::PANEL_HINT));
                     form.spawn(Node {
                         flex_wrap: FlexWrap::Wrap,
                         column_gap: Val::Px(6.0),
                         row_gap: Val::Px(6.0),
-                        width: Val::Px(412.0),
+                        width: Val::Px(MAP_INNER),
                         ..default()
                     })
                     .with_children(|grid| {
                         for (i, layout) in LAYOUTS.iter().enumerate() {
-                            button(grid, layout.name.tekst(), PlekButton::Layout(i), 133.0);
+                            button_as(
+                                grid,
+                                layout.name.tekst(),
+                                PlekButton::Layout(i),
+                                0.0,
+                                Look::Tab,
+                            );
                         }
                     });
-                    button(form, Tekst::MaakPlek.tekst(), PlekButton::Create, 130.0);
+                    button_as(
+                        form,
+                        Tekst::MaakPlek.tekst(),
+                        PlekButton::Create,
+                        130.0,
+                        Look::Primary,
+                    );
                 });
         });
     panel.spawn((
@@ -772,113 +793,139 @@ fn spawn_map(panel: &mut ChildSpawnerCommands) {
             ..default()
         },
     ));
-    button(panel, Tekst::Sluit.tekst(), PlekButton::CloseMap, 74.0);
 }
 
 fn spawn_settings(panel: &mut ChildSpawnerCommands) {
-    panel.spawn(text(
+    use crate::uikit::{Accent, Look, PixelIcon, field_label, section, segment_row};
+    crate::uikit::spawn_window_bar(
+        panel,
+        Accent::Violet,
+        PixelIcon::Potlood,
         Tekst::PlekAanpassen.tekst(),
-        16.0,
-        palette::PANEL_TEXT,
-    ));
-    for (label, which) in [
-        (Tekst::Naam.tekst(), Field::Name),
-        (Tekst::Omschrijving.tekst(), Field::Description),
-    ] {
-        panel.spawn(text(label, 13.0, palette::PANEL_HINT));
-        field(panel, which, 352.0);
-    }
-    panel.spawn(text(Tekst::WieBinnen.tekst(), 13.0, palette::PANEL_HINT));
-    panel.spawn(row(6.0)).with_children(|r| {
-        for door in DoorMode::ALL {
-            button(r, door_label(door), PlekButton::Door(door), 83.5);
+        (),
+        PlekButton::CloseSettings,
+    );
+    // Name and description.
+    panel.spawn(section()).with_children(|part| {
+        for (label, which) in [
+            (Tekst::Naam.tekst(), Field::Name),
+            (Tekst::Omschrijving.tekst(), Field::Description),
+        ] {
+            part.spawn(field_label(label));
+            field(part, which, SECTION_INNER);
         }
     });
-    panel.spawn((
-        DoorHint,
-        text("", 12.0, palette::PANEL_HINT),
-        Node {
-            max_width: Val::Px(352.0),
-            ..default()
-        },
-    ));
-    panel
-        .spawn((Part::NewPassword, column(6.0)))
-        .with_children(|part| {
-            part.spawn(text(
-                Tekst::NieuwWachtwoordLeegLaten.tekst(),
-                13.0,
-                palette::PANEL_HINT,
-            ));
-            field(part, Field::NewPassword, 352.0);
+    // Who may come in.
+    panel.spawn(section()).with_children(|part| {
+        part.spawn(field_label(Tekst::WieBinnen.tekst()));
+        part.spawn(segment_row()).with_children(|r| {
+            for door in DoorMode::ALL {
+                button_as(r, door_label(door), PlekButton::Door(door), 0.0, Look::Tab);
+            }
         });
-    panel.spawn(row(6.0)).with_children(|r| {
-        r.spawn(text(Tekst::Bezoekers.tekst(), 13.0, palette::PANEL_HINT));
-        button(r, "-", PlekButton::FewerUsers, 30.0);
-        r.spawn((
-            UsersCount,
-            text("", 14.0, palette::PANEL_TEXT),
+        part.spawn((
+            DoorHint,
+            text("", 13.0, palette::PANEL_HINT),
             Node {
-                width: Val::Px(28.0),
-                justify_content: JustifyContent::Center,
+                max_width: Val::Px(SECTION_INNER),
                 ..default()
             },
         ));
-        button(r, "+", PlekButton::MoreUsers, 30.0);
+        part.spawn((Part::NewPassword, column(6.0)))
+            .with_children(|pw| {
+                pw.spawn(field_label(Tekst::NieuwWachtwoordLeegLaten.tekst()));
+                field(pw, Field::NewPassword, SECTION_INNER);
+            });
     });
-    panel.spawn(row(6.0)).with_children(|r| {
-        button(r, "", PlekButton::Wall, 170.0);
-        button(r, "", PlekButton::Floor, 170.0);
-    });
-    button(
-        panel,
-        Tekst::PlattegrondTekenen.tekst(),
-        PlekButton::DrawLayout,
-        200.0,
-    );
-    panel.spawn(text(
-        Tekst::VasteGastenEnBouwers.tekst(),
-        13.0,
-        palette::PANEL_HINT,
-    ));
-    panel.spawn(row(6.0)).with_children(|r| {
-        field(r, Field::RightsName, 136.0);
-        button(
-            r,
-            Tekst::MagAltijdBinnen.tekst(),
-            PlekButton::AddGuest,
-            104.0,
-        );
-        button(r, Tekst::MagBouwen.tekst(), PlekButton::GiveRights, 100.0);
-    });
-    for i in 0..PEOPLE_ROWS {
-        panel.spawn((PersonRow(i), row(8.0))).with_children(|r| {
+    // The plek itself: how many, colours, floor plan.
+    panel.spawn(section()).with_children(|part| {
+        part.spawn(row(6.0)).with_children(|r| {
+            r.spawn(field_label(Tekst::Bezoekers.tekst()));
+            button(r, "-", PlekButton::FewerUsers, 34.0);
             r.spawn((
-                PersonText(i),
-                text("", 14.0, palette::PANEL_TEXT),
+                UsersCount,
+                text("", 15.0, palette::PANEL_TEXT),
                 Node {
-                    width: Val::Px(230.0),
+                    width: Val::Px(30.0),
+                    justify_content: JustifyContent::Center,
                     ..default()
                 },
             ));
-            button(r, Tekst::Weg.tekst(), PlekButton::RemovePerson(i), 60.0);
+            button(r, "+", PlekButton::MoreUsers, 34.0);
         });
-    }
-    panel.spawn((MorePeople, text("", 12.0, palette::PANEL_HINT)));
+        part.spawn(segment_row()).with_children(|r| {
+            button(r, "", PlekButton::Wall, 160.0);
+            button(r, "", PlekButton::Floor, 160.0);
+            button(
+                r,
+                Tekst::PlattegrondTekenen.tekst(),
+                PlekButton::DrawLayout,
+                160.0,
+            );
+        });
+    });
+    // Who may always come in or build.
+    panel.spawn(section()).with_children(|part| {
+        part.spawn(field_label(Tekst::VasteGastenEnBouwers.tekst()));
+        field(part, Field::RightsName, SECTION_INNER);
+        part.spawn(segment_row()).with_children(|r| {
+            button(r, Tekst::MagAltijdBinnen.tekst(), PlekButton::AddGuest, 0.0);
+            button(r, Tekst::MagBouwen.tekst(), PlekButton::GiveRights, 0.0);
+        });
+        for i in 0..PEOPLE_ROWS {
+            part.spawn((
+                PersonRow(i),
+                Node {
+                    column_gap: Val::Px(8.0),
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::SpaceBetween,
+                    ..default()
+                },
+            ))
+            .with_children(|r| {
+                r.spawn((
+                    PersonText(i),
+                    text("", 14.0, palette::PANEL_TEXT),
+                    Node {
+                        flex_shrink: 1.0,
+                        ..default()
+                    },
+                ));
+                button(r, Tekst::Weg.tekst(), PlekButton::RemovePerson(i), 60.0);
+            });
+        }
+        part.spawn((MorePeople, text("", 12.0, palette::PANEL_HINT)));
+    });
     panel.spawn((
         SettingsMessage,
         text("", 13.0, palette::PANEL_HINT),
         Node {
-            max_width: Val::Px(352.0),
+            max_width: Val::Px(SETTINGS_WIDTH - 32.0),
             ..default()
         },
     ));
-    panel.spawn(row(8.0)).with_children(|r| {
-        button(r, Tekst::Bewaar.tekst(), PlekButton::Save, 90.0);
-        button(r, Tekst::Sluit.tekst(), PlekButton::CloseSettings, 74.0);
-        button(r, "", PlekButton::Delete, 170.0);
-    });
+    panel
+        .spawn(Node {
+            justify_content: JustifyContent::SpaceBetween,
+            ..crate::uikit::footer_row()
+        })
+        .with_children(|r| {
+            button_as(r, "", PlekButton::Delete, 0.0, Look::Danger);
+            button_as(
+                r,
+                Tekst::Bewaar.tekst(),
+                PlekButton::Save,
+                110.0,
+                Look::Primary,
+            );
+        });
 }
+
+/// Widths of the two windows, and of what fits inside them.
+const MAP_WIDTH: f32 = 520.0;
+const MAP_INNER: f32 = MAP_WIDTH - 32.0;
+const SETTINGS_WIDTH: f32 = 420.0;
+const SECTION_INNER: f32 = SETTINGS_WIDTH - 32.0 - 24.0;
 
 /// The question for who may open: someone rings at the door.
 fn spawn_doorbell(commands: &mut Commands) {
@@ -908,11 +955,12 @@ fn spawn_doorbell(commands: &mut Commands) {
                 ))
                 .with_children(|panel| {
                     panel.spawn((DoorbellText, text("", 14.0, palette::PANEL_TEXT)));
-                    button(
+                    button_as(
                         panel,
                         Tekst::DoeOpen.tekst(),
                         PlekButton::AnswerBell(true),
                         96.0,
+                        crate::uikit::Look::Primary,
                     );
                     button(
                         panel,

@@ -147,7 +147,7 @@ const DROP: f32 = 6.0;
 /// The ring around a chosen tile or a field with the keyboard.
 const RING: f32 = 4.0;
 /// Height of a normal button.
-pub const BUTTON_HEIGHT: f32 = 38.0;
+pub const BUTTON_HEIGHT: f32 = 34.0;
 /// Corners.
 const ROUND_BUTTON: f32 = 12.0;
 const ROUND_WINDOW: f32 = 18.0;
@@ -186,6 +186,9 @@ pub enum Look {
     Badge,
     /// The tooltip itself.
     Tip,
+    /// A white block inside a window that groups what belongs together,
+    /// such as "Wie mag er binnen?" with its choices.
+    Section,
     /// A melding: a white card whose shadow side has the colour of its
     /// kind (see [`crate::melding`]).
     Melding(MeldingSoort),
@@ -504,6 +507,13 @@ pub fn visual(look: Look, state: State) -> Visual {
             v.edges.bottom = Val::Px(5.0);
             v
         }
+        Look::Section => {
+            let mut v = Visual::block(colour::PAPER, ROUND_TILE);
+            v.background = WHITE;
+            v.edges.top = Val::ZERO;
+            v.edge_colours.bottom = Color::srgb(0.898, 0.863, 0.796);
+            v
+        }
         Look::Badge => {
             let mut v = Visual::block(colour::PINK, ROUND_PILL);
             v.rim = 2.0;
@@ -589,7 +599,9 @@ impl Plugin for UiKitPlugin {
             )
             .add_systems(
                 PostUpdate,
-                (apply_looks, apply_fonts, apply_icons).before(UiSystems::Prepare),
+                (normalize_buttons, apply_looks, apply_fonts, apply_icons)
+                    .chain()
+                    .before(UiSystems::Prepare),
             );
     }
 }
@@ -647,16 +659,27 @@ fn apply_fonts(
                     font.weight = FontWeight(600);
                 }
             }
-            Look::TitleBar(_) | Look::Field | Look::Picture => {}
+            Look::TitleBar(_) | Look::Field | Look::Picture | Look::Section => {}
             // Text on buttons, tabs, tiles and pills is extra bold.
             _ => {
                 if font.weight != BOLD {
                     font.weight = BOLD;
                 }
+                // Button text is never smaller than the kit's buttons.
+                if matches!(
+                    look,
+                    Look::Button | Look::Primary | Look::Danger | Look::Tab
+                ) && matches!(font.font_size, FontSize::Px(px) if px < BUTTON_TEXT)
+                {
+                    font.font_size = FontSize::Px(BUTTON_TEXT);
+                }
             }
         }
     }
 }
+
+/// The smallest text on a button.
+const BUTTON_TEXT: f32 = 14.0;
 
 /// Round corners (style E) or square ones (style B); everything else is
 /// the same. The player can switch; the choice is remembered.
@@ -1161,6 +1184,176 @@ pub fn button(look: Look, text: impl Into<String>, width: Option<f32>) -> impl B
     )
 }
 
+/// The node of a window: hidden until opened, [`WINDOW_PADDING`] inside so
+/// that [`spawn_window_bar`] reaches the rim, `width` wide.
+pub fn window_node(width: f32) -> Node {
+    Node {
+        display: Display::None,
+        flex_direction: FlexDirection::Column,
+        row_gap: Val::Px(10.0),
+        padding: UiRect::all(Val::Px(WINDOW_PADDING)),
+        width: Val::Px(width),
+        ..default()
+    }
+}
+
+/// The title bar of a window: `icon`, `title` (with `title_extra`, such as
+/// a marker for a title that changes) and a close button that carries
+/// `close`, the module's own action. Spawn it first in a [`window_node`].
+pub fn spawn_window_bar(
+    window: &mut ChildSpawnerCommands,
+    accent: Accent,
+    icon: PixelIcon,
+    title: &str,
+    title_extra: impl Bundle,
+    close: impl Bundle,
+) {
+    let pad = Val::Px(WINDOW_PADDING);
+    spawn_bar(
+        window,
+        UiRect {
+            left: -pad,
+            right: -pad,
+            top: -pad,
+            bottom: Val::ZERO,
+        },
+        (accent, icon, title),
+        title_extra,
+        close,
+    );
+}
+
+/// The same title bar for a window without padding, such as a drawer at
+/// the side of the screen: it starts right at the top.
+pub fn spawn_flush_bar(
+    window: &mut ChildSpawnerCommands,
+    accent: Accent,
+    icon: PixelIcon,
+    title: &str,
+    title_extra: impl Bundle,
+    close: impl Bundle,
+) {
+    spawn_bar(
+        window,
+        UiRect::ZERO,
+        (accent, icon, title),
+        title_extra,
+        close,
+    );
+}
+
+fn spawn_bar(
+    window: &mut ChildSpawnerCommands,
+    margin: UiRect,
+    (accent, icon, title): (Accent, PixelIcon, &str),
+    title_extra: impl Bundle,
+    close: impl Bundle,
+) {
+    let pad = Val::Px(WINDOW_PADDING);
+    window
+        .spawn((
+            Look::TitleBar(accent),
+            Node {
+                margin,
+                padding: UiRect::new(pad, Val::Px(10.0), Val::Px(6.0), Val::Px(8.0)),
+                justify_content: JustifyContent::SpaceBetween,
+                align_items: AlignItems::Center,
+                column_gap: Val::Px(10.0),
+                ..default()
+            },
+        ))
+        .with_children(|bar| {
+            bar.spawn(Node {
+                align_items: AlignItems::Center,
+                column_gap: Val::Px(10.0),
+                flex_shrink: 1.0,
+                ..default()
+            })
+            .with_children(|left| {
+                left.spawn(icon_node(icon, 2.0));
+                left.spawn((heading(title, 20.0), title_extra));
+            });
+            bar.spawn((close_button(), close));
+        });
+}
+
+/// A [`Look::Section`]: a white block of things that belong together.
+pub fn section() -> impl Bundle {
+    (
+        Look::Section,
+        Node {
+            flex_direction: FlexDirection::Column,
+            row_gap: Val::Px(8.0),
+            padding: UiRect::all(Val::Px(12.0)),
+            ..default()
+        },
+    )
+}
+
+/// The bold title of a [`section`] or the label above a field.
+pub fn field_label(label: impl Into<String>) -> impl Bundle {
+    bold(label, 13.0, MUTED)
+}
+
+/// A row of choices of which one is chosen ([`Look::Tab`] with [`On`]),
+/// such as Open, Op slot, Wachtwoord and Privé; they wrap when needed.
+pub fn segment_row() -> Node {
+    Node {
+        flex_wrap: FlexWrap::Wrap,
+        column_gap: Val::Px(6.0),
+        row_gap: Val::Px(6.0),
+        ..default()
+    }
+}
+
+/// The row of main buttons at the bottom of a window.
+pub fn footer_row() -> Node {
+    Node {
+        flex_wrap: FlexWrap::Wrap,
+        column_gap: Val::Px(8.0),
+        row_gap: Val::Px(8.0),
+        margin: UiRect::top(Val::Px(4.0)),
+        align_items: AlignItems::Center,
+        ..default()
+    }
+}
+
+/// Buttons that modules made with a fixed width and height all get the
+/// kit's height and room for their text: the width becomes a minimum and
+/// there is padding beside the text, so "Wachtwoord" never sticks out.
+/// Square buttons (icons, colour swatches) keep their size.
+fn normalize_buttons(mut buttons: Query<(&Look, &mut Node), Added<Look>>) {
+    for (look, mut node) in &mut buttons {
+        if !matches!(
+            look,
+            Look::Button | Look::Primary | Look::Danger | Look::Tab | Look::Field
+        ) {
+            continue;
+        }
+        if node.width != Val::Auto && node.width == node.height {
+            continue;
+        }
+        if matches!(node.height, Val::Px(px) if px < BUTTON_HEIGHT) {
+            node.height = Val::Px(BUTTON_HEIGHT);
+        }
+        if *look == Look::Field {
+            continue;
+        }
+        if let Val::Px(width) = node.width {
+            node.min_width = Val::Px(width);
+            node.width = Val::Auto;
+            node.flex_shrink = 0.0;
+            if node.align_self == AlignSelf::Auto {
+                node.align_self = AlignSelf::FlexStart;
+            }
+        }
+        if node.padding.left == Val::ZERO && node.padding.right == Val::ZERO {
+            node.padding.left = Val::Px(12.0);
+            node.padding.right = Val::Px(12.0);
+        }
+    }
+}
+
 /// A panel: a window or bar that catches the pointer.
 pub fn panel(node: Node) -> impl Bundle {
     (Look::Panel, Solid, node)
@@ -1300,11 +1493,14 @@ pub enum PixelIcon {
     GeluidUit,
     Rond,
     Hoek,
+    DraaiLinks,
+    DraaiRechts,
+    Dobbel,
     Boek,
 }
 
 impl PixelIcon {
-    pub const ALL: [PixelIcon; 20] = [
+    pub const ALL: [PixelIcon; 23] = [
         Self::Markt,
         Self::Rugzak,
         Self::Ruil,
@@ -1324,6 +1520,9 @@ impl PixelIcon {
         Self::GeluidUit,
         Self::Rond,
         Self::Hoek,
+        Self::DraaiLinks,
+        Self::DraaiRechts,
+        Self::Dobbel,
         Self::Boek,
     ];
 
@@ -1596,6 +1795,48 @@ impl PixelIcon {
                 ".##########.",
                 "............",
             ],
+            Self::DraaiLinks => [
+                "............",
+                ".##.####....",
+                ".#a#aaaa#...",
+                ".#aaa##aa#..",
+                ".#aa#...#a#.",
+                ".#aaa#..#a#.",
+                ".#####...#a#",
+                ".........#a#",
+                ".#a#.....#a#",
+                "..#a#...#a#.",
+                "...#aaaaa#..",
+                "....#####...",
+            ],
+            Self::DraaiRechts => [
+                "............",
+                "....####.##.",
+                "...#aaaa#a#.",
+                "..#aa##aaa#.",
+                ".#a#...#aa#.",
+                ".#a#..#aaa#.",
+                "#a#...#####.",
+                "#a#.........",
+                "#a#.....#a#.",
+                ".#a#...#a#..",
+                "..#aaaaa#...",
+                "...#####....",
+            ],
+            Self::Dobbel => [
+                "............",
+                ".##########.",
+                "#wwwwwwwwww#",
+                "#w##wwwwwww#",
+                "#w##wwwwwww#",
+                "#wwww##wwww#",
+                "#wwww##wwww#",
+                "#wwwwwww##w#",
+                "#wwwwwww##w#",
+                "#aaaaaaaaaa#",
+                ".##########.",
+                "............",
+            ],
             // Een open boek met regels op beide bladzijden.
             Self::Boek => [
                 "............",
@@ -1637,6 +1878,8 @@ impl PixelIcon {
             Self::GeluidUit => (TERRA, hex("E08D74")),
             Self::Rond => (hex("8A6AF0"), hex("C192F2")),
             Self::Hoek => (hex("8A6AF0"), hex("C192F2")),
+            Self::DraaiLinks | Self::DraaiRechts => (hex("3A6AB0"), hex("68ABCB")),
+            Self::Dobbel => (hex("B3A7A3"), hex("F6F2EA")),
             Self::Boek => (hex("B07A50"), hex("C39F80")),
         }
     }
