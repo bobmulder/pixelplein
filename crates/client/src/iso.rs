@@ -25,6 +25,13 @@ pub mod layer {
     pub const MARKER: f32 = 0.5;
     /// Other spul, at the row of its front tile.
     pub const ITEM: f32 = 0.75;
+    /// Someone sitting or lying on spul, in the row of its front tile:
+    /// over the spul, under what of it stands on its near side.
+    pub const SITTER: f32 = 0.9;
+    /// The tall parts of spul on its near side, such as a backrest
+    /// turned to the viewer: over who sits on it, under who stands in
+    /// the same row beside it.
+    pub const NEAR_SPUL: f32 = 0.95;
     pub const AVATAR: f32 = 1.0;
 }
 

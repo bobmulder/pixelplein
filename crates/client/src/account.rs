@@ -430,6 +430,16 @@ impl Plugin for AccountPlugin {
 }
 
 fn button(label: &str, action: AccountButton, width: f32) -> impl Bundle {
+    button_as(label, action, width, crate::uikit::Look::Button)
+}
+
+/// A button with another look of the kit, such as the main button.
+fn button_as(
+    label: &str,
+    action: AccountButton,
+    width: f32,
+    look: crate::uikit::Look,
+) -> impl Bundle {
     (
         ClickButton,
         action,
@@ -441,7 +451,7 @@ fn button(label: &str, action: AccountButton, width: f32) -> impl Bundle {
             border_radius: BorderRadius::all(Val::Px(8.0)),
             ..default()
         },
-        crate::uikit::Look::Button,
+        look,
         children![(
             Text::new(label),
             TextFont::from_font_size(14.0),
@@ -464,6 +474,19 @@ fn hrow(gap: f32) -> Node {
         margin: UiRect::top(Val::Px(4.0)),
         ..default()
     }
+}
+
+/// The title bar of one part of the form; the close button only works
+/// when you are logged in.
+fn title_bar(part: &mut ChildSpawnerCommands, title: &str) {
+    crate::uikit::spawn_window_bar(
+        part,
+        crate::uikit::Accent::Blue,
+        crate::uikit::PixelIcon::Sleutel,
+        title,
+        (),
+        AccountButton::Close,
+    );
 }
 
 /// A part of the form for one [`Mode`], hidden until it is that mode.
@@ -530,28 +553,21 @@ fn spawn_form(mut commands: Commands, bars: Option<Res<crate::uikit::Toolbars>>)
             row.spawn((
                 FormPanel,
                 Solid,
-                Node {
-                    display: Display::None,
-                    flex_direction: FlexDirection::Column,
-                    row_gap: Val::Px(10.0),
-                    padding: UiRect::all(Val::Px(16.0)),
-                    width: Val::Px(320.0),
-                    border_radius: BorderRadius::all(Val::Px(14.0)),
-                    ..default()
-                },
+                crate::uikit::window_node(340.0),
                 crate::uikit::Look::Panel,
             ))
             .with_children(|panel| {
                 panel.spawn(mode_part(Mode::LogIn)).with_children(|part| {
-                    part.spawn(text(
-                        Tekst::WelkomOpPixelplein.tekst(),
-                        16.0,
-                        palette::PANEL_TEXT,
-                    ));
+                    title_bar(part, Tekst::WelkomOpPixelplein.tekst());
                     labelled_field(part, Tekst::NaamOfEmail.tekst(), Field::Login);
                     labelled_field(part, Tekst::Wachtwoord.tekst(), Field::Password);
                     part.spawn(hrow(8.0)).with_children(|buttons| {
-                        buttons.spawn(button(Tekst::Inloggen.tekst(), AccountButton::LogIn, 100.0));
+                        buttons.spawn(button_as(
+                            Tekst::Inloggen.tekst(),
+                            AccountButton::LogIn,
+                            100.0,
+                            crate::uikit::Look::Primary,
+                        ));
                         buttons.spawn(button(
                             Tekst::NieuwAccount.tekst(),
                             AccountButton::Show(Mode::Register),
@@ -562,7 +578,7 @@ fn spawn_form(mut commands: Commands, bars: Option<Res<crate::uikit::Toolbars>>)
                 panel
                     .spawn(mode_part(Mode::Register))
                     .with_children(|part| {
-                        part.spawn(text(Tekst::NieuwAccount.tekst(), 16.0, palette::PANEL_TEXT));
+                        title_bar(part, Tekst::NieuwAccount.tekst());
                         labelled_field(part, Tekst::NaamZienAnderen.tekst(), Field::Name);
                         labelled_field(part, Tekst::Emailadres.tekst(), Field::Email);
                         labelled_field(part, Tekst::Wachtwoord.tekst(), Field::Password);
@@ -598,10 +614,11 @@ fn spawn_form(mut commands: Commands, bars: Option<Res<crate::uikit::Toolbars>>)
                             ));
                         });
                         part.spawn(hrow(8.0)).with_children(|buttons| {
-                            buttons.spawn(button(
+                            buttons.spawn(button_as(
                                 Tekst::MaakAccount.tekst(),
                                 AccountButton::Register,
                                 130.0,
+                                crate::uikit::Look::Primary,
                             ));
                             buttons.spawn(button(
                                 Tekst::Terug.tekst(),
@@ -611,7 +628,7 @@ fn spawn_form(mut commands: Commands, bars: Option<Res<crate::uikit::Toolbars>>)
                         });
                     });
                 panel.spawn(mode_part(Mode::Menu)).with_children(|menu| {
-                    menu.spawn(text(Tekst::JeAccount.tekst(), 16.0, palette::PANEL_TEXT));
+                    title_bar(menu, Tekst::JeAccount.tekst());
                     menu.spawn((MemberText, text("", 14.0, palette::PANEL_TEXT)));
                     menu.spawn(hrow(8.0)).with_children(|buttons| {
                         buttons.spawn(button(
@@ -619,7 +636,6 @@ fn spawn_form(mut commands: Commands, bars: Option<Res<crate::uikit::Toolbars>>)
                             AccountButton::LogOut,
                             100.0,
                         ));
-                        buttons.spawn(button(Tekst::Sluit.tekst(), AccountButton::Close, 56.0));
                     });
                     menu.spawn(button(
                         Tekst::EmailadresWijzigen.tekst(),
@@ -638,14 +654,15 @@ fn spawn_form(mut commands: Commands, bars: Option<Res<crate::uikit::Toolbars>>)
                     ));
                 });
                 panel.spawn(mode_part(Mode::Email)).with_children(|part| {
-                    part.spawn(text(Tekst::JeEmailadres.tekst(), 16.0, palette::PANEL_TEXT));
+                    title_bar(part, Tekst::JeEmailadres.tekst());
                     labelled_field(part, Tekst::Emailadres.tekst(), Field::Email);
                     labelled_field(part, Tekst::JeWachtwoord.tekst(), Field::Password);
                     part.spawn(hrow(8.0)).with_children(|buttons| {
-                        buttons.spawn(button(
+                        buttons.spawn(button_as(
                             Tekst::Bewaar.tekst(),
                             AccountButton::SaveEmail,
                             90.0,
+                            crate::uikit::Look::Primary,
                         ));
                         buttons.spawn(button(
                             Tekst::Terug.tekst(),
@@ -657,18 +674,15 @@ fn spawn_form(mut commands: Commands, bars: Option<Res<crate::uikit::Toolbars>>)
                 panel
                     .spawn(mode_part(Mode::Password))
                     .with_children(|part| {
-                        part.spawn(text(
-                            Tekst::NieuwWachtwoord.tekst(),
-                            16.0,
-                            palette::PANEL_TEXT,
-                        ));
+                        title_bar(part, Tekst::NieuwWachtwoord.tekst());
                         labelled_field(part, Tekst::HuidigWachtwoord.tekst(), Field::Password);
                         labelled_field(part, Tekst::NieuwWachtwoord.tekst(), Field::NewPassword);
                         part.spawn(hrow(8.0)).with_children(|buttons| {
-                            buttons.spawn(button(
+                            buttons.spawn(button_as(
                                 Tekst::Bewaar.tekst(),
                                 AccountButton::SavePassword,
                                 90.0,
+                                crate::uikit::Look::Primary,
                             ));
                             buttons.spawn(button(
                                 Tekst::Terug.tekst(),
@@ -678,17 +692,14 @@ fn spawn_form(mut commands: Commands, bars: Option<Res<crate::uikit::Toolbars>>)
                         });
                     });
                 panel.spawn(mode_part(Mode::Delete)).with_children(|part| {
-                    part.spawn(text(
-                        Tekst::AccountVerwijderen.tekst(),
-                        16.0,
-                        palette::PANEL_TEXT,
-                    ));
+                    title_bar(part, Tekst::AccountVerwijderen.tekst());
                     labelled_field(part, Tekst::JeWachtwoord.tekst(), Field::Password);
                     part.spawn(hrow(8.0)).with_children(|buttons| {
-                        buttons.spawn(button(
+                        buttons.spawn(button_as(
                             Tekst::VerwijderAccount.tekst(),
                             AccountButton::DeleteAccount,
                             170.0,
+                            crate::uikit::Look::Danger,
                         ));
                         buttons.spawn(button(
                             Tekst::Terug.tekst(),
@@ -701,7 +712,7 @@ fn spawn_form(mut commands: Commands, bars: Option<Res<crate::uikit::Toolbars>>)
                     FormMessage,
                     text("", 13.0, palette::PANEL_HINT),
                     Node {
-                        max_width: Val::Px(288.0),
+                        max_width: Val::Px(308.0),
                         ..default()
                     },
                 ));

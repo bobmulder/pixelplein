@@ -1355,12 +1355,12 @@ pub fn arcade_screen(def: &ItemDef, rot: u8, frame: u8) -> ShapeBuilder {
 /// The mesh of an item of kind `def` showing `state`, turned to `rot`,
 /// around the centre of its first tile at the height it stands on.
 /// Whether a piece of an item turned to `rot`, `w` by `l` tiles, rises
-/// above a seat and lies within one tile, wholly on its near side
-/// (towards the viewer) along `x` or `y`: there it covers an avatar
-/// sitting on its front tile, such as a backrest turned towards the
-/// viewer. Legs and other low pieces stay behind the sitter's legs.
+/// above a seat and lies mostly in the near half (towards the viewer) of
+/// the item's last tile along `x` or `y`: there it covers whoever sits or
+/// lies on the item, such as a backrest turned towards the viewer or the
+/// pole at the near end of a hammock. Legs and other low pieces stay
+/// behind the sitter's legs.
 fn near_side(p: &Piece, w: f32, l: f32, rot: u8) -> bool {
-    const EDGE: f32 = 0.01;
     /// Higher than the seats, in pixels above the floor.
     const ABOVE_SEAT: f32 = 20.0;
     if p.h.1 <= ABOVE_SEAT {
@@ -1368,19 +1368,15 @@ fn near_side(p: &Piece, w: f32, l: f32, rot: u8) -> bool {
     }
     let (ax, ay) = turn(p.x.0, p.y.0, w, l, rot);
     let (bx, by) = turn(p.x.1, p.y.1, w, l, rot);
-    // Only on the item's front tile: an avatar on the same row beside it
-    // stands a whole tile away, and one on any other tile of the row
-    // behind is drawn under the item anyway.
     let (fw, fl) = if rot % 4 == 2 { (l, w) } else { (w, l) };
+    // Tiles are counted from the first tile's centre: the last one has
+    // its centre at `front - 1`.
     let near = |a: f32, b: f32, front: f32| {
         let (lo, hi) = (a.min(b), a.max(b));
-        let centre = (lo + 0.5).floor();
-        let within = centre == front - 1.0 && hi <= centre + 0.5 + EDGE;
-        (within, within && lo > centre + EDGE)
+        let centre = front - 1.0;
+        lo > centre - 0.25 && hi > centre + 0.25
     };
-    let (x_within, x_near) = near(ax, bx, fw);
-    let (y_within, y_near) = near(ay, by, fl);
-    x_within && y_within && (x_near || y_near)
+    near(ax, bx, fw) || near(ay, by, fl)
 }
 
 /// The mesh of an item on the floor in two parts: what lies behind an
@@ -1704,8 +1700,8 @@ pub fn spawn_item(
         let (back, front) = item_shape_split(def, item.rot, state);
         let at = item_translation(item) + lift;
         if front.triangle_count() > 0 {
-            // Over an avatar on the item's front row, under the next row.
-            let over = Vec3::new(0.0, 0.0, layer::AVATAR + 0.1 - layer::ITEM);
+            // Over who sits on the item, under the next row.
+            let over = Vec3::new(0.0, 0.0, layer::NEAR_SPUL - layer::ITEM);
             commands.spawn((
                 Mesh2d(meshes.add(front.build())),
                 MeshMaterial2d(material.clone()),
@@ -2121,7 +2117,7 @@ mod tests {
 
     #[test]
     fn a_backrest_on_the_near_side_covers_who_sits_there() {
-        let sitter = tile_translation(TilePos::new(3, 3), 0, layer::AVATAR).z;
+        let sitter = tile_translation(TilePos::new(3, 3), 0, layer::SITTER).z;
         // Back towards the viewer: the backrest is drawn over the sitter.
         for rot in [2, 4] {
             let depths = piece_depths("stoel", rot);
