@@ -20,6 +20,7 @@
 //! The button **Geluid aan / Geluid uit** at the top left turns all of it
 //! off and on; the choice is remembered in the browser.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use bevy::audio::{
@@ -476,6 +477,45 @@ pub fn switch_on_sound(key: &str) -> Sound {
         "fontein" => Sound::Klater,
         _ => Sound::Klik,
     }
+}
+
+/// The sound of water spul that starts to run because someone stepped in
+/// (a shower) or lay down in it (a bath); `None` for other spul.
+pub fn water_sound(key: &str) -> Option<Sound> {
+    match pixelplein_protocol::split_colour(key).0 {
+        "douche" => Some(Sound::Douche),
+        "bad" => Some(Sound::Klater),
+        _ => None,
+    }
+}
+
+/// Water spul that is running now, with its sound.
+fn running_water(spul: &RoomSpul) -> BTreeMap<u64, Sound> {
+    spul.defs
+        .iter()
+        .filter(|&(&id, _)| spul.state(id) != 0)
+        .filter_map(|(&id, key)| water_sound(key).map(|sound| (id, sound)))
+        .collect()
+}
+
+/// A shower or bath sounds when it starts to run. They run on the screen
+/// only (see `avatar::use_by_standing`), so no message from the server
+/// says so.
+fn water_sounds(
+    spul: Res<RoomSpul>,
+    mut was: Local<BTreeMap<u64, Sound>>,
+    mut play: MessageWriter<PlaySound>,
+) {
+    if !spul.is_changed() {
+        return;
+    }
+    let now = running_water(&spul);
+    for (id, &sound) in &now {
+        if !was.contains_key(id) {
+            play.write(PlaySound(sound));
+        }
+    }
+    *was = now;
 }
 
 /// Songs on a jukebox: each use plays the next, then it is off again.
@@ -1069,6 +1109,7 @@ impl Plugin for GeluidPlugin {
                     (
                         server_sounds.run_if(resource_exists::<Messages<Incoming>>),
                         chat_sounds,
+                        water_sounds,
                     )
                         .in_set(room::RoomSystems::Views),
                     (press_button, show_button),
@@ -1648,7 +1689,7 @@ mod tests {
         for (id, key) in [
             (1, "koffiemachine"),
             (2, "fornuis"),
-            (3, "douche"),
+            (3, "lavalamp"),
             (4, "fontein"),
         ] {
             spul.defs.insert(id, key.into());
@@ -1663,10 +1704,25 @@ mod tests {
         };
         assert_eq!(sound_for(&changed(1, 1), &cx), Some(Sound::Koffie));
         assert_eq!(sound_for(&changed(2, 1), &cx), Some(Sound::Sissen));
-        assert_eq!(sound_for(&changed(3, 1), &cx), Some(Sound::Douche));
         assert_eq!(sound_for(&changed(4, 1), &cx), Some(Sound::Klater));
         // Off is a plain click.
         assert_eq!(sound_for(&changed(1, 0), &cx), Some(Sound::Klik));
+    }
+
+    #[test]
+    fn a_shower_and_a_bath_sound_while_they_run() {
+        let mut spul = RoomSpul::default();
+        spul.defs.insert(1, "douche".into());
+        spul.defs.insert(2, "bad".into());
+        spul.defs.insert(3, "lamp".into());
+        assert!(running_water(&spul).is_empty(), "niemand erin: stil");
+        spul.set_state(1, 1);
+        spul.set_state(2, 1);
+        spul.set_state(3, 1);
+        let running = running_water(&spul);
+        assert_eq!(running.get(&1), Some(&Sound::Douche));
+        assert_eq!(running.get(&2), Some(&Sound::Klater));
+        assert_eq!(running.len(), 2, "een lamp is geen water");
     }
 
     #[test]
