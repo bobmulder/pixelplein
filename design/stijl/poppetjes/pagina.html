@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Poppetjes: tien vormen</title>
+<meta name="claude:search" content="Een vergelijking van tien vormen voor de poppetjes van een isometrisch pixelspel, naast het huidige poppetje. Elke vorm staat van vijf kanten en naast een stoel en fauteuil. Bij elke vorm kies je mooi, misschien of nee en schrijf je een opmerking, die je als één tekst kopieert.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@500;700&family=Nunito:wght@400;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: een ontwerpvel van een speelgoedmaker, vrolijk maar zakelijk: kiezen moet snel gaan.
+   IDEA: een paskamer-catalogus: elk poppetje op een eigen kaart, van alle kanten.
+   PICTURE: de rij van alle vormen naast een stoel, groot bovenaan.
+   COLOUR and TYPE: de crème van de tekeningen, inkt #2B2340, blauw #3A6AB0, terra #D85A40; Pixelify Sans en Nunito.
+   LAYOUT: rij bovenaan, daaronder kaarten in twee kolommen, onderaan een balk om de feedback te kopiëren. */
+:root{color-scheme:light dark;--bg:light-dark(#FFF8EC,#1d1830);--kaart:light-dark(#fff,#2a2342);--ink:light-dark(#2B2340,#F6EBD8);--zacht:light-dark(#6A5A7A,#b9aed0);--blauw:#3A6AB0;--terra:#D85A40;--groen:#3f9a62;--lijn:light-dark(#eadfcb,#3d3459)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Nunito,system-ui,sans-serif;overflow-x:clip;padding-bottom:90px}
+h1,h2,.nr{font-family:"Pixelify Sans",Nunito,sans-serif}
+.band{padding:clamp(24px,4vw,56px) max(5vw,16px);max-width:1240px;margin:0 auto}
+h1{font-size:clamp(32px,5vw,48px);line-height:1.05;margin:0 0 10px;text-wrap:balance}
+.intro{max-width:70ch;color:var(--zacht);margin:0 0 22px}
+img{image-rendering:pixelated;display:block;width:100%;height:auto}
+.alle{background:#FFF8EC;border-radius:14px;overflow-x:auto;border:2px solid var(--lijn)}
+.alle img{min-width:780px}
+.namen{display:flex;flex-wrap:wrap;gap:6px 14px;margin:12px 0 0;padding:0;list-style:none;font-size:14px;color:var(--zacht)}
+.namen a{color:inherit}
+.grid{display:grid;grid-template-columns:minmax(0,1fr);gap:22px;max-width:1000px}
+.kaart{background:var(--kaart);border:2px solid var(--lijn);border-radius:14px;padding:16px 18px 18px}
+.kaart.ref{border-style:dashed}
+.kaart header{display:flex;align-items:center;gap:12px}
+.kaart h2{font-size:26px;margin:0;line-height:1.1}
+.nr{display:inline-grid;place-items:center;min-width:40px;height:40px;padding:0 6px;border-radius:8px;background:var(--blauw);color:#fff;font-size:20px}
+.ref .nr{background:var(--zacht)}
+.kaart p{margin:8px 0 12px}
+.vel{background:#FFF8EC;border-radius:10px;overflow:hidden}
+.onder{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:14px;margin-top:12px;align-items:start}
+.ref .onder{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr)}
+.knoppen{display:flex;gap:6px;flex-wrap:wrap}
+button{font:700 15px Nunito,sans-serif;min-height:44px;padding:0 14px;border-radius:10px;border:2px solid var(--lijn);background:var(--bg);color:var(--ink);cursor:pointer}
+button:focus-visible,textarea:focus-visible{outline:3px solid var(--blauw);outline-offset:2px}
+button[aria-pressed=true][data-s=ja]{background:var(--groen);border-color:var(--groen);color:#fff}
+button[aria-pressed=true][data-s=misschien]{background:#E0B040;border-color:#E0B040;color:#2B2340}
+button[aria-pressed=true][data-s=nee]{background:var(--terra);border-color:var(--terra);color:#fff}
+textarea{width:100%;margin-top:8px;font:16px/1.4 Nunito,sans-serif;padding:8px 10px;border-radius:10px;border:2px solid var(--lijn);background:var(--bg);color:var(--ink);resize:vertical}
+.balk{position:fixed;left:0;right:0;bottom:0;background:var(--ink);color:var(--bg);padding:12px max(5vw,16px);display:flex;gap:14px;align-items:center;flex-wrap:wrap;z-index:2}
+.balk span{flex:1 1 220px;font-size:15px}
+.balk button{background:var(--terra);border-color:var(--terra);color:#fff}
+@media(max-width:600px){.onder,.ref .onder{grid-template-columns:1fr}.kaart h2{font-size:22px}}
+</style>
+</head>
+<body>
+<section class="band">
+  <h1>Tien vormen voor de poppetjes</h1>
+  <p class="intro">Alleen de vorm verschilt: hoofd, lijf, armen en benen. Kleren, haar en kleur zijn bij alle poppetjes hetzelfde, zodat je puur het silhouet vergelijkt. Elke vorm staat van vijf kanten en naast een stoel en een fauteuil uit het spel. Helemaal links staat het poppetje van nu.</p>
+  <div class="alle"><img src="alle-vormen.png" alt="Alle vormen op een rij naast een stoel, van links naar rechts: nu en de vormen 1 tot en met 10"></div>
+  <ol class="namen" id="namen"></ol>
+</section>
+<section class="band grid">
+<!--KAARTEN-->
+</section>
+<div class="balk"><span id="telling">Kies bij elke vorm mooi, misschien of nee, en kopieer dan je feedback naar de chat.</span><button id="kopie" type="button">Kopieer mijn feedback</button></div>
+<script>
+{
+const SLEUTEL='poppetjes-vormen-v1';
+let staat={};
+try{staat=JSON.parse(localStorage.getItem(SLEUTEL)||'{}')}catch(e){staat={}}
+const bewaar=()=>{try{localStorage.setItem(SLEUTEL,JSON.stringify(staat))}catch(e){}};
+const blokken=[...document.querySelectorAll('.mening')];
+const namen=document.getElementById('namen');
+namen.innerHTML=[...document.querySelectorAll('.kaart')].map(k=>`<li><a href="#${k.id}">${k.querySelector('.nr').textContent}. ${k.querySelector('h2').textContent}</a></li>`).join('');
+const telling=document.getElementById('telling');
+const tel=()=>{const n=blokken.filter(b=>staat[b.dataset.k]?.s||staat[b.dataset.k]?.t).length;telling.textContent=n?`Je hebt ${n} van de ${blokken.length} vormen beoordeeld.`:'Kies bij elke vorm mooi, misschien of nee, en kopieer dan je feedback naar de chat.'};
+for(const b of blokken){
+  const k=b.dataset.k;staat[k]=staat[k]||{};
+  const ta=b.querySelector('textarea');ta.value=staat[k].t||'';
+  const kn=[...b.querySelectorAll('button')];
+  const toon=()=>kn.forEach(x=>x.setAttribute('aria-pressed',String(staat[k].s===x.dataset.s)));
+  kn.forEach(x=>x.addEventListener('click',()=>{staat[k].s=staat[k].s===x.dataset.s?'':x.dataset.s;toon();bewaar();tel()}));
+  ta.addEventListener('input',()=>{staat[k].t=ta.value;bewaar();tel()});
+  toon();
+}
+tel();
+const woord={ja:'mooi',misschien:'misschien',nee:'nee'};
+document.getElementById('kopie').addEventListener('click',async()=>{
+  const regels=blokken.map(b=>{const s=staat[b.dataset.k]||{};if(!s.s&&!s.t)return null;return `${b.dataset.n}: ${s.s?woord[s.s]:'-'}${s.t?' ('+s.t.trim()+')':''}`}).filter(Boolean);
+  const tekst=regels.length?'Feedback op de vormen:\n'+regels.join('\n'):'';
+  if(!tekst){telling.textContent='Kies eerst bij een paar vormen mooi, misschien of nee.';return}
+  try{await navigator.clipboard.writeText(tekst);telling.textContent='Gekopieerd. Plak het in de chat.'}catch(e){telling.textContent='Kopiëren lukt hier niet. '+tekst.replace(/\n/g,' · ')}
+});
+}
+</script>
+</body>
+</html>
