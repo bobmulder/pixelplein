@@ -40,8 +40,10 @@ impl Plugin for UiHitPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<PointerOnUi>()
             .add_message::<ButtonClicked>()
-            .add_systems(PreUpdate, hit_test.after(bevy::input::InputSystems))
-            .add_systems(Update, scroll_lists);
+            .add_systems(PreUpdate, hit_test.after(bevy::input::InputSystems));
+        if !app.is_plugin_added::<crate::scrollen::ScrollenPlugin>() {
+            app.add_plugins(crate::scrollen::ScrollenPlugin);
+        }
     }
 }
 
@@ -103,51 +105,5 @@ pub fn hit_test(
         && Some(pressed) == button
     {
         clicked.write(ButtonClicked(pressed));
-    }
-}
-
-/// A list that scrolls with the mouse wheel while the pointer is over it.
-/// Give it `overflow: Overflow::scroll_y()` and a maximum height.
-#[derive(Component, Debug, Clone, Copy)]
-pub struct ScrollList;
-
-/// Pixels scrolled per line of the mouse wheel.
-const SCROLL_LINE: f32 = 40.0;
-
-fn scroll_lists(
-    windows: Query<&Window, With<PrimaryWindow>>,
-    scroll: Option<Res<bevy::input::mouse::AccumulatedMouseScroll>>,
-    mut lists: Query<
-        (
-            &ComputedNode,
-            &UiGlobalTransform,
-            &InheritedVisibility,
-            &mut ScrollPosition,
-        ),
-        With<ScrollList>,
-    >,
-) {
-    use bevy::input::mouse::MouseScrollUnit;
-    let Some(scroll) = scroll else {
-        return;
-    };
-    let dy = match scroll.unit {
-        MouseScrollUnit::Line => scroll.delta.y * SCROLL_LINE,
-        MouseScrollUnit::Pixel => scroll.delta.y,
-    };
-    let Some(cursor) = windows
-        .single()
-        .ok()
-        .and_then(Window::physical_cursor_position)
-    else {
-        return;
-    };
-    if dy == 0.0 {
-        return;
-    }
-    for (node, transform, visible, mut position) in &mut lists {
-        if visible.get() && node.contains_point(*transform, cursor) {
-            position.y = (position.y - dy).max(0.0);
-        }
     }
 }
