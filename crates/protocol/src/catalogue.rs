@@ -107,6 +107,10 @@ impl Interaction {
 /// The state of a dice while it rolls.
 pub const DICE_ROLLING: u8 = 7;
 
+/// The catalogue key of the trampoline: wie erop stilstaat, springt
+/// vanzelf, en de mat veert mee (alleen op het scherm, zie de client).
+pub const TRAMPOLINE: &str = "trampoline";
+
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct ItemDef {
     /// Stable name in messages and the database, such as `stoel`.

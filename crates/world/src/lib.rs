@@ -23,7 +23,10 @@ pub use items::{
 };
 pub use layout::{LayoutError, MAX_LAYOUT_SIZE, RoomLayout};
 pub use path::{Terrain, can_step, find_path, neighbours};
-pub use room::{Avatar, Rolled, Room, RoomError, Step, roll_offset};
+pub use room::{
+    Avatar, DIAGONAL_PARTS, Rolled, Room, RoomError, STRAIGHT_PARTS, Step, WALK_PARTS, roll_offset,
+    step_parts,
+};
 
 /// Width of one floor tile on screen, in pixels (2:1 isometric projection).
 pub const TILE_WIDTH: u32 = 64;

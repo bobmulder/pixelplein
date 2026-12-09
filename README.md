@@ -41,7 +41,7 @@ Met een account maak je onder **Plattegrond → Mijn plekken → Nieuwe plek** j
 
 **Winter**: een sneeuwpop die zijn hoed tilt, een slee om op te zitten, een open haard die je aansteekt, cadeautjes die je openmaakt, ski's en een iglo, op de Markt onder Winter.
 
-**Speeltuin**: schommel, glijbaan, wip, zandbak, ballenbak en trampoline, op de Markt onder Speeltuin. In de schommel, zandbak en ballenbak kun je zitten; dubbelklik laat de schommel schommelen, de wip kantelen, de ballen rollen en de trampoline veren.
+**Speeltuin**: schommel, glijbaan, wip, zandbak, ballenbak en trampoline, op de Markt onder Speeltuin. In de schommel, zandbak en ballenbak kun je zitten; dubbelklik laat de schommel schommelen, de wip kantelen en de ballen rollen. Op de trampoline kun je staan: zolang je erop staat spring je vanzelf en veert de mat mee.
 
 **Keukenhoek**: eettafel, kookeiland, broodrooster, magnetron, vaatwasser en pedaalemmer, op de Markt onder Keukenhoek. Op de eettafel en het kookeiland zet je ander spul; dubbelklik laat de boterhammen omhoog springen, de magnetron en vaatwasser draaien en het deksel van de pedaalemmer opengaan.
 
