@@ -40,7 +40,7 @@ Maat van een idee: **S** is een middag, **M** is een mijlpaal van gewone grootte
 | | Feature | Waar |
 |---|---|---|
 | ✅ | Chat in ballonnen boven de avatar, roepen met `!` | M3, M5 |
-| ✅ | **Chatwolkjes** in de stijl van de UI-kit: een blokje in de kleur van de spreker met een inktrand, harde schaduw (hoekig, of rond met de knop voor hoeken) en een pixelstaartje naar de spreker. Elke soort heeft een eigen wolkje: **praten**, **roepen** (`!`, voller van kleur, groter, met een rood !-blokje), **fluisteren** (wit, dunne grijze rand, zonder schaduw, "Mira » Noor"), **denken** met `/denk tekst` (lila, twee denkbolletjes in plaats van een staartje) en **omroepen** met `/omroep tekst`, alleen voor beheerders (donker met geel, een ster; de server weigert het van anderen). Een nieuw wolkje duwt de oudere omhoog, lange regels lopen door op een volgende regel, een wolkje blijft binnen het scherm en het staartje wijst dan toch naar de spreker. De wolkjes zijn UI, dus de letters blijven even groot bij inzoomen en leesbaar op een telefoon. Protocol 27 | PR #111, `crates/client/src/chat.rs` |
+| ✅ | **Chatwolkjes** in de stijl van de UI-kit: een blokje in de kleur van de spreker met een inktrand, harde schaduw (hoekig, of rond met de knop voor hoeken) en een pixelstaartje naar de spreker. Elke soort heeft een eigen wolkje: **praten**, **roepen** (`!`, voller van kleur, groter, met een rood !-blokje), **fluisteren** (wit, dunne grijze rand, zonder schaduw, "Mira » Noor"), **denken** met `/denk tekst` (lila, twee denkbolletjes in plaats van een staartje) en **omroepen** met `/omroep tekst`, alleen voor beheerders (donker met geel, een ster; de server weigert het van anderen). Een nieuw wolkje duwt de oudere omhoog, en elke drie seconden schuiven alle wolkjes een stapje omhoog (ook als niemand iets zegt) tot ze bovenaan uit beeld zijn; ze vervagen niet meer (PR #121). Lange regels lopen door op een volgende regel, een wolkje blijft binnen het scherm en het staartje wijst dan toch naar de spreker. De wolkjes zijn UI, dus de letters blijven even groot bij inzoomen en leesbaar op een telefoon. Protocol 27 | PR #111, `crates/client/src/chat.rs` |
 | ✅ | Fluisteren met `@naam tekst` in de chatbalk of de knop **Fluister** in **Mensen**; de naam blijft staan voor de volgende regel, en de ballon zegt tegen wie | M3, PR #21 |
 | ✅ | Naamlabels boven avatars | M5 |
 | ✅ | Avatar aanpassen: huid, kleur, patroon, hoofddeksel, ogen; anderen zien het meteen | M6 |
@@ -196,6 +196,7 @@ Verzoeken die Bob zelf deed, met hun stand. Een wens die gebouwd is, gaat naar *
 | ✅ | Uiterlijk kiezen visueel aantrekkelijker, met preview en voorbeelden | Gebouwd: Uiterlijk-venster met grote preview, draaien, Verras me en voorbeeldplaatjes (PR #110) |
 | ✅ | Kleding in de Markt (hoeden, accessoires, shirts, jasjes, broeken, rokken, jurken, schoenen) | Gebouwd: Kleding in de Markt met paspoppen en kledingkast |
 | 🟡 | Haarkleur en huidskleur los van de kledingkleur, en verschillende soorten kleding kiezen | Protocol en server klaar (haar is een eigen keuze); de kledingkast en de rij Haar in het Uiterlijk-venster volgen |
+| ✅ | Eén plek om te lezen wat er wanneer is uitgebracht | Gebouwd: `docs/CHANGELOG.md` per dag, vult zichzelf bij elke uitrol; in het spel de knop **Wat is nieuw** (cadeautje rechtsboven) |
 
 ---
 

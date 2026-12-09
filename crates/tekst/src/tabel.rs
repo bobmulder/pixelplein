@@ -798,4 +798,7 @@ crate::teksten! {
     VakSchoenen: "Schoenen",
     Uittrekken: "Uit",
     PaspopInRugzak: "{name} zit als paspop in je rugzak.",
+    // ── Wat is nieuw
+    WatIsNieuw: "Wat is nieuw",
+    WatIsNieuwUitleg: "Wat er de laatste dagen in Pixelplein is veranderd, nieuwste bovenaan.",
 }
