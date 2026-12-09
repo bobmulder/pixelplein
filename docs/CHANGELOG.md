@@ -6,6 +6,8 @@ Deze lijst wordt bij elke uitrol vanzelf aangevuld (zie `scripts/changelog.py`).
 
 ## Woensdag 9 december 2026
 
+- Teleportplaat onder je voeten bruikbaar; tooltip weg na een tik (#129)
+- Kleding in de Markt: koop hoeden, shirts, jasjes, broeken, rokken, jurken en schoenen, zet ze als paspop neer of trek ze aan; je haar verandert niet meer mee met je kledingkleur (#120)
 - Gelijke loopsnelheid recht en schuin (#125)
 - Nieuwe knop Wat is nieuw (het cadeautje rechtsboven): lees wat er de laatste dagen in Pixelplein is veranderd (#124)
 - Chatwolkjes schuiven stapje voor stapje omhoog (#121)
