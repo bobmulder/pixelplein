@@ -6,32 +6,39 @@
 //! whispers to that player; the `@naam ` stays in the bar afterwards, so
 //! the next line whispers too. A line such as `/zwaai` or `/dans` makes a
 //! gesture instead of saying something ([`gesture_command`]). Every
-//! [`ChatSaid`] becomes a balloon above
-//! the speaker. A new balloon pushes the older ones up, and each one
-//! fades out after [`BALLOON_SECONDS`].
+//! A line that starts with `/denk` is a thought, and a beheerder
+//! announces with `/omroep` ([`chat_command`]). Every [`ChatSaid`]
+//! becomes a cloud above the speaker, in the UI style of the game: a block
+//! in the speaker's colour with an ink rim, a hard shadow and a pixel tail
+//! that points at the speaker ([`cloud_style`]). Shouting, whispering,
+//! thinking and announcing each have their own cloud. A new cloud pushes
+//! the older ones up ([`cloud_rises`]), a cloud stays on the screen
+//! ([`cloud_left`]), and each one fades out after [`BALLOON_SECONDS`].
+//! Clouds are UI, so their letters stay the same size at every zoom and
+//! stay readable on a phone.
 
+use bevy::asset::RenderAssetUsages;
+use bevy::image::ImageSampler;
 use bevy::input::ButtonState;
 use bevy::input::keyboard::{Key, KeyboardInput};
 use bevy::prelude::*;
+use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 
 use crate::avatar::{AvatarName, AvatarView, HEAD_TOP, Look, body_colour};
-use crate::palette;
-use crate::room::{self, ChatSaid, ChatTyped, GestureChosen, StatusLine};
-use pixelplein_protocol::GestureKind;
+use crate::camera::WorldCamera;
+use crate::room::{self, ChatSaid, ChatTyped, GestureChosen, SaidKind, StatusLine};
+use crate::{palette, uikit};
+use pixelplein_protocol::{ChatMode, GestureKind};
 use pixelplein_tekst::{Tekst, tekst};
 
 /// Most characters in one chat line, the same limit as the server's.
 pub const MAX_CHARS: usize = pixelplein_protocol::MAX_CHAT_CHARS;
 /// How long a balloon stays, in seconds; the last second it fades.
 pub const BALLOON_SECONDS: f32 = 10.0;
-/// How far older balloons move up when a new one appears.
-pub const BALLOON_RISE: f32 = 22.0;
 /// Most balloons on screen; the oldest goes first.
 pub const MAX_BALLOONS: usize = 12;
-/// Where the first balloon appears, above the speaker's head.
-const BALLOON_START: f32 = HEAD_TOP + 36.0;
-/// Balloons are drawn over everything in the plek.
-const BALLOON_DEPTH: f32 = 900.0;
+/// Where the tail of the lowest cloud points: just above the name label.
+const BALLOON_START: f32 = HEAD_TOP + 20.0;
 /// How quickly a balloon slides to its place (per second).
 const SLIDE_SPEED: f32 = 10.0;
 /// Text shown in the empty chat bar.
@@ -41,14 +48,20 @@ pub const PLACEHOLDER: Tekst = Tekst::TypPratenDrukEnter;
 #[derive(Resource, Default, Debug, Clone, PartialEq, Eq)]
 pub struct ChatInput(pub String);
 
-/// A chat balloon.
-#[derive(Component, Debug, Clone, Copy, PartialEq)]
+/// A chat cloud.
+#[derive(Component, Debug, Clone, PartialEq)]
 pub struct Balloon {
     /// Seconds since it appeared.
     pub age: f32,
-    /// The height it slides to.
-    pub target_y: f32,
-    background: Color,
+    /// What it says, in words ([`balloon_text`]).
+    pub line: String,
+    /// How far above the speaker it is now, in screen pixels.
+    rise: f32,
+    /// The point in the plek where the speaker stood, above the head.
+    anchor: Vec3,
+    style: CloudStyle,
+    /// Has had its place on screen once.
+    placed: bool,
 }
 
 /// The text of the chat bar.
@@ -68,11 +81,12 @@ impl Plugin for ChatPlugin {
                 Update,
                 (
                     type_chat.in_set(room::RoomSystems::Sources),
-                    (spawn_balloons, age_balloons, show_input)
+                    (spawn_balloons, age_balloons, place_balloons, show_input)
                         .chain()
                         .in_set(room::RoomSystems::Overlays),
                 ),
-            );
+            )
+            .add_systems(Startup, load_tails);
     }
 }
 
@@ -123,6 +137,9 @@ pub fn command_of(kind: GestureKind) -> &'static str {
 /// known one such as `/zwaai` (or the English `/wave`), `Some(None)` for
 /// an unknown one, and `None` for a line to say.
 pub fn gesture_command(line: &str) -> Option<Option<GestureKind>> {
+    if chat_command(line).is_some() {
+        return None;
+    }
     let word = line.trim().strip_prefix('/')?;
     let word = word.split_whitespace().next().unwrap_or("").to_lowercase();
     let kind = match word.as_str() {
@@ -141,6 +158,21 @@ pub fn gesture_command(line: &str) -> Option<Option<GestureKind>> {
         _ => return Some(None),
     };
     Some(Some(kind))
+}
+
+/// A line that is said in another way: `/denk tekst` is a thought,
+/// `/omroep tekst` an announcement (only beheerders may). `None` for
+/// other lines, and when nothing comes after the command.
+pub fn chat_command(line: &str) -> Option<(ChatMode, &str)> {
+    let rest = line.trim().strip_prefix('/')?;
+    let (word, text) = rest.split_once(char::is_whitespace)?;
+    let mode = match word.to_lowercase().as_str() {
+        "denk" | "denken" | "think" => ChatMode::Think,
+        "omroep" => ChatMode::Announce,
+        _ => return None,
+    };
+    let text = text.trim();
+    (!text.is_empty()).then_some((mode, text))
 }
 
 /// Every chat command for a gesture, for a hint: `/zwaai, /dans, ...`.
@@ -230,93 +262,552 @@ fn type_chat(
     }
 }
 
+/// Where the clouds of the plek hang: a layer over the plek, under every
+/// window.
+#[derive(Component)]
+struct BalloonLayer;
+
+/// A part of a cloud with its own colour, which fades with the cloud.
+#[derive(Component, Clone, Copy)]
+struct Tint(Color);
+
+/// The tail or the thought dots under a cloud: only the lowest cloud has
+/// them, so it points at the speaker.
+#[derive(Component)]
+struct Tail;
+
+/// The two pixel triangles of a tail: the ink one and the filling.
+#[derive(Resource, Clone)]
+struct TailImages {
+    ink: Handle<Image>,
+    fill: Handle<Image>,
+}
+
+/// Width and height of the ink triangle of a tail.
+const TAIL_SIZE: UVec2 = UVec2::new(16, 8);
+/// Width and height of the filling inside it.
+const TAIL_FILL: UVec2 = UVec2::new(10, 5);
+
+/// A stepped pixel triangle pointing down, `size` wide and high.
+pub fn tail_pixels(size: UVec2) -> Vec<bool> {
+    let (w, h) = (size.x as i32, size.y as i32);
+    let mut pixels = Vec::with_capacity((w * h) as usize);
+    for y in 0..h {
+        // Each row is one pixel narrower on both sides.
+        let inset = y * w / (2 * h);
+        for x in 0..w {
+            pixels.push(x >= inset && x < w - inset);
+        }
+    }
+    pixels
+}
+
+fn tail_image(size: UVec2) -> Image {
+    let data = tail_pixels(size)
+        .into_iter()
+        .flat_map(|on| if on { [255; 4] } else { [255, 255, 255, 0] })
+        .collect();
+    let mut image = Image::new(
+        Extent3d {
+            width: size.x,
+            height: size.y,
+            depth_or_array_layers: 1,
+        },
+        TextureDimension::D2,
+        data,
+        TextureFormat::Rgba8UnormSrgb,
+        RenderAssetUsages::RENDER_WORLD,
+    );
+    image.sampler = ImageSampler::nearest();
+    image
+}
+
+fn load_tails(mut commands: Commands, images: Option<ResMut<Assets<Image>>>) {
+    let Some(mut images) = images else {
+        return;
+    };
+    commands.insert_resource(TailImages {
+        ink: images.add(tail_image(TAIL_SIZE)),
+        fill: images.add(tail_image(TAIL_FILL)),
+    });
+}
+
+/// The colours and letters of a cloud of one kind.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CloudStyle {
+    pub background: Color,
+    pub rim: Color,
+    /// Width of the rim.
+    pub rim_width: f32,
+    /// The hard shadow to the bottom right, if any.
+    pub shadow: Option<Color>,
+    pub text: Color,
+    pub name: Color,
+    pub font_size: f32,
+    /// Thought dots instead of a tail.
+    pub dots: bool,
+}
+
+/// How a cloud of `kind` looks for a speaker in `body` colour (design 2.2:
+/// clouds in the speaker's colour).
+pub fn cloud_style(kind: SaidKind, body: Color) -> CloudStyle {
+    let normal = CloudStyle {
+        background: palette::lighter(body, 0.72),
+        rim: uikit::INK,
+        rim_width: 3.0,
+        shadow: Some(uikit::INK),
+        text: uikit::INK,
+        name: uikit::INK,
+        font_size: 14.0,
+        dots: false,
+    };
+    match kind {
+        SaidKind::Say => normal,
+        SaidKind::Shout => CloudStyle {
+            background: palette::lighter(body, 0.35),
+            font_size: 16.0,
+            ..normal
+        },
+        SaidKind::Whisper(_) => CloudStyle {
+            background: uikit::WHITE.with_alpha(0.88),
+            rim: uikit::MUTED,
+            rim_width: 2.0,
+            shadow: None,
+            text: uikit::MUTED,
+            name: uikit::MUTED,
+            font_size: 13.0,
+            ..normal
+        },
+        SaidKind::Think => CloudStyle {
+            background: palette::lighter(uikit::colour::VIOLET.light, 0.7),
+            dots: true,
+            ..normal
+        },
+        SaidKind::Announce => CloudStyle {
+            background: uikit::INK,
+            shadow: Some(uikit::colour::YELLOW.base),
+            text: uikit::LIGHT_TEXT,
+            name: uikit::colour::YELLOW.base,
+            ..normal
+        },
+    }
+}
+
+/// Widest a cloud gets before its text goes on to the next line.
+const CLOUD_WIDTH: f32 = 250.0;
+/// Room between two clouds above each other.
+const CLOUD_GAP: f32 = 6.0;
+/// Distance from the screen's edge a cloud keeps.
+const CLOUD_MARGIN: f32 = 6.0;
+/// The hard shadow of a cloud.
+const CLOUD_DROP: f32 = 4.0;
+/// Corners of a cloud with round corners.
+const CLOUD_ROUND: f32 = 12.0;
+/// Room under the lowest cloud for its tail.
+const TAIL_ROOM: f32 = TAIL_SIZE.y as f32;
+
 fn spawn_balloons(
     mut commands: Commands,
     mut said: MessageReader<ChatSaid>,
     speakers: Query<(&AvatarView, &AvatarName, &Look, &Transform)>,
-    mut balloons: Query<(Entity, &mut Balloon)>,
+    mut balloons: Query<(Entity, &Balloon)>,
+    layers: Query<Entity, With<BalloonLayer>>,
+    tails: Option<Res<TailImages>>,
+    corners: Option<Res<uikit::Corners>>,
 ) {
+    let round = corners.is_none_or(|c| c.round);
+    let mut layer = layers.iter().next();
     for chat in said.read() {
         let Some((_, name, look, at)) = speakers.iter().find(|(view, ..)| view.id == chat.from)
         else {
             continue;
         };
-        let to = chat.whisper.map(|target| {
-            speakers
-                .iter()
-                .find(|(view, ..)| view.id == target)
-                .map_or("", |(_, name, ..)| name.0.as_str())
-        });
+        let to = match chat.kind {
+            SaidKind::Whisper(target) => Some(
+                speakers
+                    .iter()
+                    .find(|(view, ..)| view.id == target)
+                    .map_or("", |(_, name, ..)| name.0.as_str()),
+            ),
+            _ => None,
+        };
         let mut older: Vec<_> = balloons.iter_mut().collect();
         older.sort_by(|a, b| a.1.age.total_cmp(&b.1.age));
-        for (i, (entity, balloon)) in older.iter_mut().enumerate() {
-            balloon.target_y += BALLOON_RISE;
-            if i + 1 >= MAX_BALLOONS {
-                commands.entity(*entity).despawn();
-            }
+        for (entity, _) in older.iter().skip(MAX_BALLOONS - 1) {
+            commands.entity(*entity).despawn();
         }
-        // A cloud in the speaker's colour (design 2.2), paler for a
-        // whisper.
-        let body = body_colour(&look.0);
-        let background = if chat.loud {
-            palette::lighter(body, 0.45)
-        } else if chat.whisper.is_some() {
-            palette::lighter(body, 0.85)
+        let layer = *layer.get_or_insert_with(|| {
+            commands
+                .spawn((
+                    BalloonLayer,
+                    Node {
+                        position_type: PositionType::Absolute,
+                        width: Val::Percent(100.0),
+                        height: Val::Percent(100.0),
+                        ..default()
+                    },
+                    // Under every window and bar.
+                    GlobalZIndex(-10),
+                    Pickable::IGNORE,
+                ))
+                .id()
+        });
+        let style = cloud_style(chat.kind, body_colour(&look.0));
+        let line = balloon_text(&name.0, &chat.text, chat.kind, to);
+        let (who, what) = balloon_parts(&name.0, &chat.text, chat.kind, to);
+        let anchor = at.translation + Vec3::Y * BALLOON_START;
+        let radius = if round {
+            BorderRadius::all(Val::Px(CLOUD_ROUND))
         } else {
-            palette::lighter(body, 0.65)
+            BorderRadius::ZERO
         };
-        let y = at.translation.y + BALLOON_START;
-        let text = balloon_text(&name.0, &chat.text, chat.loud, to);
-        commands.spawn((
-            Balloon {
-                age: 0.0,
-                target_y: y,
-                background,
-            },
-            Text2d::new(text),
-            TextFont::from_font_size(13.0),
-            TextColor(palette::INK),
-            TextBackgroundColor(background),
-            bevy::sprite::Anchor::BOTTOM_CENTER,
-            Transform::from_xyz(at.translation.x, y, BALLOON_DEPTH),
-        ));
+        let shadow = style.shadow.map_or_else(BoxShadow::default, |colour| {
+            BoxShadow::new(
+                colour,
+                Val::Px(CLOUD_DROP),
+                Val::Px(CLOUD_DROP),
+                Val::ZERO,
+                Val::ZERO,
+            )
+        });
+        let cloud = commands
+            .spawn((
+                Balloon {
+                    age: 0.0,
+                    rise: 0.0,
+                    anchor,
+                    line,
+                    style,
+                    placed: false,
+                },
+                Node {
+                    position_type: PositionType::Absolute,
+                    max_width: Val::Px(CLOUD_WIDTH),
+                    padding: UiRect::new(Val::Px(10.0), Val::Px(10.0), Val::Px(5.0), Val::Px(6.0)),
+                    column_gap: Val::Px(6.0),
+                    align_items: AlignItems::Center,
+                    border_radius: radius,
+                    ..default()
+                },
+                BackgroundColor(style.background),
+                Outline::new(
+                    Val::Px(style.rim_width),
+                    Val::Px(-style.rim_width),
+                    style.rim,
+                ),
+                shadow,
+                // Hidden until it has its place on screen.
+                Visibility::Hidden,
+                Pickable::IGNORE,
+                ChildOf(layer),
+            ))
+            .id();
+        commands.entity(cloud).with_children(|cloud| {
+            if chat.kind == SaidKind::Announce {
+                // A yellow star: from the game itself, not from a player.
+                cloud.spawn((
+                    Node {
+                        padding: UiRect::all(Val::Px(2.0)),
+                        border: UiRect::all(Val::Px(2.0)),
+                        ..default()
+                    },
+                    BackgroundColor(uikit::colour::YELLOW.base),
+                    BorderColor::all(uikit::INK),
+                    Tint(uikit::colour::YELLOW.base),
+                    Pickable::IGNORE,
+                    children![(
+                        uikit::icon_node(uikit::PixelIcon::Ster, 1.0),
+                        Pickable::IGNORE
+                    )],
+                ));
+            }
+            if chat.kind == SaidKind::Shout {
+                cloud.spawn((
+                    Node {
+                        padding: UiRect::axes(Val::Px(5.0), Val::ZERO),
+                        border: UiRect::all(Val::Px(2.0)),
+                        ..default()
+                    },
+                    BackgroundColor(uikit::colour::TERRA.base),
+                    BorderColor::all(uikit::INK),
+                    Tint(uikit::colour::TERRA.base),
+                    UiTransform::from_rotation(Rot2::degrees(-8.0)),
+                    Pickable::IGNORE,
+                    children![(
+                        Text::new("!"),
+                        TextFont::from_font_size(style.font_size).with_font_weight(uikit::BOLD),
+                        TextColor(uikit::LIGHT_TEXT),
+                        Tint(uikit::LIGHT_TEXT),
+                    )],
+                ));
+            }
+            cloud
+                .spawn((
+                    Text::new(""),
+                    TextFont::from_font_size(style.font_size),
+                    TextColor(style.text),
+                    Pickable::IGNORE,
+                ))
+                .with_children(|text| {
+                    text.spawn((
+                        TextSpan::new(who),
+                        TextFont::from_font_size(style.font_size).with_font_weight(uikit::BOLD),
+                        TextColor(style.name),
+                        Tint(style.name),
+                    ));
+                    text.spawn((
+                        TextSpan::new(what),
+                        TextFont::from_font_size(style.font_size).with_font_weight(FontWeight(
+                            if chat.kind == SaidKind::Shout {
+                                800
+                            } else {
+                                600
+                            },
+                        )),
+                        TextColor(style.text),
+                        Tint(style.text),
+                    ));
+                });
+            if style.dots {
+                // Two thought dots, the small one nearest the speaker.
+                for (size, x, y) in [(10.0, -2.0, 2.0), (6.0, 6.0, 12.0)] {
+                    cloud.spawn((
+                        Tail,
+                        Node {
+                            position_type: PositionType::Absolute,
+                            left: Val::Px(0.0),
+                            bottom: Val::Px(-y - size),
+                            margin: UiRect::left(Val::Px(x - size / 2.0)),
+                            width: Val::Px(size),
+                            height: Val::Px(size),
+                            border_radius: if round {
+                                BorderRadius::MAX
+                            } else {
+                                BorderRadius::ZERO
+                            },
+                            ..default()
+                        },
+                        BackgroundColor(style.background),
+                        Outline::new(Val::Px(2.0), Val::Px(-2.0), style.rim),
+                        Tint(style.background),
+                        Visibility::Hidden,
+                        Pickable::IGNORE,
+                    ));
+                }
+            } else if let Some(tails) = tails.as_deref() {
+                let inset = style.rim_width;
+                for (image, size, colour, top) in [
+                    (&tails.ink, TAIL_SIZE, style.rim, 0.0),
+                    (&tails.fill, TAIL_FILL, style.background, -inset - 0.5),
+                ] {
+                    cloud.spawn((
+                        Tail,
+                        Node {
+                            position_type: PositionType::Absolute,
+                            left: Val::Px(0.0),
+                            bottom: Val::Px(top - size.y as f32 + inset),
+                            margin: UiRect::left(Val::Px(-(size.x as f32) / 2.0)),
+                            width: Val::Px(size.x as f32),
+                            height: Val::Px(size.y as f32),
+                            ..default()
+                        },
+                        ImageNode::new(image.clone()).with_color(colour),
+                        Tint(colour),
+                        Visibility::Hidden,
+                        Pickable::IGNORE,
+                    ));
+                }
+            }
+        });
     }
 }
 
-/// The text of a balloon: `name` says `text`, shouted when `loud`, or
-/// whispered to the player named `to`.
-pub fn balloon_text(name: &str, text: &str, loud: bool, to: Option<&str>) -> String {
-    match to {
-        Some("") => format!(" {} ", tekst!(Fluistert, name, text)),
-        Some(to) => format!(" {} ", tekst!(BallonFluistertTegen, name, to, text)),
-        None if loud => format!(" {name}: {} ", text.to_uppercase()),
-        None => format!(" {name}: {text} "),
+/// The name part and the text part of a balloon: `name` says `text`,
+/// shouted, thought, announced, or whispered to the player named `to`.
+pub fn balloon_parts(name: &str, text: &str, kind: SaidKind, to: Option<&str>) -> (String, String) {
+    match (kind, to) {
+        (SaidKind::Whisper(_), Some(to)) if !to.is_empty() => {
+            (format!("{name} » {to}: "), text.to_owned())
+        }
+        (SaidKind::Whisper(_), _) => (tekst!(BallonFluistertNaam, name), text.to_owned()),
+        (SaidKind::Shout, _) => (format!("{name}: "), text.to_uppercase()),
+        (SaidKind::Think, _) => (tekst!(BallonDenktNaam, name), text.to_owned()),
+        _ => (format!("{name}: "), text.to_owned()),
     }
 }
 
+/// The whole text of a balloon in words, as a screen reader or a test
+/// reads it.
+pub fn balloon_text(name: &str, text: &str, kind: SaidKind, to: Option<&str>) -> String {
+    match (kind, to) {
+        (SaidKind::Whisper(_), Some("") | None) => tekst!(Fluistert, name, text),
+        (SaidKind::Whisper(_), Some(to)) => tekst!(BallonFluistertTegen, name, to, text),
+        (SaidKind::Shout, _) => format!("{name}: {}", text.to_uppercase()),
+        (SaidKind::Think, _) => tekst!(BallonDenkt, name, text),
+        _ => format!("{name}: {text}"),
+    }
+}
+
+/// How far each cloud has to rise above its speaker: the newest stays
+/// lowest, every older one goes above the ones that came after it.
+/// `heights` are the heights of the clouds from new to old.
+pub fn cloud_rises(heights: &[f32]) -> Vec<f32> {
+    let mut rise = TAIL_ROOM;
+    heights
+        .iter()
+        .map(|h| {
+            let mine = rise;
+            rise += h + CLOUD_GAP;
+            mine
+        })
+        .collect()
+}
+
+/// Where a cloud of `width` goes across a screen of `screen` width, with its
+/// speaker at `x`: centred over the speaker, but never off the screen.
+pub fn cloud_left(x: f32, width: f32, screen: f32) -> f32 {
+    let max = (screen - width - CLOUD_MARGIN).max(CLOUD_MARGIN);
+    (x - width / 2.0).clamp(CLOUD_MARGIN, max)
+}
+
+#[allow(clippy::type_complexity)]
 fn age_balloons(
     mut commands: Commands,
     time: Res<Time>,
     mut balloons: Query<(
         Entity,
         &mut Balloon,
-        &mut Transform,
-        &mut TextColor,
-        &mut TextBackgroundColor,
+        &mut BackgroundColor,
+        &mut Outline,
+        &mut BoxShadow,
     )>,
+    children: Query<&Children>,
+    mut tints: Query<
+        (
+            &Tint,
+            Option<&mut TextColor>,
+            Option<&mut ImageNode>,
+            Option<&mut BackgroundColor>,
+            Option<&mut Outline>,
+        ),
+        Without<Balloon>,
+    >,
 ) {
     let dt = time.delta_secs();
-    for (entity, mut balloon, mut transform, mut color, mut background) in &mut balloons {
+    for (entity, mut balloon, mut background, mut outline, mut shadow) in &mut balloons {
         balloon.age += dt;
         if balloon.age >= BALLOON_SECONDS {
             commands.entity(entity).despawn();
             continue;
         }
-        let y = &mut transform.translation.y;
-        *y += (balloon.target_y - *y) * (SLIDE_SPEED * dt).min(1.0);
         let alpha = balloon_alpha(balloon.age);
-        color.0 = palette::INK.with_alpha(alpha);
-        background.0 = balloon.background.with_alpha(alpha);
+        if alpha >= 1.0 {
+            continue;
+        }
+        let style = balloon.style;
+        let fade = |c: Color| c.with_alpha(c.alpha() * alpha);
+        background.0 = fade(style.background);
+        outline.color = fade(style.rim);
+        if let (Some(colour), Some(first)) = (style.shadow, shadow.0.first_mut()) {
+            first.color = fade(colour);
+        }
+        for part in children.iter_descendants(entity) {
+            let Ok((tint, text, image, bg, line)) = tints.get_mut(part) else {
+                continue;
+            };
+            let colour = fade(tint.0);
+            if let Some(mut text) = text {
+                text.0 = colour;
+            }
+            if let Some(mut image) = image {
+                image.color = colour;
+            }
+            if let Some(mut bg) = bg {
+                bg.0 = colour;
+            }
+            if let Some(mut line) = line {
+                line.color = fade(style.rim);
+            }
+        }
+    }
+}
+
+/// Puts every cloud above its speaker on the screen, stacked: a new cloud
+/// pushes the older ones up. Only the lowest cloud shows its tail.
+#[allow(clippy::type_complexity)]
+fn place_balloons(
+    time: Res<Time>,
+    cameras: Query<(&Camera, &GlobalTransform), WorldCamera>,
+    windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
+    scale: Option<Res<UiScale>>,
+    mut balloons: Query<(
+        Entity,
+        &mut Balloon,
+        &mut Node,
+        &ComputedNode,
+        &mut Visibility,
+    )>,
+    children: Query<&Children>,
+    mut tails: Query<(&mut Visibility, &mut Node), (With<Tail>, Without<Balloon>)>,
+) {
+    let (Ok((camera, at)), Ok(window)) = (cameras.single(), windows.single()) else {
+        return;
+    };
+    let scale = scale.map_or(1.0, |s| s.0).max(0.01);
+    let screen = window.width() / scale;
+    let mut order: Vec<_> = balloons.iter_mut().collect();
+    order.sort_by(|a, b| a.1.age.total_cmp(&b.1.age));
+    let sizes: Vec<Vec2> = order
+        .iter()
+        .map(|(.., computed, _)| computed.size() * computed.inverse_scale_factor())
+        .collect();
+    let heights: Vec<f32> = sizes.iter().map(|s| s.y).collect();
+    let rises = cloud_rises(&heights);
+    let blend = (SLIDE_SPEED * time.delta_secs()).min(1.0);
+    for (i, (entity, balloon, node, _, visibility)) in order.iter_mut().enumerate() {
+        let Ok(spot) = camera.world_to_viewport(at, balloon.anchor) else {
+            continue;
+        };
+        let spot = spot / scale;
+        let size = sizes[i];
+        if size.x <= 0.0 {
+            // Not laid out yet: next frame.
+            continue;
+        }
+        if balloon.placed {
+            balloon.rise += (rises[i] - balloon.rise) * blend;
+        } else {
+            balloon.rise = rises[i];
+            balloon.placed = true;
+            **visibility = Visibility::Inherited;
+        }
+        let left = cloud_left(spot.x, size.x, screen);
+        let top = spot.y - balloon.rise - size.y;
+        let px = |v: f32| Val::Px(v.round());
+        if node.left != px(left) {
+            node.left = px(left);
+        }
+        if node.top != px(top) {
+            node.top = px(top);
+        }
+        // The tail points at the speaker, also when the cloud had to move
+        // aside at the edge of the screen.
+        let lowest = i == 0;
+        let edge = (size.x / 2.0 - 14.0).max(0.0);
+        let shift = (spot.x - (left + size.x / 2.0)).clamp(-edge, edge);
+        for part in children.iter_descendants(*entity) {
+            if let Ok((mut shown, mut tail)) = tails.get_mut(part) {
+                shown.set_if_neq(if lowest {
+                    Visibility::Inherited
+                } else {
+                    Visibility::Hidden
+                });
+                let at = px(size.x / 2.0 + shift);
+                if tail.left != at {
+                    tail.left = at;
+                }
+            }
+        }
     }
 }
 
@@ -471,16 +962,150 @@ mod tests {
 
     #[test]
     fn balloons_say_who_whispers_to_whom() {
-        assert_eq!(balloon_text("Mira", "hoi", false, None), " Mira: hoi ");
-        assert_eq!(balloon_text("Mira", "hoi", true, None), " Mira: HOI ");
+        let say = SaidKind::Say;
+        let whisper = SaidKind::Whisper(2);
+        assert_eq!(balloon_text("Mira", "hoi", say, None), "Mira: hoi");
         assert_eq!(
-            balloon_text("Mira", "hoi", false, Some("Noor")),
-            " Mira fluistert tegen Noor: hoi "
+            balloon_text("Mira", "hoi", SaidKind::Shout, None),
+            "Mira: HOI"
         );
         assert_eq!(
-            balloon_text("Mira", "hoi", false, Some("")),
-            " Mira fluistert: hoi "
+            balloon_text("Mira", "hoi", whisper, Some("Noor")),
+            "Mira fluistert tegen Noor: hoi"
         );
+        assert_eq!(
+            balloon_text("Mira", "hoi", whisper, Some("")),
+            "Mira fluistert: hoi"
+        );
+        assert_eq!(
+            balloon_text("Mira", "taart?", SaidKind::Think, None),
+            "Mira denkt: taart?"
+        );
+        assert_eq!(
+            balloon_parts("Mira", "hoi", whisper, Some("Noor")),
+            ("Mira » Noor: ".to_owned(), "hoi".to_owned())
+        );
+        assert_eq!(
+            balloon_parts("Mira", "hoi", SaidKind::Shout, None),
+            ("Mira: ".to_owned(), "HOI".to_owned())
+        );
+    }
+
+    #[test]
+    fn think_and_announce_are_commands_and_not_gestures() {
+        assert_eq!(
+            chat_command("/denk zou er taart zijn?"),
+            Some((ChatMode::Think, "zou er taart zijn?"))
+        );
+        assert_eq!(
+            chat_command(" /Omroep  Het zwembad sluit "),
+            Some((ChatMode::Announce, "Het zwembad sluit"))
+        );
+        assert_eq!(chat_command("/denk"), None);
+        assert_eq!(chat_command("/denk   "), None);
+        assert_eq!(chat_command("/zwaai hoi"), None);
+        assert_eq!(chat_command("denk hoi"), None);
+        assert_eq!(gesture_command("/denk hoi"), None);
+        assert_eq!(gesture_command("/omroep hoi"), None);
+    }
+
+    #[test]
+    fn every_kind_of_cloud_reads_well() {
+        let body = palette::BODY_COLOURS[0];
+        let kinds = [
+            SaidKind::Say,
+            SaidKind::Shout,
+            SaidKind::Whisper(2),
+            SaidKind::Think,
+            SaidKind::Announce,
+        ];
+        for kind in kinds {
+            let style = cloud_style(kind, body);
+            assert!(
+                contrast(style.text, style.background) >= 4.5,
+                "{kind:?}: text on its cloud"
+            );
+            assert!(
+                contrast(style.name, style.background) >= 4.5,
+                "{kind:?}: the name on its cloud"
+            );
+        }
+        // Each kind looks different from the others.
+        for (i, a) in kinds.iter().enumerate() {
+            for b in &kinds[i + 1..] {
+                assert_ne!(cloud_style(*a, body), cloud_style(*b, body));
+            }
+        }
+        // Thoughts have dots, the rest a tail.
+        assert!(cloud_style(SaidKind::Think, body).dots);
+        assert!(!cloud_style(SaidKind::Say, body).dots);
+        // Every body colour gives a readable cloud.
+        for body in palette::BODY_COLOURS {
+            for kind in [SaidKind::Say, SaidKind::Shout] {
+                let style = cloud_style(kind, body);
+                assert!(contrast(style.text, style.background) >= 4.5, "{body:?}");
+            }
+        }
+    }
+
+    /// Contrast ratio of two colours (WCAG), from 1 to 21.
+    fn contrast(a: Color, b: Color) -> f32 {
+        let lum = |c: Color| {
+            let c = c.to_linear();
+            0.2126 * c.red + 0.7152 * c.green + 0.0722 * c.blue
+        };
+        let (x, y) = (lum(a) + 0.05, lum(b) + 0.05);
+        x.max(y) / x.min(y)
+    }
+
+    #[test]
+    fn newer_clouds_push_older_ones_up() {
+        // The newest sits just above its tail; each older one above the
+        // clouds that came after it.
+        assert_eq!(cloud_rises(&[]), Vec::<f32>::new());
+        assert_eq!(cloud_rises(&[30.0]), vec![TAIL_ROOM]);
+        assert_eq!(
+            cloud_rises(&[30.0, 50.0, 20.0]),
+            vec![
+                TAIL_ROOM,
+                TAIL_ROOM + 30.0 + CLOUD_GAP,
+                TAIL_ROOM + 80.0 + 2.0 * CLOUD_GAP
+            ]
+        );
+    }
+
+    #[test]
+    fn clouds_stay_on_the_screen() {
+        // Centred over the speaker where there is room.
+        assert_eq!(cloud_left(200.0, 100.0, 400.0), 150.0);
+        // Pushed in at both edges.
+        assert_eq!(cloud_left(10.0, 100.0, 400.0), CLOUD_MARGIN);
+        assert_eq!(
+            cloud_left(395.0, 100.0, 400.0),
+            400.0 - 100.0 - CLOUD_MARGIN
+        );
+        // Wider than the screen: from the left edge.
+        assert_eq!(cloud_left(100.0, 500.0, 300.0), CLOUD_MARGIN);
+    }
+
+    #[test]
+    fn a_tail_is_a_stepped_triangle() {
+        let pixels = tail_pixels(UVec2::new(4, 2));
+        assert_eq!(
+            pixels,
+            vec![true, true, true, true, false, true, true, false]
+        );
+        let big = tail_pixels(TAIL_SIZE);
+        // Full at the top, narrow at the point.
+        let row = |y: u32| {
+            big[(y * TAIL_SIZE.x) as usize..((y + 1) * TAIL_SIZE.x) as usize]
+                .iter()
+                .filter(|p| **p)
+                .count()
+        };
+        assert_eq!(row(0), TAIL_SIZE.x as usize);
+        assert!(row(TAIL_SIZE.y - 1) <= 4);
+        assert!((0..TAIL_SIZE.y - 1).all(|y| row(y) >= row(y + 1)));
     }
 
     #[test]

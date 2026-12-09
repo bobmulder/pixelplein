@@ -34,7 +34,7 @@ use pixelplein_tekst::Tekst;
 
 use crate::net::Incoming;
 use crate::palette;
-use crate::room::{self, ChatSaid, RoomSpul};
+use crate::room::{self, ChatSaid, RoomSpul, SaidKind};
 use crate::ui_hit::{ButtonClicked, UiHitPlugin};
 
 /// Samples per second. Plenty for little synth sounds, and small.
@@ -939,12 +939,11 @@ pub fn tune_recipe(tune: Tune) -> Vec<Note> {
 
 /// The sound of a chat line.
 pub fn chat_sound(said: &ChatSaid) -> Sound {
-    if said.loud {
-        Sound::Roep
-    } else if said.whisper.is_some() {
-        Sound::Fluister
-    } else {
-        Sound::Chat
+    match said.kind {
+        SaidKind::Shout => Sound::Roep,
+        SaidKind::Whisper(_) => Sound::Fluister,
+        SaidKind::Announce => Sound::Bericht,
+        SaidKind::Say | SaidKind::Think => Sound::Chat,
     }
 }
 
@@ -1486,15 +1485,16 @@ mod tests {
 
     #[test]
     fn chat_sounds_follow_the_mode() {
-        let line = |loud, whisper| ChatSaid {
+        let line = |kind| ChatSaid {
             from: 1,
             text: "hoi".into(),
-            loud,
-            whisper,
+            kind,
         };
-        assert_eq!(chat_sound(&line(false, None)), Sound::Chat);
-        assert_eq!(chat_sound(&line(true, None)), Sound::Roep);
-        assert_eq!(chat_sound(&line(false, Some(2))), Sound::Fluister);
+        assert_eq!(chat_sound(&line(SaidKind::Say)), Sound::Chat);
+        assert_eq!(chat_sound(&line(SaidKind::Shout)), Sound::Roep);
+        assert_eq!(chat_sound(&line(SaidKind::Whisper(2))), Sound::Fluister);
+        assert_eq!(chat_sound(&line(SaidKind::Think)), Sound::Chat);
+        assert_eq!(chat_sound(&line(SaidKind::Announce)), Sound::Bericht);
     }
 
     #[test]
@@ -1575,12 +1575,7 @@ mod tests {
             app.world_mut().despawn(entity);
         }
         app.world_mut().write_message(Incoming(bell));
-        app.world_mut().write_message(ChatSaid {
-            from: 1,
-            text: "hoi".into(),
-            loud: false,
-            whisper: None,
-        });
+        app.world_mut().write_message(ChatSaid::say(1, "hoi"));
         app.update();
         assert!(playing(&mut app).is_empty(), "off means silent");
     }
@@ -1592,8 +1587,7 @@ mod tests {
         app.world_mut().write_message(ChatSaid {
             from: 1,
             text: "HOI".into(),
-            loud: true,
-            whisper: None,
+            kind: SaidKind::Shout,
         });
         app.update();
         assert_eq!(playing(&mut app), vec![Sound::Roep]);
