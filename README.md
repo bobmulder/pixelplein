@@ -53,7 +53,7 @@ Met een account maak je onder **Plattegrond → Mijn plekken → Nieuwe plek** j
 
 **Tuin**: barbecue, sproeier, vijver, vogelhuisje, kruiwagen en tuinkabouter, op de Markt onder Tuin. Dubbelklik steekt de barbecue aan, zet de sproeier aan, laat de vissen zwemmen, een vogeltje bij het huisje zingen en de kabouter zwaaien.
 
-**Sport**: basketbalpaal, boksbal, hometrainer, pingpongtafel, voetbaldoel en halters, op de Markt onder Sport. Dubbelklik gooit de basketbal door de ring, schiet de voetbal in het doel, slaat het pingpongballetje over het net, laat de boksbal zwaaien en zet de hometrainer aan.
+**Sport**: basketbalpaal, boksbal, hometrainer, pingpongtafel, voetbaldoel en halters, op de Markt onder Sport. Dubbelklik op de basketbalpaal of boksbal en je poppetje loopt erheen en gooit de bal door de ring of geeft de zak een paar stoten. Op de hometrainer ga je zitten en trap je de pedalen rond. Dubbelklik schiet de voetbal in het doel en slaat het pingpongballetje over het net.
 
 **Ruimte**: raket, telescoop, robot, ufo, meteoriet en ruimtepak, op de Markt onder Ruimte. Dubbelklik laat de raket opstijgen, de telescoop draaien, de robot zijn armen opsteken, de ufo stralen en de meteoriet gloeien.
 

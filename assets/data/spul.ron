@@ -148,9 +148,9 @@
     (key: "kruiwagen", name: "Kruiwagen", width: 1, length: 1, height: 2, colours: 4),
     (key: "tuinkabouter", name: "Tuinkabouter", width: 1, length: 1, height: 3, interaction: Play(2)),
     // Ronde 3: sport.
-    (key: "basketbalpaal", name: "Basketbalpaal", width: 1, length: 1, height: 7, interaction: Play(3)),
-    (key: "boksbal", name: "Boksbal", width: 1, length: 1, height: 6, interaction: Play(2), colours: 4),
-    (key: "hometrainer", name: "Hometrainer", width: 1, length: 1, height: 3, interaction: Toggle, colours: 4),
+    (key: "basketbalpaal", name: "Basketbalpaal", width: 1, length: 1, height: 7, interaction: Throw),
+    (key: "boksbal", name: "Boksbal", width: 1, length: 1, height: 6, interaction: Punch, colours: 4),
+    (key: "hometrainer", name: "Hometrainer", width: 1, length: 1, height: 2, sittable: true, interaction: Toggle, colours: 4),
     (key: "pingpongtafel", name: "Pingpongtafel", width: 2, length: 1, height: 2, interaction: Play(3)),
     (key: "voetbaldoel", name: "Voetbaldoel", width: 2, length: 1, height: 4, interaction: Play(2)),
     (key: "halters", name: "Halters", width: 1, length: 1, height: 2, colours: 4),
