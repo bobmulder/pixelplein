@@ -10,6 +10,7 @@
 mod bot;
 mod deur;
 mod dier;
+mod ijs;
 mod moderatie;
 mod quiz;
 mod rolpad;
@@ -545,6 +546,7 @@ pub fn spawn(
         stepped: BTreeSet::new(),
         ballen: BTreeMap::new(),
         doelpunten: BTreeMap::new(),
+        glijden: BTreeMap::new(),
     };
     for item in def.spul {
         let id = item.id.unwrap_or_else(|| actor.local_id());
@@ -665,6 +667,8 @@ struct RoomActor {
     ballen: BTreeMap<u64, voetbal::Rol>,
     /// Goals per doel, zolang de Plek draait.
     doelpunten: BTreeMap<u64, u32>,
+    /// Wie over schaatsijs glijdt, met de richting.
+    glijden: BTreeMap<AvatarId, (i16, i16)>,
 }
 
 impl RoomActor {
@@ -1414,6 +1418,7 @@ impl RoomActor {
 
     fn leave(&mut self, id: AvatarId) {
         self.beaming.remove(&id);
+        self.glijden.remove(&id);
         if self.members.remove(&id).is_none() {
             return;
         }
@@ -1434,6 +1439,10 @@ impl RoomActor {
         }
         if self.bad.as_ref().is_some_and(|bad| bad.is_busy(id)) {
             // On the springplank: the only way down is jumping.
+            return;
+        }
+        if self.glijdt(id) {
+            // Op het ijs stuur je niet: eerst uitglijden.
             return;
         }
         let swims = self.room.avatar(id).is_some_and(|a| a.swims());
@@ -1936,6 +1945,7 @@ impl RoomActor {
             self.roll(&stepped).await;
         }
         self.ballen_tick();
+        self.glij_tick().await;
         self.save_rolled(false).await;
         self.beam_tick().await;
         self.dieren_tick();
@@ -1980,6 +1990,7 @@ impl RoomActor {
             .collect();
         self.broadcast(&ServerMsg::AvatarMoves { moves });
         self.trap_ballen(&steps);
+        self.op_ijs(&steps);
         self.turn_gates();
         if !arrived.is_empty() {
             self.update_seated();
@@ -2646,7 +2657,8 @@ impl RoomActor {
             | Interaction::Doormat
             | Interaction::Kleedhokje
             | Interaction::Rolpad
-            | Interaction::Bal => {
+            | Interaction::Bal
+            | Interaction::Ijs => {
                 let teleport = placed.interaction == Interaction::Teleport;
                 if teleport && self.stands_on(avatar, id) {
                     self.teleport(avatar, id).await;

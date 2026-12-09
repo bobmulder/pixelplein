@@ -117,6 +117,7 @@
         (def: "cadeautjes", price: 8),
         (def: "skirek", price: 18),
         (def: "iglo", price: 35),
+        (def: "schaatsijs", price: 4),
     ]),
     (name: "Speeltuin", offers: [
         (def: "schommel", price: 20),
