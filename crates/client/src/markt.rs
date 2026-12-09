@@ -405,6 +405,8 @@ fn spawn_panel(mut commands: Commands, bars: Option<Res<uikit::Toolbars>>) {
                             ColourRow,
                             Node {
                                 column_gap: Val::Px(6.0),
+                                row_gap: Val::Px(6.0),
+                                flex_wrap: FlexWrap::Wrap,
                                 align_items: AlignItems::Center,
                                 ..default()
                             },

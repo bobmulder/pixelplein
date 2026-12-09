@@ -723,8 +723,9 @@ fn ds_piece(key: &str, state: u8, (u0, u1, v0, v1, h0, h1, rgb): spul_ds::DsPiec
 }
 
 /// Hues, in degrees, of the other colours spul comes in: colour 1 is
-/// pink, 2 green, 3 yellow and 4 purple.
-pub const COLOUR_HUES: [f32; 4] = [330.0, 135.0, 48.0, 268.0];
+/// pink, 2 green, 3 yellow, 4 purple, 5 red, 6 blue, 7 sea green and
+/// 8 orange. Most spul comes in the first four; the afscheidingen in all.
+pub const COLOUR_HUES: [f32; 8] = [330.0, 135.0, 48.0, 268.0, 2.0, 214.0, 172.0, 24.0];
 
 /// The swatch for colour `n` in the Markt; colour 0 is the item's own.
 pub fn colour_swatch(n: u8) -> Color {
@@ -816,6 +817,19 @@ fn def_pieces(def: &ItemDef, state: u8) -> Groups {
     groups
 }
 
+/// The rim of a bath, a little above the water all round: whoever lies in
+/// the bath lies behind its near side (see [`near_side`]), in the water.
+fn bath_rim() -> Vec<Piece> {
+    let white = srgb(0xF4F2EE);
+    let h = (17.0, 22.0);
+    vec![
+        b((0.06, 1.94), (0.1, 0.18), h, white),
+        b((0.06, 0.14), (0.1, 0.88), h, white),
+        b((1.86, 1.94), (0.1, 0.88), h, white),
+        b((0.06, 1.94), (0.8, 0.88), h, white),
+    ]
+}
+
 /// A one-way gate facing `+v`: you go through from small `v` to large.
 /// Two posts with a lamp on top, a plate with an arrow on the floor, and
 /// arms that stand across the way (state 0) or swing open while someone
@@ -863,11 +877,87 @@ fn draaihekje(state: u8) -> Groups {
     vec![p, arms]
 }
 
+/// The colour of the afscheidingen: a soft sage green, a hue far from
+/// all of [`COLOUR_HUES`], so every one of the eight other colours shows.
+const SAGE: Color = Color::hsl(96.0, 0.36, 0.62);
+
+/// Zuilen, balustrades, muurtjes, an afzetkoord and a sokkel: spul to
+/// part a plek with, all in [`SAGE`] with a lighter top and darker foot.
+fn afscheiding(key: &str) -> Groups {
+    let (c, top, foot) = (SAGE, blok::light(SAGE, 0.3), blok::shade(SAGE, 0.2));
+    match key {
+        "zuil" => {
+            // A foot of two steps, a round-ish shaft with grooves, and a
+            // wide capital with a ring under it.
+            let mut p = vec![
+                b((0.08, 0.92), (0.08, 0.92), (0.0, 5.0), foot),
+                b((0.16, 0.84), (0.16, 0.84), (5.0, 9.0), c),
+                b((0.24, 0.76), (0.24, 0.76), (9.0, 82.0), c),
+            ];
+            for u in [0.34, 0.5, 0.66] {
+                p.push(b((u - 0.02, u + 0.02), (0.755, 0.765), (12.0, 78.0), foot));
+                p.push(b((0.755, 0.765), (u - 0.02, u + 0.02), (12.0, 78.0), foot));
+            }
+            p.push(b((0.2, 0.8), (0.2, 0.8), (82.0, 86.0), GOLD));
+            p.push(b((0.12, 0.88), (0.12, 0.88), (86.0, 92.0), c));
+            p.push(b((0.06, 0.94), (0.06, 0.94), (92.0, 96.0), top));
+            vec![p]
+        }
+        "balustrade" => {
+            // A low rail on a plinth, held up by bulging spindles.
+            let mut p = vec![
+                b((0.02, 1.98), (0.3, 0.7), (0.0, 5.0), foot),
+                b((0.02, 1.98), (0.28, 0.72), (21.0, 24.0), c),
+                b((0.0, 2.0), (0.26, 0.74), (24.0, 27.0), top),
+            ];
+            for i in 0..5 {
+                let u = 0.2 + i as f32 * 0.4;
+                p.push(b((u - 0.05, u + 0.05), (0.45, 0.55), (5.0, 8.0), c));
+                p.push(b((u - 0.1, u + 0.1), (0.4, 0.6), (8.0, 15.0), c));
+                p.push(b((u - 0.05, u + 0.05), (0.45, 0.55), (15.0, 21.0), c));
+            }
+            vec![p]
+        }
+        "muurtje" => vec![vec![
+            // A block to stack into walls, with a rim round the top.
+            b((0.02, 0.98), (0.02, 0.98), (0.0, 3.0), foot),
+            b((0.04, 0.96), (0.04, 0.96), (3.0, 28.0), c),
+            b((0.0, 1.0), (0.0, 1.0), (28.0, 32.0), top),
+        ]],
+        "afzetkoord" => {
+            // Two posts on round feet with a thick rope sagging between.
+            let rope = Color::srgb(0.835, 0.231, 0.290);
+            let mut p = Vec::new();
+            for u in [0.3, 1.7] {
+                p.push(b((u - 0.18, u + 0.18), (0.32, 0.68), (0.0, 3.0), foot));
+                p.push(b((u - 0.05, u + 0.05), (0.45, 0.55), (3.0, 34.0), c));
+                p.push(b((u - 0.08, u + 0.08), (0.42, 0.58), (34.0, 38.0), GOLD));
+            }
+            for (i, h) in [30.0, 27.0, 25.0, 24.0, 25.0, 27.0, 30.0]
+                .into_iter()
+                .enumerate()
+            {
+                let u = 0.35 + i as f32 * 0.19;
+                p.push(b((u, u + 0.2), (0.47, 0.53), (h, h + 3.0), rope));
+            }
+            vec![p]
+        }
+        _ => vec![vec![
+            // A sokkel: a pedestal to put spul on, with a foot and a lid.
+            b((0.06, 0.94), (0.06, 0.94), (0.0, 4.0), foot),
+            b((0.14, 0.86), (0.14, 0.86), (4.0, 44.0), c),
+            b((0.14, 0.86), (0.855, 0.865), (16.0, 32.0), top),
+            b((0.08, 0.92), (0.08, 0.92), (44.0, 48.0), top),
+        ]],
+    }
+}
+
 /// The pieces of an item showing `state`, facing `+v` (rotation 0).
 fn pieces(key: &str, state: u8) -> Groups {
     let w = WOOD;
     match key {
         "draaihekje" => draaihekje(state),
+        "zuil" | "balustrade" | "muurtje" | "afzetkoord" | "sokkel" => afscheiding(key),
         "kleedhokje" => {
             // Three striped walls, a little bench, a roof and a curtain
             // drawn half open (design/stijl/zwembad.py).
@@ -1335,6 +1425,11 @@ fn pieces(key: &str, state: u8) -> Groups {
                 })
                 .unwrap_or_default();
             groups.extend(on_extras(key, state));
+            if key == "bad"
+                && let Some(tub) = groups.first_mut()
+            {
+                tub.extend(bath_rim());
+            }
             groups
         }
     }
@@ -1719,6 +1814,7 @@ pub fn is_flat(def: &ItemDef) -> bool {
         && def.walkable
         && def.interaction != pixelplein_protocol::Interaction::Kleedhokje
         && !def.one_way
+        && def.base() != "douche"
 }
 
 /// Marks every entity that draws spul.

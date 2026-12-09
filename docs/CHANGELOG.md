@@ -6,6 +6,11 @@ Deze lijst wordt bij elke uitrol vanzelf aangevuld (zie `scripts/changelog.py`).
 
 ## Woensdag 9 december 2026
 
+- Douche en bad: erin gaan, en pas dan loopt het water (#134)
+- Scrolt een lang venster zoals de Markt, dan blijft de titelbalk met het kruisje bovenaan staan. (#139)
+- Afscheidingen: zuil, balustrade, muurtje, afzetkoord en sokkel in negen kleuren (#138)
+- Feature flags: functies aan en uit zetten zonder uitrol (#131)
+- Ingerichte eerste plek voor nieuwe spelers (#128)
 - Plattegrond: Net bezocht, Vaak hier, Bij buren en Zomaar ergens heen (#126)
 - Draaihekje: poortje waar je één kant op doorheen loopt (#119)
 - Teleportplaat onder je voeten bruikbaar; tooltip weg na een tik (#129)
@@ -14,12 +19,12 @@ Deze lijst wordt bij elke uitrol vanzelf aangevuld (zie `scripts/changelog.py`).
 - Nieuwe knop Wat is nieuw (het cadeautje rechtsboven): lees wat er de laatste dagen in Pixelplein is veranderd (#124)
 - Chatwolkjes schuiven stapje voor stapje omhoog (#121)
 - Trampoline: wie erop staat springt vanzelf (#118)
-- Tekenvel en Plattegrond passen in hun venster; uitleg wijst de werkbalk aan (#123)
+- Het tekenvel van Plattegrond tekenen en de Plattegrond passen netjes in hun venster (#123)
 - Vensters verslepen aan hun titelbalk (#116)
 - Spul: eerst erheen lopen, dan gebruiken (#117)
 - Suggesties voor chatcommando's en een knipperende cursor (#115)
-- Plattegrond: vijf tabs op één regel (#114)
-- FEATURES: ideeën uit een rondgang door het genre (#112)
+- De vijf tabs van de Plattegrond staan op één regel (#114)
+- Achter de schermen: nieuwe ideeën op de featurelijst (#112)
 - Klik in de statusbalk bovenin op de naam van de plek voor de Plattegrond, of op het aantal mensen voor de lijst Mensen (#113)
 - Chatwolkjes zien er anders uit bij praten, roepen, fluisteren, denken en omroepen (#111)
 - Favoriete plekken: zet een ster bij een plek in de Plattegrond en vind hem terug onder Favorieten (#98)
