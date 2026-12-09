@@ -248,6 +248,18 @@ pub fn hex(rgb: u32) -> Color {
     Color::srgb_u8(channel(16), channel(8), channel(0))
 }
 
+/// The colour the whole plek is multiplied by for a sfeerlicht (see
+/// `RoomOptions::light`): gewoon, warm, koel, avond and nacht.
+pub fn light_tint(light: u8) -> Color {
+    match light {
+        1 => Color::srgb(1.0, 0.9, 0.74),
+        2 => Color::srgb(0.82, 0.92, 1.0),
+        3 => Color::srgb(0.9, 0.72, 0.78),
+        4 => Color::srgb(0.5, 0.56, 0.8),
+        _ => Color::WHITE,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
