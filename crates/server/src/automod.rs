@@ -171,6 +171,18 @@ impl Automod {
         Some(record.mute(reason, now))
     }
 
+    /// Dempt `user` voor `length`, zoals de AI-moderator doet; een
+    /// langere demping die er al is, blijft staan.
+    pub fn mute_for(&self, user: UserId, length: Duration, now: Instant) {
+        if let Ok(mut records) = self.records.lock() {
+            let record = records.entry(user).or_default();
+            let until = now + length;
+            if record.muted_until.is_none_or(|old| old < until) {
+                record.muted_until = Some(until);
+            }
+        }
+    }
+
     /// Lifts a mute early, as a beheerder can.
     pub fn unmute(&self, user: UserId) {
         if let Ok(mut records) = self.records.lock()

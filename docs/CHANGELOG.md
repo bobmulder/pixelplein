@@ -6,6 +6,7 @@ Deze lijst wordt bij elke uitrol vanzelf aangevuld (zie `scripts/changelog.py`).
 
 ## Woensdag 9 december 2026
 
+- Pluimen: geef elke dag drie andere spelers een pluim via hun visitekaartje; zij krijgen er een Knoop voor (#137)
 - Plek aanpassen: tabbladen Sfeer en Regels (#135)
 - In Uiterlijk kies je nu je kapsel en haarkleur los van je huid en kleren, en in het tabblad Kleding trek je je eigen shirt, jas, broek, rok, jurk en schoenen aan, ook wat je in de Markt kocht. (#147)
 - Achter de schermen: beheerders kunnen huisdieren aan- en uitzetten met `/flag huisdieren`. (#144)

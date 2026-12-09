@@ -114,7 +114,7 @@ pub const DICE_ROLLING: u8 = 7;
 /// vanzelf, en de mat veert mee (alleen op het scherm, zie de client).
 pub const TRAMPOLINE: &str = "trampoline";
 
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 pub struct ItemDef {
     /// Stable name in messages and the database, such as `stoel`.
     pub key: String,
@@ -145,6 +145,14 @@ pub struct ItemDef {
     /// A one-way gate: walkable, but only towards its front.
     #[serde(default)]
     pub one_way: bool,
+    /// You step into it, like a kleedhokje or a teleport booth: flat and
+    /// walkable for the room, but drawn standing up, not as a mat.
+    #[serde(default)]
+    pub cabin: bool,
+    /// Sold as a set of two, paired from the start: a teleporter that
+    /// takes you from the one to the other, in whatever plek they stand.
+    #[serde(default)]
+    pub pair: bool,
     /// Niet te koop: alleen te verdienen op een spaarpad (zie
     /// [`crate::spaarpad`]). Niet op de Markt en niet in de gratis rugzak
     /// van de Proefplek; wel te ruilen.
@@ -248,6 +256,12 @@ impl Catalogue {
                 Interaction::Teleport | Interaction::Doormat
             );
             if stand_on && !(def.walkable && def.height == 0) {
+                return Err(format!("item {} must be flat and walkable", def.key));
+            }
+            if def.pair && def.interaction != Interaction::Teleport {
+                return Err(format!("only teleporters come in pairs, not {}", def.key));
+            }
+            if def.cabin && !(def.walkable && def.height == 0) {
                 return Err(format!("item {} must be flat and walkable", def.key));
             }
             if def.one_way && !(def.walkable && def.width == 1 && def.length == 1 && !def.stackable)
@@ -361,6 +375,11 @@ mod tests {
         assert!(Catalogue::parse(seat).is_err());
         let hash = r#"[(key: "a#1", name: "A", width: 1, length: 1, height: 1)]"#;
         assert!(Catalogue::parse(hash).is_err());
+        let pair = r#"[(key: "a", name: "A", width: 1, length: 1, height: 1, pair: true)]"#;
+        assert!(
+            Catalogue::parse(pair).is_err(),
+            "only teleporters come in pairs"
+        );
         let gate = r#"[(key: "a", name: "A", width: 1, length: 1, height: 0, one_way: true)]"#;
         assert!(Catalogue::parse(gate).is_err(), "a gate is walkable");
         let many = r#"[(key: "a", name: "A", width: 1, length: 1, height: 1, colours: 9)]"#;
