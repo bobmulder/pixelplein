@@ -72,6 +72,7 @@ pub mod room;
 pub mod ruil;
 pub mod scrollen;
 pub mod shape;
+pub mod slepen;
 pub mod spul;
 pub mod spul_ds;
 pub mod stoelendans;
