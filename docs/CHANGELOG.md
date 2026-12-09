@@ -6,6 +6,10 @@ Deze lijst wordt bij elke uitrol vanzelf aangevuld (zie `scripts/changelog.py`).
 
 ## Woensdag 9 december 2026
 
+- Achter de schermen: behang, vloerpatronen en uitzichten kunnen door een beheerder aan en uit worden gezet. (#162)
+- Achter de schermen: een sleutel voor de AI-moderator werkt alleen nog zolang de beheerder die hem maakte beheerder is. (#166)
+- Elke nieuwe speler krijgt een eigen ingerichte eerste plek, met een eigen mix van meubels, kleuren en opstelling. (#164)
+- Achter de schermen: nieuwe databasemigraties krijgen een tijdstip als nummer, zodat twee updates elkaar niet meer blokkeren bij het uitrollen. (#163)
 - Acht eigen platen voor de jukebox: leg ze erop en hij speelt ze, en een open haard of kampvuur dat brandt knettert nu zacht door. (#158)
 - Achter de schermen: het beheerpaneel werkt nu ook op de telefoon. (#159)
 - Het visitekaartje heeft dezelfde stijl als de andere vensters, met een titelbalk in de kleur van iemands kleding. (#160)
