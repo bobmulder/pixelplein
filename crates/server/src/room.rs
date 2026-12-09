@@ -457,6 +457,7 @@ pub fn spawn(
         bells: BTreeMap::new(),
         closing: false,
         automod: registry.automod().clone(),
+        flags: registry.flags().clone(),
         doze: timing.doze,
         rolled_items: BTreeSet::new(),
         rolled_ticks: 0,
@@ -559,6 +560,8 @@ struct RoomActor {
     automod: Automod,
     /// How long an avatar does nothing before it falls asleep.
     doze: Duration,
+    /// Welke functies aan staan.
+    flags: crate::flags::Flags,
     /// Spul dat een rolpad verschoof en nog niet is opgeslagen.
     rolled_items: BTreeSet<u64>,
     /// Ticks sinds verschoven spul voor het laatst werd opgeslagen.
@@ -1713,7 +1716,9 @@ impl RoomActor {
         self.finish_snacks();
         let mut stepped = std::mem::take(&mut self.stepped);
         stepped.extend(self.walk().await);
-        self.roll(&stepped).await;
+        if self.flags.voor_iedereen(pixelplein_protocol::Flag::Rolpad) {
+            self.roll(&stepped).await;
+        }
         self.save_rolled(false).await;
         self.play().await;
         self.play_stoelendans().await;

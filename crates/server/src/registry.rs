@@ -10,6 +10,7 @@ use pixelplein_world::RoomLayout;
 
 use crate::automod::Automod;
 use crate::db::Db;
+use crate::flags::Flags;
 use crate::plein::{RoomDef, builtin_room, stored_room};
 use crate::room::{self, RoomHandle, RoomTiming};
 
@@ -26,6 +27,8 @@ struct Inner {
     next_generation: AtomicU64,
     /// Automatic mutes, which hold in every Plek.
     automod: Automod,
+    /// Welke functies aan staan; voor de hele server.
+    flags: Flags,
 }
 
 impl RoomRegistry {
@@ -36,6 +39,7 @@ impl RoomRegistry {
                 timing,
                 next_generation: AtomicU64::new(1),
                 automod: Automod::default(),
+                flags: Flags::default(),
             }),
         }
     }
@@ -43,6 +47,11 @@ impl RoomRegistry {
     /// Strikes and automatic mutes, shared by every Plek and session.
     pub fn automod(&self) -> &Automod {
         &self.inner.automod
+    }
+
+    /// Welke functies aan staan, gedeeld door elke Plek en sessie.
+    pub fn flags(&self) -> &Flags {
+        &self.inner.flags
     }
 
     /// The handle of a running Plek, if it runs.

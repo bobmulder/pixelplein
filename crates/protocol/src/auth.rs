@@ -210,6 +210,10 @@ pub enum AuthErrorCode {
     NotLoggedIn,
     /// Something went wrong on the server.
     Internal,
+    /// Alleen beheerders mogen dat.
+    NotAdmin,
+    /// Nieuwe accounts maken staat uit (zie [`Flag::Registreren`](crate::Flag::Registreren)).
+    Closed,
 }
 
 impl AuthError {
@@ -230,6 +234,10 @@ impl AuthError {
             AuthErrorCode::Banned => Tekst::DitAccountVerbannenDoor.tekst().to_owned(),
             AuthErrorCode::NotLoggedIn => Tekst::BentMeerIngelogdLog.tekst().to_owned(),
             AuthErrorCode::Internal => Tekst::GingIetsMisServer.tekst().to_owned(),
+            AuthErrorCode::NotAdmin => Tekst::AlleenBeheerdersKunnen.tekst().to_owned(),
+            AuthErrorCode::Closed => {
+                tekst!(FunctieStaatUit, functie = crate::Flag::Registreren.naam())
+            }
         };
         Self { code, message }
     }
