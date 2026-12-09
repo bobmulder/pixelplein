@@ -11,9 +11,15 @@ use super::{Reply, Session, internal, needs_account, too_fast};
 use crate::knopen::today;
 
 impl Session {
+    /// Of er dagopdrachten zijn: in de instellingen van de server en met
+    /// de feature flag.
+    fn dagopdrachten_aan(&self) -> bool {
+        self.state.config.dagopdrachten && self.flag_aan(pixelplein_protocol::Flag::Dagopdrachten)
+    }
+
     /// Vandaag's opdrachten van ons account, of niets als dat niet lukt.
     pub(super) async fn dagopdrachten_lijst(&self) -> Option<ServerMsg> {
-        if !self.state.config.dagopdrachten {
+        if !self.dagopdrachten_aan() {
             return None;
         }
         let user = self.account()?;
@@ -36,7 +42,7 @@ impl Session {
         }
         match self.dagopdrachten_lijst().await {
             Some(msg) => Reply::send(msg),
-            None if !self.state.config.dagopdrachten => Reply::send(ServerMsg::Dagopdrachten {
+            None if !self.dagopdrachten_aan() => Reply::send(ServerMsg::Dagopdrachten {
                 opdrachten: Vec::new(),
             }),
             None => internal(),
@@ -46,7 +52,7 @@ impl Session {
     /// We deden `kind`. Is dat een opdracht van vandaag die nog open stond,
     /// dan komen de Knopen erbij en horen we dat.
     pub(super) async fn opdracht(&mut self, kind: OpdrachtKind) -> Reply {
-        let Some(user) = self.account().filter(|_| self.state.config.dagopdrachten) else {
+        let Some(user) = self.account().filter(|_| self.dagopdrachten_aan()) else {
             return Reply::none();
         };
         let day = today();

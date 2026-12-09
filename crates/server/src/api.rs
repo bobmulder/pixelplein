@@ -16,6 +16,9 @@ use pixelplein_protocol::auth::{
     valid_name, valid_password,
 };
 
+use pixelplein_protocol::flags::{FlagsQuery, ZetFlag};
+use pixelplein_protocol::{Flag, UserInfo};
+
 use crate::AppState;
 use crate::db::{DbError, NewSession};
 use crate::ip::ClientIp;
@@ -24,7 +27,9 @@ fn status(code: AuthErrorCode) -> StatusCode {
     match code {
         AuthErrorCode::WrongPassword | AuthErrorCode::NotLoggedIn => StatusCode::UNAUTHORIZED,
         AuthErrorCode::RateLimited => StatusCode::TOO_MANY_REQUESTS,
-        AuthErrorCode::Banned => StatusCode::FORBIDDEN,
+        AuthErrorCode::Banned | AuthErrorCode::NotAdmin | AuthErrorCode::Closed => {
+            StatusCode::FORBIDDEN
+        }
         AuthErrorCode::Internal => StatusCode::INTERNAL_SERVER_ERROR,
         AuthErrorCode::NameTaken | AuthErrorCode::EmailTaken => StatusCode::CONFLICT,
         AuthErrorCode::BadName
@@ -90,6 +95,9 @@ pub async fn register(
     }
     if !body.age_confirmed {
         return refuse(AuthErrorCode::TooYoung);
+    }
+    if !state.flags.aan(Flag::Registreren, false) {
+        return refuse(AuthErrorCode::Closed);
     }
     if state.filter.catches_name(&body.name) {
         return refuse(AuthErrorCode::BadName);
@@ -229,4 +237,52 @@ pub async fn delete_account(
         }
         Err(err) => failed(err),
     }
+}
+
+/// De beheerder achter `token`, of het antwoord dat het niet mag.
+async fn beheerder(state: &AppState, ip: ClientIp, token: &str) -> Result<UserInfo, Response> {
+    if !allow_ip(state, ip) {
+        return Err(refuse(AuthErrorCode::RateLimited));
+    }
+    match state.db.account_for_token(token).await {
+        Ok(Some(account)) if account.admin => Ok(account.info()),
+        Ok(Some(_)) => Err(refuse(AuthErrorCode::NotAdmin)),
+        Ok(None) => Err(refuse(AuthErrorCode::NotLoggedIn)),
+        Err(err) => Err(failed(err)),
+    }
+}
+
+/// Alle feature flags met hun stand, voor het beheerpaneel.
+pub async fn flags(
+    State(state): State<AppState>,
+    ip: ClientIp,
+    Json(body): Json<FlagsQuery>,
+) -> Response {
+    if let Err(refused) = beheerder(&state, ip, &body.token).await {
+        return refused;
+    }
+    Json(state.flags.standen().lijst()).into_response()
+}
+
+/// Zet een feature flag; het antwoord is de nieuwe lijst.
+pub async fn zet_flag(
+    State(state): State<AppState>,
+    ip: ClientIp,
+    Json(body): Json<ZetFlag>,
+) -> Response {
+    let door = match beheerder(&state, ip, &body.token).await {
+        Ok(door) => door,
+        Err(refused) => return refused,
+    };
+    let Some(flag) = Flag::uit_key(&body.flag) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    if let Err(err) = state
+        .flags
+        .zet(&state.db, flag, body.stand, Some(&door))
+        .await
+    {
+        return failed(err);
+    }
+    Json(state.flags.standen().lijst()).into_response()
 }
