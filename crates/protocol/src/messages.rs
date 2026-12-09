@@ -290,6 +290,11 @@ pub enum ClientMsg {
     StrokeDier { id: u64 },
     /// Voer je eigen dier `id`, dat met je mee is.
     FeedDier { id: u64 },
+    /// Laat je dier `id` wonen in de plek waar je bent (alleen een eigen
+    /// plek). Daar loopt het rond, ook als je er niet bent; het gaat niet
+    /// meer mee. [`ClientMsg::TakeDier`] haalt het weer op. De server
+    /// antwoordt met [`ServerMsg::Dieren`].
+    ZetDier { id: u64 },
     /// Alleen beheerders: zet feature flag `flag` (een sleutel als
     /// `gastenboek`) op `stand`. Zonder `stand`, of met een lege `flag`,
     /// zet de server niets en vertelt hij de standen. Het antwoord is een

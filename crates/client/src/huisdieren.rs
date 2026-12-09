@@ -17,7 +17,7 @@ use pixelplein_protocol::dier::{
     Commando, DIER_KLEUREN, DierLook, DierState, Huisdier, MAX_DIER_NAAM, Soort, clean_naam,
     volgend_niveau,
 };
-use pixelplein_protocol::{ClientMsg, Direction, ErrorCode, ServerMsg, UserId};
+use pixelplein_protocol::{ClientMsg, Direction, ErrorCode, RoomId, ServerMsg, UserId};
 
 use crate::dier::{DierFrame, Kant, dier_shape, vacht};
 use crate::dieren::RoomDieren;
@@ -67,6 +67,8 @@ pub struct DierenUi {
     /// Het dier waarvan het kaartje open is, en waar geklikt werd.
     pub kaart: Option<u64>,
     pub kaart_at: Vec2,
+    /// De plek waar we zijn, als die van ons is: daar kan een dier wonen.
+    pub eigen_plek: Option<RoomId>,
 }
 
 impl Default for DierenUi {
@@ -88,6 +90,7 @@ impl Default for DierenUi {
             message: String::new(),
             kaart: None,
             kaart_at: Vec2::ZERO,
+            eigen_plek: None,
         }
     }
 }
@@ -102,6 +105,8 @@ pub enum DierenButton {
     Kleur(u8),
     Koop,
     Mee(usize),
+    /// Laat het dier op rij `i` wonen in de eigen plek waar we zijn.
+    Zet(usize),
     Previous,
     Next,
     KaartClose,
@@ -161,7 +166,10 @@ impl DierenUi {
                     self.kaart = None;
                 }
             }
-            ServerMsg::RoomSnapshot { .. } => self.kaart = None,
+            ServerMsg::RoomSnapshot { room, .. } => {
+                self.kaart = None;
+                self.eigen_plek = (room.is_owner && room.owner.is_some()).then_some(room.id);
+            }
             ServerMsg::DierLeft { id } if self.kaart == Some(*id) => self.kaart = None,
             ServerMsg::Dieren { dieren } => {
                 self.dieren.clone_from(dieren);
@@ -259,6 +267,11 @@ impl DierenUi {
                 let dier = self.rij(i)?;
                 let id = (!dier.mee).then_some(dier.id);
                 Some(ClientMsg::TakeDier { id })
+            }
+            DierenButton::Zet(i) => {
+                let dier = self.rij(i)?;
+                self.eigen_plek?;
+                Some(ClientMsg::ZetDier { id: dier.id })
             }
             DierenButton::Previous => {
                 self.page = self.page.saturating_sub(RIJEN);
@@ -375,6 +388,7 @@ enum Part {
     Mijn,
     Kopen,
     Rij(usize),
+    Zet(usize),
     Pagina,
     Kaart,
     Baas,
@@ -387,6 +401,7 @@ enum Label {
     Naam(usize),
     Over(usize),
     Mee(usize),
+    Zet,
     Page,
     Naamveld,
     Prijs,
@@ -584,6 +599,10 @@ fn spawn_ui(
                             c.spawn((Label::Naam(i), uikit::bold("", 14.0, uikit::INK)));
                             c.spawn((Label::Over(i), text("", 12.0, uikit::MUTED)));
                         });
+                        r.spawn((
+                            Part::Zet(i),
+                            label_knop(DierenButton::Zet(i), Label::Zet, 78.0, Look::Button),
+                        ));
                         r.spawn(label_knop(
                             DierenButton::Mee(i),
                             Label::Mee(i),
@@ -951,6 +970,10 @@ fn show(
             (Some(Part::Mijn), _) => displayed(ui.tab == Tab::Mijn),
             (Some(Part::Kopen), _) => displayed(ui.tab == Tab::Kopen),
             (Some(Part::Rij(i)), _) => displayed(ui.rij(*i).is_some()),
+            (Some(Part::Zet(i)), _) => displayed(
+                ui.eigen_plek
+                    .is_some_and(|plek| ui.rij(*i).is_some_and(|d| d.plek != Some(plek))),
+            ),
             (Some(Part::Pagina), _) => displayed(ui.dieren.len() > RIJEN),
             (Some(Part::Kaart), _) => {
                 node.left = Val::Px(left);
@@ -974,7 +997,14 @@ fn show(
                 }
             }
             Label::Naam(i) => ui.rij(i).map(|d| d.naam.clone()).unwrap_or_default(),
-            Label::Over(i) => ui.rij(i).map(over).unwrap_or_default(),
+            Label::Over(i) => ui
+                .rij(i)
+                .map(|d| match &d.plek_naam {
+                    Some(plek) => format!("{}, {}", over(d), tekst!(DierWoontIn, room = plek)),
+                    None => over(d),
+                })
+                .unwrap_or_default(),
+            Label::Zet => Tekst::ZetHier.tekst().to_owned(),
             Label::Mee(i) => match ui.rij(i) {
                 Some(d) if d.mee => Tekst::LaatThuis.tekst().to_owned(),
                 _ => Tekst::NeemMee.tekst().to_owned(),
@@ -1077,6 +1107,8 @@ mod tests {
             vol: 90,
             energie: 80,
             mee,
+            plek: None,
+            plek_naam: None,
         }
     }
 
@@ -1091,6 +1123,20 @@ mod tests {
             admin: false,
         });
         ui
+    }
+
+    #[test]
+    fn neerzetten_kan_alleen_in_een_eigen_plek() {
+        let mut ui = ingelogd();
+        ui.receive(&ServerMsg::Dieren {
+            dieren: vec![huisdier(1, "Minoes", false)],
+        });
+        assert_eq!(ui.press(DierenButton::Zet(0)), None);
+        ui.eigen_plek = Some(RoomId(40));
+        assert_eq!(
+            ui.press(DierenButton::Zet(0)),
+            Some(ClientMsg::ZetDier { id: 1 })
+        );
     }
 
     #[test]

@@ -15,6 +15,14 @@ Elke nieuwe functie die spelers merken, komt achter een eigen flag, zodat een be
 3. Laat de client de knop verbergen: `FlagKnop(Flag::..)` op de knop, of `ServerFlags` lezen (`crates/client/src/net.rs`).
 4. Een integratietest die de functie met de flag uit weigert.
 
+## Meubelcatalogus
+
+Alle spul, kleding en huisdieren staan met hun echte plaatjes (elke kleur, draairichting en stand), prijs en interactie in de [Pixelplein-catalogus](https://claude.ai/artifact/MRkzg6DUbBFQ6PJgaxiceV). Daar staat ook het bord *Ideeën en ontwerpen*, waar Bob nieuwe voorstellen ziet en erop reageert.
+
+- Voeg je spul, kleding of een dier toe, of verander je hoe iets eruitziet: werk de catalogus bij nadat je PR gemerged is. `python3 scripts/catalogus.py` tekent alles opnieuw met de code van het spel (`crates/client/examples/catalogus.rs`) en zet de pagina in `target/catalogus/`. Publiceer die map daarna als nieuwe versie van het artifact (slug `a56bbc76-39a5-464b-a69e-656981c5e722`, met `publish_files`: `index.html`, `data.json` en alle `vel-*.png`; haal vellen die er niet meer zijn weg met `remove`).
+- Bouw je iets dat op het bord stond, zet de status daar op *gebouwd*.
+- De pagina zelf staat in `scripts/catalogus/index.html`.
+
 ## Controleren
 
 - Tijdens het werk: `scripts/check.sh --snel` (fmt, clippy, clippy voor wasm32 en de tests).

@@ -974,6 +974,11 @@ crate::teksten! {
     DierVan: "{soort} van {name}, niveau {niveau}",
     DierStaat: "Buik {vol}%, energie {energie}%",
     DierTip: "Typ in de chat: {name} zit",
+    DierAlleenEigenPlek: "Een dier laat je alleen in je eigen plek wonen.",
+    DierPlekVol: "Hier wonen al {max} dieren. Meer passen er niet.",
+    DierWoontHier: "{name} woont nu hier en loopt hier rond, ook als je er niet bent.",
+    ZetHier: "Zet hier",
+    DierWoontIn: "woont in {room}",
 
     // ── Kleding
     KledingNietInKast: "Die kleding zit niet in je kledingkast. Koop hem in de Markt.",
