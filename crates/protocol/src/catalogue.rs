@@ -148,7 +148,7 @@ pub struct ItemDef {
 }
 
 /// The most colours an item can come in, besides its own.
-pub const MAX_COLOURS: u8 = 4;
+pub const MAX_COLOURS: u8 = 8;
 
 /// Splits a key such as `stoel#2` into the kind (`stoel`) and its colour
 /// (2); a key without colour has colour 0.
