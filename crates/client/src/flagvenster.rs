@@ -331,3 +331,20 @@ mod tests {
         assert_eq!(ui.stand(Flag::Markt), Some(FlagStand::Uit));
     }
 }
+
+#[cfg(test)]
+mod app_tests {
+    use super::*;
+
+    #[test]
+    fn de_systemen_bijten_elkaar_niet() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .add_message::<Incoming>()
+            .add_message::<Outgoing>()
+            .add_message::<ChatTyped>()
+            .add_plugins(FlagVensterPlugin);
+        app.update();
+        app.update();
+    }
+}

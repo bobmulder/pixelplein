@@ -180,7 +180,7 @@ pub fn naam(keuze: Keuze) -> String {
         .tekst()
         .to_owned(),
         Keuze::Stuk(Vak::Boven, None) => Tekst::EffenShirt.tekst().to_owned(),
-        Keuze::Stuk(_, None) => Tekst::Uittrekken.tekst().to_owned(),
+        Keuze::Stuk(_, None) => Tekst::Uit.tekst().to_owned(),
         Keuze::Stuk(_, Some(id)) => kleding()
             .get(id)
             .map_or_else(|| "?".to_owned(), |k| k.name.clone()),
