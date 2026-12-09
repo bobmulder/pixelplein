@@ -63,8 +63,10 @@ async fn een_speler_ziet_waar_zijn_knopen_vandaan_komen() -> TestResult {
         key: 1,
     })
     .await?;
-    ada.expect(WAIT, |msg| matches!(msg, ServerMsg::Bought { .. }).then_some(()))
-        .await?;
+    ada.expect(WAIT, |msg| {
+        matches!(msg, ServerMsg::Bought { .. }).then_some(())
+    })
+    .await?;
     let (_, uitgegeven, recent) = overzicht(&mut ada).await?;
     assert_eq!(uitgegeven, prijs);
     assert_eq!(recent[0].gekocht(), Some("stoel"));

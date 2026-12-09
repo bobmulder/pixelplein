@@ -5,3 +5,4 @@ mod click_to_walk;
 mod online;
 mod plaatjes;
 mod touch;
+mod trampoline;

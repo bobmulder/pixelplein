@@ -19,6 +19,7 @@ use pixelplein_protocol::{
 };
 
 use crate::icoon::{IconPlugin, ItemIcon};
+use crate::kleding::MijnKleding;
 use crate::melding::Melding;
 use crate::net::{Incoming, Outgoing, Session};
 use crate::room::{self, MyKnopen, MyRugzak};
@@ -50,6 +51,8 @@ pub struct MarktUi {
     pub last_offer_click: Option<f64>,
     /// The colour chosen with the swatches; 0 is each item's own.
     pub colour: u8,
+    /// De pagina's van Kleding staan open, niet die van spul.
+    pub kleding: bool,
 }
 
 impl Default for MarktUi {
@@ -64,6 +67,7 @@ impl Default for MarktUi {
             message: String::new(),
             last_offer_click: None,
             colour: 0,
+            kleding: false,
         }
     }
 }
@@ -110,6 +114,21 @@ pub enum MarktButton {
     Offer(usize),
     /// Colour `n` for what is bought next; 0 is each item's own.
     Colour(u8),
+    /// Naar de pagina's van Kleding (`true`) of van spul.
+    Soort(bool),
+}
+
+/// De uitleg over kleding, boven de pagina's van Kleding.
+#[derive(Component)]
+struct KledingHint;
+
+/// De eerste pagina van Kleding (`kleding`) of van spul.
+pub fn first_page(kleding: bool) -> usize {
+    markt()
+        .pages()
+        .iter()
+        .position(|p| p.kleding == kleding)
+        .unwrap_or(0)
 }
 
 #[derive(Component)]
@@ -372,6 +391,25 @@ fn spawn_panel(mut commands: Commands, bars: Option<Res<uikit::Toolbars>>) {
                             ));
                         });
                     spawn_opdrachten(panel);
+                    panel.spawn(uikit::segment_row()).with_children(|row| {
+                        for (kleding, label) in
+                            [(false, Tekst::Spul.tekst()), (true, Tekst::Kleding.tekst())]
+                        {
+                            row.spawn((
+                                MarktButton::Soort(kleding),
+                                uikit::button(Look::Tab, label, Some(120.0)),
+                            ));
+                        }
+                    });
+                    panel.spawn((
+                        KledingHint,
+                        text(Tekst::KledingUitleg.tekst(), 13.0, uikit::MUTED),
+                        Node {
+                            display: Display::None,
+                            max_width: Val::Px(PANEL_WIDTH - 32.0),
+                            ..default()
+                        },
+                    ));
                     // Tabs wrap onto a next row when there are many pages.
                     panel.spawn(uikit::tab_row()).with_children(|tabs| {
                         for (i, page) in markt().pages().iter().enumerate() {
@@ -619,6 +657,12 @@ fn press_buttons(
             }
             MarktButton::Close => ui.open = false,
             MarktButton::Page(i) => ui.page = i.min(markt().pages().len().saturating_sub(1)),
+            MarktButton::Soort(kleding) => {
+                if ui.kleding != kleding {
+                    ui.kleding = kleding;
+                    ui.page = first_page(kleding);
+                }
+            }
             MarktButton::Colour(n) => ui.colour = n.min(MAX_COLOURS),
             MarktButton::Offer(i) => {
                 let double = ui.last_offer_click.is_some_and(|t| now - t < DOUBLE_CLICK);
@@ -662,12 +706,14 @@ fn show_panel(
     ui: Res<MarktUi>,
     knopen: Res<MyKnopen>,
     rugzak: Res<MyRugzak>,
+    kast: Option<Res<MijnKleding>>,
     session: Option<Res<Session>>,
     mut nodes: ParamSet<(
         Query<&mut Node, With<MarktPanel>>,
         Query<(&mut Node, &MarktButton)>,
         Query<(&mut Node, &OwnedBadge)>,
         Query<&mut Node, With<ColourRow>>,
+        Query<&mut Node, With<KledingHint>>,
     )>,
     mut icons: Query<(&mut ItemIcon, &OfferIcon)>,
     mut tiles: Query<(&MarktButton, &mut Off)>,
@@ -680,7 +726,13 @@ fn show_panel(
     )>,
 ) {
     let session_changed = session.as_ref().is_some_and(|s| s.is_changed());
-    if !ui.is_changed() && !knopen.is_changed() && !rugzak.is_changed() && !session_changed {
+    let kast_changed = kast.as_ref().is_some_and(|k| k.is_changed());
+    if !ui.is_changed()
+        && !knopen.is_changed()
+        && !rugzak.is_changed()
+        && !session_changed
+        && !kast_changed
+    {
         return;
     }
     let show = |on: bool| if on { Display::Flex } else { Display::None };
@@ -690,9 +742,20 @@ fn show_panel(
     let page = markt().pages().get(ui.page);
     let offer = |i: usize| page.and_then(|p| p.offers.get(i));
     for (mut node, action) in &mut nodes.p1() {
-        if let MarktButton::Offer(i) = action {
-            node.display = show(offer(*i).is_some());
+        match action {
+            MarktButton::Offer(i) => node.display = show(offer(*i).is_some()),
+            MarktButton::Page(i) => {
+                let here = markt()
+                    .pages()
+                    .get(*i)
+                    .is_some_and(|p| p.kleding == ui.kleding);
+                node.display = show(here);
+            }
+            _ => {}
         }
+    }
+    for mut node in &mut nodes.p4() {
+        node.display = show(ui.kleding);
     }
     let shown = |i: usize| offer(i).map(|o| ui.in_colour(&o.def));
     let colourful = page.is_some_and(|p| {
@@ -703,7 +766,12 @@ fn show_panel(
     for mut node in &mut nodes.p3() {
         node.display = show(colourful);
     }
-    let owned = |i: usize| shown(i).map_or(0, |def| rugzak.count(&def));
+    // Kleding telt ook als hij al in je kledingkast hangt.
+    let in_kast = |def: &str| {
+        let stuk = pixelplein_protocol::kleding::kleding().van_spul(def);
+        usize::from(stuk.is_some_and(|(_, s)| kast.as_ref().is_some_and(|k| k.heeft(s))))
+    };
+    let owned = |i: usize| shown(i).map_or(0, |def| rugzak.count(&def) + in_kast(&def));
     for (mut node, OwnedBadge(i)) in &mut nodes.p2() {
         node.display = show(owned(*i) > 0);
     }
@@ -756,6 +824,7 @@ fn colour_buttons(ui: Res<MarktUi>, mut buttons: Query<(&MarktButton, &mut On)>)
         let active = match action {
             MarktButton::Page(i) => *i == ui.page,
             MarktButton::Colour(n) => *n == ui.colour,
+            MarktButton::Soort(kleding) => *kleding == ui.kleding,
             MarktButton::Toggle => ui.open,
             _ => false,
         };

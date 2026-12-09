@@ -229,8 +229,14 @@ fn spawn_inhoud(inhoud: &mut ChildSpawnerCommands) {
                 },
                 children![uikit::field_label("")],
             ));
-            kop.spawn((kolom(), children![uikit::field_label(Tekst::Vandaag.tekst())]));
-            kop.spawn((kolom(), children![uikit::field_label(Tekst::Totaal.tekst())]));
+            kop.spawn((
+                kolom(),
+                children![uikit::field_label(Tekst::Vandaag.tekst())],
+            ));
+            kop.spawn((
+                kolom(),
+                children![uikit::field_label(Tekst::Totaal.tekst())],
+            ));
         });
         for (i, bron) in Bron::ALL.into_iter().enumerate() {
             blok.spawn(rij()).with_children(|r| {
@@ -342,11 +348,7 @@ fn druk(
 
 /// Zolang het venster open staat, komt na elke verandering van het saldo
 /// een nieuw overzicht.
-fn ververs(
-    knopen: Res<MyKnopen>,
-    ui: Res<VerdienstenUi>,
-    mut outgoing: MessageWriter<Outgoing>,
-) {
+fn ververs(knopen: Res<MyKnopen>, ui: Res<VerdienstenUi>, mut outgoing: MessageWriter<Outgoing>) {
     if ui.open && knopen.is_changed() && !knopen.is_added() {
         vraag(&mut outgoing);
     }
@@ -412,7 +414,11 @@ fn toon(
     for (mut node, Regel(i)) in &mut nodes.p3() {
         node.display = toon(*i < o.recent.len());
     }
-    let bron = |i: usize| Bron::ALL.get(i).and_then(|b| o.bronnen.iter().find(|v| v.bron == *b));
+    let bron = |i: usize| {
+        Bron::ALL
+            .get(i)
+            .and_then(|b| o.bronnen.iter().find(|v| v.bron == *b))
+    };
     for (mut text, BronVandaag(i)) in &mut texts.p0() {
         text.0 = bron(*i).map(vandaag_tekst).unwrap_or_default();
     }
@@ -460,7 +466,10 @@ mod tests {
     fn regels_zeggen_wat_er_bij_kwam_of_af_ging() {
         assert_eq!(delta_tekst(5), "+5");
         assert_eq!(delta_tekst(-30), "-30");
-        assert_eq!(regel_wat(&mutatie(5, "aanwezig")), Tekst::BronAanwezig.tekst());
+        assert_eq!(
+            regel_wat(&mutatie(5, "aanwezig")),
+            Tekst::BronAanwezig.tekst()
+        );
         assert_eq!(
             regel_wat(&mutatie(15, "dagopdracht:zwaai")),
             Tekst::Dagopdrachten.tekst()
@@ -470,7 +479,10 @@ mod tests {
             regel_wat(&mutatie(-10, "markt:stoel")),
             tekst!(SpulGekocht, name = stoel)
         );
-        assert_eq!(regel_wat(&mutatie(200, "welkom")), Tekst::BronOverig.tekst());
+        assert_eq!(
+            regel_wat(&mutatie(200, "welkom")),
+            Tekst::BronOverig.tekst()
+        );
     }
 
     #[test]

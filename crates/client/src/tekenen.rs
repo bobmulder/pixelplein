@@ -375,6 +375,9 @@ fn button(parent: &mut ChildSpawnerCommands, label: &str, action: TekenButton, w
             Node {
                 width: Val::Px(width),
                 height: Val::Px(28.0),
+                // Smal, zodat de vijf gereedschappen op één regel boven het
+                // tekenvel passen; de kit maakt de knop breed genoeg voor zijn tekst.
+                padding: UiRect::horizontal(Val::Px(9.0)),
                 justify_content: JustifyContent::Center,
                 align_items: AlignItems::Center,
                 ..default()
@@ -405,7 +408,8 @@ fn spawn_sheet(mut commands: Commands) {
                 .spawn((
                     SheetPanel,
                     Solid,
-                    crate::uikit::window_node(SHEET_PX + 32.0),
+                    // Het tekenvel met aan elke kant de opvulling en de inktrand.
+                    crate::uikit::window_node(SHEET_PX + 2.0 * crate::uikit::WINDOW_EDGE),
                     crate::uikit::Look::Panel,
                 ))
                 .with_children(|panel| {
@@ -421,7 +425,7 @@ fn spawn_sheet(mut commands: Commands) {
                         .spawn(crate::uikit::segment_row())
                         .with_children(|tools| {
                             for tool in Tool::ALL {
-                                button(tools, tool.label(), TekenButton::Tool(tool), 68.0);
+                                button(tools, tool.label(), TekenButton::Tool(tool), 0.0);
                             }
                         });
                     // Opaque, so the plek does not show between the tiles.

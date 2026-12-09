@@ -105,7 +105,10 @@ mod tests {
     }
 
     fn van(o: &Overzicht, bron: Bron) -> Verdienste {
-        *o.bronnen.iter().find(|v| v.bron == bron).expect("elke bron")
+        *o.bronnen
+            .iter()
+            .find(|v| v.bron == bron)
+            .expect("elke bron")
     }
 
     #[tokio::test]
@@ -118,7 +121,9 @@ mod tests {
         db.pay(ada, day).await.expect("loon");
         db.reward(ada, 15, "kleurvlak", day, 8).await.expect("spel");
         db.reward(ada, 10, "quiz", day, 8).await.expect("spel");
-        db.reward(ada, 1, "pluim:gekregen", day, 99).await.expect("pluim");
+        db.reward(ada, 1, "pluim:gekregen", day, 99)
+            .await
+            .expect("pluim");
         db.buy(ada, "stoel", 30, 1).await.expect("koop");
 
         let o = db.verdiensten(ada, day).await.expect("overzicht");

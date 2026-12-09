@@ -486,6 +486,7 @@ impl Session {
                 .await
             }
             ClientMsg::Buy { def, key } => self.buy(&def, key).await,
+            ClientMsg::Aantrekken { item } => self.aantrekken(item).await,
             ClientMsg::ListRugzak => self.list_rugzak().await,
             ClientMsg::ListDagopdrachten => self.list_dagopdrachten().await,
             ClientMsg::ListVerdiensten => self.list_verdiensten().await,
@@ -667,6 +668,10 @@ impl Session {
         match self.state.db.rugzak(info.id).await {
             Ok(items) => reply.msgs.push(ServerMsg::Rugzak { items }),
             Err(err) => tracing::error!(%err, "rugzak opzoeken mislukt"),
+        }
+        match self.state.db.kledingkast(info.id).await {
+            Ok(stukken) => reply.msgs.push(ServerMsg::Kledingkast { stukken }),
+            Err(err) => tracing::error!(%err, "kledingkast opzoeken mislukt"),
         }
         self.go_online(&info, &mut reply).await;
         reply
@@ -1358,6 +1363,31 @@ impl Session {
         }
     }
 
+    /// Trekt een kledingstuk uit de rugzak aan: het gaat naar de
+    /// kledingkast. De client zet het daarna zelf aan met `SetAppearance`.
+    async fn aantrekken(&mut self, item: ItemId) -> Reply {
+        let Some(user) = self.account() else {
+            return needs_account();
+        };
+        if !self.build_limit.allow(Instant::now()) {
+            return too_fast();
+        }
+        match self.state.db.trek_aan(item.0, user, None).await {
+            Ok(Some(stuk)) => Reply::send(ServerMsg::KledingErbij {
+                stuk,
+                item: Some(item),
+            }),
+            Ok(None) => Reply::error(
+                ErrorCode::CannotUse,
+                Tekst::AlleenEigenKledingAan.tekst().to_owned(),
+            ),
+            Err(err) => {
+                tracing::error!(%err, "aantrekken mislukt");
+                internal()
+            }
+        }
+    }
+
     async fn list_rugzak(&mut self) -> Reply {
         let Some(user) = self.account() else {
             return Reply::send(ServerMsg::Rugzak { items: Vec::new() });
@@ -1976,6 +2006,29 @@ impl Session {
         }
         if !self.look_limit.allow(Instant::now()) {
             return too_fast();
+        }
+        // Alleen kleding uit de eigen kledingkast.
+        if let Some(id) = self.account()
+            && !appearance.kleding.is_leeg()
+        {
+            match self
+                .state
+                .db
+                .alleen_eigen_kleding(id, appearance.kleding)
+                .await
+            {
+                Ok(eigen) if eigen == appearance.kleding => {}
+                Ok(_) => {
+                    return Reply::error(
+                        ErrorCode::BadAppearance,
+                        Tekst::KledingNietInKast.tekst().to_owned(),
+                    );
+                }
+                Err(err) => {
+                    tracing::error!(%err, "kledingkast opzoeken mislukt");
+                    return internal();
+                }
+            }
         }
         if let Some(user) = self.user.as_mut() {
             user.appearance = appearance;

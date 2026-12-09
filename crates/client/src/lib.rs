@@ -56,12 +56,14 @@ pub mod icoon;
 pub mod input;
 pub mod iso;
 pub mod kaartje;
+pub mod kleding;
 pub mod kleurvlak;
 pub mod markt;
 pub mod melding;
 pub mod mobiel;
 pub mod moderatie;
 pub mod net;
+pub mod nieuws;
 pub mod offline;
 pub mod palette;
 pub mod plekken;
@@ -72,6 +74,7 @@ pub mod room;
 pub mod ruil;
 pub mod scrollen;
 pub mod shape;
+pub mod slepen;
 pub mod spul;
 pub mod spul_ds;
 pub mod stoelendans;
@@ -200,29 +203,32 @@ impl Plugin for PixelpleinPlugin {
                 spul::SpulPlugin,
                 build::BuildPlugin,
                 geluid::GeluidPlugin,
+                nieuws::NieuwsPlugin,
             ));
         match &self.mode {
             Mode::Offline => {
                 app.add_plugins(offline::OfflinePlugin);
             }
             Mode::Online(config) => {
-                app.insert_resource(config.clone()).add_plugins((
-                    net::NetPlugin,
-                    account::AccountPlugin,
-                    plekken::PlekkenPlugin,
-                    tekenen::TekenenPlugin,
-                    markt::MarktPlugin,
-                    buren::BurenPlugin,
-                    ruil::RuilPlugin,
-                    kleurvlak::KleurvlakPlugin,
-                    stoelendans::StoelendansPlugin,
-                    quiz::QuizPlugin,
-                    moderatie::ModeratiePlugin,
-                    kaartje::KaartjePlugin,
-                    gastenboek::GastenboekPlugin,
-                    zwembad::ZwembadPlugin,
-                    whiteboard::WhiteboardPlugin,
-                ));
+                app.insert_resource(config.clone())
+                    .add_plugins((
+                        net::NetPlugin,
+                        account::AccountPlugin,
+                        plekken::PlekkenPlugin,
+                        tekenen::TekenenPlugin,
+                        markt::MarktPlugin,
+                        buren::BurenPlugin,
+                        ruil::RuilPlugin,
+                        kleurvlak::KleurvlakPlugin,
+                        stoelendans::StoelendansPlugin,
+                        quiz::QuizPlugin,
+                        moderatie::ModeratiePlugin,
+                        kaartje::KaartjePlugin,
+                        gastenboek::GastenboekPlugin,
+                        zwembad::ZwembadPlugin,
+                        whiteboard::WhiteboardPlugin,
+                    ))
+                    .add_plugins(kleding::KledingPlugin);
             }
         }
     }

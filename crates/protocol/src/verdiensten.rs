@@ -82,9 +82,9 @@ impl Bron {
     pub fn max_per_dag(self) -> Option<u32> {
         match self {
             Self::Aanwezig => Some(PAY * PAYS_PER_DAY),
-            Self::Dagopdrachten => Some(
-                dagopdracht::BELONING * dagopdracht::PER_DAG as u32 + dagopdracht::ALLES_KLAAR,
-            ),
+            Self::Dagopdrachten => {
+                Some(dagopdracht::BELONING * dagopdracht::PER_DAG as u32 + dagopdracht::ALLES_KLAAR)
+            }
             Self::Spellen => Some(
                 kleurvlak::REWARD * kleurvlak::REWARDS_PER_DAY
                     + quiz::REWARD * quiz::REWARDS_PER_DAY

@@ -24,6 +24,7 @@ pub mod filter;
 pub mod gastenboek;
 pub mod ip;
 pub mod kaartje;
+pub mod kleding;
 pub mod kleurvlak;
 pub mod knopen;
 pub mod limits;
