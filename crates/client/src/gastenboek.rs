@@ -64,6 +64,11 @@ impl GastenboekUi {
     }
 
     /// Of we hier mogen schrijven: als bezoeker, niet in onze eigen plek.
+    /// Of er iets te bladeren valt: meer boodschappen dan op één bladzijde.
+    pub fn has_more_pages(&self) -> bool {
+        self.entries.len() > ENTRY_ROWS
+    }
+
     pub fn may_write(&self) -> bool {
         self.available() && !self.room.is_owner && self.me.is_some()
     }
@@ -278,6 +283,8 @@ enum Part {
     Row(usize),
     ReasonBar,
     WriteRow,
+    /// De knoppen om te bladeren: alleen als er meer dan één bladzijde is.
+    Pager,
 }
 
 /// De knoppen van het paneel.
@@ -535,7 +542,7 @@ fn spawn_panel(mut commands: Commands, bars: Option<Res<crate::uikit::Toolbars>>
                         ));
                     });
                 });
-            panel.spawn(row()).with_children(|r| {
+            panel.spawn((Part::Pager, row())).with_children(|r| {
                 r.spawn(button("<", GastenboekButton::Previous, 30.0));
                 r.spawn((
                     Label::Page,
@@ -675,6 +682,7 @@ fn show_panel(
             (Some(Part::Row(i)), _) => displayed(ui.entry(*i).is_some()),
             (Some(Part::ReasonBar), _) => displayed(ui.reporting.is_some()),
             (Some(Part::WriteRow), _) => displayed(ui.may_write()),
+            (Some(Part::Pager), _) => displayed(ui.has_more_pages()),
             (None, Some(GastenboekButton::Report(i))) => displayed(ui.may_report(*i)),
             (None, Some(GastenboekButton::Wipe(i))) => displayed(ui.may_wipe(*i)),
             _ => continue,
@@ -787,6 +795,18 @@ mod tests {
         // Melden mag bij een ander, wissen bij jezelf.
         assert!(ui.may_report(0) && !ui.may_wipe(0));
         assert!(!ui.may_report(1) && ui.may_wipe(1));
+    }
+
+    #[test]
+    fn bladeren_alleen_bij_meer_dan_een_bladzijde() {
+        let mut ui = in_plek(true);
+        assert!(!ui.has_more_pages());
+        ui.entries = (0..ENTRY_ROWS as u64)
+            .map(|i| entry(i, 2, "Bezoeker", "Hoi"))
+            .collect();
+        assert!(!ui.has_more_pages());
+        ui.entries.push(entry(99, 2, "Bezoeker", "Nog een"));
+        assert!(ui.has_more_pages());
     }
 
     #[test]

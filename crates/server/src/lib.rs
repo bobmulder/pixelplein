@@ -8,6 +8,8 @@
 //!   [`pixelplein_protocol::auth`] and [`api`]).
 //! - `POST /api/beheer/flags` and `/api/beheer/flags/zet` let beheerders
 //!   see and switch the feature flags (see [`flags`]).
+//! - `/beheer` is het beheerpaneel, met zijn routes onder `/api/beheer/`
+//!   (zie [`beheer`]).
 //! - Every other path serves the browser client from the web folder
 //!   (`dist/` from `trunk build`, or `PIXELPLEIN_WEB_DIR`).
 //!
@@ -18,12 +20,14 @@
 pub mod api;
 pub mod automod;
 pub mod backup;
+pub mod beheer;
 pub mod blokkeren;
 pub mod buren;
 pub mod dagopdracht;
 pub mod db;
 pub mod dier;
 pub mod filter;
+pub mod filterbeheer;
 pub mod flags;
 pub mod gastenboek;
 pub mod inzicht;
@@ -45,6 +49,7 @@ pub mod startplek;
 pub mod stoelendans;
 pub mod store;
 pub mod tekening;
+pub mod verdiensten;
 pub mod zwembad;
 
 use std::net::SocketAddr;
@@ -256,7 +261,8 @@ pub fn app_with_state(state: AppState) -> Router {
         .route(DELETE_ACCOUNT_PATH, post(api::delete_account))
         .route(FLAGS_PATH, post(api::flags))
         .route(FLAGS_ZET_PATH, post(api::zet_flag))
-        .with_state(state)
+        .with_state(state.clone())
+        .merge(beheer::routes(state))
 }
 
 async fn health() -> &'static str {

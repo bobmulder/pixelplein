@@ -67,13 +67,15 @@ pub enum Flag {
     PlattegrondTekenen,
     /// Sterren zetten bij favoriete plekken.
     Favorieten,
+    /// Een nieuw account krijgt meteen een ingerichte eerste plek.
+    Startplek,
     /// Huisdieren kopen, meenemen, aaien, voeren en commando's geven.
     Huisdieren,
 }
 
 impl Flag {
     /// Alle flags, in de volgorde van het beheerpaneel.
-    pub const ALLE: [Flag; 16] = [
+    pub const ALLE: [Flag; 17] = [
         Flag::Registreren,
         Flag::Markt,
         Flag::Ruilen,
@@ -89,6 +91,7 @@ impl Flag {
         Flag::PlekMaken,
         Flag::PlattegrondTekenen,
         Flag::Favorieten,
+        Flag::Startplek,
         Flag::Huisdieren,
     ];
 
@@ -110,6 +113,7 @@ impl Flag {
             Flag::PlekMaken => "plek_maken",
             Flag::PlattegrondTekenen => "plattegrond_tekenen",
             Flag::Favorieten => "favorieten",
+            Flag::Startplek => "startplek",
             Flag::Huisdieren => "huisdieren",
         }
     }
@@ -141,6 +145,7 @@ impl Flag {
             Flag::PlekMaken => Tekst::FlagPlekMaken,
             Flag::PlattegrondTekenen => Tekst::FlagPlattegrondTekenen,
             Flag::Favorieten => Tekst::Favorieten,
+            Flag::Startplek => Tekst::FlagStartplek,
             Flag::Huisdieren => Tekst::FlagHuisdieren,
         }
         .tekst()
@@ -164,6 +169,7 @@ impl Flag {
             Flag::PlekMaken => Tekst::FlagUitlegPlekMaken,
             Flag::PlattegrondTekenen => Tekst::FlagUitlegPlattegrondTekenen,
             Flag::Favorieten => Tekst::FlagUitlegFavorieten,
+            Flag::Startplek => Tekst::FlagUitlegStartplek,
             Flag::Huisdieren => Tekst::FlagUitlegHuisdieren,
         }
         .tekst()
