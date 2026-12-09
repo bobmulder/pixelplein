@@ -255,6 +255,12 @@ pub enum ClientMsg {
     /// per dag, niet aan jezelf en één per speler per dag. De server
     /// antwoordt met hun nieuwe [`ServerMsg::Kaartje`].
     GeefPluim { user: UserId },
+    /// Bewaar de naam en zinnen van de bot op laadpaal `item`; alleen
+    /// de eigenaar van de plek mag dat.
+    BotBewaar {
+        item: u64,
+        instellingen: crate::BotInstellingen,
+    },
     /// Vraag het gastenboek van de plek waar je bent; de server antwoordt
     /// met [`ServerMsg::Gastenboek`].
     Gastenboek,
@@ -299,6 +305,9 @@ pub enum ClientMsg {
     /// `key` gebeurt het maar één keer. De server antwoordt met
     /// [`ServerMsg::Voerbak`] en [`ServerMsg::Wallet`].
     BuyVoer { voer: Voer, key: u32 },
+    /// Stap op je eigen paard `id` (dat met je mee is), of met `None` er
+    /// weer af. Iedereen in de plek hoort [`ServerMsg::DierRijder`].
+    RijDier { id: Option<u64> },
     /// Laat je dier `id` wonen in de plek waar je bent (alleen een eigen
     /// plek). Daar loopt het rond, ook als je er niet bent; het gaat niet
     /// meer mee. [`ClientMsg::TakeDier`] haalt het weer op. De server
@@ -577,12 +586,25 @@ pub enum ServerMsg {
     /// Wat er in je voerbak zit, na kopen of voeren, en samen met
     /// [`ServerMsg::Dieren`].
     Voerbak { voerbak: Voerbak },
+    /// Op dier `id` rijdt nu `rijder`, of niemand meer. Een bereden dier
+    /// staat waar de rijder staat.
+    DierRijder {
+        id: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        rijder: Option<AvatarId>,
+    },
     /// Hoe het nu met je dier gaat, na eten, aaien of een commando.
     DierUpdated { dier: Huisdier },
     /// Er kwam een dier in de plek, of het was er al toen je binnenkwam.
     DierJoined { dier: DierState },
     /// Een dier ging weg uit de plek.
     DierLeft { id: u64 },
+    /// De instellingen van de bot op laadpaal `item`, om te veranderen:
+    /// de eigenaar dubbelklikte op de laadpaal.
+    BotInstellingen {
+        item: u64,
+        instellingen: crate::BotInstellingen,
+    },
     /// Alle stappen van dieren in één tik.
     DierMoves { stappen: Vec<DierStap> },
     /// Een dier doet iets; `None` is weer gewoon staan.

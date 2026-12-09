@@ -116,6 +116,15 @@ pub const WAVE_SECONDS: f32 = 2.0;
 /// height of the eyes.
 const EMOTE_AT: Vec2 = Vec2::new(17.0, figuur::HAIR_TOP - 6.0);
 
+/// Rijdt op een paard, met de heupen zoveel pixels boven de vloer (de rug
+/// van het paard). Gezet uit [`crate::dieren::RoomDieren`].
+#[derive(Component, Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct OpPaard(pub Option<i8>);
+
+/// Hoe hoog de rijder boven het paard getekend wordt: over het paard en
+/// zijn naam, onder de rij ervoor.
+const OVER_PAARD: f32 = 0.08;
+
 /// An avatar on screen, for the avatar with this id in the room.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AvatarView {
@@ -737,6 +746,7 @@ impl Plugin for AvatarPlugin {
                 gestures,
                 holdings,
                 start_steps,
+                ruiters,
                 seat_avatars,
                 use_by_standing,
                 draw_figures,
@@ -821,6 +831,7 @@ fn spawn_avatars(
             Seated::default(),
             Springt::default(),
             InDouche::default(),
+            OpPaard::default(),
             Transform::from_translation(at),
             Visibility::default(),
         ));
@@ -952,19 +963,52 @@ pub fn step_secs(from: TilePos, to: TilePos) -> f32 {
         / f32::from(pixelplein_world::WALK_PARTS)
 }
 
+/// Wie op een paard zit, volgens de dieren in de plek.
+fn ruiters(
+    dieren: Option<Res<crate::dieren::RoomDieren>>,
+    mut avatars: Query<(&AvatarView, &mut OpPaard)>,
+) {
+    for (view, mut paard) in &mut avatars {
+        let hip = dieren.as_ref().and_then(|dieren| {
+            dieren
+                .0
+                .values()
+                .find(|d| d.rijder.is_some_and(|r| r.0 == view.id))
+                .map(|d| crate::dier::rug_hoogte(d.look).round() as i8)
+        });
+        paard.set_if_neq(OpPaard(hip));
+    }
+}
+
+type Zitters<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static AvatarTile,
+        &'static AvatarMotion,
+        &'static Gesture,
+        &'static mut Facing,
+        &'static mut Seated,
+        Option<&'static OpPaard>,
+    ),
+>;
+
 /// Puts sitting avatars in the posture of what they sit on, facing the way
 /// it faces; everyone else stands.
-fn seat_avatars(
-    spul: Option<Res<RoomSpul>>,
-    mut avatars: Query<(
-        &AvatarTile,
-        &AvatarMotion,
-        &Gesture,
-        &mut Facing,
-        &mut Seated,
-    )>,
-) {
-    for (tile, motion, gesture, mut facing, mut seated) in &mut avatars {
+fn seat_avatars(spul: Option<Res<RoomSpul>>, mut avatars: Zitters) {
+    for (tile, motion, gesture, mut facing, mut seated, paard) in &mut avatars {
+        // Op een paard zit je op de rug, met de benen omlaag.
+        if let Some(&OpPaard(Some(hip))) = paard {
+            seated.set_if_neq(Seated(
+                Posture::Sit {
+                    hip,
+                    back: 0,
+                    floor: 0,
+                },
+                0,
+            ));
+            continue;
+        }
         // On a chair on a rolpad it keeps sitting while it glides.
         let sitting =
             gesture.kind == Some(GestureKind::Sit) && (motion.progress >= 1.0 || motion.glide);
@@ -1065,6 +1109,7 @@ type Avatars<'w, 's> = Query<
             Option<&'static mut Airborne>,
             &'static Springt,
             &'static InDouche,
+            Option<&'static OpPaard>,
         ),
     ),
     (Without<Figure>, Without<Shadow>),
@@ -1156,7 +1201,7 @@ fn animate(
         look,
         holding,
         children,
-        (tile, plank, mut air, springt, douche),
+        (tile, plank, mut air, springt, douche, paard),
     ) in &mut avatars
     {
         motion.advance(dt);
@@ -1164,7 +1209,9 @@ fn animate(
         // Whole pixels only, so the pixel grid does not shimmer while
         // walking.
         let at = motion.translation();
-        let over_seat = if douche.0 {
+        let over_seat = if paard.is_some_and(|p| p.0.is_some()) {
+            OVER_PAARD
+        } else if douche.0 {
             layer::SITTER - layer::AVATAR
         } else {
             seat_depth(*seated)

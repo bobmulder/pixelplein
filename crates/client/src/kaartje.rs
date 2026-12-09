@@ -974,6 +974,7 @@ mod tests {
             gesture: None,
             asleep: false,
             appearance: pixelplein_protocol::Appearance::default(),
+            bot: None,
         }
     }
 
