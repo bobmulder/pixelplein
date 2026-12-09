@@ -30,6 +30,7 @@ const MAG_LOS: &[&str] = &[
     "item {} has odd colours",
     "item {} has odd states",
     "gate {} must be one tile, walkable and take nothing on top",
+    "only teleporters come in pairs, not {}",
     "page {} is empty",
     "{} is not in the catalogue",
     "{} has an odd price",

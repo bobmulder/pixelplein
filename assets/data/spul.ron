@@ -12,7 +12,9 @@
 // zwembad, niet op de Markt. wall: hangt aan een achterste muur in plaats van
 // op de vloer te staan (lengte 1, hoogte 0). one_way: een draaihekje; je
 // loopt er alleen in de richting van de voorkant doorheen, recht van achteren
-// erin en recht vooruit eruit.
+// erin en recht vooruit eruit. cabin: je stapt erin (een hokje, een cabine):
+// plat en beloopbaar, maar staand getekend. pair: per twee verkocht en meteen
+// gekoppeld, een teleporter van de ene naar de andere, in welke plek ook.
 [
     (key: "stoel", name: "Stoel", width: 1, length: 1, height: 1, sittable: true, colours: 4),
     (key: "kruk", name: "Kruk", width: 1, length: 1, height: 1, sittable: true, colours: 4),
@@ -90,7 +92,7 @@
     (key: "lichtslinger", name: "Lichtslinger", width: 2, length: 1, height: 0, wall: true, interaction: Toggle),
     (key: "prikbord", name: "Prikbord", width: 2, length: 1, height: 0, wall: true),
     // Voor Buitenbad De Plons (design/stijl/zwembad.py).
-    (key: "kleedhokje", name: "Kleedhokje", width: 1, length: 1, height: 0, walkable: true, interaction: Kleedhokje, pool_only: true),
+    (key: "kleedhokje", name: "Kleedhokje", width: 1, length: 1, height: 0, walkable: true, cabin: true, interaction: Kleedhokje, pool_only: true),
     (key: "springplank", name: "Springplank", width: 1, length: 2, height: 5, interaction: Springplank, pool_only: true),
     (key: "ligbed", name: "Ligbed", width: 1, length: 2, height: 1, sittable: true, pool_only: true),
     (key: "reddingsboei", name: "Reddingsboei", width: 1, length: 1, height: 4, pool_only: true),
@@ -171,4 +173,8 @@
     (key: "afzetkoord", name: "Afzetkoord", width: 2, length: 1, height: 3, colours: 8),
     (key: "sokkel", name: "Sokkel", width: 1, length: 1, height: 3, stackable: true, colours: 8),
     (key: "draaihekje", name: "Draaihekje", width: 1, length: 1, height: 0, walkable: true, one_way: true, colours: 4),
+    // Teleporters per paar: stap erin en je komt uit bij de andere.
+    (key: "teleportcabine", name: "Teleportcabine", width: 1, length: 1, height: 0, walkable: true, cabin: true, pair: true, interaction: Teleport, colours: 4),
+    (key: "teleportdeur", name: "Teleportdeur", width: 1, length: 1, height: 0, walkable: true, cabin: true, pair: true, interaction: Teleport, colours: 4),
+    (key: "teleportkast", name: "Teleportkast", width: 1, length: 1, height: 0, walkable: true, cabin: true, pair: true, interaction: Teleport, colours: 4),
 ]

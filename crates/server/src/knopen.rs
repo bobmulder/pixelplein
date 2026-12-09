@@ -25,6 +25,8 @@ pub fn today() -> i64 {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Purchase {
     pub item: RugzakItem,
+    /// The other half of a set of two (a teleporter), already paired.
+    pub pair: Option<RugzakItem>,
     /// The balance afterwards.
     pub knopen: u32,
 }
@@ -222,6 +224,8 @@ impl Db {
         price: u32,
         key: u32,
     ) -> Result<Purchase, BuyError> {
+        // A teleporter comes as a set of two, paired from the start.
+        let pair = crate::room::catalogue().get(def).is_some_and(|d| d.pair);
         let mut tx = self.write().await?;
         let id = user_db_id(user);
         let before: Option<(Option<i64>,)> = sqlx::query_as(
@@ -247,6 +251,7 @@ impl Db {
                     id: item_id(item),
                     def: def.map_or_else(String::new, |(d,)| d),
                 },
+                pair: None,
                 knopen: knopen(balance),
             });
         }
@@ -255,7 +260,10 @@ impl Db {
                 .bind(id)
                 .fetch_one(&mut *tx)
                 .await?;
-        if usize::try_from(count).unwrap_or(usize::MAX) >= MAX_RUGZAK {
+        let room = usize::try_from(count)
+            .unwrap_or(usize::MAX)
+            .saturating_add(usize::from(pair));
+        if room >= MAX_RUGZAK {
             return Err(BuyError::RugzakFull);
         }
         let paid = sqlx::query("UPDATE users SET knopen = knopen - ? WHERE id = ? AND knopen >= ?")
@@ -276,6 +284,27 @@ impl Db {
         .bind(id)
         .fetch_one(&mut *tx)
         .await?;
+        let mut other = None;
+        if pair {
+            let (second,): (i64,) = sqlx::query_as(
+                "INSERT INTO items (def_key, owner_id, room_id, link_id) VALUES (?, ?, NULL, ?) \
+                 RETURNING id",
+            )
+            .bind(def)
+            .bind(id)
+            .bind(item)
+            .fetch_one(&mut *tx)
+            .await?;
+            sqlx::query("UPDATE items SET link_id = ? WHERE id = ?")
+                .bind(second)
+                .bind(item)
+                .execute(&mut *tx)
+                .await?;
+            other = Some(RugzakItem {
+                id: item_id(second),
+                def: def.to_owned(),
+            });
+        }
         audit(
             &mut tx,
             id,
@@ -295,6 +324,7 @@ impl Db {
                 id: item_id(item),
                 def: def.to_owned(),
             },
+            pair: other,
             knopen: knopen(balance),
         })
     }
@@ -525,6 +555,33 @@ mod tests {
         let other = db.buy(user, "stoel", 10, 2).await.expect("a second chair");
         assert_eq!(other.knopen, START_KNOPEN - 20);
         assert_eq!(db.rugzak(user).await.expect("rugzak").len(), 2);
+    }
+
+    #[tokio::test]
+    async fn a_teleporter_comes_as_a_pair() {
+        let db = Db::memory().await.expect("db");
+        let user = account(&db, "Reiziger").await;
+        let bought = db.buy(user, "teleportcabine", 60, 1).await.expect("bought");
+        let pair = bought.pair.clone().expect("a second one");
+        assert_ne!(pair.id, bought.item.id);
+        assert_eq!(pair.def, "teleportcabine");
+        assert_eq!(bought.knopen, START_KNOPEN - 60, "one price for both");
+        assert_eq!(db.rugzak(user).await.expect("rugzak").len(), 2);
+        // They are paired already: putting one down pairs it with nothing
+        // else.
+        assert_eq!(
+            db.pair_teleport(bought.item.id.0, user, "teleportcabine")
+                .await
+                .expect("pair"),
+            None
+        );
+        let links: Vec<(i64, Option<i64>)> =
+            sqlx::query_as("SELECT id, link_id FROM items ORDER BY id")
+                .fetch_all(&db.pool)
+                .await
+                .expect("links");
+        assert_eq!(links[0].1, Some(links[1].0));
+        assert_eq!(links[1].1, Some(links[0].0));
     }
 
     #[tokio::test]

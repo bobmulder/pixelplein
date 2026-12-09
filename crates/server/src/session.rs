@@ -1376,6 +1376,9 @@ impl Session {
                         bonus: 0,
                     },
                 ];
+                if let Some(item) = purchase.pair {
+                    msgs.insert(1, ServerMsg::RugzakAdded { item });
+                }
                 msgs.extend(self.opdracht(OpdrachtKind::Markt).await.msgs);
                 Reply { msgs, close: false }
             }
