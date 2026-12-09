@@ -36,6 +36,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         return grant_knopen().await;
     }
 
+    // `pixelplein-server backup MAP [AANTAL] [SOORT]` copies the database
+    // into MAP and keeps the newest AANTAL copies of that SOORT.
+    if std::env::args().nth(1).as_deref() == Some("backup") {
+        return make_backup().await;
+    }
+
+    // `pixelplein-server controleer BESTAND` checks a backup before it is
+    // put back (deploy/terugzetten.sh).
+    if std::env::args().nth(1).as_deref() == Some("controleer") {
+        return check_backup().await;
+    }
+
     tracing_subscriber::fmt()
         .with_env_filter(
             EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")),
@@ -130,4 +142,69 @@ async fn grant_knopen() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     Ok(())
+}
+
+async fn make_backup() -> Result<(), Box<dyn std::error::Error>> {
+    use pixelplein_server::backup;
+    let mut args = std::env::args().skip(2);
+    let Some(dir) = args.next() else {
+        eprintln!("gebruik: pixelplein-server backup MAP [AANTAL] [SOORT]");
+        std::process::exit(2);
+    };
+    let keep = match args.next().map(|a| a.parse::<usize>()) {
+        None => backup::DEFAULT_KEEP,
+        Some(Ok(n)) if n > 0 => n,
+        Some(_) => {
+            eprintln!("AANTAL moet een getal groter dan 0 zijn.");
+            std::process::exit(2);
+        }
+    };
+    let kind = args
+        .next()
+        .unwrap_or_else(|| backup::DEFAULT_KIND.to_owned());
+    let made = backup::make(
+        &pixelplein_server::db_url(),
+        std::path::Path::new(&dir),
+        &kind,
+        keep,
+        std::time::SystemTime::now(),
+    )
+    .await;
+    match made {
+        Ok(made) => {
+            println!(
+                "Back-up gemaakt: {} ({} kB)",
+                made.path.display(),
+                made.bytes.div_ceil(1024)
+            );
+            for old in made.removed {
+                println!("Weggegooid: {}", old.display());
+            }
+            Ok(())
+        }
+        Err(err) => {
+            eprintln!("Back-up mislukt: {err}");
+            std::process::exit(1);
+        }
+    }
+}
+
+async fn check_backup() -> Result<(), Box<dyn std::error::Error>> {
+    let Some(file) = std::env::args().nth(2) else {
+        eprintln!("gebruik: pixelplein-server controleer BESTAND");
+        std::process::exit(2);
+    };
+    match pixelplein_server::backup::check(std::path::Path::new(&file)).await {
+        Ok(found) => {
+            println!(
+                "In orde: {} accounts en {} plekken.",
+                found.users, found.rooms
+            );
+            Ok(())
+        }
+        Err(err) => {
+            eprintln!("Niet in orde: {err}");
+            std::process::exit(1);
+        }
+    }
 }

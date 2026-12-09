@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Start een gebouwde server één keer op een lege database en kijkt of hij
-# gezond opstart (alle migraties lopen, hij luistert). De uitrol stopt als
+# gezond opstart (alle migraties lopen, hij luistert), en of hij van die
+# database een back-up kan maken die de controle doorstaat. De uitrol stopt als
 # dit niet lukt, zodat een kapotte main nooit de testserver bereikt.
 #
 #   scripts/rooktest.sh target/release/pixelplein-server
@@ -22,6 +23,8 @@ for _ in $(seq 1 60); do
   fi
   if "$server" health >/dev/null 2>&1; then
     echo "Server start gezond op een lege database."
+    "$server" backup "$tmp/backups" 7 nacht
+    "$server" controleer "$tmp"/backups/nacht-*.db
     exit 0
   fi
   sleep 0.5

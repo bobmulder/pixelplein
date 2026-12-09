@@ -1,0 +1,40 @@
+[Unit]
+Description=Pixelplein: kopie van de database maken
+After=pixelplein.service
+
+[Service]
+Type=oneshot
+User=pixelplein
+Group=pixelplein
+WorkingDirectory=/var/lib/pixelplein
+Environment=PIXELPLEIN_DB=sqlite:///var/lib/pixelplein/pixelplein.db
+# Kopie in /var/lib/pixelplein/backups; de nieuwste zeven blijven staan.
+ExecStart=/opt/pixelplein/current/pixelplein-server backup /var/lib/pixelplein/backups 7 nacht
+# Rustig aan: de server gaat voor.
+Nice=10
+IOSchedulingClass=idle
+# Dezelfde afscherming als pixelplein.service.
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/pixelplein
+PrivateTmp=true
+PrivateDevices=true
+PrivateNetwork=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+ProtectProc=invisible
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+AmbientCapabilities=
+UMask=0077

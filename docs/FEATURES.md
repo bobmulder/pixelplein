@@ -135,6 +135,7 @@ Maat van een idee: **S** is een middag, **M** is een mijlpaal van gewone grootte
 |---|---|---|
 | ✅ | Docker-image met server en browserclient, `docker compose up`, volume voor SQLite, healthcheck op `/health` | M16 |
 | ✅ | Online testserver op pixelplein.madebybob.dev (DigitalOcean), elke push naar `main` rolt automatisch uit | `deploy/` |
+| ✅ | Back-ups van de database op de Droplet: elke nacht om 4 uur (zeven blijven staan) en vlak voor elke uitrol (drie), gecontroleerd met `PRAGMA integrity_check`; terugzetten met `sudo pixelplein-terugzetten` | `deploy/README.md`, `crates/server/src/backup.rs` |
 | ✅ | Testbot en loadtest (`pixelplein-bot --users 50 --seconds 60`); elke bot maakt een eigen account (`PIXELPLEIN_NIEUWE_ACCOUNTS=1000` op de server voor veel bots) | M3, PR #32 |
 | ✅ | Controles in `scripts/check.sh`: fmt, clippy (ook wasm32), tests, trunk; `--snel` zonder trunk. Cloudomgeving met `scripts/cloud-setup.sh` | M0 |
 | ✅ | Snapshot- en roundtriptests voor elk protocolbericht | M2 |
@@ -251,7 +252,6 @@ Gegroepeerd per thema. Elk idee heeft een maat en de mijlpalen waar het op leunt
 | | Idee | Wat | Maat | Leunt op |
 |---|---|---|---|---|
 | ⬜ | **Metrieken** | Aantal spelers, plekken en berichten per minuut op een `/metrics`-adres, voor monitoring. | S | M3 |
-| ⬜ | **Back-ups** | Elke nacht een kopie van de SQLite-database, met een script om terug te zetten. | S | M16 |
 | ⬜ | **Meerdere servers** | Plekken verdelen over meerdere processen; vraagt Postgres en een gedeelde berichtenbus. | L | Postgres |
 | ⬜ | **Nog kleinere wasm-download** | Laadscherm, compressie en zuinige build zijn gebouwd (PR #34). Wat rest: alleen de Bevy-onderdelen meenemen die we gebruiken, en hashbestanden lang laten cachen. | S | PR #34 |
 
