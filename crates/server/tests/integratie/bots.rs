@@ -10,7 +10,7 @@ use pixelplein_bot::{Bot, BotError, post_json};
 use pixelplein_protocol::auth::{LoggedIn, REGISTER_PATH, Registration};
 use pixelplein_protocol::{
     AvatarId, BotAntwoord, BotInstellingen, ChatMode, ClientMsg, ErrorCode, Flag, FlagStand,
-    ItemId, ItemState, RoomSummary, ServerMsg, TilePos,
+    GestureKind, ItemId, ItemState, RoomSummary, ServerMsg, TilePos,
 };
 use pixelplein_server::{AppState, Db, RoomTiming, ServerConfig, app_with_state};
 use tokio::net::TcpListener;
@@ -501,5 +501,96 @@ async fn met_de_flag_uit_geen_trefwoorden() -> TestResult {
         })
         .await?;
     assert_eq!(zegt(&mut owner, bot).await?, "Tot uw dienst.");
+    Ok(())
+}
+
+/// Wacht op het eerste wat bot `id` doet: een gebaar (`Ok(Some(..))`) of
+/// iets zeggen (`Ok(None)`).
+async fn gebaar_of_zin(
+    bot: &mut Bot,
+    id: AvatarId,
+) -> Result<Option<Option<GestureKind>>, BotError> {
+    bot.expect(WAIT, |msg| match msg {
+        ServerMsg::AvatarGesture { id: wie, kind } if *wie == id => Some(Some(*kind)),
+        ServerMsg::ChatMessage { from, .. } if *from == id => Some(None),
+        _ => None,
+    })
+    .await
+}
+
+/// Een levendige bot zwaait terug en danst zolang de jukebox speelt.
+#[tokio::test]
+async fn een_levendige_bot_zwaait_terug_en_danst() -> TestResult {
+    let (addr, state) = server_met_state().await;
+    state
+        .flags
+        .zet(&state.db, Flag::BotGedrag, FlagStand::Aan, None)
+        .await
+        .expect("flag");
+    let mut owner = player(&addr, "Zwaaier", REGISTER_PATH).await?;
+    let room = create(&mut owner, "Danszaal").await?;
+    owner.join(room.id).await?;
+    let paal = place(&mut owner, "butlerbot", TilePos::new(2, 2), 0).await?;
+    let (bot, _) = bot_komt(&mut owner, paal.id).await?;
+
+    owner
+        .send(&ClientMsg::Gesture {
+            kind: GestureKind::Wave,
+        })
+        .await?;
+    assert_eq!(
+        gebaar_of_zin(&mut owner, bot).await?,
+        Some(Some(GestureKind::Wave)),
+        "hij zwaait terug"
+    );
+
+    let jukebox = place(&mut owner, "jukebox", TilePos::new(4, 4), 0).await?;
+    owner.send(&ClientMsg::UseItem { id: jukebox.id }).await?;
+    owner
+        .expect(WAIT, |msg| match msg {
+            ServerMsg::ItemChanged { id, state } if *id == jukebox.id && *state > 0 => Some(()),
+            _ => None,
+        })
+        .await?;
+    owner
+        .expect(WAIT, |msg| match msg {
+            ServerMsg::AvatarGesture {
+                id,
+                kind: Some(GestureKind::Dance),
+            } if *id == bot => Some(()),
+            _ => None,
+        })
+        .await?;
+    Ok(())
+}
+
+/// Met de flag uit zwaait een bot niet terug.
+#[tokio::test]
+async fn met_de_flag_uit_zwaait_een_bot_niet() -> TestResult {
+    let (addr, state) = server_met_state().await;
+    state
+        .flags
+        .zet(&state.db, Flag::BotGedrag, FlagStand::Uit, None)
+        .await
+        .expect("flag");
+    let mut owner = player(&addr, "Stijfje", REGISTER_PATH).await?;
+    let room = create(&mut owner, "Stijve zaal").await?;
+    owner.join(room.id).await?;
+    let paal = place(&mut owner, "butlerbot", TilePos::new(2, 2), 0).await?;
+    let (bot, naam) = bot_komt(&mut owner, paal.id).await?;
+    owner
+        .send(&ClientMsg::Gesture {
+            kind: GestureKind::Wave,
+        })
+        .await?;
+    // Daarna zijn naam noemen: het eerste wat hij doet, is praten.
+    let naam = naam.trim_end_matches(" (bot)").to_owned();
+    owner
+        .send(&ClientMsg::Chat {
+            text: format!("hoi {naam}"),
+            mode: ChatMode::Shout,
+        })
+        .await?;
+    assert_eq!(gebaar_of_zin(&mut owner, bot).await?, None);
     Ok(())
 }
