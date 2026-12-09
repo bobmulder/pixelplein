@@ -6,6 +6,7 @@ Deze lijst wordt bij elke uitrol vanzelf aangevuld (zie `scripts/changelog.py`).
 
 ## Woensdag 9 december 2026
 
+- Draaihekje: poortje waar je één kant op doorheen loopt (#119)
 - Teleportplaat onder je voeten bruikbaar; tooltip weg na een tik (#129)
 - Kleding in de Markt: koop hoeden, shirts, jasjes, broeken, rokken, jurken en schoenen, zet ze als paspop neer of trek ze aan; je haar verandert niet meer mee met je kledingkleur (#120)
 - Gelijke loopsnelheid recht en schuin (#125)
