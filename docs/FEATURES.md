@@ -40,6 +40,7 @@ Maat van een idee: **S** is een middag, **M** is een mijlpaal van gewone grootte
 | | Feature | Waar |
 |---|---|---|
 | ✅ | Chat in ballonnen boven de avatar, roepen met `!` | M3, M5 |
+| ✅ | **Chatwolkjes** in de stijl van de UI-kit: een blokje in de kleur van de spreker met een inktrand, harde schaduw (hoekig, of rond met de knop voor hoeken) en een pixelstaartje naar de spreker. Elke soort heeft een eigen wolkje: **praten**, **roepen** (`!`, voller van kleur, groter, met een rood !-blokje), **fluisteren** (wit, dunne grijze rand, zonder schaduw, "Mira » Noor"), **denken** met `/denk tekst` (lila, twee denkbolletjes in plaats van een staartje) en **omroepen** met `/omroep tekst`, alleen voor beheerders (donker met geel, een ster; de server weigert het van anderen). Een nieuw wolkje duwt de oudere omhoog, lange regels lopen door op een volgende regel, een wolkje blijft binnen het scherm en het staartje wijst dan toch naar de spreker. De wolkjes zijn UI, dus de letters blijven even groot bij inzoomen en leesbaar op een telefoon. Protocol 27 | PR #111, `crates/client/src/chat.rs` |
 | ✅ | Fluisteren met `@naam tekst` in de chatbalk of de knop **Fluister** in **Mensen**; de naam blijft staan voor de volgende regel, en de ballon zegt tegen wie | M3, PR #21 |
 | ✅ | Naamlabels boven avatars | M5 |
 | ✅ | Avatar aanpassen: huid, kleur, patroon, hoofddeksel, ogen; anderen zien het meteen | M6 |
@@ -206,6 +207,7 @@ Gegroepeerd per thema. Elk idee heeft een maat en de mijlpalen waar het op leunt
 | ✅ | **Meer gebaren en gezichten** | Gebouwd: zie *Acties en gezichten* bij Praten en avatars. | S | M6 |
 | ⬜ | **Haar kiezen** | Kapsel en haarkleur volgen nu uit de andere keuzes (de figuur heeft negen kapsels), dus een andere kleur of andere ogen geeft ook ander haar; de voorbeeldplaatjes in het Uiterlijk-venster laten dat eerlijk zien. Maak het een eigen keuze met een rij **Haar** en haarkleuren in hetzelfde venster. Raakt het protocol (een veld in `Appearance`, met een standaard voor oude accounts). | S | M6 |
 | ⬜ | **Huisdiertje** | Een klein procedureel figuurtje (bijvoorbeeld een bolletje met oren) dat achter je aan loopt en reageert op een paar woorden. Te koop op de Markt. | M | M7, M10 |
+| ⬜ | **Eigen chatwolkje** | In **Uiterlijk** een eigen wolkjesstijl kiezen (een kleur los van je kleren, of een randje met stippen of sterretjes), bewaard bij het uiterlijk. Later te koop op de Markt. Bouwt op de chatwolkjes. | S | Chatwolkjes |
 
 ### 3.2 Plekken
 
@@ -274,7 +276,7 @@ Gegroepeerd per thema. Elk idee heeft een maat en de mijlpalen waar het op leunt
 
 Een volgorde die eerst de gaten dicht en daarna spelers langer laat blijven:
 
-1. **Beeldstijl afmaken**: Grote koppen staat (PR #19), alle meubels staan in het spel en de UI-panelen gebruiken de UI-kit. Hoekig is de standaard, rond blijft als keuze. Nog te doen: titelbalken met icoon voor de overige vensters (nu alleen de Markt), en de tekstballonnen in dezelfde stijl.
+1. **Beeldstijl afmaken**: Grote koppen staat (PR #19), alle meubels staan in het spel en de UI-panelen gebruiken de UI-kit. Hoekig is de standaard, rond blijft als keuze. Nog te doen: titelbalken met icoon voor de overige vensters (nu alleen de Markt). De tekstballonnen zijn klaar (chatwolkjes).
 2. **Kleine gaten**: klaar. Fluisteren in de client (PR #21); plek verwijderen, wachtwoord wijzigen, account verwijderen en aanbellen (PR #22).
 3. ~~**Uitnodigen**~~: klaar (PR #92).
 4. **Dagopdrachten en een spulreeks**: een reden om terug te komen en iets om Knopen aan uit te geven. Dagopdrachten zijn klaar (PR #91).

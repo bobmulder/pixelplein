@@ -83,6 +83,20 @@ fn client_samples() -> Vec<(&'static str, ClientMsg)> {
             },
         ),
         (
+            "chat_think",
+            ClientMsg::Chat {
+                text: "zou er taart zijn?".into(),
+                mode: ChatMode::Think,
+            },
+        ),
+        (
+            "chat_announce",
+            ClientMsg::Chat {
+                text: "Het zwembad sluit zo".into(),
+                mode: ChatMode::Announce,
+            },
+        ),
+        (
             "gesture",
             ClientMsg::Gesture {
                 kind: GestureKind::Wave,
