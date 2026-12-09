@@ -285,12 +285,16 @@ impl Plugin for IsoRenderPlugin {
     }
 }
 
+/// Wat de vloer en muren bepaalt: muurkleur, vloerkleur, muren verborgen,
+/// vloerrand, behang en vloerpatroon. Verandert er iets, dan tekenen we opnieuw.
+type Getekend = (u8, u8, bool, FloorEdge, u8, u8);
+
 /// Draws the floor and walls of the current plek again whenever it changes.
 fn rebuild_room(
     mut commands: Commands,
     current: Res<CurrentRoom>,
     details: Res<PlekDetails>,
-    mut drawn: Local<Option<(u8, u8, bool, FloorEdge, u8, u8)>>,
+    mut drawn: Local<Option<Getekend>>,
     pieces: Query<Entity, With<RoomPiece>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<ColorMaterial>>,
@@ -335,9 +339,7 @@ fn rebuild_room(
             let glint = (x * 7 + y * 3) % 5 == 0;
             meshes.add(water_tile_mesh(z, inside, (x * 3 + y) % 5 == 0, glint, slab).build())
         } else {
-            meshes.add(
-                floor_tile_mesh_at(z, pos, info.floor_pattern, &floor_colours, slab).build(),
-            )
+            meshes.add(floor_tile_mesh_at(z, pos, info.floor_pattern, &floor_colours, slab).build())
         };
         commands.spawn((
             RoomPiece,
