@@ -33,6 +33,7 @@ use crate::plein::{Access, Entry, RoomDef};
 use crate::registry::RoomRegistry;
 use crate::zwembad::Bad;
 use pixelplein_protocol::DiveMove;
+use pixelplein_protocol::dagopdracht::OpdrachtKind;
 use pixelplein_protocol::zwembad::landing;
 use pixelplein_tekst::{Tekst, tekst};
 
@@ -67,6 +68,9 @@ pub enum RoomEvent {
     /// The player used a teleport or a deurmat: take them to `room`, onto
     /// item `arrive` if it is given.
     MoveTo { room: RoomId, arrive: Option<u64> },
+    /// The player did something that may be one of today's dagopdrachten;
+    /// the session checks and pays.
+    Opdracht(OpdrachtKind),
 }
 
 /// Where the actor sends events for one member.
@@ -856,6 +860,7 @@ impl RoomActor {
                 return;
             }
         }
+        self.opdracht(avatar, OpdrachtKind::Inrichten);
         self.load_board(id).await;
         if self.items.get(&id).map(|p| p.interaction) == Some(Interaction::Teleport)
             && let Err(err) = db.pair_teleport(id, owner, &def).await
@@ -1444,6 +1449,9 @@ impl RoomActor {
         }
         self.remember_chat(from, &text, mode);
         self.wake(from);
+        if self.has_company() {
+            self.opdracht(from, OpdrachtKind::Praat);
+        }
         let msg = ServerMsg::ChatMessage { from, text, mode };
         match mode {
             ChatMode::Say | ChatMode::Shout => self.broadcast(&msg),
@@ -1509,6 +1517,13 @@ impl RoomActor {
             id,
             kind: Some(kind),
         });
+        if self.has_company() {
+            match kind {
+                GestureKind::Wave => self.opdracht(id, OpdrachtKind::Zwaai),
+                GestureKind::Dance => self.opdracht(id, OpdrachtKind::Dans),
+                _ => {}
+            }
+        }
     }
 
     /// `id` did something: it is awake now, and everyone sees it wake up.
@@ -1613,6 +1628,9 @@ impl RoomActor {
         }
         if let Some(game) = state {
             self.broadcast(&ServerMsg::Kleurvlak { game });
+        }
+        for avatar in tick.played {
+            self.opdracht(avatar, OpdrachtKind::Kleurvlak);
         }
         for avatar in tick.winners.unwrap_or_default() {
             let Some(user) = self.members.get(&avatar).map(|m| m.user.id) else {
@@ -2028,7 +2046,10 @@ impl RoomActor {
             return;
         };
         match bad.dive(avatar, moves) {
-            Ok(()) => self.dived(avatar),
+            Ok(()) => {
+                self.opdracht(avatar, OpdrachtKind::Duik);
+                self.dived(avatar);
+            }
             Err(why) => self.send_error(avatar, ErrorCode::CannotUse, why),
         }
     }
@@ -2139,6 +2160,19 @@ impl RoomActor {
         if !delivered {
             self.drop_members(vec![id]);
         }
+    }
+
+    /// Tells the session of `id` that it did `kind`, for the dagopdrachten.
+    /// Not worth dropping anyone for when their outbox is full.
+    fn opdracht(&self, id: AvatarId, kind: OpdrachtKind) {
+        if let Some(member) = self.members.get(&id) {
+            let _ = member.out.try_send(RoomEvent::Opdracht(kind));
+        }
+    }
+
+    /// Someone else is in the plek too.
+    fn has_company(&self) -> bool {
+        self.members.len() > 1
     }
 
     fn broadcast(&mut self, msg: &ServerMsg) {

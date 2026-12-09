@@ -56,7 +56,7 @@ pub(crate) fn item_id(id: i64) -> ItemId {
 }
 
 /// Writes one line of the audit.
-async fn audit(
+pub(crate) async fn audit(
     tx: &mut Transaction<'static, Sqlite>,
     user: i64,
     delta: i64,
