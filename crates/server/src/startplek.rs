@@ -72,19 +72,19 @@ pub const OPSTELLINGEN: &[&[Plaats]] = &[
         plaats(LICHT, 6, 1, 0),
         plaats(EXTRA, 1, 6, 0),
     ],
-    // Bank tegen de rechterkant, stoel aan de overkant van de tafel.
+    // Bank aan de open rechterkant, stoel aan de overkant van de tafel.
     &[
         plaats(KLEED, 4, 2, 0),
         plaats(BANK, 6, 2, 6),
         plaats(SALONTAFEL, 5, 2, 2),
-        plaats(STOEL, 3, 3, 2),
+        plaats(STOEL, 4, 3, 2),
         plaats(PLANT, 6, 6, 0),
         plaats(LICHT, 1, 1, 0),
         plaats(EXTRA, 6, 1, 0),
     ],
-    // Bank rechts tegen de achtermuur, plant en lamp aan de linkerkant.
+    // Bank rechts tegen de achtermuur, tafel en stoel samen op het kleed.
     &[
-        plaats(KLEED, 4, 3, 0),
+        plaats(KLEED, 4, 2, 2),
         plaats(BANK, 5, 1, 4),
         plaats(SALONTAFEL, 5, 2, 0),
         plaats(STOEL, 4, 2, 2),
