@@ -211,17 +211,14 @@ fn handle_incoming(
                     id: step.id.0,
                     to: step.pos,
                     z: step.z,
+                    rolled: step.rolled,
                 }));
             }
             ServerMsg::ChatMessage { from, text, mode } => {
                 said.write(ChatSaid {
                     from: from.0,
                     text: text.clone(),
-                    loud: *mode == ChatMode::Shout,
-                    whisper: match mode {
-                        ChatMode::Whisper { target } => Some(target.0),
-                        _ => None,
-                    },
+                    kind: (*mode).into(),
                 });
             }
             ServerMsg::AvatarAppearance { id, appearance } => {
@@ -280,6 +277,7 @@ fn handle_incoming(
             ServerMsg::RoomGuests { names } => details.guests.clone_from(names),
             ServerMsg::RoomUpdated { .. }
             | ServerMsg::RoomList { .. }
+            | ServerMsg::Favorite { .. }
             | ServerMsg::RoomCreated { .. }
             | ServerMsg::RoomDeleted { .. }
             | ServerMsg::Doorbell { .. }
@@ -491,7 +489,7 @@ pub fn build_message(request: &BuildRequest) -> ClientMsg {
 }
 
 /// A typed line as a chat message. A line that starts with `!` is
-/// shouted; one that starts with `@naam` is whispered to the player
+/// shouted, `/denk` thinks and `/omroep` announces (for beheerders); one that starts with `@naam` is whispered to the player
 /// `find` gives for that name, or is the name back when nobody here has
 /// it.
 pub fn chat_message(
@@ -503,6 +501,12 @@ pub fn chat_message(
         return Ok(ClientMsg::Chat {
             text: text.to_owned(),
             mode: ChatMode::Whisper { target },
+        });
+    }
+    if let Some((mode, text)) = crate::chat::chat_command(line) {
+        return Ok(ClientMsg::Chat {
+            text: text.to_owned(),
+            mode,
         });
     }
     Ok(match line.strip_prefix('!') {
@@ -694,6 +698,24 @@ mod tests {
 
     fn nobody(_: &str) -> Option<AvatarId> {
         None
+    }
+
+    #[test]
+    fn think_and_announce_have_their_own_mode() {
+        assert_eq!(
+            chat_message("/denk taart?", nobody),
+            Ok(ClientMsg::Chat {
+                text: "taart?".to_owned(),
+                mode: ChatMode::Think
+            })
+        );
+        assert_eq!(
+            chat_message("/omroep Het zwembad sluit", nobody),
+            Ok(ClientMsg::Chat {
+                text: "Het zwembad sluit".to_owned(),
+                mode: ChatMode::Announce
+            })
+        );
     }
 
     #[test]

@@ -98,6 +98,20 @@ fn client_samples() -> Vec<(&'static str, ClientMsg)> {
             },
         ),
         (
+            "chat_think",
+            ClientMsg::Chat {
+                text: "zou er taart zijn?".into(),
+                mode: ChatMode::Think,
+            },
+        ),
+        (
+            "chat_announce",
+            ClientMsg::Chat {
+                text: "Het zwembad sluit zo".into(),
+                mode: ChatMode::Announce,
+            },
+        ),
+        (
             "gesture",
             ClientMsg::Gesture {
                 kind: GestureKind::Wave,
@@ -172,6 +186,19 @@ fn client_samples() -> Vec<(&'static str, ClientMsg)> {
                 tab: RoomTab::Search {
                     query: "kelder".into(),
                 },
+            },
+        ),
+        (
+            "list_rooms_favorites",
+            ClientMsg::ListRooms {
+                tab: RoomTab::Favorites,
+            },
+        ),
+        (
+            "set_favorite",
+            ClientMsg::SetFavorite {
+                room_id: RoomId(101),
+                favorite: true,
             },
         ),
         (
@@ -493,12 +520,14 @@ fn server_samples() -> Vec<(&'static str, ServerMsg)> {
                         pos: TilePos::new(4, 4),
                         z: 2,
                         dir: Direction::East,
+                        rolled: false,
                     },
                     AvatarStep {
                         id: AvatarId(2),
                         pos: TilePos::new(-1, 0),
                         z: 0,
                         dir: Direction::NorthWest,
+                        rolled: true,
                     },
                 ],
             },
@@ -694,6 +723,7 @@ fn server_samples() -> Vec<(&'static str, ServerMsg)> {
                         users: 3,
                         max_users: 12,
                         door: DoorMode::Locked,
+                        favorite: true,
                     },
                     RoomSummary {
                         id: RoomId(1),
@@ -702,6 +732,7 @@ fn server_samples() -> Vec<(&'static str, ServerMsg)> {
                         users: 40,
                         max_users: 100,
                         door: DoorMode::Open,
+                        favorite: false,
                     },
                 ],
             },
@@ -716,7 +747,15 @@ fn server_samples() -> Vec<(&'static str, ServerMsg)> {
                     users: 0,
                     max_users: 25,
                     door: DoorMode::Open,
+                    favorite: false,
                 },
+            },
+        ),
+        (
+            "favorite",
+            ServerMsg::Favorite {
+                room_id: RoomId(101),
+                favorite: false,
             },
         ),
         (
@@ -1212,6 +1251,7 @@ fn client_kind(msg: &ClientMsg) -> &'static str {
         ClientMsg::ListRugzak => "list_rugzak",
         ClientMsg::ListDagopdrachten => "list_dagopdrachten",
         ClientMsg::ListRooms { .. } => "list_rooms",
+        ClientMsg::SetFavorite { .. } => "set_favorite",
         ClientMsg::CreateRoom { .. } => "create_room",
         ClientMsg::UpdateRoom { .. } => "update_room",
         ClientMsg::SaveLayout { .. } => "save_layout",
@@ -1288,6 +1328,7 @@ const CLIENT_KINDS: &[&str] = &[
     "list_rugzak",
     "list_dagopdrachten",
     "list_rooms",
+    "set_favorite",
     "create_room",
     "update_room",
     "save_layout",
@@ -1358,6 +1399,7 @@ fn server_kind(msg: &ServerMsg) -> &'static str {
         ServerMsg::Rugzak { .. } => "rugzak",
         ServerMsg::RugzakAdded { .. } => "rugzak_added",
         ServerMsg::RoomList { .. } => "room_list",
+        ServerMsg::Favorite { .. } => "favorite",
         ServerMsg::RoomCreated { .. } => "room_created",
         ServerMsg::RoomUpdated { .. } => "room_updated",
         ServerMsg::RoomRights { .. } => "room_rights",
@@ -1425,6 +1467,7 @@ const SERVER_KINDS: &[&str] = &[
     "rugzak",
     "rugzak_added",
     "room_list",
+    "favorite",
     "room_created",
     "room_updated",
     "room_rights",

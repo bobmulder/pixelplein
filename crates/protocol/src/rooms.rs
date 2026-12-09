@@ -194,6 +194,10 @@ pub const MAX_SEARCH_CHARS: usize = 30;
 /// Most Plekken in one list of the Plattegrond.
 pub const MAX_LISTED_ROOMS: usize = 30;
 
+/// Most favoriete plekken one account can have: they all fit in the tab
+/// Favorieten.
+pub const MAX_FAVORITES: usize = MAX_LISTED_ROOMS;
+
 /// Whether `name` can be the name of a Plek: 3–30 characters, not only
 /// spaces, no control characters.
 pub fn valid_room_name(name: &str) -> bool {
@@ -314,6 +318,8 @@ pub enum RoomTab {
     Mine,
     /// Players' Plekken whose name contains `query`.
     Search { query: String },
+    /// The player's favoriete plekken, last starred first.
+    Favorites,
 }
 
 /// One line on the Plattegrond.
@@ -329,6 +335,9 @@ pub struct RoomSummary {
     pub max_users: u16,
     #[serde(default, skip_serializing_if = "is_open")]
     pub door: DoorMode,
+    /// The player who asked has a star on this Plek.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub favorite: bool,
 }
 
 fn is_open(door: &DoorMode) -> bool {

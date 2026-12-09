@@ -74,6 +74,9 @@ const TILE: Color = Color::srgb(0.941, 0.867, 0.706);
 const PLATE: Color = Color::srgb(0.353, 0.392, 0.533);
 const GLOW: Color = Color::srgb(0.498, 0.878, 0.941);
 const MAT: Color = Color::srgb(0.659, 0.459, 0.310);
+const BAND: Color = Color::srgb(0.290, 0.271, 0.376);
+const ROLLER: Color = Color::srgb(0.596, 0.576, 0.659);
+const ARROW: Color = Color::srgb(1.0, 0.847, 0.290);
 const POOL_BLUE: Color = Color::srgb(0.310, 0.561, 0.878);
 const POOL_ORANGE: Color = Color::srgb(1.0, 0.541, 0.239);
 
@@ -1503,9 +1506,65 @@ fn wall_item_shape(def: &ItemDef, rot: u8, state: u8) -> ShapeBuilder {
     shape
 }
 
-/// One tile of a flat item (a rug, a floor tile): tile `(dx, dy)` of an item
-/// `w` by `l` tiles on the floor, around that tile's centre.
-pub fn flat_tile_shape(def: &ItemDef, w: i16, l: i16, dx: i16, dy: i16) -> ShapeBuilder {
+/// A rolpad of one tile, turned `rot`, around the tile's centre: a dark
+/// belt between two rails in its own colour, a roller at each end and two
+/// yellow arrows on the belt that point the way it carries you (see
+/// `pixelplein_world::roll_offset`). It is a few pixels high, low enough
+/// to step onto, and drawn flat so whoever rides it stays in front.
+fn rolpad_shape(colour: u8, rot: u8) -> ShapeBuilder {
+    // `a` runs the way it carries, `b` across; both from -0.5 to 0.5.
+    let at = |a: f32, b: f32| -> (f32, f32) {
+        match rot {
+            2 => (-a, b),
+            0 => (b, a),
+            4 => (b, -a),
+            _ => (a, b),
+        }
+    };
+    let piece = |a: (f32, f32), b: (f32, f32), h: (f32, f32), color: Color| {
+        let (x0, y0) = at(a.0, b.0);
+        let (x1, y1) = at(a.1, b.1);
+        blok::blok((x0, x1), (y0, y1), h, color)
+    };
+    let rail = tint(ORANGE, colour);
+    let mut shape = ShapeBuilder::new();
+    blok::draw(
+        &mut shape,
+        &[
+            piece((-0.44, 0.44), (-0.27, 0.27), (0.0, 3.0), BAND),
+            piece((-0.46, -0.36), (-0.27, 0.27), (0.0, 4.0), ROLLER),
+            piece((0.36, 0.46), (-0.27, 0.27), (0.0, 4.0), ROLLER),
+            piece((-0.46, 0.46), (-0.44, -0.27), (0.0, 6.0), rail),
+            piece((-0.46, 0.46), (0.27, 0.44), (0.0, 6.0), rail),
+        ],
+    );
+    // Two arrows on the belt, each of two arms meeting at the tip.
+    let top = 3.0;
+    let p = |a: f32, b: f32| {
+        let (x, y) = at(a, b);
+        blok::point(x, y, top)
+    };
+    for a0 in [-0.28, 0.02] {
+        for side in [-1.0, 1.0] {
+            shape.quad(
+                p(a0, 0.19 * side),
+                p(a0 + 0.09, 0.19 * side),
+                p(a0 + 0.22, 0.0),
+                p(a0 + 0.13, 0.0),
+                ARROW,
+            );
+        }
+    }
+    shape
+}
+
+/// One tile of a flat item (a rug, a floor tile, a rolpad): tile
+/// `(dx, dy)` of an item `w` by `l` tiles on the floor, turned `rot`,
+/// around that tile's centre.
+pub fn flat_tile_shape(def: &ItemDef, w: i16, l: i16, dx: i16, dy: i16, rot: u8) -> ShapeBuilder {
+    if def.base() == "rolpad" {
+        return rolpad_shape(def.colour(), rot);
+    }
     let mut shape = ShapeBuilder::new();
     let up = 1.0;
     let corners = |inset: f32| {
@@ -1623,7 +1682,7 @@ pub fn spawn_item(
         let (w, l) = item.shape.size(item.rot);
         for tile in footprint(&item.shape, item.pos, item.rot) {
             let (dx, dy) = (tile.x - item.pos.x, tile.y - item.pos.y);
-            let mesh = meshes.add(flat_tile_shape(def, w, l, dx, dy).build());
+            let mesh = meshes.add(flat_tile_shape(def, w, l, dx, dy, item.rot).build());
             commands.spawn((
                 Mesh2d(mesh),
                 MeshMaterial2d(material.clone()),
@@ -1777,7 +1836,7 @@ mod tests {
     fn every_item_in_the_catalogue_has_a_drawing() {
         for def in catalogue().iter() {
             if is_flat(def) {
-                let shape = flat_tile_shape(def, 2, 2, 0, 0);
+                let shape = flat_tile_shape(def, 2, 2, 0, 0, 0);
                 assert!(shape.triangle_count() >= 2, "{}", def.key);
             } else {
                 assert!(
@@ -1977,7 +2036,7 @@ mod tests {
     fn every_colour_looks_different() {
         let look = |def: &ItemDef, state| -> Vec<String> {
             if is_flat(def) {
-                let shape = flat_tile_shape(def, 2, 2, 0, 0);
+                let shape = flat_tile_shape(def, 2, 2, 0, 0, 0);
                 vec![format!("{shape:?}")]
             } else {
                 def_pieces(def, state)

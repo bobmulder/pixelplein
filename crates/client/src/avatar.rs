@@ -140,6 +140,8 @@ pub struct AvatarMotion {
     pub to: Vec3,
     /// 0 at the start of a step, 1 when it has arrived.
     pub progress: f32,
+    /// Carried by a rolpad: it glides, without walking or bobbing.
+    pub glide: bool,
 }
 
 impl AvatarMotion {
@@ -149,6 +151,7 @@ impl AvatarMotion {
             from: at,
             to: at,
             progress: 1.0,
+            glide: false,
         }
     }
 
@@ -167,6 +170,9 @@ impl AvatarMotion {
 
     /// Height of the bob above the floor.
     pub fn bob(&self) -> f32 {
+        if self.glide {
+            return 0.0;
+        }
         let t = self.progress.clamp(0.0, 1.0);
         (t * PI).sin() * BOB_HEIGHT
     }
@@ -818,11 +824,14 @@ fn start_steps(
                 tile.0 = step.to;
                 let from = motion.translation();
                 let to = standing_translation(step.to, step.z);
-                *facing = facing.after((to - from).truncate());
+                if !step.rolled {
+                    *facing = facing.after((to - from).truncate());
+                }
                 *motion = AvatarMotion {
                     from,
                     to,
                     progress: 0.0,
+                    glide: step.rolled,
                 };
             }
         }
@@ -842,7 +851,9 @@ fn seat_avatars(
     )>,
 ) {
     for (tile, motion, gesture, mut facing, mut seated) in &mut avatars {
-        let sitting = gesture.kind == Some(GestureKind::Sit) && motion.progress >= 1.0;
+        // On a chair on a rolpad it keeps sitting while it glides.
+        let sitting =
+            gesture.kind == Some(GestureKind::Sit) && (motion.progress >= 1.0 || motion.glide);
         let mut rows = 0;
         let posture = if !sitting {
             Posture::Stand
@@ -993,7 +1004,7 @@ fn animate(
         let over_seat = seat_depth(*seated);
         transform.translation = Vec3::new(at.x.round(), at.y.round(), at.z + over_seat);
         let pose = Pose::of_gesture(&gesture);
-        let walking = motion.progress < 1.0 && motion.from != motion.to;
+        let walking = motion.progress < 1.0 && motion.from != motion.to && !motion.glide;
         let mut frame = frame_held(
             *facing,
             walking,
@@ -1107,6 +1118,7 @@ mod tests {
             from,
             to,
             progress: 0.0,
+            glide: false,
         };
         assert_eq!(motion.translation(), Vec3::new(0.0, 0.0, 12.0));
         assert_eq!(motion.bob(), 0.0);

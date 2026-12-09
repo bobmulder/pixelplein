@@ -185,7 +185,8 @@ impl LocalRoom {
             Interaction::Teleport
             | Interaction::Doormat
             | Interaction::Kleedhokje
-            | Interaction::Springplank => {
+            | Interaction::Springplank
+            | Interaction::Rolpad => {
                 return Ok(SpulChange::Refused(OFFLINE_TRAVEL.tekst()));
             }
             Interaction::Draw => return Ok(SpulChange::Refused(Tekst::BordAlleenOnline.tekst())),
@@ -289,12 +290,16 @@ fn show_room(
 /// Without a server, the player's chat appears straight away.
 fn echo_chat(mut typed: MessageReader<ChatTyped>, mut said: MessageWriter<ChatSaid>) {
     for ChatTyped(text) in typed.read() {
-        said.write(ChatSaid {
-            from: PLAYER,
-            text: text.clone(),
-            loud: false,
-            whisper: None,
-        });
+        // Shouting and thinking work offline too; whispering has nobody.
+        let said_line = match crate::net::chat_message(text, |_| None) {
+            Ok(pixelplein_protocol::ClientMsg::Chat { text, mode }) => ChatSaid {
+                from: PLAYER,
+                text,
+                kind: mode.into(),
+            },
+            _ => ChatSaid::say(PLAYER, text.clone()),
+        };
+        said.write(said_line);
     }
 }
 
@@ -422,6 +427,7 @@ fn tick_room(
                     id: step.id,
                     to: step.to,
                     z: step.z,
+                    rolled: false,
                 }),
         );
         if let Some(kind) = local.update_seat() {

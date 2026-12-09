@@ -331,6 +331,8 @@ pub struct AvatarStepped {
     pub id: u32,
     pub to: TilePos,
     pub z: Height,
+    /// Een rolpad schoof het door: glijden, niet lopen.
+    pub rolled: bool,
 }
 
 /// An avatar left the plek.
@@ -342,10 +344,48 @@ pub struct AvatarGone(pub u32);
 pub struct ChatSaid {
     pub from: u32,
     pub text: String,
-    /// Shouted: the balloon stands out.
-    pub loud: bool,
+    /// How it was said: the kind of cloud it gets.
+    pub kind: SaidKind,
+}
+
+impl ChatSaid {
+    /// `text`, said normally by avatar `from`.
+    pub fn say(from: u32, text: impl Into<String>) -> Self {
+        Self {
+            from,
+            text: text.into(),
+            kind: SaidKind::Say,
+        }
+    }
+}
+
+/// How a line of chat was said, as the client shows it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SaidKind {
+    /// Normal speech.
+    #[default]
+    Say,
+    /// Shouted: the cloud stands out.
+    Shout,
     /// Whispered to this avatar: only the two of them see it.
-    pub whisper: Option<u32>,
+    Whisper(u32),
+    /// A thought (`/denk`).
+    Think,
+    /// An announcement from a beheerder (`/omroep`).
+    Announce,
+}
+
+impl From<pixelplein_protocol::ChatMode> for SaidKind {
+    fn from(mode: pixelplein_protocol::ChatMode) -> Self {
+        use pixelplein_protocol::ChatMode;
+        match mode {
+            ChatMode::Say => Self::Say,
+            ChatMode::Shout => Self::Shout,
+            ChatMode::Whisper { target } => Self::Whisper(target.0),
+            ChatMode::Think => Self::Think,
+            ChatMode::Announce => Self::Announce,
+        }
+    }
 }
 
 /// The player typed a chat line and pressed Enter.
