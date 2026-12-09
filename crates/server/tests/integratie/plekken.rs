@@ -128,6 +128,7 @@ fn settings(name: &str) -> RoomSettings {
         max_users: DEFAULT_ROOM_USERS,
         wall: 0,
         floor: 0,
+        ..RoomSettings::default()
     }
 }
 

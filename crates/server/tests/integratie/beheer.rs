@@ -118,6 +118,7 @@ async fn lock(bot: &mut Bot, name: &str) -> TestResult {
             max_users: DEFAULT_ROOM_USERS,
             wall: 0,
             floor: 0,
+            ..RoomSettings::default()
         },
     })
     .await?;

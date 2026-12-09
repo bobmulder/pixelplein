@@ -21,6 +21,7 @@ mod markt;
 mod migraties;
 mod moderatie;
 mod plattegrond;
+mod plekinstellingen;
 mod plekken;
 mod quiz;
 mod rolpad;
