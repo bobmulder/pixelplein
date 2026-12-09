@@ -33,6 +33,7 @@ pub mod registry;
 pub mod room;
 pub mod ruil;
 pub mod session;
+pub mod stoelendans;
 pub mod store;
 pub mod tekening;
 pub mod zwembad;

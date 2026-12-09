@@ -301,6 +301,8 @@ fn handle_incoming(
             // And Kleurvlak these.
             | ServerMsg::Kleurvlak { .. }
             | ServerMsg::TilesColoured { .. }
+            // En Stoelendans deze.
+            | ServerMsg::Stoelendans { .. }
             // And the Mensen panel these.
             | ServerMsg::Notice { .. }
             | ServerMsg::RoomBans { .. }

@@ -1,0 +1,5 @@
+---
+source: crates/protocol/tests/messages.rs
+expression: encode(&msg)
+---
+{"t":"stoelendans","game":{"phase":"waiting","ticks_left":0,"round":0,"chairs":0}}

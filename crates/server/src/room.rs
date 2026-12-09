@@ -7,6 +7,7 @@
 
 mod deur;
 mod moderatie;
+mod stoelendans;
 mod tekening;
 
 use std::collections::{BTreeMap, VecDeque};
@@ -238,6 +239,10 @@ pub enum RoomCmd {
     KleurvlakStart {
         avatar: AvatarId,
     },
+    /// Start een spel Stoelendans.
+    StoelendansStart {
+        avatar: AvatarId,
+    },
     /// Join or leave the queue for the springplank.
     DiveQueue {
         avatar: AvatarId,
@@ -431,6 +436,7 @@ pub fn spawn(
         open_doors: BTreeMap::new(),
         db,
         game: def.game.then(Kleurvlak::default),
+        stoelendans: def.stoelendans.then(stoelendans::Spel::default),
         bad,
         muted: BTreeMap::new(),
         chat_log: VecDeque::new(),
@@ -513,6 +519,8 @@ struct RoomActor {
     db: Db,
     /// The game of the Kleurvlak plek.
     game: Option<Kleurvlak>,
+    /// Het spel van de plek van Stoelendans.
+    stoelendans: Option<stoelendans::Spel>,
     /// The springplank of a plek with water.
     bad: Option<Bad>,
     /// Players who may not chat here, until when.
@@ -651,6 +659,7 @@ impl RoomActor {
                 self.set_item_target(avatar, id.0, target).await;
             }
             RoomCmd::KleurvlakStart { avatar } => self.start_game(avatar),
+            RoomCmd::StoelendansStart { avatar } => self.start_stoelendans(avatar),
             RoomCmd::DiveQueue { avatar, join } => self.dive_queue(avatar, join),
             RoomCmd::Dive { avatar, moves } => self.dive(avatar, moves),
             RoomCmd::DiveScore { avatar, score } => self.dive_score(avatar, score),
@@ -1092,6 +1101,7 @@ impl RoomActor {
                 self.send_to(id, ServerMsg::TilesColoured { tiles });
             }
         }
+        self.stoelendans_on_join(id);
         if let Some(bad) = &self.bad {
             let plank = bad.state();
             self.send_to(id, ServerMsg::Springplank { plank });
@@ -1181,6 +1191,9 @@ impl RoomActor {
                 ErrorCode::BadTile,
                 Tekst::EerstZwemkleding.tekst().to_owned(),
             );
+            return;
+        }
+        if self.stoelendans_blocks(id, pos) {
             return;
         }
         self.wake(id);
@@ -1587,6 +1600,7 @@ impl RoomActor {
         self.finish_snacks();
         self.walk().await;
         self.play().await;
+        self.play_stoelendans().await;
         self.springplank();
         self.doze();
     }
@@ -1872,6 +1886,14 @@ impl RoomActor {
             self.placement_error(avatar, PlaceError::Unknown);
             return;
         };
+        if self.is_stoelendans_jukebox(id) {
+            self.send_error(
+                avatar,
+                ErrorCode::CannotUse,
+                Tekst::StoelendansJukebox.tekst().to_owned(),
+            );
+            return;
+        }
         match placed.interaction {
             Interaction::None => self.send_error(
                 avatar,
