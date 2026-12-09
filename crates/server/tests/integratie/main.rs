@@ -14,6 +14,7 @@ mod markt;
 mod migraties;
 mod moderatie;
 mod plekken;
+mod rolpad;
 mod ruil;
 mod server;
 mod stoelendans;

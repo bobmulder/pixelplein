@@ -324,6 +324,8 @@ pub struct AvatarStepped {
     pub id: u32,
     pub to: TilePos,
     pub z: Height,
+    /// Een rolpad schoof het door: glijden, niet lopen.
+    pub rolled: bool,
 }
 
 /// An avatar left the plek.

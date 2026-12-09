@@ -60,6 +60,10 @@ pub enum Interaction {
     /// Opens a drawing that everyone in the Plek can draw on, like a
     /// whiteboard (see [`crate::tekening`]).
     Draw,
+    /// A rolpad: whoever stands still on it, and spul standing on it,
+    /// goes one tile further every tick, the way it points (see
+    /// `pixelplein_world::roll_offset`). A row of them is a lopende band.
+    Rolpad,
 }
 
 impl Interaction {

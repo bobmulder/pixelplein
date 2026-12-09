@@ -81,7 +81,7 @@ pub fn icon_shape(def: &ItemDef) -> ShapeBuilder {
     let mut shape = ShapeBuilder::new();
     for dx in 0..w {
         for dy in 0..l {
-            let tile = flat_tile_shape(def, w, l, dx, dy);
+            let tile = flat_tile_shape(def, w, l, dx, dy, 0);
             shape.append(&tile, blok::point(f32::from(dx), f32::from(dy), 0.0));
         }
     }
