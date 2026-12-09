@@ -139,6 +139,9 @@ pub enum Wave {
     Square,
     /// White noise; the frequency is ignored.
     Noise,
+    /// Gedempte ruis: witte ruis door een eenvoudig laagdoorlaatfilter,
+    /// doffer, als door een muur. De frequentie telt niet.
+    DofRuis,
 }
 
 /// One note of a sound.
@@ -347,6 +350,7 @@ pub fn synth(notes: &[Note]) -> Vec<f32> {
         let start = (n.at * rate).round() as usize;
         let count = (n.len * rate).round() as usize;
         let mut phase = 0.0f32;
+        let mut dof = 0.0f32;
         for i in 0..count {
             let Some(slot) = out.get_mut(start + i) else {
                 break;
@@ -362,6 +366,10 @@ pub fn synth(notes: &[Note]) -> Vec<f32> {
                     ((phase * std::f32::consts::TAU).sin() * 3.0).tanh() * 0.8
                 }
                 Wave::Noise => noise.next(),
+                Wave::DofRuis => {
+                    dof += (noise.next() - dof) * 0.18;
+                    dof * 2.6
+                }
             };
             *slot += value * n.gain * envelope(t, n.len);
         }
@@ -628,22 +636,99 @@ fn ticks(beats: usize, beat: f32, gain: f32) -> Vec<Note> {
         .collect()
 }
 
-/// Four seconds of a wood fire: a soft low rumble and pops and snaps at
-/// uneven moments, some louder than others.
+/// Hoe het haardvuur klinkt. Bob koos uit drie voorstellen (zie de
+/// pagina "Haardvuur kiezen"); wisselen is deze ene regel.
+const VUUR: VuurSoort = VuurSoort::Knisper;
+
+/// De drie voorstellen voor het geluid van een haardvuur.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(dead_code)]
+enum VuurSoort {
+    /// Tikjes vlak na elkaar, gedempt en met wat hout eronder (Bobs keuze:
+    /// "A maar dan iets doffer").
+    Knisper,
+    /// Korte buitjes tikjes met stiltes ertussen en een zachte gloed.
+    Knetter,
+    /// Losse zachte tikjes met tussenpozen: het zachtst.
+    Smeulend,
+}
+
+/// Een vaste reeks getallen tussen 0 en 1, zodat het vuur elke keer
+/// hetzelfde klinkt.
+struct Vonken(u32);
+
+impl Vonken {
+    fn next(&mut self) -> f32 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 17;
+        self.0 ^= self.0 << 5;
+        (self.0 % 10_000) as f32 / 10_000.0
+    }
+}
+
+/// Een tikje: heel kort ruis, met soms een zacht houtig plofje eronder.
+fn tik(notes: &mut Vec<Note>, at: f32, loud: f32, len: f32, plof: Option<f32>) {
+    tik_met(notes, Wave::Noise, at, loud, len, plof);
+}
+
+fn tik_met(notes: &mut Vec<Note>, ruis: Wave, at: f32, loud: f32, len: f32, plof: Option<f32>) {
+    notes.push(note(at, len, 0.0, 0.0, ruis, loud));
+    if let Some(hz) = plof {
+        notes.push(note(at, 0.03, hz, hz * 0.6, Wave::Sine, loud * 0.6));
+    }
+}
+
+/// Acht seconden haardvuur, zoals [`VUUR`] zegt; het speelt in een lus.
 fn fire() -> Vec<Note> {
-    let mut notes: Vec<Note> = (0..8)
-        .map(|i| note(i as f32 * 0.5, 0.5, 0.0, 0.0, Wave::Noise, 0.025))
-        .collect();
-    let mut seed: u32 = 0x5EED_F1E5;
-    let mut at = 0.05;
-    while at < 3.9 {
-        seed ^= seed << 13;
-        seed ^= seed >> 17;
-        seed ^= seed << 5;
-        let loud = 0.06 + (seed % 100) as f32 / 100.0 * 0.22;
-        let len = 0.006 + (seed % 7) as f32 * 0.003;
-        notes.push(note(at, len, 0.0, 0.0, Wave::Noise, loud));
-        at += 0.04 + (seed % 23) as f32 * 0.012;
+    fire_of(VUUR)
+}
+
+fn fire_of(soort: VuurSoort) -> Vec<Note> {
+    let mut notes = Vec::new();
+    match soort {
+        VuurSoort::Knisper => {
+            let mut r = Vonken(0xA11C_E5ED);
+            let mut at = 0.02;
+            while at < 7.9 {
+                let groot = r.next() < 0.12;
+                let loud = if groot { 0.1 } else { 0.025 + r.next() * 0.055 };
+                let len = 0.003 + r.next() * 0.004;
+                let plof = groot.then(|| 95.0 + r.next() * 45.0);
+                tik_met(&mut notes, Wave::DofRuis, at, loud, len, plof);
+                at += 0.03 + r.next() * r.next() * 0.25;
+            }
+        }
+        VuurSoort::Knetter => {
+            let mut r = Vonken(0xBEEF_0123);
+            notes.extend((0..16).map(|i| note(i as f32 * 0.5, 0.5, 0.0, 0.0, Wave::Noise, 0.006)));
+            let mut at = 0.1;
+            while at < 7.6 {
+                // Een knetterbuitje: een paar snelle tikjes achter elkaar.
+                let n = 2 + (r.next() * 5.0) as usize;
+                let mut t = at;
+                for _ in 0..n {
+                    let loud = 0.04 + r.next() * 0.1;
+                    tik(&mut notes, t, loud, 0.002 + r.next() * 0.003, None);
+                    t += 0.008 + r.next() * 0.03;
+                }
+                if r.next() < 0.25 {
+                    let plof = Some(120.0 + r.next() * 50.0);
+                    tik(&mut notes, t + 0.05, 0.13, 0.004, plof);
+                }
+                at = t + 0.12 + r.next() * 0.5;
+            }
+        }
+        VuurSoort::Smeulend => {
+            let mut r = Vonken(0x5EED_4242);
+            notes.extend((0..16).map(|i| note(i as f32 * 0.5, 0.5, 0.0, 0.0, Wave::Noise, 0.01)));
+            let mut at = 0.15;
+            while at < 7.8 {
+                let loud = 0.025 + r.next() * 0.05;
+                let plof = (r.next() < 0.3).then(|| 90.0 + r.next() * 50.0);
+                tik(&mut notes, at, loud, 0.002 + r.next() * 0.002, plof);
+                at += 0.15 + r.next() * 0.55;
+            }
+        }
     }
     notes
 }
@@ -1638,6 +1723,17 @@ fn show_button(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn elk_haardvuur_is_zacht_en_duurt_acht_seconden() {
+        for soort in [VuurSoort::Knisper, VuurSoort::Knetter, VuurSoort::Smeulend] {
+            let notes = fire_of(soort);
+            let len = length(&notes);
+            assert!((7.5..=8.5).contains(&len), "{soort:?}: {len}");
+            let piek = synth(&notes).iter().fold(0.0_f32, |m, s| m.max(s.abs()));
+            assert!(piek < 0.1, "{soort:?} is te hard: {piek}");
+        }
+    }
     use pixelplein_protocol::{ItemId, RoomId, UserId};
 
     #[test]
@@ -1953,13 +2049,16 @@ mod tests {
             let len = length(&notes);
             let fits = match tune {
                 Tune::Plaat(_) => 12.0..=24.0,
+                Tune::Vuur => 7.5..=8.5,
                 _ if tune.loops() => 3.0..=6.0,
                 _ => 1.5..=3.5,
             };
             assert!(fits.contains(&len), "{tune:?} lasts {len} s");
             let samples = synth(&notes);
             let peak = samples.iter().fold(0.0f32, |m, s| m.max(s.abs()));
-            assert!(peak > 0.05 && peak <= 1.0, "{tune:?} peak {peak}");
+            // Het vuur is met opzet heel zacht (zie elk_haardvuur_is_zacht...).
+            let min = if tune == Tune::Vuur { 0.01 } else { 0.05 };
+            assert!(peak > min && peak <= 1.0, "{tune:?} peak {peak}");
             assert!(samples[0].abs() < 0.01, "{tune:?} starts with a click");
             assert_eq!(*samples.last().expect("samples"), 0.0);
         }
