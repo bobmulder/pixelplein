@@ -77,6 +77,11 @@ pub enum Interaction {
     /// De laadpaal van een bot: de bot staat erop en loopt eromheen.
     /// Dubbelklikken opent zijn instellingen, voor de eigenaar.
     Bot,
+    /// Een bal: wie ertegenaan (erop) loopt, schopt hem een paar tegels
+    /// verder in de richting waarin hij liep. Hij stuitert terug van wat
+    /// in de weg staat; rolt hij tegen een doel (zie [`ItemDef::doel`]),
+    /// dan is het een goal.
+    Bal,
 }
 
 impl Interaction {
@@ -161,6 +166,9 @@ pub struct ItemDef {
     /// van de Proefplek; wel te ruilen.
     #[serde(default)]
     pub pad_only: bool,
+    /// Een doel: een bal die ertegen rolt, telt als goal.
+    #[serde(default)]
+    pub doel: bool,
 }
 
 impl ItemDef {

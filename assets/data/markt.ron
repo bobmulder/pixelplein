@@ -172,6 +172,7 @@
         (def: "hometrainer", price: 22),
         (def: "pingpongtafel", price: 30),
         (def: "voetbaldoel", price: 20),
+        (def: "voetbal", price: 6),
         (def: "halters", price: 12),
     ]),
     (name: "Ruimte", offers: [

@@ -85,11 +85,13 @@ pub enum Flag {
     Bots,
     /// Paarden kopen en erop rijden.
     Paarden,
+    /// Een voetbal die wegrolt als je ertegenaan loopt; het doel telt goals.
+    Voetbal,
 }
 
 impl Flag {
     /// Alle flags, in de volgorde van het beheerpaneel.
-    pub const ALLE: [Flag; 24] = [
+    pub const ALLE: [Flag; 25] = [
         Flag::Registreren,
         Flag::Markt,
         Flag::Ruilen,
@@ -114,6 +116,7 @@ impl Flag {
         Flag::Dierenvoer,
         Flag::Bots,
         Flag::Paarden,
+        Flag::Voetbal,
     ];
 
     /// De vaste sleutel, op de draad en in de database.
@@ -143,6 +146,7 @@ impl Flag {
             Flag::Dierenvoer => "dierenvoer",
             Flag::Bots => "bots",
             Flag::Paarden => "paarden",
+            Flag::Voetbal => "voetbal",
         }
     }
 
@@ -182,6 +186,7 @@ impl Flag {
             Flag::Dierenvoer => Tekst::Dierenvoer,
             Flag::Bots => Tekst::FlagBots,
             Flag::Paarden => Tekst::Paarden,
+            Flag::Voetbal => Tekst::FlagVoetbal,
         }
         .tekst()
     }
@@ -213,6 +218,7 @@ impl Flag {
             Flag::Dierenvoer => Tekst::FlagUitlegDierenvoer,
             Flag::Bots => Tekst::FlagUitlegBots,
             Flag::Paarden => Tekst::FlagUitlegPaarden,
+            Flag::Voetbal => Tekst::FlagUitlegVoetbal,
         }
         .tekst()
     }
