@@ -1267,7 +1267,13 @@ fn show(
                 prijs = Voer::Lekkernij.prijs()
             ),
             Label::KaartTip => kaart
-                .map(|d| tekst!(DierTip, name = d.naam))
+                .map(|d| {
+                    if d.look.soort.rijdbaar() && ui.paarden_aan {
+                        tekst!(PaardTip, name = d.naam)
+                    } else {
+                        tekst!(DierTip, name = d.naam)
+                    }
+                })
                 .unwrap_or_default(),
         };
         if text.0 != content {

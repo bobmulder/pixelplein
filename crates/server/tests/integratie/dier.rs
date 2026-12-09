@@ -624,15 +624,14 @@ async fn op_een_paard_rijden() -> TestResult {
         .await?;
     anna.expect_error(ErrorCode::CannotUse).await?;
 
-    anna.send(&ClientMsg::TakeDier { id: Some(storm.id) })
+    // Rijden op een paard dat nog niet mee is: het komt eerst mee.
+    anna.send(&ClientMsg::RijDier { id: Some(storm.id) })
         .await?;
     bram.expect(WAIT, |msg| match msg {
         ServerMsg::DierJoined { dier } if dier.id == storm.id => Some(()),
         _ => None,
     })
     .await?;
-    anna.send(&ClientMsg::RijDier { id: Some(storm.id) })
-        .await?;
     let rijder = |id: u64| {
         move |msg: &ServerMsg| match msg {
             ServerMsg::DierRijder { id: d, rijder } if *d == id => Some(*rijder),

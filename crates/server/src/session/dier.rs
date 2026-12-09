@@ -212,12 +212,47 @@ impl Session {
     }
 
     /// Stapt op paard `id`, of met `None` eraf.
+    /// Een eigen paard dat nog niet met ons mee is (het woont ergens, of
+    /// staat thuis), nemen we eerst mee: dan staat het naast ons en
+    /// stappen we meteen op.
     pub(super) async fn rij_dier(&mut self, id: Option<u64>) -> Reply {
         if !self.gesture_limit.allow(Instant::now()) {
             return too_fast();
         }
-        self.send_to_room(|avatar| RoomCmd::DierRijden { avatar, id })
-            .await
+        let mut msgs = Vec::new();
+        if let (Some(id), Some(me)) = (id, self.account()) {
+            let mee = match self.state.db.dier_mee(me).await {
+                Ok(mee) => mee.map(|d| d.id),
+                Err(err) => {
+                    tracing::error!(%err, "dier opzoeken mislukt");
+                    return internal();
+                }
+            };
+            let paard = match self.state.db.dieren(me).await {
+                Ok(dieren) => dieren.iter().any(|d| d.id == id && d.look.soort.rijdbaar()),
+                Err(err) => {
+                    tracing::error!(%err, "dieren opzoeken mislukt");
+                    return internal();
+                }
+            };
+            if paard && mee != Some(id) && self.room.is_some() {
+                let reply = self.take_dier(Some(id)).await;
+                if reply
+                    .msgs
+                    .iter()
+                    .any(|m| matches!(m, ServerMsg::Error { .. }))
+                {
+                    return reply;
+                }
+                msgs = reply.msgs;
+            }
+        }
+        let mut reply = self
+            .send_to_room(|avatar| RoomCmd::DierRijden { avatar, id })
+            .await;
+        msgs.append(&mut reply.msgs);
+        reply.msgs = msgs;
+        reply
     }
 
     /// Voert dier `id`. Met de flag `dierenvoer` uit is voeren gratis,
