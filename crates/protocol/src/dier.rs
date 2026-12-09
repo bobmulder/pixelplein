@@ -39,15 +39,28 @@ pub const GEEN_HONGER: u8 = 80;
 pub enum Soort {
     Hond,
     Kat,
+    Konijn,
 }
 
 impl Soort {
-    pub const ALL: [Self; 2] = [Self::Hond, Self::Kat];
+    pub const ALL: [Self; 3] = [Self::Hond, Self::Kat, Self::Konijn];
 
     /// Wat een dier van deze soort kost, in Knopen.
     pub fn prijs(self) -> u32 {
         match self {
             Self::Hond | Self::Kat => 100,
+            Self::Konijn => 60,
+        }
+    }
+
+    /// Hoeveel rassen deze soort heeft; [`DierLook::ras`] ligt eronder.
+    /// Hond: straathond, tekkel, herder, poedel, mopshond. Kat: huiskat,
+    /// langhaar, siamees, lynx. Konijn: hangoor, staoor.
+    pub fn rassen(self) -> u8 {
+        match self {
+            Self::Hond => 5,
+            Self::Kat => 4,
+            Self::Konijn => 2,
         }
     }
 }
@@ -58,11 +71,18 @@ pub struct DierLook {
     pub soort: Soort,
     /// De vacht, onder [`DIER_KLEUREN`].
     pub kleur: u8,
+    /// Het ras, onder [`Soort::rassen`]; 0 is het gewone ras.
+    #[serde(default, skip_serializing_if = "is_nul")]
+    pub ras: u8,
+}
+
+fn is_nul(n: &u8) -> bool {
+    *n == 0
 }
 
 impl DierLook {
     pub fn is_valid(&self) -> bool {
-        self.kleur < DIER_KLEUREN
+        self.kleur < DIER_KLEUREN && self.ras < self.soort.rassen()
     }
 }
 

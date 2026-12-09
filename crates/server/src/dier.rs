@@ -164,6 +164,7 @@ struct Rij {
     owner_id: i64,
     soort: String,
     kleur: i64,
+    ras: i64,
     naam: String,
     ervaring: i64,
     gevoerd: i64,
@@ -179,6 +180,7 @@ struct Rij {
 fn soort_uit(text: &str) -> Soort {
     match text {
         "kat" => Soort::Kat,
+        "konijn" => Soort::Konijn,
         _ => Soort::Hond,
     }
 }
@@ -187,6 +189,7 @@ fn soort_naam(soort: Soort) -> &'static str {
     match soort {
         Soort::Hond => "hond",
         Soort::Kat => "kat",
+        Soort::Konijn => "konijn",
     }
 }
 
@@ -199,6 +202,7 @@ impl From<Rij> for DierRij {
             look: DierLook {
                 soort: soort_uit(&r.soort),
                 kleur: u8::try_from(r.kleur).unwrap_or(0),
+                ras: u8::try_from(r.ras).unwrap_or(0),
             },
             toestand: Toestand {
                 ervaring: u32::try_from(r.ervaring).unwrap_or(0),
@@ -250,7 +254,7 @@ impl Db {
     /// De dieren van `baas`, oudste eerst.
     pub async fn dieren(&self, baas: UserId) -> Result<Vec<DierRij>, DbError> {
         let rows: Vec<Rij> = sqlx::query_as(
-            "SELECT h.id, h.owner_id, h.soort, h.kleur, h.naam, h.ervaring, h.gevoerd, h.energie, \
+            "SELECT h.id, h.owner_id, h.soort, h.kleur, h.ras, h.naam, h.ervaring, h.gevoerd, h.energie, \
              h.energie_at, h.mee, h.plek, r.name AS plek_naam, h.plek_x, h.plek_y \
              FROM huisdieren h LEFT JOIN rooms r ON r.id = h.plek WHERE h.owner_id = ? ORDER BY h.id",
         )
@@ -263,7 +267,7 @@ impl Db {
     /// Het dier dat met `baas` meegaat, als dat er is.
     pub async fn dier_mee(&self, baas: UserId) -> Result<Option<DierRij>, DbError> {
         let row: Option<Rij> = sqlx::query_as(
-            "SELECT h.id, h.owner_id, h.soort, h.kleur, h.naam, h.ervaring, h.gevoerd, h.energie, \
+            "SELECT h.id, h.owner_id, h.soort, h.kleur, h.ras, h.naam, h.ervaring, h.gevoerd, h.energie, \
              h.energie_at, h.mee, h.plek, r.name AS plek_naam, h.plek_x, h.plek_y \
              FROM huisdieren h LEFT JOIN rooms r ON r.id = h.plek WHERE h.owner_id = ? AND h.mee = 1 ORDER BY h.id LIMIT 1",
         )
@@ -295,7 +299,7 @@ impl Db {
         .await?;
         if let Some((reason, dier)) = before {
             let rij: Option<Rij> = sqlx::query_as(
-                "SELECT h.id, h.owner_id, h.soort, h.kleur, h.naam, h.ervaring, h.gevoerd, h.energie, \
+                "SELECT h.id, h.owner_id, h.soort, h.kleur, h.ras, h.naam, h.ervaring, h.gevoerd, h.energie, \
                  h.energie_at, h.mee, h.plek, r.name AS plek_naam, h.plek_x, h.plek_y \
                  FROM huisdieren h LEFT JOIN rooms r ON r.id = h.plek WHERE h.id = ? AND h.owner_id = ?",
             )
@@ -336,14 +340,15 @@ impl Db {
             return Err(KoopDierFout::NietGenoegKnopen);
         }
         let row: Rij = sqlx::query_as(
-            "INSERT INTO huisdieren (owner_id, soort, kleur, naam, gevoerd, energie, energie_at, \
-             gekocht) VALUES (?, ?, ?, ?, ?, 100, ?, ?) RETURNING id, owner_id, soort, kleur, \
-             naam, ervaring, gevoerd, energie, energie_at, mee, plek, NULL AS plek_naam, plek_x, \
+            "INSERT INTO huisdieren (owner_id, soort, kleur, ras, naam, gevoerd, energie, \
+             energie_at, gekocht) VALUES (?, ?, ?, ?, ?, ?, 100, ?, ?) RETURNING id, owner_id, \
+             soort, kleur, ras, naam, ervaring, gevoerd, energie, energie_at, mee, plek, NULL AS plek_naam, plek_x, \
              plek_y",
         )
         .bind(id)
         .bind(soort_naam(look.soort))
         .bind(i64::from(look.kleur))
+        .bind(i64::from(look.ras))
         .bind(naam)
         .bind(now)
         .bind(now)
@@ -443,7 +448,7 @@ impl Db {
             .execute(&mut *tx)
             .await?;
         let rij: Rij = sqlx::query_as(
-            "SELECT h.id, h.owner_id, h.soort, h.kleur, h.naam, h.ervaring, h.gevoerd, h.energie, \
+            "SELECT h.id, h.owner_id, h.soort, h.kleur, h.ras, h.naam, h.ervaring, h.gevoerd, h.energie, \
             h.energie_at, h.mee, h.plek, r.name AS plek_naam, h.plek_x, h.plek_y \
             FROM huisdieren h LEFT JOIN rooms r ON r.id = h.plek WHERE h.id = ?",
         )
@@ -467,7 +472,7 @@ impl Db {
         let mut dieren = Vec::new();
         for (id, baas_naam) in rows {
             let rij: Option<Rij> = sqlx::query_as(
-                "SELECT h.id, h.owner_id, h.soort, h.kleur, h.naam, h.ervaring, h.gevoerd, h.energie, \
+                "SELECT h.id, h.owner_id, h.soort, h.kleur, h.ras, h.naam, h.ervaring, h.gevoerd, h.energie, \
                  h.energie_at, h.mee, h.plek, r.name AS plek_naam, h.plek_x, h.plek_y \
                  FROM huisdieren h LEFT JOIN rooms r ON r.id = h.plek WHERE h.id = ?",
             )
@@ -565,6 +570,7 @@ mod tests {
         let look = DierLook {
             soort: Soort::Kat,
             kleur: 4,
+            ras: 0,
         };
         let (dier, knopen) = db
             .buy_dier(noor, look, "Minoes", 7, 1_000)
@@ -619,6 +625,7 @@ mod tests {
         let look = DierLook {
             soort: Soort::Hond,
             kleur: 0,
+            ras: 0,
         };
         let start = pixelplein_protocol::markt::START_KNOPEN;
         let kan = start / Soort::Hond.prijs();
