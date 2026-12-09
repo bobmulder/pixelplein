@@ -202,6 +202,7 @@ fn avatar_moves_glide_from_tile_to_tile() {
                 pos: to,
                 z: 2,
                 dir: Direction::SouthEast,
+                rolled: false,
             }],
         },
     );

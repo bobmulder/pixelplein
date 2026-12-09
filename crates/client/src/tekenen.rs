@@ -379,7 +379,11 @@ fn button(parent: &mut ChildSpawnerCommands, label: &str, action: TekenButton, w
                 align_items: AlignItems::Center,
                 ..default()
             },
-            crate::uikit::Look::Button,
+            if action == TekenButton::Save {
+                crate::uikit::Look::Primary
+            } else {
+                crate::uikit::Look::Button
+            },
         ))
         .with_children(|b| {
             b.spawn(text(label, 13.0, palette::PANEL_TEXT));
@@ -401,27 +405,20 @@ fn spawn_sheet(mut commands: Commands) {
                 .spawn((
                     SheetPanel,
                     Solid,
-                    Node {
-                        display: Display::None,
-                        flex_direction: FlexDirection::Column,
-                        row_gap: Val::Px(8.0),
-                        padding: UiRect::all(Val::Px(14.0)),
-                        width: Val::Px(SHEET_PX + 28.0),
-                        ..default()
-                    },
+                    crate::uikit::window_node(SHEET_PX + 32.0),
                     crate::uikit::Look::Panel,
                 ))
                 .with_children(|panel| {
-                    panel.spawn(text(
+                    crate::uikit::spawn_window_bar(
+                        panel,
+                        crate::uikit::Accent::Violet,
+                        crate::uikit::PixelIcon::Potlood,
                         Tekst::PlattegrondTekenen.tekst(),
-                        16.0,
-                        palette::PANEL_TEXT,
-                    ));
+                        (),
+                        TekenButton::Close,
+                    );
                     panel
-                        .spawn(Node {
-                            column_gap: Val::Px(4.0),
-                            ..default()
-                        })
+                        .spawn(crate::uikit::segment_row())
                         .with_children(|tools| {
                             for tool in Tool::ALL {
                                 button(tools, tool.label(), TekenButton::Tool(tool), 68.0);
@@ -477,7 +474,6 @@ fn spawn_sheet(mut commands: Commands) {
                         })
                         .with_children(|r| {
                             button(r, Tekst::Bewaar.tekst(), TekenButton::Save, 90.0);
-                            button(r, Tekst::Sluit.tekst(), TekenButton::Close, 74.0);
                         });
                 });
         });

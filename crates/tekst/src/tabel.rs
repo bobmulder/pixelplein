@@ -139,6 +139,11 @@ crate::teksten! {
     // ── Uiterlijk en gebaren
     Huid: "Huid",
     Lijf: "Lijf",
+    Kleding: "Kleding" / "Clothes",
+    VerrasMe: "Verras me" / "Surprise me",
+    VerrasMeTip: "Een heel nieuw uiterlijk" / "A whole new look",
+    DraaiLinks: "Draai naar links" / "Turn left",
+    DraaiRechts: "Draai naar rechts" / "Turn right",
     Patroon: "Patroon",
     Hoofd: "Hoofd",
     Ogen: "Ogen",
