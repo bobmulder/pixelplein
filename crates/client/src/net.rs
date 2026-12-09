@@ -394,7 +394,9 @@ fn handle_incoming(
             | ServerMsg::DierMoves { .. }
             | ServerMsg::DierDoes { .. }
             // En Wat je verdiende dit.
-            | ServerMsg::Verdiensten { .. } => {}
+            | ServerMsg::Verdiensten { .. }
+            // En het venster Spaarpad de stand.
+            | ServerMsg::Spaarpad { .. } => {}
             ServerMsg::Error { code, message } => {
                 if *code == ErrorCode::BannedEverywhere {
                     session.banned = true;

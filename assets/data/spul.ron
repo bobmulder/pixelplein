@@ -186,4 +186,11 @@
     (key: "plaat-6", name: "Plaat Late Lounge", width: 1, length: 1, height: 0, stackable: true),
     (key: "plaat-7", name: "Plaat Pixelpolka", width: 1, length: 1, height: 0, stackable: true),
     (key: "plaat-8", name: "Plaat Ruimtewandeling", width: 1, length: 1, height: 0, stackable: true),
+    // Niet te koop: alleen te verdienen op een spaarpad (pad_only). Het
+    // Winterpad van december geeft de eerste vier, het Spaarpad de beker.
+    (key: "sneeuwbol", name: "Sneeuwbol", width: 1, length: 1, height: 3, interaction: Toggle, pad_only: true),
+    (key: "ijsbeer", name: "IJsbeer", width: 1, length: 1, height: 3, interaction: Toggle, pad_only: true),
+    (key: "sterrenlantaarn", name: "Sterrenlantaarn", width: 1, length: 1, height: 5, interaction: Toggle, pad_only: true),
+    (key: "sneeuwvlokkleed", name: "Sneeuwvlokkleed", width: 2, length: 2, height: 0, walkable: true, stackable: true, pad_only: true),
+    (key: "pleinbeker", name: "Pleinbeker", width: 1, length: 1, height: 3, interaction: Toggle, pad_only: true),
 ]

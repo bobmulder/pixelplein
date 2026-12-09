@@ -6,6 +6,8 @@ Deze lijst wordt bij elke uitrol vanzelf aangevuld (zie `scripts/changelog.py`).
 
 ## Woensdag 9 december 2026
 
+- Spaarpad met rondleiding en een Winterpad in december (#133)
+- Op de telefoon past het Knopen-venster, knipperen de chatbalk en statusregel niet meer, en blijft de titelbalk van een venster netjes bovenaan bij scrollen. (#168)
 - Achter de schermen: behang, vloerpatronen en uitzichten kunnen door een beheerder aan en uit worden gezet. (#162)
 - Achter de schermen: een sleutel voor de AI-moderator werkt alleen nog zolang de beheerder die hem maakte beheerder is. (#166)
 - Elke nieuwe speler krijgt een eigen ingerichte eerste plek, met een eigen mix van meubels, kleuren en opstelling. (#164)

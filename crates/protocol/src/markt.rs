@@ -142,7 +142,7 @@ mod tests {
         let catalogue = Catalogue::builtin();
         Markt::parse(MARKT_RON, &catalogue).expect("markt.ron parses");
         let markt = Markt::builtin();
-        for def in catalogue.iter().filter(|d| !d.pool_only) {
+        for def in catalogue.iter().filter(|d| d.for_everyone()) {
             assert!(
                 markt.price(&def.key).is_some(),
                 "{} is not for sale",
@@ -152,6 +152,9 @@ mod tests {
         assert!(markt.pages().iter().all(|p| p.name.is_ascii()));
         assert_eq!(markt.price("stoel"), Some(10));
         assert_eq!(markt.price("kasteel"), None);
+        for def in catalogue.iter().filter(|d| d.pad_only) {
+            assert_eq!(markt.price(&def.key), None, "{} is pad-spul", def.key);
+        }
         assert_eq!(
             markt.price("stoel#2"),
             Some(10),

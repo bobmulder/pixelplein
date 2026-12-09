@@ -77,11 +77,13 @@ pub enum Flag {
     WatIsNieuw,
     /// Behang, vloerpatronen en uitzichten kopen en kiezen.
     Patronen,
+    /// Het Spaarpad en de seizoenspaden.
+    Spaarpad,
 }
 
 impl Flag {
     /// Alle flags, in de volgorde van het beheerpaneel.
-    pub const ALLE: [Flag; 20] = [
+    pub const ALLE: [Flag; 21] = [
         Flag::Registreren,
         Flag::Markt,
         Flag::Ruilen,
@@ -102,6 +104,7 @@ impl Flag {
         Flag::Pluimen,
         Flag::WatIsNieuw,
         Flag::Patronen,
+        Flag::Spaarpad,
     ];
 
     /// De vaste sleutel, op de draad en in de database.
@@ -127,6 +130,7 @@ impl Flag {
             Flag::Pluimen => "pluimen",
             Flag::WatIsNieuw => "wat_is_nieuw",
             Flag::Patronen => "patronen",
+            Flag::Spaarpad => "spaarpad",
         }
     }
 
@@ -162,6 +166,7 @@ impl Flag {
             Flag::Pluimen => Tekst::FlagPluimen,
             Flag::WatIsNieuw => Tekst::WatIsNieuw,
             Flag::Patronen => Tekst::FlagPatronen,
+            Flag::Spaarpad => Tekst::Spaarpad,
         }
         .tekst()
     }
@@ -189,6 +194,7 @@ impl Flag {
             Flag::Pluimen => Tekst::FlagUitlegPluimen,
             Flag::WatIsNieuw => Tekst::FlagUitlegWatIsNieuw,
             Flag::Patronen => Tekst::FlagUitlegPatronen,
+            Flag::Spaarpad => Tekst::FlagUitlegSpaarpad,
         }
         .tekst()
     }

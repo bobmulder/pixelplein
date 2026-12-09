@@ -935,3 +935,94 @@ def space_suit(cv, o, x, y, V):
     cube(L, o, x+0.34, x+0.66, y+0.36, y+0.64, 52, 70, c, V)
     cube(L, o, x+0.38, x+0.62, y+0.64, y+0.65, 56, 66, hx('#E8B040'), V)
     finish(cv, L, V)
+
+
+# ---- spaarpad en seizoen: niet te koop, alleen te verdienen
+ICE = hx('#BFE6F4')
+FUR = hx('#F2EEE4')
+
+
+def snow_globe(cv, o, x, y, V):
+    """Sneeuwbol: een huisje met sneeuw onder glas, op een houten voet. Aan
+    dwarrelt de sneeuw (spul.rs)."""
+    L = _L(cv); w = V['wood']
+    cube(L, o, x+0.22, x+0.78, y+0.22, y+0.78, 0, 8, w, V)
+    cube(L, o, x+0.2, x+0.8, y+0.2, y+0.8, 8, 10, shade(w, 0.12), V)
+    cube(L, o, x+0.26, x+0.74, y+0.26, y+0.74, 10, 30, ICE, V)
+    cube(L, o, x+0.32, x+0.68, y+0.32, y+0.68, 30, 36, ICE, V)
+    cube(L, o, x+0.26, x+0.74, y+0.74, y+0.75, 10, 13, SNOW, V)
+    cube(L, o, x+0.42, x+0.58, y+0.74, y+0.75, 13, 21, hx('#F6EBD8'), V)
+    cube(L, o, x+0.4, x+0.6, y+0.74, y+0.75, 21, 25, V['terra'], V)
+    cube(L, o, x+0.47, x+0.53, y+0.75, y+0.76, 13, 18, w, V)
+    finish(cv, L, V)
+
+
+def polar_bear(cv, o, x, y, V):
+    """IJsbeer met een rode sjaal, rechtop gezeten. Aan zwaait hij met een
+    poot omhoog (spul.rs)."""
+    L = _L(cv); f = FUR
+    cube(L, o, x+0.26, x+0.74, y+0.3, y+0.74, 0, 22, f, V)
+    for a in (0.28, 0.58):
+        cube(L, o, x+a, x+a+0.14, y+0.72, y+0.84, 0, 6, f, V)
+    cube(L, o, x+0.3, x+0.7, y+0.42, y+0.8, 21, 24, V['terra'], V)
+    cube(L, o, x+0.33, x+0.67, y+0.44, y+0.78, 24, 38, f, V)
+    for a in (0.33, 0.59):
+        cube(L, o, x+a, x+a+0.08, y+0.5, y+0.58, 38, 42, f, V)
+    cube(L, o, x+0.42, x+0.58, y+0.78, y+0.88, 26, 32, shade(f, 0.06), V)
+    cube(L, o, x+0.47, x+0.53, y+0.88, y+0.89, 29, 32, INK, V)
+    for a in (0.39, 0.57):
+        cube(L, o, x+a, x+a+0.04, y+0.78, y+0.79, 33, 35, INK, V)
+    cube(L, o, x+0.28, x+0.34, y+0.52, y+0.66, 9, 19, f, V)
+    finish(cv, L, V); A = _L(cv)
+    cube(A, o, x+0.7, x+0.78, y+0.52, y+0.64, 9, 19, f, V)
+    finish(cv, A, V)
+
+
+def star_lantern(cv, o, x, y, V):
+    """Sterrenlantaarn: een lantaarn op een paal met een gouden ster erop."""
+    L = _L(cv); m = V['metal']; g = V['gold']
+    cube(L, o, x+0.36, x+0.64, y+0.36, y+0.64, 0, 4, m, V)
+    cube(L, o, x+0.47, x+0.53, y+0.47, y+0.53, 4, 44, m, V)
+    cube(L, o, x+0.36, x+0.64, y+0.36, y+0.64, 44, 46, m, V)
+    cube(L, o, x+0.39, x+0.61, y+0.39, y+0.61, 46, 60, hx('#FFE9A8'), V)
+    cube(L, o, x+0.36, x+0.64, y+0.36, y+0.64, 60, 63, m, V)
+    cube(L, o, x+0.42, x+0.58, y+0.42, y+0.58, 63, 65, m, V)
+    finish(cv, L, V); S = _L(cv)
+    cube(S, o, x+0.46, x+0.54, y+0.48, y+0.52, 65, 77, g, V)
+    cube(S, o, x+0.4, x+0.6, y+0.48, y+0.52, 70, 73, g, V)
+    finish(cv, S, V)
+
+
+def snowflake_rug(cv, o, x, y, V):
+    """Sneeuwvlokkleed, 2 bij 2: een blauw kleed met een witte vlok."""
+    L = _L(cv); c = hx('#5A8AD0'); s = SNOW
+    cube(L, o, x+0.1, x+1.9, y+0.1, y+1.9, 0, 1.5, c, V)
+    for (a0, a1, b0, b1) in ((0.16, 1.84, 0.16, 0.22), (0.16, 1.84, 1.78, 1.84),
+                             (0.16, 0.22, 0.22, 1.78), (1.78, 1.84, 0.22, 1.78)):
+        cube(L, o, x+a0, x+a1, y+b0, y+b1, 1.5, 2, s, V)
+    cube(L, o, x+0.45, x+1.55, y+0.95, y+1.05, 1.5, 2, s, V)
+    cube(L, o, x+0.95, x+1.05, y+0.45, y+1.55, 1.5, 2, s, V)
+    for i in range(5):
+        d = 0.56+i*0.18
+        cube(L, o, x+d, x+d+0.08, y+d, y+d+0.08, 1.5, 2, s, V)
+        cube(L, o, x+d, x+d+0.08, y+2.0-d-0.08, y+2.0-d, 1.5, 2, s, V)
+    for (a, b) in ((0.45, 1.0), (1.55, 1.0), (1.0, 0.45), (1.0, 1.55)):
+        cube(L, o, x+a-0.08, x+a+0.08, y+b-0.08, y+b+0.08, 1.5, 2, s, V)
+    finish(cv, L, V)
+
+
+def trophy(cv, o, x, y, V):
+    """Pleinbeker: een gouden beker op een sokkel, voor wie het hele
+    Spaarpad aflegt."""
+    L = _L(cv); g = V['gold']; w = shade(V['wood'], 0.2)
+    cube(L, o, x+0.28, x+0.72, y+0.28, y+0.72, 0, 8, w, V)
+    cube(L, o, x+0.34, x+0.66, y+0.34, y+0.66, 8, 12, g, V)
+    cube(L, o, x+0.45, x+0.55, y+0.45, y+0.55, 12, 20, g, V)
+    cube(L, o, x+0.36, x+0.64, y+0.36, y+0.64, 20, 24, g, V)
+    cube(L, o, x+0.32, x+0.68, y+0.32, y+0.68, 24, 38, g, V)
+    cube(L, o, x+0.3, x+0.7, y+0.3, y+0.7, 38, 40, light(g, 0.2), V)
+    for a in (0.24, 0.68):
+        cube(L, o, x+a, x+a+0.08, y+0.46, y+0.54, 26, 36, g, V)
+    cube(L, o, x+0.45, x+0.55, y+0.68, y+0.69, 28, 34, WHITE, V)
+    cube(L, o, x+0.42, x+0.58, y+0.72, y+0.73, 2, 6, hx('#F6EBD8'), V)
+    finish(cv, L, V)
