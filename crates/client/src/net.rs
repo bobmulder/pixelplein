@@ -151,9 +151,10 @@ fn handle_incoming(
                 // Our look first, so we enter the plek in it. An account
                 // has its own saved look, unless it is brand new.
                 if std::mem::take(&mut session.bring_look) {
-                    outgoing.write(Outgoing(ClientMsg::SetAppearance {
-                        appearance: my_look.0,
-                    }));
+                    // Een nieuw account heeft alleen de gratis kleding.
+                    let mut appearance = my_look.0;
+                    appearance.kleding = appearance.kleding.alleen(|_| false);
+                    outgoing.write(Outgoing(ClientMsg::SetAppearance { appearance }));
                 }
                 outgoing.write(Outgoing(ClientMsg::JoinRoom {
                     room_id: session.room.unwrap_or(PLEIN_ID),
@@ -320,6 +321,8 @@ fn handle_incoming(
             | ServerMsg::Drawing { .. }
             | ServerMsg::DrawingDots { .. }
             // And the Markt the dagopdrachten.
+            | ServerMsg::Kledingkast { .. }
+            | ServerMsg::KledingErbij { .. }
             | ServerMsg::Dagopdrachten { .. } => {}
             ServerMsg::Error { code, message } => {
                 if *code == ErrorCode::BannedEverywhere {
