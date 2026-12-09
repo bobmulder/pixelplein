@@ -2030,11 +2030,21 @@ pub fn tip_position(centre_x: f32, top: f32, bottom: f32, size: Vec2, screen: Ve
     Vec2::new(x, y)
 }
 
+/// Whether a tooltip may show: always with a mouse; with a finger
+/// (`touching`: the pointer is a finger) only while it is down.
+pub fn tip_allowed(touching: bool, finger_down: bool) -> bool {
+    !touching || finger_down
+}
+
 #[allow(clippy::type_complexity)]
 fn show_tip(
     mut commands: Commands,
     time: Res<Time>,
     pointer: Option<Res<PointerOnUi>>,
+    touch: (
+        Option<Res<crate::touch::TouchPointer>>,
+        Option<Res<bevy::input::touch::Touches>>,
+    ),
     mut state: ResMut<TipState>,
     windows: Query<&Window>,
     tipped: Query<(
@@ -2044,9 +2054,18 @@ fn show_tip(
         &InheritedVisibility,
     )>,
 ) {
+    // Op een touchscherm blijft de vinger na een tik 'boven' de knop
+    // hangen; daar is er alleen een tip zolang de vinger erop ligt (lang
+    // drukken), en gaat hij weg zodra de vinger loslaat.
+    let (touch_pointer, touches) = touch;
+    let allowed = tip_allowed(
+        touch_pointer.is_some_and(|t| t.0.is_some()),
+        touches.is_some_and(|t| t.iter().next().is_some()),
+    );
     let over = pointer
         .and_then(|p| p.button)
-        .filter(|e| tipped.contains(*e));
+        .filter(|e| tipped.contains(*e))
+        .filter(|_| allowed);
     let now = time.elapsed_secs();
     if state.over.map(|(e, _)| e) != over {
         state.over = over.map(|e| (e, now));
@@ -2237,6 +2256,13 @@ mod tests {
         let bar = visual(Look::TitleBar(Accent::Violet), State::default());
         assert_eq!(bar.background, colour::VIOLET.base);
         assert_eq!(bar.edge_colours.bottom, INK);
+    }
+
+    #[test]
+    fn a_tip_goes_away_when_the_finger_lifts() {
+        assert!(tip_allowed(false, false), "muis");
+        assert!(tip_allowed(true, true), "vinger ligt op de knop");
+        assert!(!tip_allowed(true, false), "vinger is los");
     }
 
     #[test]
