@@ -115,8 +115,11 @@ struct RegelWanneer(usize);
 
 /// Breedte van het venster.
 const BREEDTE: f32 = 480.0;
-/// Breedte van de kolommen Vandaag en Totaal.
-const KOLOM: f32 = 86.0;
+/// Breedte van de kolom Vandaag ("0 van 270"). Smal genoeg dat een lange
+/// bron als "Dagopdrachten" er op een telefoon nog naast past.
+const KOLOM_VANDAAG: f32 = 76.0;
+/// Breedte van de kolom Totaal.
+const KOLOM_TOTAAL: f32 = 56.0;
 
 pub struct VerdienstenPlugin;
 
@@ -336,9 +339,9 @@ fn rij() -> Node {
     }
 }
 
-fn kolom() -> Node {
+fn kolom(breedte: f32) -> Node {
     Node {
-        width: Val::Px(KOLOM),
+        width: Val::Px(breedte),
         flex_shrink: 0.0,
         justify_content: JustifyContent::FlexEnd,
         ..default()
@@ -356,11 +359,11 @@ fn spawn_bronnen(inhoud: &mut ChildSpawnerCommands) {
                 children![uikit::field_label(Tekst::WatJeVerdiende.tekst())],
             ));
             kop.spawn((
-                kolom(),
+                kolom(KOLOM_VANDAAG),
                 children![uikit::field_label(Tekst::Vandaag.tekst())],
             ));
             kop.spawn((
-                kolom(),
+                kolom(KOLOM_TOTAAL),
                 children![uikit::field_label(Tekst::Totaal.tekst())],
             ));
         });
@@ -377,10 +380,10 @@ fn spawn_bronnen(inhoud: &mut ChildSpawnerCommands) {
                     naam.spawn(uikit::icon_node(PixelIcon::Knoop, 1.5));
                     naam.spawn(uikit::bold(bron.tekst(), 14.0, uikit::INK));
                 });
-                r.spawn(kolom()).with_children(|k| {
+                r.spawn(kolom(KOLOM_VANDAAG)).with_children(|k| {
                     k.spawn((BronVandaag(i), uikit::text("", 14.0, uikit::INK)));
                 });
-                r.spawn(kolom()).with_children(|k| {
+                r.spawn(kolom(KOLOM_TOTAAL)).with_children(|k| {
                     k.spawn((BronTotaal(i), uikit::bold("", 14.0, uikit::INK)));
                 });
             });

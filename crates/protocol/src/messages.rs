@@ -17,6 +17,7 @@ use crate::moderatie::{ModAction, Report, ReportReason};
 use crate::quiz::QuizState;
 use crate::rooms::{RoomSettings, RoomSummary, RoomTab};
 use crate::ruil::RuilView;
+use crate::spaarpad::PadStand;
 use crate::stoelendans::StoelendansState;
 use crate::tekening::Dot;
 use crate::types::{
@@ -306,6 +307,9 @@ pub enum ClientMsg {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         stand: Option<FlagStand>,
     },
+    /// Vraag hoe ver je op de open spaarpaden bent; de server antwoordt
+    /// [`ServerMsg::Spaarpad`]. Alleen met een account.
+    ListSpaarpad,
     /// Keep-alive and latency check; the server answers [`ServerMsg::Pong`].
     Ping { nonce: u32 },
 }
@@ -573,6 +577,10 @@ pub enum ServerMsg {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         actie: Option<DierActie>,
     },
+    /// Hoe ver je bent op elk spaarpad dat nu open is (het Spaarpad en
+    /// een seizoenspad); na het inloggen, op [`ClientMsg::ListSpaarpad`]
+    /// en na elke stap.
+    Spaarpad { paden: Vec<PadStand> },
     /// A request was refused or failed. `message` is shown to the player.
     Error { code: ErrorCode, message: String },
     /// Answer to [`ClientMsg::Ping`] with the same nonce.

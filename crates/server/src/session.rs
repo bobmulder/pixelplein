@@ -9,6 +9,7 @@ mod flags;
 mod gastenboek;
 mod kaartje;
 mod moderatie;
+mod spaarpad;
 mod tekening;
 mod uitnodigen;
 mod verdiensten;
@@ -329,6 +330,9 @@ struct Session {
     flags_rx: watch::Receiver<Standen>,
     /// Wat we de client het laatst over de flags vertelden.
     flags_gestuurd: Option<pixelplein_protocol::ActieveFlags>,
+    /// Tellers die op een pad niet (meer) verder kunnen: niet op dat pad,
+    /// of het laatste niveau al gehaald. Die hoeven niet naar de database.
+    pad_vol: HashSet<(pixelplein_protocol::Pad, pixelplein_protocol::Teller)>,
 }
 
 struct LoggedIn {
@@ -377,6 +381,7 @@ impl Session {
             pay_at: tokio::time::Instant::now(),
             kicked: None,
             gehaald: HashSet::new(),
+            pad_vol: HashSet::new(),
         }
     }
 
@@ -533,6 +538,7 @@ impl Session {
             ClientMsg::ListRugzak => self.list_rugzak().await,
             ClientMsg::ListDagopdrachten => self.list_dagopdrachten().await,
             ClientMsg::ListVerdiensten => self.list_verdiensten().await,
+            ClientMsg::ListSpaarpad => self.list_spaarpad().await,
             ClientMsg::AskBuur { name } => self.ask_buur(&name).await,
             ClientMsg::AnswerBuur { user, accept } => self.answer_buur(user, accept).await,
             ClientMsg::RemoveBuur { user } => self.remove_buur(user).await,
@@ -717,6 +723,7 @@ impl Session {
             Err(err) => tracing::error!(%err, "dagbonus mislukt"),
         }
         reply.msgs.extend(self.dagopdrachten_lijst().await);
+        reply.msgs.extend(self.spaarpad_lijst().await);
         match self.state.db.rugzak(info.id).await {
             Ok(items) => reply.msgs.push(ServerMsg::Rugzak { items }),
             Err(err) => tracing::error!(%err, "rugzak opzoeken mislukt"),
