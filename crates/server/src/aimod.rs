@@ -221,17 +221,22 @@ impl Db {
     }
 
     /// De beheerder die de sleutel maakte (voor het logboek), als de
-    /// sleutel geldt. Onthoudt dat hij net gebruikt is.
+    /// sleutel geldt: niet ingetrokken, en wie hem maakte is nog beheerder
+    /// (een oud-beheerder houdt zo geen AI met banrechten over). Onthoudt
+    /// dat hij net gebruikt is.
     pub async fn ai_sleutel_geldig(&self, sleutel: &str) -> Result<Option<UserId>, DbError> {
         if !sleutel.starts_with(SLEUTEL_BEGIN) || sleutel.len() > 100 {
             return Ok(None);
         }
         let rij: Option<(i64, Option<i64>)> = sqlx::query_as(
             "UPDATE ai_sleutels SET laatst_gebruikt = ? \
-             WHERE hash = ? AND ingetrokken_at IS NULL RETURNING id, gemaakt_door",
+             WHERE hash = ? AND ingetrokken_at IS NULL \
+             AND gemaakt_door IN (SELECT id FROM users WHERE role = ?) \
+             RETURNING id, gemaakt_door",
         )
         .bind(unix_now())
         .bind(hash(sleutel))
+        .bind(crate::db::ADMIN_ROLE)
         .fetch_optional(&self.pool)
         .await?;
         Ok(rij.map(|(_, door)| user_id(door.unwrap_or(0))))
