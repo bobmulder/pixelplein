@@ -1003,20 +1003,62 @@ impl RoomActor {
         }
     }
 
+    /// Vergeet alles wat de plek over item `id` bijhield; het is al uit
+    /// het rooster gehaald.
+    async fn forget_item(&mut self, id: u64) {
+        self.items.remove(&id);
+        self.rolling.remove(&id);
+        self.swings.remove(&id);
+        self.pedalling.remove(&id);
+        self.put_away_board(id).await;
+        for member in self.members.values_mut() {
+            if member.pending_use == Some(id) {
+                member.pending_use = None;
+            }
+        }
+    }
+
+    /// Een paspop met kleding: wie hem kocht, trekt de kleding aan. De
+    /// paspop is dan weg en het stuk zit in de kledingkast; de client zet
+    /// het daarna zelf aan.
+    async fn wear(&mut self, avatar: AvatarId, id: u64) {
+        let Some(user) = self.members.get(&avatar).map(|m| m.user.id) else {
+            return;
+        };
+        let Some(db) = self.store.clone() else {
+            self.send_error(
+                avatar,
+                ErrorCode::CannotUse,
+                Tekst::AlleenEigenKledingAan.tekst().to_owned(),
+            );
+            return;
+        };
+        match db.trek_aan(id, user, Some(self.info.id)).await {
+            Ok(Some(stuk)) => {
+                if let Err(err) = self.room.remove_item(id) {
+                    tracing::error!(room_id = %self.info.id, id, ?err, "paspop bleef staan");
+                }
+                self.forget_item(id).await;
+                self.broadcast(&ServerMsg::ItemRemoved { id: ItemId(id) });
+                self.send_to(avatar, ServerMsg::KledingErbij { stuk, item: None });
+                self.update_seated();
+            }
+            Ok(None) => self.send_error(
+                avatar,
+                ErrorCode::CannotUse,
+                Tekst::AlleenEigenKledingAan.tekst().to_owned(),
+            ),
+            Err(err) => {
+                tracing::error!(room_id = %self.info.id, %err, "aantrekken mislukt");
+            }
+        }
+    }
+
     /// Takes item `id` out of the Plek, back to its owner's rugzak.
     async fn take_item(&mut self, id: ItemId) -> Result<(), PlaceError> {
         match self.room.remove_item(id.0) {
             Ok(_) => {
-                self.items.remove(&id.0);
-                self.rolling.remove(&id.0);
-                self.swings.remove(&id.0);
-                self.pedalling.remove(&id.0);
-                self.put_away_board(id.0).await;
-                for member in self.members.values_mut() {
-                    if member.pending_use == Some(id.0) {
-                        member.pending_use = None;
-                    }
-                }
+                self.forget_item(id.0).await;
                 let mut back = None;
                 if let Some(db) = &self.store {
                     match db.pick_up(id.0).await {
@@ -2264,6 +2306,7 @@ impl RoomActor {
                 Tekst::DitSpulNietsDoen.tekst().to_owned(),
             ),
             Interaction::Draw => self.open_board(avatar, id),
+            Interaction::Aantrekken => self.wear(avatar, id).await,
             Interaction::Toggle
             | Interaction::Cycle(_)
             | Interaction::Play(_)
