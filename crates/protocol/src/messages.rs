@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::blokkeren::BlockedPlayer;
 use crate::buren::{Buur, BuurRequest, ChatSummary, PrivateMessage};
+use crate::dagopdracht::Dagopdracht;
 use crate::ids::{AvatarId, ItemId, RoomId, UserId};
 use crate::kaartje::Kaartje;
 use crate::kleurvlak::{ColouredTile, KleurvlakState};
@@ -89,6 +90,9 @@ pub enum ClientMsg {
     /// so a double click buys once. The server answers
     /// [`ServerMsg::Bought`] and [`ServerMsg::Wallet`].
     Buy { def: String, key: u32 },
+    /// Ask for today's dagopdrachten; the server answers
+    /// [`ServerMsg::Dagopdrachten`]. Needs an account.
+    ListDagopdrachten,
     /// Ask what is in your rugzak; the server answers
     /// [`ServerMsg::Rugzak`].
     ListRugzak,
@@ -296,6 +300,9 @@ pub enum ServerMsg {
         #[serde(default, skip_serializing_if = "is_zero")]
         bonus: u32,
     },
+    /// Today's dagopdrachten and which are done; sent after logging in,
+    /// on [`ClientMsg::ListDagopdrachten`] and whenever one is done.
+    Dagopdrachten { opdrachten: Vec<Dagopdracht> },
     /// The purchase `key` went through; `item` is in your rugzak now.
     Bought { key: u32, item: RugzakItem },
     /// Everything in your rugzak.

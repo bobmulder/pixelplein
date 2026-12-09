@@ -17,6 +17,7 @@ pub mod api;
 pub mod automod;
 pub mod blokkeren;
 pub mod buren;
+pub mod dagopdracht;
 pub mod db;
 pub mod filter;
 pub mod ip;
@@ -97,6 +98,10 @@ pub struct ServerConfig {
     pub pay_interval: Duration,
     /// Game connections open at once from one address.
     pub connections_per_ip: usize,
+    /// Dagopdrachten aan. Uit in [`Default`], zodat tests die zelf Knopen
+    /// tellen niet afhangen van welke opdrachten er die dag zijn;
+    /// [`ServerConfig::from_env`], de echte server, zet ze aan.
+    pub dagopdrachten: bool,
 }
 
 impl Default for ServerConfig {
@@ -107,6 +112,7 @@ impl Default for ServerConfig {
             new_accounts: limits::REGISTER_LIMIT,
             pay_interval: Duration::from_secs(pixelplein_protocol::markt::PAY_INTERVAL_SECS),
             connections_per_ip: limits::MAX_CONNECTIONS_PER_IP,
+            dagopdrachten: false,
         }
     }
 }
@@ -128,6 +134,7 @@ impl ServerConfig {
         Self {
             new_accounts,
             connections_per_ip,
+            dagopdrachten: true,
             ..defaults
         }
     }
