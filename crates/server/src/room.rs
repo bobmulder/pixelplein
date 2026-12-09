@@ -7,6 +7,7 @@
 //! [`pixelplein_world::step_parts`]). The steps of a part go out in one
 //! [`ServerMsg::AvatarMoves`].
 
+mod beker;
 mod bot;
 mod deur;
 mod dier;
@@ -237,6 +238,12 @@ pub enum RoomCmd {
         instellingen: pixelplein_protocol::BotInstellingen,
         /// Of de trefwoorden meegaan; anders blijven de oude staan.
         trefwoorden: bool,
+    },
+    /// Graveer een tekst op een beker; de sessie schoonde hem op.
+    Graveer {
+        avatar: AvatarId,
+        item: u64,
+        tekst: String,
     },
     /// Draw dots on a whiteboard; the session checked them.
     Draw {
@@ -549,6 +556,7 @@ pub fn spawn(
         ballen: BTreeMap::new(),
         doelpunten: BTreeMap::new(),
         glijden: BTreeMap::new(),
+        opschriften: BTreeMap::new(),
     };
     for item in def.spul {
         let id = item.id.unwrap_or_else(|| actor.local_id());
@@ -671,6 +679,8 @@ struct RoomActor {
     doelpunten: BTreeMap<u64, u32>,
     /// Wie over schaatsijs glijdt, met de richting.
     glijden: BTreeMap<AvatarId, (i16, i16)>,
+    /// Opschriften op bekers die al gelezen of gegraveerd zijn.
+    opschriften: BTreeMap<u64, pixelplein_protocol::Opschrift>,
 }
 
 impl RoomActor {
@@ -816,6 +826,11 @@ impl RoomActor {
                 self.bot_bewaar(avatar, item, instellingen, trefwoorden)
                     .await
             }
+            RoomCmd::Graveer {
+                avatar,
+                item,
+                tekst,
+            } => self.graveer(avatar, item, tekst).await,
             RoomCmd::Draw { avatar, id, dots } => self.draw(avatar, id, &dots),
             RoomCmd::WipeDrawing { avatar, id, admin } => {
                 self.wipe_drawing(avatar, id, admin).await;
@@ -1169,6 +1184,7 @@ impl RoomActor {
         self.beams.remove(&id);
         self.ballen.remove(&id);
         self.doelpunten.remove(&id);
+        self.opschriften.remove(&id);
         self.rolling.remove(&id);
         self.swings.remove(&id);
         self.pedalling.remove(&id);
@@ -2652,6 +2668,7 @@ impl RoomActor {
             ),
             Interaction::Draw => self.open_board(avatar, id),
             Interaction::Bot => self.bot_openen(avatar, id),
+            Interaction::Beker => self.beker_openen(avatar, id).await,
             Interaction::Aantrekken => self.wear(avatar, id).await,
             Interaction::Toggle
             | Interaction::Cycle(_)

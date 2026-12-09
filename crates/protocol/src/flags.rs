@@ -94,11 +94,13 @@ pub enum Flag {
     BotGedrag,
     /// Schaatsijs waarop je doorglijdt.
     Schaatsen,
+    /// Bekers met een eigen opschrift.
+    Bekers,
 }
 
 impl Flag {
     /// Alle flags, in de volgorde van het beheerpaneel.
-    pub const ALLE: [Flag; 28] = [
+    pub const ALLE: [Flag; 29] = [
         Flag::Registreren,
         Flag::Markt,
         Flag::Ruilen,
@@ -127,6 +129,7 @@ impl Flag {
         Flag::BotTrefwoorden,
         Flag::BotGedrag,
         Flag::Schaatsen,
+        Flag::Bekers,
     ];
 
     /// De vaste sleutel, op de draad en in de database.
@@ -160,6 +163,7 @@ impl Flag {
             Flag::BotTrefwoorden => "bot_trefwoorden",
             Flag::BotGedrag => "bot_gedrag",
             Flag::Schaatsen => "schaatsen",
+            Flag::Bekers => "bekers",
         }
     }
 
@@ -203,6 +207,7 @@ impl Flag {
             Flag::BotTrefwoorden => Tekst::FlagBotTrefwoorden,
             Flag::BotGedrag => Tekst::FlagBotGedrag,
             Flag::Schaatsen => Tekst::FlagSchaatsen,
+            Flag::Bekers => Tekst::FlagBekers,
         }
         .tekst()
     }
@@ -238,6 +243,7 @@ impl Flag {
             Flag::BotTrefwoorden => Tekst::FlagUitlegBotTrefwoorden,
             Flag::BotGedrag => Tekst::FlagUitlegBotGedrag,
             Flag::Schaatsen => Tekst::FlagUitlegSchaatsen,
+            Flag::Bekers => Tekst::FlagUitlegBekers,
         }
         .tekst()
     }

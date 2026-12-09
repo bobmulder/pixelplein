@@ -518,6 +518,7 @@ impl Session {
             ClientMsg::BotBewaar { item, instellingen } => {
                 self.bot_bewaar(item, instellingen).await
             }
+            ClientMsg::Graveer { item, tekst } => self.graveer(item, &tekst).await,
             ClientMsg::SetItemTarget { id, room_id } => self.set_item_target(id, room_id).await,
             ClientMsg::Draw { id, dots } => self.draw(id, dots).await,
             ClientMsg::WipeDrawing { id } => self.wipe_drawing(id).await,
@@ -2074,6 +2075,30 @@ impl Session {
             item,
             instellingen,
             trefwoorden,
+        })
+        .await
+    }
+
+    /// Graveert een tekst op een beker: opgeschoond en door het woordfilter.
+    async fn graveer(&mut self, item: u64, tekst: &str) -> Reply {
+        if self.room.is_none() {
+            return not_in_room();
+        }
+        if !self.build_limit.allow(Instant::now()) {
+            return too_fast();
+        }
+        // Gedempt is gedempt: ook niet op een beker.
+        if let Some(muted) = self.auto_muted() {
+            return muted;
+        }
+        let Some(tekst) = pixelplein_protocol::beker::opgeschoond(tekst) else {
+            return Reply::error(ErrorCode::BadName, Tekst::BekerTekstLeeg.tekst().to_owned());
+        };
+        let tekst = self.state.filter.censor(&tekst);
+        self.send_to_room(|avatar| RoomCmd::Graveer {
+            avatar,
+            item,
+            tekst,
         })
         .await
     }

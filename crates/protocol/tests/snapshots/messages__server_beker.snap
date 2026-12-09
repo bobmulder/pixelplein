@@ -1,0 +1,5 @@
+---
+source: crates/protocol/tests/messages.rs
+expression: encode(&msg)
+---
+{"t":"beker","item":7,"opschrift":{"tekst":"Kampioen 2026","door":"Noor","op":1796817600},"mag_graveren":false}
