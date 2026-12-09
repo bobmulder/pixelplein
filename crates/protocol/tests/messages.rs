@@ -448,6 +448,7 @@ fn client_samples() -> Vec<(&'static str, ClientMsg)> {
                 zin: "Altijd in voor Kleurvlak".into(),
             },
         ),
+        ("geef_pluim", ClientMsg::GeefPluim { user: UserId(12) }),
         ("gastenboek", ClientMsg::Gastenboek),
         (
             "write_gastenboek",
@@ -1283,7 +1284,17 @@ fn server_samples() -> Vec<(&'static str, ServerMsg)> {
                     zin: "Altijd in voor Kleurvlak".into(),
                     since: 1_700_000_000,
                     plekken: 2,
+                    pluimen: 7,
+                    pluim_gegeven: true,
+                    pluimen_over: 2,
                 },
+            },
+        ),
+        (
+            "pluim_gekregen",
+            ServerMsg::PluimGekregen {
+                name: "Noor".into(),
+                knopen: 1,
             },
         ),
         (
@@ -1437,6 +1448,7 @@ fn client_kind(msg: &ClientMsg) -> &'static str {
         ClientMsg::HandleReport { .. } => "handle_report",
         ClientMsg::Kaartje { .. } => "kaartje",
         ClientMsg::SetZin { .. } => "set_zin",
+        ClientMsg::GeefPluim { .. } => "geef_pluim",
         ClientMsg::Gastenboek => "gastenboek",
         ClientMsg::WriteGastenboek { .. } => "write_gastenboek",
         ClientMsg::WipeGastenboek { .. } => "wipe_gastenboek",
@@ -1586,6 +1598,7 @@ fn server_kind(msg: &ServerMsg) -> &'static str {
         ServerMsg::RoomBans { .. } => "room_bans",
         ServerMsg::Reports { .. } => "reports",
         ServerMsg::Kaartje { .. } => "kaartje",
+        ServerMsg::PluimGekregen { .. } => "pluim_gekregen",
         ServerMsg::Gastenboek { .. } => "gastenboek",
         ServerMsg::Dieren { .. } => "dieren",
         ServerMsg::DierBought { .. } => "dier_bought",

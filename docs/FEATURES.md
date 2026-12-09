@@ -60,6 +60,7 @@ Maat van een idee: **S** is een middag, **M** is een mijlpaal van gewone grootte
 | ✅ | Avatar kijkt in acht richtingen: schuin over het raster zoals op het figuurbord, en recht naar voren, achteren, links en rechts met een vooraanzicht, achteraanzicht en zijaanzicht (ook bij lopen, zwaaien, dansen, met elk haar en hoofddeksel); wie binnenkomt kijkt de kant op die de server meegeeft | PR #53 |
 | ✅ | Zitten en liggen: op stoel, kruk, barkruk, bank, parkbank, fauteuil en wc zit het poppetje echt (heupen op de zitting, benen naar voren, voeten bungelen; kijkt de kant van het meubel op), op een bed ligt het op de rug met het hoofd op het kussen, op een ligbed, ligstoel en in een hangmat ligt het ook; wie op een meubel van meer vakken zit of ligt, wordt op elk vak over het meubel heen getekend, en een rugleuning aan de voorkant ervoor; zitten op de grond met gestrekte benen | PR #57, liggen op ligbed |
 | ✅ | Visitekaartje: klik op een avatar (zonder dat je erheen loopt) en je ziet naam, eigen zin, sinds wanneer en aantal plekken, met **Vriend vragen**, **Chat**, **Fluister**, **Ruil**, **Meld** en **Blokkeer**; eigenaars en beheerders ook **Demp**, **Stuur weg** en **Ban**. Op je eigen kaartje schrijf je je zin (hoogstens 60 tekens, door het woordfilter) | PR #39 |
+| ✅ | **Pluimen**: elke dag drie pluimen om aan andere spelers te geven, met de knop **Geef een pluim** op hun visitekaartje (niet aan jezelf, één per speler per dag, alleen aan iemand in dezelfde plek, niet als een van beiden de ander blokkeerde). Het totaal staat op het kaartje ("12 pluimen"). De ontvanger krijgt een melding en 1 Knoop per pluim, hoogstens 10 per dag (daarboven telt de pluim wel, de Knoop niet); auditregel `pluim:gekregen`. Protocol 32, flag `pluimen` | `crates/server/src/pluim.rs` |
 
 ### Spul en plekken
 
@@ -304,7 +305,7 @@ Ideeën na een middag rondkijken in een bestaand spel uit hetzelfde genre: wat d
 
 | | Idee | Wat | Waarde | Maat | Leunt op |
 |---|---|---|---|---|---|
-| ⬜ | **Pluim geven** | Elke dag drie pluimen om aan andere spelers te geven (knop op het visitekaartje, niet aan jezelf, één per speler per dag). Het totaal staat op je kaartje. Een kleine, positieve manier om iemand te bedanken voor een mooie plek of een leuk potje; past ook als dagopdracht. | hoog | S | visitekaartje, dagopdrachten |
+| ✅ | **Pluim geven** | Gebouwd: zie *Pluimen* bij Economie en sociaal. | hoog | S | visitekaartje |
 | ⬜ | **Beste vrienden op je kaartje** | Kies tot drie vrienden per soort (hartje, lach, maatje) die op je visitekaartje staan. Alleen echte vrienden, de ander ziet het en kan zichzelf eraf halen. | midden | S | M11, visitekaartje |
 | ⬜ | **Bordje omhoog** | Een actie waarbij je avatar een bordje boven zijn hoofd houdt: een cijfer van 0 tot 10, een hartje, een ster of een vraagteken. Handig voor wedstrijden, stemmen en spelletjes die spelers zelf verzinnen. Het cijferkaartje van het zwembad bestaat al en kan model staan. | midden | S | acties |
 | ⬜ | **Iets aangeven** | Wat je in je hand hebt (uit de koelkast, de ijskar of de koelbox) geef je met één klik op het visitekaartje aan een ander. Klein, maar het maakt een plek met een bar meteen gezellig. | midden | S | koelkast |
