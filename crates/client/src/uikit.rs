@@ -1384,6 +1384,10 @@ pub fn panel(node: Node) -> impl Bundle {
 /// The padding inside a window; the title bar reaches past it to the rim.
 pub const WINDOW_PADDING: f32 = 16.0;
 
+/// From the outside of a window to its inside on one side: the padding and
+/// the ink rim, which lies inside the node as a border.
+pub const WINDOW_EDGE: f32 = WINDOW_PADDING + RIM;
+
 /// The bar at the top of a window: an icon, the title, and on the right
 /// whatever `right` spawns (a close button, a balance). Spawn it as the
 /// first child of a [`panel`] with [`WINDOW_PADDING`].

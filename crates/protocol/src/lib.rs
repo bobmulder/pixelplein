@@ -48,7 +48,7 @@ pub mod zwembad;
 pub use blokkeren::BlockedPlayer;
 pub use buren::{Buur, BuurPlace, BuurRequest, ChatSummary, PrivateMessage};
 pub use catalogue::{
-    Catalogue, DICE_ROLLING, Interaction, ItemDef, MAX_COLOURS, SPUL_RON, colour_key,
+    Catalogue, DICE_ROLLING, Interaction, ItemDef, MAX_COLOURS, SPUL_RON, TRAMPOLINE, colour_key,
     place_error_text, split_colour,
 };
 pub use codec::{DecodeError, MAX_FRAME_BYTES, decode, encode};
