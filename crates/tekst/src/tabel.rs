@@ -1004,6 +1004,8 @@ crate::teksten! {
     BotGroeten: "Groet bezoekers",
     BotGroetNiet: "Groet niemand",
     BotAlleenOnline: "Een bot werkt alleen online.",
+    FlagBotGedrag: "Bots: levendig",
+    FlagUitlegBotGedrag: "Bots zwaaien terug, kijken naar wie praat, dansen als de muziek aan staat en dutten in als het lang stil is. Uit: ze lopen en praten alleen.",
     FlagBotTrefwoorden: "Bots: trefwoorden",
     FlagUitlegBotTrefwoorden: "Eigenaars leren hun bot wat hij antwoordt op een woord, zoals 'wc' of 'hoe laat'. Uit: bots antwoorden alleen op hun naam.",
     BotAntwoordenKop: "Antwoord op een woord",

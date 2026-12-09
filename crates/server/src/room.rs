@@ -1858,6 +1858,9 @@ impl RoomActor {
             id,
             kind: Some(kind),
         });
+        if kind == GestureKind::Wave {
+            self.bots_zien_zwaaien(id);
+        }
         if self.has_company() {
             match kind {
                 GestureKind::Wave => self.opdracht(id, OpdrachtKind::Zwaai),
