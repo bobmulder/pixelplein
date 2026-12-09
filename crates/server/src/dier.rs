@@ -2,11 +2,11 @@
 //! energie en ervaring. Een dier gaat nooit dood: met honger of zonder
 //! energie luistert het alleen niet meer.
 
-use pixelplein_protocol::UserId;
 use pixelplein_protocol::dier::niveau as niveau_van;
 use pixelplein_protocol::dier::{
-    Commando, DierLook, GEEN_HONGER, Huisdier, MAX_DIEREN, Soort, TE_WEINIG,
+    Commando, DierLook, GEEN_HONGER, Huisdier, MAX_DIEREN, MAX_DIEREN_IN_PLEK, Soort, TE_WEINIG,
 };
+use pixelplein_protocol::{RoomId, TilePos, UserId};
 use sqlx::FromRow;
 
 use crate::db::{Db, DbError, user_db_id};
@@ -129,6 +129,16 @@ pub struct DierRij {
     pub look: DierLook,
     pub toestand: Toestand,
     pub mee: bool,
+    /// De plek waar het woont, met naam en de tegel waar het thuis is.
+    pub plek: Option<Thuis>,
+}
+
+/// Waar een dier woont: een plek van zijn baas.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Thuis {
+    pub plek: RoomId,
+    pub naam: String,
+    pub pos: TilePos,
 }
 
 impl DierRij {
@@ -142,6 +152,8 @@ impl DierRij {
             vol: self.toestand.vol(now),
             energie: self.toestand.energie(now),
             mee: self.mee,
+            plek: self.plek.as_ref().map(|t| t.plek),
+            plek_naam: self.plek.as_ref().map(|t| t.naam.clone()),
         }
     }
 }
@@ -158,6 +170,10 @@ struct Rij {
     energie: i64,
     energie_at: i64,
     mee: i64,
+    plek: Option<i64>,
+    plek_naam: Option<String>,
+    plek_x: i64,
+    plek_y: i64,
 }
 
 fn soort_uit(text: &str) -> Soort {
@@ -191,8 +207,23 @@ impl From<Rij> for DierRij {
                 energie_at: r.energie_at,
             },
             mee: r.mee != 0,
+            plek: r.plek.map(|plek| Thuis {
+                plek: RoomId(u64::try_from(plek).unwrap_or(0)),
+                naam: r.plek_naam.unwrap_or_default(),
+                pos: TilePos::new(
+                    i16::try_from(r.plek_x).unwrap_or(0),
+                    i16::try_from(r.plek_y).unwrap_or(0),
+                ),
+            }),
         }
     }
+}
+
+/// Waarom een dier neerzetten niet lukte.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ZetDierFout {
+    NietVanJou,
+    PlekVol,
 }
 
 /// Waarom een dier kopen niet lukte.
@@ -219,8 +250,9 @@ impl Db {
     /// De dieren van `baas`, oudste eerst.
     pub async fn dieren(&self, baas: UserId) -> Result<Vec<DierRij>, DbError> {
         let rows: Vec<Rij> = sqlx::query_as(
-            "SELECT id, owner_id, soort, kleur, naam, ervaring, gevoerd, energie, energie_at, mee \
-             FROM huisdieren WHERE owner_id = ? ORDER BY id",
+            "SELECT h.id, h.owner_id, h.soort, h.kleur, h.naam, h.ervaring, h.gevoerd, h.energie, \
+             h.energie_at, h.mee, h.plek, r.name AS plek_naam, h.plek_x, h.plek_y \
+             FROM huisdieren h LEFT JOIN rooms r ON r.id = h.plek WHERE h.owner_id = ? ORDER BY h.id",
         )
         .bind(user_db_id(baas))
         .fetch_all(&self.pool)
@@ -231,8 +263,9 @@ impl Db {
     /// Het dier dat met `baas` meegaat, als dat er is.
     pub async fn dier_mee(&self, baas: UserId) -> Result<Option<DierRij>, DbError> {
         let row: Option<Rij> = sqlx::query_as(
-            "SELECT id, owner_id, soort, kleur, naam, ervaring, gevoerd, energie, energie_at, mee \
-             FROM huisdieren WHERE owner_id = ? AND mee = 1 ORDER BY id LIMIT 1",
+            "SELECT h.id, h.owner_id, h.soort, h.kleur, h.naam, h.ervaring, h.gevoerd, h.energie, \
+             h.energie_at, h.mee, h.plek, r.name AS plek_naam, h.plek_x, h.plek_y \
+             FROM huisdieren h LEFT JOIN rooms r ON r.id = h.plek WHERE h.owner_id = ? AND h.mee = 1 ORDER BY h.id LIMIT 1",
         )
         .bind(user_db_id(baas))
         .fetch_optional(&self.pool)
@@ -262,8 +295,9 @@ impl Db {
         .await?;
         if let Some((reason, dier)) = before {
             let rij: Option<Rij> = sqlx::query_as(
-                "SELECT id, owner_id, soort, kleur, naam, ervaring, gevoerd, energie, energie_at, \
-                 mee FROM huisdieren WHERE id = ? AND owner_id = ?",
+                "SELECT h.id, h.owner_id, h.soort, h.kleur, h.naam, h.ervaring, h.gevoerd, h.energie, \
+                 h.energie_at, h.mee, h.plek, r.name AS plek_naam, h.plek_x, h.plek_y \
+                 FROM huisdieren h LEFT JOIN rooms r ON r.id = h.plek WHERE h.id = ? AND h.owner_id = ?",
             )
             .bind(dier.unwrap_or(-1))
             .bind(id)
@@ -304,7 +338,8 @@ impl Db {
         let row: Rij = sqlx::query_as(
             "INSERT INTO huisdieren (owner_id, soort, kleur, naam, gevoerd, energie, energie_at, \
              gekocht) VALUES (?, ?, ?, ?, ?, 100, ?, ?) RETURNING id, owner_id, soort, kleur, \
-             naam, ervaring, gevoerd, energie, energie_at, mee",
+             naam, ervaring, gevoerd, energie, energie_at, mee, plek, NULL AS plek_naam, plek_x, \
+             plek_y",
         )
         .bind(id)
         .bind(soort_naam(look.soort))
@@ -333,28 +368,117 @@ impl Db {
     }
 
     /// Laat dier `dier` met `baas` meegaan, en de rest thuis; `None` laat
-    /// ze allemaal thuis. `false` als `baas` zo'n dier niet heeft.
-    pub async fn neem_dier_mee(&self, baas: UserId, dier: Option<u64>) -> Result<bool, DbError> {
+    /// ze allemaal thuis. Woonde het dier in een plek, dan woont het daar
+    /// niet meer. `None` als `baas` zo'n dier niet heeft, anders de plek
+    /// waar het woonde.
+    pub async fn neem_dier_mee(
+        &self,
+        baas: UserId,
+        dier: Option<u64>,
+    ) -> Result<Option<Option<RoomId>>, DbError> {
         let mut tx = self.write().await?;
         let id = user_db_id(baas);
+        let mut woonde = None;
         if let Some(dier) = dier {
-            let (count,): (i64,) =
-                sqlx::query_as("SELECT COUNT(*) FROM huisdieren WHERE id = ? AND owner_id = ?")
+            let rij: Option<(Option<i64>,)> =
+                sqlx::query_as("SELECT plek FROM huisdieren WHERE id = ? AND owner_id = ?")
                     .bind(dier_db_id(dier))
                     .bind(id)
-                    .fetch_one(&mut *tx)
+                    .fetch_optional(&mut *tx)
                     .await?;
-            if count == 0 {
-                return Ok(false);
-            }
+            let Some((plek,)) = rij else {
+                return Ok(None);
+            };
+            woonde = plek.and_then(|p| u64::try_from(p).ok()).map(RoomId);
         }
-        sqlx::query("UPDATE huisdieren SET mee = (id = ?) WHERE owner_id = ?")
-            .bind(dier.map_or(-1, dier_db_id))
-            .bind(id)
+        let dier = dier.map_or(-1, dier_db_id);
+        sqlx::query(
+            "UPDATE huisdieren SET mee = (id = ?), \
+             plek = CASE WHEN id = ? THEN NULL ELSE plek END WHERE owner_id = ?",
+        )
+        .bind(dier)
+        .bind(dier)
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(Some(woonde))
+    }
+
+    /// Dier `dier` van `baas` gaat wonen in plek `plek`, op tegel `pos`, en
+    /// gaat niet meer mee. Geeft het dier en de plek waar het eerst woonde.
+    pub async fn zet_dier_neer(
+        &self,
+        baas: UserId,
+        dier: u64,
+        plek: RoomId,
+        pos: TilePos,
+    ) -> Result<Result<(DierRij, Option<RoomId>), ZetDierFout>, DbError> {
+        let mut tx = self.write().await?;
+        let id = user_db_id(baas);
+        let plek_id = i64::try_from(plek.0).unwrap_or(-1);
+        let rij: Option<(Option<i64>,)> =
+            sqlx::query_as("SELECT plek FROM huisdieren WHERE id = ? AND owner_id = ?")
+                .bind(dier_db_id(dier))
+                .bind(id)
+                .fetch_optional(&mut *tx)
+                .await?;
+        let Some((woonde,)) = rij else {
+            return Ok(Err(ZetDierFout::NietVanJou));
+        };
+        let (aantal,): (i64,) =
+            sqlx::query_as("SELECT COUNT(*) FROM huisdieren WHERE plek = ? AND id != ?")
+                .bind(plek_id)
+                .bind(dier_db_id(dier))
+                .fetch_one(&mut *tx)
+                .await?;
+        if usize::try_from(aantal).unwrap_or(usize::MAX) >= MAX_DIEREN_IN_PLEK {
+            return Ok(Err(ZetDierFout::PlekVol));
+        }
+        sqlx::query("UPDATE huisdieren SET mee = 0, plek = ?, plek_x = ?, plek_y = ? WHERE id = ?")
+            .bind(plek_id)
+            .bind(i64::from(pos.x))
+            .bind(i64::from(pos.y))
+            .bind(dier_db_id(dier))
             .execute(&mut *tx)
             .await?;
+        let rij: Rij = sqlx::query_as(
+            "SELECT h.id, h.owner_id, h.soort, h.kleur, h.naam, h.ervaring, h.gevoerd, h.energie, \
+            h.energie_at, h.mee, h.plek, r.name AS plek_naam, h.plek_x, h.plek_y \
+            FROM huisdieren h LEFT JOIN rooms r ON r.id = h.plek WHERE h.id = ?",
+        )
+        .bind(dier_db_id(dier))
+        .fetch_one(&mut *tx)
+        .await?;
         tx.commit().await?;
-        Ok(true)
+        let woonde = woonde.and_then(|p| u64::try_from(p).ok()).map(RoomId);
+        Ok(Ok((rij.into(), woonde.filter(|&w| w != plek))))
+    }
+
+    /// De dieren die in plek `plek` wonen, met de naam van hun baas.
+    pub async fn dieren_in_plek(&self, plek: RoomId) -> Result<Vec<(DierRij, String)>, DbError> {
+        let rows: Vec<(i64, String)> = sqlx::query_as(
+            "SELECT h.id, u.name FROM huisdieren h JOIN users u ON u.id = h.owner_id \
+             WHERE h.plek = ? ORDER BY h.id",
+        )
+        .bind(i64::try_from(plek.0).unwrap_or(-1))
+        .fetch_all(&self.pool)
+        .await?;
+        let mut dieren = Vec::new();
+        for (id, baas_naam) in rows {
+            let rij: Option<Rij> = sqlx::query_as(
+                "SELECT h.id, h.owner_id, h.soort, h.kleur, h.naam, h.ervaring, h.gevoerd, h.energie, \
+                 h.energie_at, h.mee, h.plek, r.name AS plek_naam, h.plek_x, h.plek_y \
+                 FROM huisdieren h LEFT JOIN rooms r ON r.id = h.plek WHERE h.id = ?",
+            )
+            .bind(id)
+            .fetch_optional(&self.pool)
+            .await?;
+            if let Some(rij) = rij {
+                dieren.push((rij.into(), baas_naam));
+            }
+        }
+        Ok(dieren)
     }
 
     /// Bewaart hoe het met dier `dier` gaat.
@@ -460,15 +584,24 @@ mod tests {
         assert_eq!(knopen, start - Soort::Kat.prijs());
         assert_eq!(db.dieren(noor).await.expect("dieren").len(), 1);
 
-        assert!(db.neem_dier_mee(noor, Some(dier.id)).await.expect("mee"));
+        assert_eq!(
+            db.neem_dier_mee(noor, Some(dier.id)).await.expect("mee"),
+            Some(None)
+        );
         assert_eq!(
             db.dier_mee(noor).await.expect("mee").map(|d| d.id),
             Some(dier.id)
         );
         // Een dier van een ander neem je niet mee.
         let mira = account(&db, "Mira").await;
-        assert!(!db.neem_dier_mee(mira, Some(dier.id)).await.expect("niet"));
-        assert!(db.neem_dier_mee(noor, None).await.expect("thuis"));
+        assert_eq!(
+            db.neem_dier_mee(mira, Some(dier.id)).await.expect("niet"),
+            None
+        );
+        assert_eq!(
+            db.neem_dier_mee(noor, None).await.expect("thuis"),
+            Some(None)
+        );
         assert_eq!(db.dier_mee(noor).await.expect("mee"), None);
 
         let mut toestand = dier.toestand;

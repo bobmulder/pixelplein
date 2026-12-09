@@ -966,6 +966,29 @@ fn teleporter(key: &str) -> Groups {
     }
 }
 
+/// A record in its sleeve, lying flat: each record has its own sleeve
+/// colour and label, so they look different on a jukebox.
+fn plaat(key: &str) -> Groups {
+    const SLEEVES: [u32; 8] = [
+        0xFFB84A, 0x7A4AE0, 0x4A8AE0, 0xE04A6A, 0xF0D27A, 0x2A6A5A, 0xE07A2A, 0x1A1A3A,
+    ];
+    let n = crate::geluid::plaat_number(key).map_or(0, usize::from);
+    let rgb = SLEEVES[n % SLEEVES.len()];
+    let channel = |shift: u32| ((rgb >> shift) & 0xFF) as u8;
+    let sleeve = Color::srgb_u8(channel(16), channel(8), channel(0));
+    let vinyl = Color::srgb(0.11, 0.1, 0.16);
+    vec![vec![
+        b((0.18, 0.82), (0.18, 0.82), (0.0, 2.0), sleeve),
+        b((0.3, 0.9), (0.1, 0.7), (2.0, 3.0), vinyl),
+        b(
+            (0.5, 0.7),
+            (0.3, 0.5),
+            (3.0, 3.5),
+            blok::light(sleeve, 0.35),
+        ),
+    ]]
+}
+
 /// The colour of the afscheidingen: a soft sage green, a hue far from
 /// all of [`COLOUR_HUES`], so every one of the eight other colours shows.
 const SAGE: Color = Color::hsl(96.0, 0.36, 0.62);
@@ -1046,6 +1069,7 @@ fn pieces(key: &str, state: u8) -> Groups {
     let w = WOOD;
     match key {
         "draaihekje" => draaihekje(state),
+        k if k.starts_with("plaat-") => plaat(k),
         "teleportcabine" | "teleportdeur" | "teleportkast" => teleporter(key),
         "zuil" | "balustrade" | "muurtje" | "afzetkoord" | "sokkel" => afscheiding(key),
         "kleedhokje" => {
@@ -1745,6 +1769,40 @@ pub fn drawing_shape(
             shape.quad(at(u0, h1), at(u1, h1), at(u1, h0), at(u0, h0), colour);
         }
     }
+    Some(shape)
+}
+
+/// Het uitzicht `view` (zie [`crate::bekleding::uitzicht`]) in het glas
+/// van een raam van soort `def`, gehangen zoals `rot` zegt, met de sponning
+/// en de kozijnstijl er weer overheen. `None` voor ander spul en voor de
+/// gewone lucht, die al in het raam zelf zit.
+pub fn view_shape(def: &ItemDef, rot: u8, view: u8) -> Option<ShapeBuilder> {
+    if def.base() != "raam" || view == 0 {
+        return None;
+    }
+    let on_x_wall = rot.is_multiple_of(4);
+    let at = |u: f32, v: f32, h: f32| {
+        let (x, y) = if on_x_wall { (u, v) } else { (v, u) };
+        point(x - 0.5, y - 0.5, h)
+    };
+    let mut shape = ShapeBuilder::new();
+    if !crate::bekleding::uitzicht(&mut shape, |u, h| at(u, 0.056, h), view) {
+        return None;
+    }
+    // De stijl en de dwarslat van het raam, net voor het uitzicht.
+    let (u0, u1) = crate::bekleding::GLAS_U;
+    let (h0, h1) = crate::bekleding::GLAS_H;
+    let mut lat = |u: (f32, f32), h: (f32, f32)| {
+        shape.quad(
+            at(u.0, 0.057, h.0),
+            at(u.1, 0.057, h.0),
+            at(u.1, 0.057, h.1),
+            at(u.0, 0.057, h.1),
+            WHITE,
+        );
+    };
+    lat((0.97, 1.03), (h0, h1));
+    lat((u0, u1), (58.0, 60.0));
     Some(shape)
 }
 

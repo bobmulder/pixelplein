@@ -35,7 +35,8 @@ pub(super) fn flag_voor(msg: &ClientMsg) -> Option<Flag> {
         | ClientMsg::TakeDier { id: Some(_) }
         | ClientMsg::CommandDier { .. }
         | ClientMsg::StrokeDier { .. }
-        | ClientMsg::FeedDier { .. } => Flag::Huisdieren,
+        | ClientMsg::FeedDier { .. }
+        | ClientMsg::ZetDier { .. } => Flag::Huisdieren,
         _ => return None,
     })
 }
