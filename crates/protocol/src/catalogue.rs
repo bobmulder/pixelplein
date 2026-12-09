@@ -64,6 +64,9 @@ pub enum Interaction {
     /// flies up (state 1), through the ring (2), bounces away (3) and lies
     /// still again (0).
     Throw,
+    /// Een paspop met kleding: wie hem kocht, trekt de kleding aan en de
+    /// paspop is weg (zie [`crate::kleding`]).
+    Aantrekken,
     /// A punching bag: whoever uses it walks up and punches, and the bag
     /// swings away (state 1), back (2), a little (1) and hangs still (0).
     Punch,
@@ -107,6 +110,10 @@ impl Interaction {
 /// The state of a dice while it rolls.
 pub const DICE_ROLLING: u8 = 7;
 
+/// The catalogue key of the trampoline: wie erop stilstaat, springt
+/// vanzelf, en de mat veert mee (alleen op het scherm, zie de client).
+pub const TRAMPOLINE: &str = "trampoline";
+
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct ItemDef {
     /// Stable name in messages and the database, such as `stoel`.
@@ -135,6 +142,9 @@ pub struct ItemDef {
     /// rugzak of the Proefplek.
     #[serde(default)]
     pub pool_only: bool,
+    /// A one-way gate: walkable, but only towards its front.
+    #[serde(default)]
+    pub one_way: bool,
     /// Niet te koop: alleen te verdienen op een spaarpad (zie
     /// [`crate::spaarpad`]). Niet op de Markt en niet in de gratis rugzak
     /// van de Proefplek; wel te ruilen.
@@ -183,6 +193,11 @@ impl ItemDef {
         split_colour(&self.key).1
     }
 
+    /// Of dit een paspop met kleding is.
+    pub fn is_kleding(&self) -> bool {
+        crate::kleding::is_kleding(&self.key)
+    }
+
     /// The properties that matter for placing and walking.
     pub fn shape(&self) -> ItemShape {
         ItemShape {
@@ -193,6 +208,7 @@ impl ItemDef {
             walkable: self.walkable,
             stackable: self.stackable,
             wall: self.wall,
+            one_way: self.one_way,
         }
     }
 }
@@ -234,6 +250,13 @@ impl Catalogue {
             if stand_on && !(def.walkable && def.height == 0) {
                 return Err(format!("item {} must be flat and walkable", def.key));
             }
+            if def.one_way && !(def.walkable && def.width == 1 && def.length == 1 && !def.stackable)
+            {
+                return Err(format!(
+                    "gate {} must be one tile, walkable and take nothing on top",
+                    def.key
+                ));
+            }
             let floor_only = def.sittable || def.walkable || def.stackable || stand_on;
             if def.wall && (def.length != 1 || def.height != 0 || floor_only) {
                 return Err(format!(
@@ -254,12 +277,26 @@ impl Catalogue {
         Ok(Self { defs, colours })
     }
 
-    /// The built-in catalogue.
+    /// The built-in catalogue, met een paspop voor elk kledingstuk.
     pub fn builtin() -> Self {
         match Self::parse(SPUL_RON) {
-            Ok(catalogue) => catalogue,
+            Ok(mut catalogue) => {
+                catalogue.add(crate::kleding::kleding().spul());
+                catalogue
+            }
             // Checked by a test; never happens in a build that passed it.
             Err(err) => panic!("assets/data/spul.ron is invalid: {err}"),
+        }
+    }
+
+    /// Voegt soorten toe die niet uit `spul.ron` komen (de kleding).
+    fn add(&mut self, defs: Vec<ItemDef>) {
+        for def in defs {
+            self.colours.extend((1..=def.colours).map(|n| ItemDef {
+                key: colour_key(&def.key, n),
+                ..def.clone()
+            }));
+            self.defs.push(def);
         }
     }
 
@@ -324,6 +361,8 @@ mod tests {
         assert!(Catalogue::parse(seat).is_err());
         let hash = r#"[(key: "a#1", name: "A", width: 1, length: 1, height: 1)]"#;
         assert!(Catalogue::parse(hash).is_err());
+        let gate = r#"[(key: "a", name: "A", width: 1, length: 1, height: 0, one_way: true)]"#;
+        assert!(Catalogue::parse(gate).is_err(), "a gate is walkable");
         let many = r#"[(key: "a", name: "A", width: 1, length: 1, height: 1, colours: 9)]"#;
         assert!(Catalogue::parse(many).is_err());
     }

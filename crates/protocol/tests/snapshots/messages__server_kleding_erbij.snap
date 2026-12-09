@@ -1,0 +1,5 @@
+---
+source: crates/protocol/tests/messages.rs
+expression: encode(&msg)
+---
+{"t":"kleding_erbij","stuk":{"id":41,"kleur":3},"item":31}
