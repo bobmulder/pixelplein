@@ -4,6 +4,7 @@
 mod blokkeren;
 mod dagopdracht;
 mod deur;
+mod dier;
 mod flags;
 mod gastenboek;
 mod kaartje;
@@ -409,6 +410,7 @@ impl Session {
     }
 
     async fn handle(&mut self, msg: ClientMsg) -> Reply {
+        crate::inzicht::count_message();
         // Een functie die uit staat, weigeren we voor alles.
         if self.user.is_some()
             && let Some(flag) = flags::flag_voor(&msg)
@@ -548,6 +550,12 @@ impl Session {
             ClientMsg::WriteGastenboek { text } => self.write_gastenboek(&text).await,
             ClientMsg::WipeGastenboek { id } => self.wipe_gastenboek(id).await,
             ClientMsg::ReportGastenboek { id, reason } => self.report_gastenboek(id, reason).await,
+            ClientMsg::BuyDier { look, naam, key } => self.buy_dier(look, &naam, key).await,
+            ClientMsg::ListDieren => self.list_dieren().await,
+            ClientMsg::TakeDier { id } => self.take_dier(id).await,
+            ClientMsg::CommandDier { id, commando } => self.command_dier(id, commando).await,
+            ClientMsg::StrokeDier { id } => self.stroke_dier(id).await,
+            ClientMsg::FeedDier { id } => self.feed_dier(id).await,
             ClientMsg::KleurvlakStart => {
                 if self.room.is_none() {
                     return not_in_room();
@@ -1552,6 +1560,7 @@ impl Session {
                             tracing::error!(%err, "bezoek bewaren mislukt");
                         }
                     });
+                    self.dier_meebrengen().await;
                     return Reply::none();
                 }
                 Ok(Err(code)) => return Reply::error(code, room_error_text(code)),
@@ -2116,9 +2125,18 @@ impl Session {
         if let Some(muted) = self.filter_check(&text).await {
             return muted;
         }
-        let text = self.state.filter.censor(&text);
-        self.send_to_room(|avatar| RoomCmd::Chat { avatar, text, mode })
-            .await
+        let censored = self.state.filter.censor(&text);
+        // Wat de speler echt typte, voor de beheerders, als het filter er
+        // iets uit weghaalde.
+        let raw = (censored != text).then_some(text);
+        let text = censored;
+        self.send_to_room(|avatar| RoomCmd::Chat {
+            avatar,
+            text,
+            raw,
+            mode,
+        })
+        .await
     }
 
     /// An error if the server muted us by itself and the mute still holds.

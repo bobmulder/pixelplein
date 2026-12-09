@@ -615,10 +615,43 @@ impl Plugin for UiKitPlugin {
             )
             .add_systems(
                 PostUpdate,
-                (normalize_buttons, apply_looks, apply_fonts, apply_icons)
+                (
+                    normalize_buttons,
+                    apply_looks,
+                    apply_fonts,
+                    apply_icons,
+                    sticky_title_bars,
+                )
                     .chain()
                     .before(UiSystems::Prepare),
             );
+    }
+}
+
+/// A title bar stays at the top of its window while the window scrolls
+/// (a window that does not fit on the screen scrolls as a whole, see
+/// [`crate::scrollen`]): it moves down as far as the window scrolled and
+/// is drawn above what scrolls under it.
+fn sticky_title_bars(
+    mut bars: Query<(&Look, &ChildOf, &mut UiTransform, &mut ZIndex)>,
+    windows: Query<(&Node, &ScrollPosition)>,
+) {
+    for (look, parent, mut transform, mut z) in &mut bars {
+        if !matches!(look, Look::TitleBar(_)) {
+            continue;
+        }
+        if z.0 < 1 {
+            z.0 = 1;
+        }
+        let y = windows
+            .get(parent.parent())
+            .ok()
+            .filter(|(node, _)| node.overflow.y == OverflowAxis::Scroll)
+            .map_or(0.0, |(_, scroll)| scroll.y);
+        let translation = Val2::px(0.0, y);
+        if transform.translation != translation {
+            transform.translation = translation;
+        }
     }
 }
 
@@ -729,13 +762,25 @@ pub fn apply_looks(
         &mut BoxShadow,
         &mut Outline,
         Option<&Children>,
+        Has<FlushBar>,
     )>,
     mut labels: Query<&mut TextColor, With<Label>>,
 ) {
     let pointer = pointer.map(|p| *p).unwrap_or_default();
     let round = corners.is_none_or(|c| c.round);
-    for (entity, look, on, off, mut node, mut bg, mut border, mut shadow, mut outline, children) in
-        &mut nodes
+    for (
+        entity,
+        look,
+        on,
+        off,
+        mut node,
+        mut bg,
+        mut border,
+        mut shadow,
+        mut outline,
+        children,
+        flush,
+    ) in &mut nodes
     {
         let state = State {
             hover: pointer.button == Some(entity),
@@ -752,6 +797,8 @@ pub fn apply_looks(
         }
         let radius = match look {
             // Only the top corners of a title bar follow the window.
+            // A drawer at the screen edge is square, also in round mode.
+            Look::TitleBar(_) if flush => BorderRadius::ZERO,
             Look::TitleBar(_) if round => BorderRadius::top(Val::Px(v.radius)),
             _ if round => BorderRadius::all(Val::Px(v.radius)),
             _ => BorderRadius::ZERO,
@@ -872,6 +919,7 @@ pub mod slot {
     pub const GASTENBOEK: u8 = 55;
     pub const MENSEN: u8 = 60;
     pub const UITERLIJK: u8 = 70;
+    pub const DIEREN: u8 = 75;
     pub const ACTIES: u8 = 80;
     pub const NIEUWS: u8 = 5;
     pub const GELUID: u8 = 10;
@@ -1235,14 +1283,35 @@ pub fn spawn_window_bar(
             top: -pad,
             bottom: Val::ZERO,
         },
+        false,
         (accent, icon, title),
         title_extra,
         close,
     );
 }
 
-/// The same title bar for a window without padding, such as a drawer at
-/// the side of the screen: it starts right at the top.
+/// The title bar of a drawer at the edge of the screen: like
+/// [`spawn_flush_bar`], but square also in round mode, as the drawer is.
+pub fn spawn_drawer_bar(
+    window: &mut ChildSpawnerCommands,
+    accent: Accent,
+    icon: PixelIcon,
+    title: &str,
+    title_extra: impl Bundle,
+    close: impl Bundle,
+) {
+    spawn_bar(
+        window,
+        UiRect::ZERO,
+        true,
+        (accent, icon, title),
+        title_extra,
+        close,
+    );
+}
+
+/// The same title bar for a window without padding, such as the Chats
+/// list: it starts right at the top.
 pub fn spawn_flush_bar(
     window: &mut ChildSpawnerCommands,
     accent: Accent,
@@ -1254,6 +1323,7 @@ pub fn spawn_flush_bar(
     spawn_bar(
         window,
         UiRect::ZERO,
+        false,
         (accent, icon, title),
         title_extra,
         close,
@@ -1263,6 +1333,7 @@ pub fn spawn_flush_bar(
 fn spawn_bar(
     window: &mut ChildSpawnerCommands,
     margin: UiRect,
+    square: bool,
     (accent, icon, title): (Accent, PixelIcon, &str),
     title_extra: impl Bundle,
     close: impl Bundle,
@@ -1281,7 +1352,11 @@ fn spawn_bar(
             ..default()
         },
     ));
-    // Een venster versleep je aan zijn balk; een lade aan de rand niet.
+    // Een venster versleep je aan zijn balk; een lade aan de rand niet,
+    // en die heeft ook geen ronde hoeken.
+    if square {
+        bar.insert(FlushBar);
+    }
     if !flush {
         bar.insert(crate::slepen::DragBar);
     }
@@ -1299,6 +1374,11 @@ fn spawn_bar(
         bar.spawn((close_button(), close));
     });
 }
+
+/// The title bar of a drawer at the screen edge ([`spawn_drawer_bar`]):
+/// square corners, also in round mode.
+#[derive(Component, Default, Debug, Clone, Copy)]
+pub struct FlushBar;
 
 /// A [`Look::Section`]: a white block of things that belong together.
 pub fn section() -> impl Bundle {
@@ -1526,10 +1606,11 @@ pub enum PixelIcon {
     Dobbel,
     Boek,
     Cadeau,
+    Poot,
 }
 
 impl PixelIcon {
-    pub const ALL: [PixelIcon; 24] = [
+    pub const ALL: [PixelIcon; 25] = [
         Self::Markt,
         Self::Rugzak,
         Self::Ruil,
@@ -1554,6 +1635,7 @@ impl PixelIcon {
         Self::Dobbel,
         Self::Boek,
         Self::Cadeau,
+        Self::Poot,
     ];
 
     /// The grid: `#` ink, `a` accent, `l` light accent, `w` white.
@@ -1896,6 +1978,21 @@ impl PixelIcon {
                 ".####aa####.",
                 ".....##.....",
             ],
+            // Een pootafdruk: vier teentjes boven een kussen.
+            Self::Poot => [
+                "...##..##...",
+                "..#aa##aa#..",
+                "..#aa##aa#..",
+                ".##.####.##.",
+                "#aa#....#aa#",
+                "#aa#....#aa#",
+                ".##..##..##.",
+                "....#ll#....",
+                "...#laal#...",
+                "..#aaaaaa#..",
+                "..#aaaaaa#..",
+                "...######...",
+            ],
         }
     }
 
@@ -1926,6 +2023,7 @@ impl PixelIcon {
             Self::Dobbel => (hex("B3A7A3"), hex("F6F2EA")),
             Self::Boek => (hex("B07A50"), hex("C39F80")),
             Self::Cadeau => (hex("D04A5A"), hex("F29AA0")),
+            Self::Poot => (hex("C9905A"), hex("F2C29A")),
         }
     }
 
