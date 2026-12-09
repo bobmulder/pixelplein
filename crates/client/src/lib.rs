@@ -74,6 +74,7 @@ pub mod spul;
 pub mod spul_ds;
 pub mod stoelendans;
 pub mod storage;
+pub mod suggesties;
 pub mod tekenen;
 pub mod toetsenbord;
 pub mod touch;
