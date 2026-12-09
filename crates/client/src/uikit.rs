@@ -23,7 +23,7 @@ use bevy::asset::RenderAssetUsages;
 use bevy::image::ImageSampler;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
-use bevy::ui::{ComputedNode, UiGlobalTransform, UiSystems, Val2};
+use bevy::ui::{ComputedNode, UiGlobalTransform, UiSystems};
 
 use crate::ui_hit::{PointerOnUi, Solid};
 use pixelplein_tekst::Tekst;
@@ -580,6 +580,7 @@ impl Plugin for UiKitPlugin {
                 Update,
                 (
                     show_tip,
+                    place_tip,
                     press_corners_button,
                     order_tools,
                     tool_tips,
@@ -1659,17 +1660,40 @@ struct TipState {
     shown: Option<Entity>,
 }
 
+/// The tooltip on screen. It is spawned hidden; [`place_tip`] puts it
+/// in place once its size is known, and only then shows it.
 #[derive(Component)]
-struct TipNode;
+struct TipNode {
+    /// The node it belongs to: centre and upper and lower edge, in
+    /// physical pixels.
+    centre_x: f32,
+    top: f32,
+    bottom: f32,
+}
 
-/// Where a tooltip goes: centred above a node at `centre` (logical
-/// pixels) with `top` its upper edge, kept on screen.
-pub fn tip_position(centre_x: f32, top: f32, screen_width: f32) -> Vec2 {
-    let margin = 8.0;
-    Vec2::new(
-        centre_x.clamp(margin, (screen_width - margin).max(margin)),
-        (top - 6.0).max(0.0),
-    )
+/// How far a tooltip stays from the edge of the screen.
+const TIP_MARGIN: f32 = 8.0;
+/// The gap between a tooltip and its node.
+const TIP_GAP: f32 = 6.0;
+
+/// Where the upper left corner of a tooltip of `size` goes, for a node
+/// with its centre at `centre_x` and `top` and `bottom` its upper and
+/// lower edge, on a screen of `screen` (all in the same pixels).
+///
+/// It sits centred above the node, but never past an edge of the
+/// screen: at the side it slides inward, and with no room above it goes
+/// below the node. Wider or higher than the screen, it starts at the
+/// margin.
+pub fn tip_position(centre_x: f32, top: f32, bottom: f32, size: Vec2, screen: Vec2) -> Vec2 {
+    let m = TIP_MARGIN;
+    let x = (centre_x - size.x / 2.0).min(screen.x - m - size.x).max(m);
+    let above = top - TIP_GAP - size.y;
+    let y = if above >= m {
+        above
+    } else {
+        (bottom + TIP_GAP).min(screen.y - m - size.y).max(m)
+    };
+    Vec2::new(x, y)
 }
 
 #[allow(clippy::type_complexity)]
@@ -1708,33 +1732,63 @@ fn show_tip(
     if !visible.get() {
         return;
     }
-    let scale = node.inverse_scale_factor();
-    let centre = transform.translation * scale;
-    let top = centre.y - node.size().y * scale / 2.0;
-    let width = windows.iter().next().map_or(1280.0, Window::width);
-    let at = tip_position(centre.x, top, width);
+    // In physical pixels, like the screen below.
+    let centre = transform.translation;
+    let half = node.size().y / 2.0;
+    // A long tip wraps rather than running off a narrow screen.
+    let max_width = windows.iter().next().map_or(Val::Auto, |w| {
+        Val::Px(
+            (w.physical_width() as f32 * node.inverse_scale_factor() - 2.0 * TIP_MARGIN).max(40.0),
+        )
+    });
     let id = commands
         .spawn((
-            TipNode,
+            TipNode {
+                centre_x: centre.x,
+                top: centre.y - half,
+                bottom: centre.y + half,
+            },
             Look::Tip,
             GlobalZIndex(60),
+            Visibility::Hidden,
             Node {
                 position_type: PositionType::Absolute,
-                left: Val::Px(at.x),
-                top: Val::Px(at.y),
+                left: Val::Px(0.0),
+                top: Val::Px(0.0),
+                max_width,
                 padding: UiRect::axes(Val::Px(10.0), Val::Px(5.0)),
                 ..default()
             },
-            // Centred on `at`, above it.
-            UiTransform::from_translation(Val2::new(Val::Percent(-50.0), Val::Percent(-100.0))),
-            children![(
-                Label,
-                bold(tip.0.clone(), 14.0, LIGHT_TEXT),
-                TextLayout::no_wrap()
-            )],
+            children![(Label, bold(tip.0.clone(), 14.0, LIGHT_TEXT))],
         ))
         .id();
     state.shown = Some(id);
+}
+
+/// Puts a tooltip in place once the layout knows how big it is, and
+/// shows it.
+fn place_tip(
+    windows: Query<&Window>,
+    mut tips: Query<(&TipNode, &ComputedNode, &mut Node, &mut Visibility)>,
+) {
+    let Some(window) = windows.iter().next() else {
+        return;
+    };
+    let screen = Vec2::new(
+        window.physical_width() as f32,
+        window.physical_height() as f32,
+    );
+    for (tip, computed, mut node, mut visibility) in &mut tips {
+        let size = computed.size();
+        if *visibility != Visibility::Hidden || size.x <= 0.0 {
+            continue;
+        }
+        let scale = computed.inverse_scale_factor();
+        let at = tip_position(tip.centre_x, tip.top, tip.bottom, size, screen);
+        node.left = Val::Px(at.x * scale);
+        node.top = Val::Px(at.y * scale);
+        *visibility = Visibility::Inherited;
+    }
 }
 
 #[cfg(test)]
@@ -1853,8 +1907,27 @@ mod tests {
 
     #[test]
     fn tips_stay_on_screen() {
-        assert_eq!(tip_position(2.0, 100.0, 800.0), Vec2::new(8.0, 94.0));
-        assert_eq!(tip_position(900.0, 3.0, 800.0), Vec2::new(792.0, 0.0));
+        let screen = Vec2::new(800.0, 600.0);
+        let size = Vec2::new(100.0, 20.0);
+        // Room enough: centred above the node.
+        assert_eq!(
+            tip_position(400.0, 300.0, 340.0, size, screen),
+            Vec2::new(350.0, 274.0)
+        );
+        // At the left and right edge it slides inward.
+        assert_eq!(tip_position(2.0, 100.0, 140.0, size, screen).x, TIP_MARGIN);
+        assert_eq!(
+            tip_position(790.0, 100.0, 140.0, size, screen).x,
+            800.0 - TIP_MARGIN - 100.0
+        );
+        // No room above (a button at the top): below the node.
+        assert_eq!(
+            tip_position(790.0, 3.0, 50.0, size, screen),
+            Vec2::new(692.0, 56.0)
+        );
+        // Wider than the screen: it starts at the margin.
+        let wide = tip_position(50.0, 300.0, 340.0, Vec2::new(900.0, 20.0), screen);
+        assert_eq!(wide.x, TIP_MARGIN);
     }
 
     #[test]
