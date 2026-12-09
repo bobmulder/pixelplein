@@ -5,6 +5,7 @@ mod accounts;
 mod backup;
 mod beheer;
 mod buren;
+mod dagopdrachten;
 mod interactief;
 mod kaartje;
 mod kleurvlak;

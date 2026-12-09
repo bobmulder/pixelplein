@@ -3,6 +3,7 @@
 
 use std::time::Instant;
 
+use pixelplein_protocol::dagopdracht::OpdrachtKind;
 use pixelplein_protocol::kaartje::{MAX_ZIN_CHARS, clean_zin};
 use pixelplein_protocol::{ErrorCode, ServerMsg, UserId};
 use pixelplein_tekst::{Tekst, tekst};
@@ -21,7 +22,13 @@ impl Session {
         if !self.list_limit.allow(Instant::now()) {
             return too_fast();
         }
-        self.look_up(user).await
+        let mut reply = self.look_up(user).await;
+        let gevonden = matches!(reply.msgs.first(), Some(ServerMsg::Kaartje { .. }));
+        if gevonden && self.account() != Some(user) {
+            let opdracht = self.opdracht(OpdrachtKind::Kaartje).await;
+            reply.msgs.extend(opdracht.msgs);
+        }
+        reply
     }
 
     async fn look_up(&self, user: UserId) -> Reply {
