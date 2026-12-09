@@ -778,4 +778,8 @@ crate::teksten! {
     VandaagAlInGastenboek: "Je schreef vandaag al {max} keer in dit gastenboek. Morgen mag het weer.",
     AlleenEigenaarWist: "Alleen de eigenaar wist de boodschappen van anderen.",
     GastenboekMeldingRegel: "Gastenboek, {name}: {text}",
+
+    // ── Wat is nieuw
+    WatIsNieuw: "Wat is nieuw",
+    WatIsNieuwUitleg: "Wat er de laatste dagen in Pixelplein is veranderd, nieuwste bovenaan.",
 }
