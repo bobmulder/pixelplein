@@ -761,13 +761,25 @@ mod tests {
             .create_room(owner, "Zolder", "zolder", 10)
             .await
             .expect("room");
-        assert_eq!(a.id, RoomId(100));
-        assert_eq!(b.id, RoomId(101));
+        // De eigenaar kreeg bij zijn account al plek 100.
+        let start = db
+            .rooms_of(owner, 10)
+            .await
+            .expect("mine")
+            .last()
+            .expect("start")
+            .id;
+        assert_eq!(start, RoomId(100));
+        assert_eq!(a.id, RoomId(101));
+        assert_eq!(b.id, RoomId(102));
         assert_eq!(a.owner_name, "Eigenaar");
         assert_eq!(a.door, DoorMode::Open);
-        assert_eq!(db.count_rooms(owner).await.expect("count"), 2);
+        assert_eq!(db.count_rooms(owner).await.expect("count"), 3);
         let mine = db.rooms_of(owner, 10).await.expect("mine");
-        assert_eq!(mine.iter().map(|r| r.id).collect::<Vec<_>>(), [b.id, a.id]);
+        assert_eq!(
+            mine.iter().map(|r| r.id).collect::<Vec<_>>(),
+            [b.id, a.id, start]
+        );
         let found = db.search_rooms("ELD", 10).await.expect("search");
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].name, "Kelder");
@@ -949,7 +961,8 @@ mod tests {
         let back: Vec<(UserId, u64)> = back.iter().map(|(u, i)| (*u, i.id.0)).collect();
         assert_eq!(back, [(owner, mine), (friend, theirs)]);
         assert!(db.room(room.id).await.expect("room").is_none());
-        assert_eq!(db.count_rooms(owner).await.expect("count"), 1);
+        // Over: de andere plek en de ingerichte eerste plek.
+        assert_eq!(db.count_rooms(owner).await.expect("count"), 2);
         let rugzak: Vec<u64> = db
             .rugzak(owner)
             .await

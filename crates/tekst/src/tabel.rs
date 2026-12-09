@@ -636,6 +636,7 @@ crate::teksten! {
     MaakEerstAccountEigen: "Maak eerst een account om een eigen plek te hebben.",
     PlattegrondBestaat: "Die plattegrond bestaat niet.",
     HebtAlPlekkenMeer: "Je hebt al {MAX_OWN_ROOMS} plekken. Meer kan niet.",
+    PlekVanNaam: "Plek van {name}",
     ChatberichtHeeftTotTekens: "Een chatbericht heeft 1 tot {max} tekens.",
     UiterlijkBestaat: "Dat uiterlijk bestaat niet.",
     GingIetsMisProbeerLater: "Er ging iets mis op de server. Probeer het later opnieuw.",
