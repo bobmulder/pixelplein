@@ -60,6 +60,7 @@ pub mod icoon;
 pub mod input;
 pub mod iso;
 pub mod kaartje;
+pub mod kleding;
 pub mod kleurvlak;
 pub mod markt;
 pub mod melding;
@@ -230,6 +231,7 @@ impl Plugin for PixelpleinPlugin {
                         zwembad::ZwembadPlugin,
                         whiteboard::WhiteboardPlugin,
                     ))
+                    .add_plugins(kleding::KledingPlugin)
                     .add_plugins(huisdieren::HuisdierenPlugin);
             }
         }

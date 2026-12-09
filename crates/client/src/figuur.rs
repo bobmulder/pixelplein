@@ -11,6 +11,7 @@
 
 use bevy::color::{Color, Mix};
 use bevy::math::Vec2;
+use pixelplein_protocol::kleding::{Gedragen, Model, Stuk, Vak, kleding};
 use pixelplein_protocol::{Appearance, Eyes, Hat, Pattern, Snack};
 
 use crate::blok::{self, Blok, INK, blok, pixels, shade};
@@ -50,6 +51,15 @@ const BLUSH: Color = Color::srgb(0.941, 0.478, 0.478);
 const GOLD: Color = Color::srgb(0.878, 0.690, 0.251);
 const GEM: Color = Color::srgb(0.847, 0.353, 0.251);
 const METAL: Color = Color::srgb(0.227, 0.208, 0.314);
+/// De kleur van een paspop.
+pub const PASPOP: Color = Color::srgb(0.906, 0.878, 0.835);
+const STER: Color = Color::srgb(1.0, 0.788, 0.235);
+const TERRA: Color = Color::srgb(0.847, 0.353, 0.251);
+const BLOEM: [Color; 3] = [
+    Color::srgb(1.0, 0.416, 0.541),
+    Color::srgb(1.0, 0.788, 0.235),
+    Color::srgb(1.0, 1.0, 1.0),
+];
 
 /// The hair styles of design board 04.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -128,32 +138,61 @@ pub struct Outfit {
     pub face: Expression,
     /// In swimwear: bare arms and legs, swimming trunks in the top colour.
     pub swim: bool,
+    /// Kleding uit de Markt.
+    pub kleren: Kleren,
+    /// Een paspop: zonder gezicht, alles in paspopkleur behalve de kleding.
+    pub paspop: bool,
+    /// Zonder hoofd: een paspop voor kleding op het lijf.
+    pub zonder_kop: bool,
+}
+
+/// Kleding uit de Markt op de figuur: per vak het model en de kleur.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Kleren {
+    pub hoofd: Option<(Model, Color)>,
+    pub extra: Option<(Model, Color)>,
+    pub boven: Option<(Model, Color)>,
+    pub jas: Option<(Model, Color)>,
+    pub onder: Option<(Model, Color)>,
+    pub schoenen: Option<(Model, Color)>,
+}
+
+/// Hoe ver de mouwen komen.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Mouw {
+    /// Tot de hand, in deze kleur.
+    Lang(Color),
+    /// Een stukje over de schouder, in deze kleur; de arm is bloot.
+    Kort(Color),
+    /// Blote armen.
+    Geen,
+}
+
+/// De kleur `n` (1 tot 4) van kleding: dezelfde als bij spul in de Markt.
+pub fn kleding_kleur(n: u8) -> Color {
+    crate::spul::colour_swatch(n)
+}
+
+/// De kleur van `stuk`, met `eigen` als eigen kleur.
+pub fn kleur_van(stuk: Stuk, (r, g, b): (u8, u8, u8)) -> Color {
+    if stuk.kleur == 0 {
+        Color::srgb_u8(r, g, b)
+    } else {
+        kleding_kleur(stuk.kleur)
+    }
 }
 
 impl Outfit {
-    /// The outfit for `appearance`. The protocol has no hair yet, so the
-    /// style and colour follow from the rest of the look: the same look
-    /// always has the same hair.
+    /// The outfit for `appearance`: het gekozen haar (of voor oude
+    /// accounts het haar dat uit de rest volgde) en de kleding.
     pub fn of(appearance: &Appearance) -> Self {
-        let pattern_index = Pattern::ALL
-            .iter()
-            .position(|p| *p == appearance.pattern)
-            .unwrap_or(0);
-        let eyes_index = Eyes::ALL
-            .iter()
-            .position(|e| *e == appearance.eyes)
-            .unwrap_or(0);
-        let mix = usize::from(appearance.skin) * 7
-            + usize::from(appearance.body) * 3
-            + pattern_index * 5
-            + eyes_index * 2;
+        let haar = appearance.haar_of_afgeleid();
         let body = usize::from(appearance.body);
         Self {
             skin: palette::SKIN_TONES[usize::from(appearance.skin) % palette::SKIN_TONES.len()],
             top: palette::BODY_COLOURS[body % palette::BODY_COLOURS.len()],
-            hair: Hair::ALL[mix % Hair::ALL.len()],
-            hair_colour: HAIR_COLOURS
-                [(mix / 3 + usize::from(appearance.skin)) % HAIR_COLOURS.len()],
+            hair: Hair::ALL[usize::from(haar.stijl) % Hair::ALL.len()],
+            hair_colour: HAIR_COLOURS[usize::from(haar.kleur) % HAIR_COLOURS.len()],
             hat: appearance.hat,
             hat_colour: match appearance.hat {
                 Hat::Crown => GOLD,
@@ -168,7 +207,137 @@ impl Outfit {
                 Eyes::Happy => Expression::Happy,
             },
             swim: appearance.swim,
+            kleren: Kleren::default(),
+            paspop: false,
+            zonder_kop: false,
         }
+        .kleed_aan(&appearance.kleding)
+    }
+
+    /// Een paspop met alleen `stuk` aan, voor het spul in de Markt en de
+    /// plek.
+    pub fn paspop(stuk: Stuk) -> Self {
+        let mut kleding = Gedragen::default();
+        let mut op_kop = false;
+        if let Some(k) = pixelplein_protocol::kleding::kleding().get(stuk.id) {
+            kleding.set(k.vak(), Some(stuk));
+            op_kop = k.vak() == Vak::Hoofd || matches!(k.model, Model::Bril | Model::Zonnebril);
+        }
+        let bloot = Self {
+            skin: PASPOP,
+            top: PASPOP,
+            hair: Hair::Short,
+            hair_colour: PASPOP,
+            hat: Hat::None,
+            hat_colour: PASPOP,
+            pattern: Pattern::Plain,
+            face: Expression::Plain,
+            swim: false,
+            kleren: Kleren::default(),
+            paspop: true,
+            zonder_kop: !op_kop,
+        };
+        bloot.kleed_aan(&kleding)
+    }
+
+    /// Trekt de kleding uit de Markt aan over de rest van het uiterlijk.
+    fn kleed_aan(mut self, aan: &Gedragen) -> Self {
+        let lijst = kleding();
+        for vak in Vak::ALL {
+            let Some(stuk) = aan.get(vak) else {
+                continue;
+            };
+            let Some(k) = lijst.get(stuk.id) else {
+                continue;
+            };
+            let gekozen = Some((k.model, kleur_van(stuk, k.kleur)));
+            match vak {
+                Vak::Hoofd => self.kleren.hoofd = gekozen,
+                Vak::Extra => self.kleren.extra = gekozen,
+                Vak::Boven => self.kleren.boven = gekozen,
+                Vak::Jas => self.kleren.jas = gekozen,
+                Vak::Onder => self.kleren.onder = gekozen,
+                Vak::Schoenen => self.kleren.schoenen = gekozen,
+            }
+        }
+        if self.swim {
+            // In zwemkleding blijven alleen een hoed en een bril aan.
+            let bril = self
+                .kleren
+                .extra
+                .filter(|(m, _)| matches!(m, Model::Bril | Model::Zonnebril));
+            self.kleren = Kleren {
+                hoofd: self.kleren.hoofd,
+                extra: bril,
+                ..Kleren::default()
+            };
+        }
+        if self.kleren.hoofd.is_some() {
+            self.hat = Hat::None;
+        }
+        // Een shirt of jurk komt in de plaats van het effen bovenstuk.
+        let jurk = self.kleren.onder.filter(|(m, _)| m.is_jurk());
+        if let Some((_, kleur)) = jurk.or(self.kleren.boven) {
+            self.top = kleur;
+            self.pattern = Pattern::Plain;
+        }
+        self
+    }
+
+    /// De kleur van de broek, of van de benen onder een rok.
+    fn broek(&self) -> Color {
+        match self.kleren.onder {
+            Some((m, _)) if self.rok(m) => self.skin,
+            Some((_, kleur)) => kleur,
+            None if self.paspop => PASPOP,
+            None => TROUSERS,
+        }
+    }
+
+    /// Of `model` een rok of jurk is: blote benen eronder.
+    fn rok(&self, model: Model) -> bool {
+        matches!(
+            model,
+            Model::Rokje | Model::Plooirok | Model::Zomerjurk | Model::Feestjurk
+        )
+    }
+
+    /// De schoenen: model en kleur.
+    fn schoenen(&self) -> (Option<Model>, Color) {
+        match self.kleren.schoenen {
+            Some((m, kleur)) => (Some(m), kleur),
+            None if self.paspop => (None, PASPOP),
+            None => (None, SHOES),
+        }
+    }
+
+    /// Hoe ver de mouwen komen; een jas met mouwen gaat voor het shirt.
+    fn mouw(&self) -> Mouw {
+        if self.swim {
+            return Mouw::Geen;
+        }
+        match self.kleren.jas {
+            Some((Model::Bodywarmer, _)) | None => {}
+            Some((_, kleur)) => return Mouw::Lang(kleur),
+        }
+        let onder = self.kleren.onder.map(|(m, _)| m);
+        match (self.kleren.boven.map(|(m, _)| m), onder) {
+            (_, Some(Model::Feestjurk)) => Mouw::Geen,
+            (_, Some(Model::Zomerjurk)) => Mouw::Kort(self.top),
+            (Some(Model::Hemd), _) => Mouw::Geen,
+            (Some(Model::Tshirt | Model::Streepshirt | Model::Sterrenshirt), _) => {
+                Mouw::Kort(self.top)
+            }
+            _ => Mouw::Lang(self.top),
+        }
+    }
+
+    /// Het witte kraagje van het gewone bovenstuk.
+    fn kraagje(&self) -> bool {
+        !self.paspop
+            && self.kleren.jas.is_none()
+            && self.kleren.onder.is_none_or(|(m, _)| !m.is_jurk())
+            && matches!(self.kleren.boven, None | Some((Model::Tshirt, _)))
     }
 }
 
@@ -445,15 +614,24 @@ pub fn figure_shape(outfit: &Outfit, frame: Frame) -> ShapeBuilder {
     let (trousers, shoes) = if outfit.swim {
         (sk, sk)
     } else {
-        (TROUSERS, SHOES)
+        (outfit.broek(), outfit.schoenen().1)
     };
+    let onder = outfit.kleren.onder.map(|(m, _)| m);
+    // Een korte broek: de broek tot boven de knie, daaronder bloot.
+    let knie = if onder == Some(Model::KorteBroek) {
+        leg - 4.0
+    } else {
+        3.0
+    };
+    let sitting = matches!(frame.posture, Posture::Sit { .. });
 
     // Sitting moves everything above the legs: up or down to the seat,
     // and back towards the backrest.
     let (body_y, body_h) = match frame.posture {
         Posture::Sit { hip, back, floor } => {
             let (hip, back, floor) = (f32::from(hip), -f32::from(back), f32::from(floor));
-            sit_legs(&mut cb, hip, back, floor);
+            let shin = if knie > 3.0 { sk } else { trousers };
+            sit_legs(&mut cb, hip, back, floor, (trousers, shin, shoes));
             (back, hip - leg)
         }
         _ if swimming => (0.0, 0.0),
@@ -461,10 +639,23 @@ pub fn figure_shape(outfit: &Outfit, frame: Frame) -> ShapeBuilder {
             for sx in [-1.0, 1.0] {
                 let x0 = if sx < 0.0 { -0.5 - lw } else { 0.5 };
                 let dy = step * sx * 2.5;
-                cb(x0, x0 + lw, -3.0 + dy, 3.0 + dy, 3.0, leg, trousers);
-                cb(x0, x0 + lw, -3.0 + dy, 4.5 + dy, 0.0, 3.0, shoes);
-                if !outfit.swim {
-                    cb(x0, x0 + lw, -3.0 + dy, 4.5 + dy, 0.0, 1.0, SOLE);
+                cb(x0, x0 + lw, -3.0 + dy, 3.0 + dy, knie, leg, trousers);
+                if knie > 3.0 {
+                    cb(x0, x0 + lw, -3.0 + dy, 3.0 + dy, 3.0, knie, sk);
+                }
+                if onder == Some(Model::Joggingbroek) {
+                    // Een witte streep langs de buitenkant.
+                    let (a, b) = if sx < 0.0 {
+                        (x0 - 0.3, x0 + 0.7)
+                    } else {
+                        (x0 + lw - 0.7, x0 + lw + 0.3)
+                    };
+                    cb(a, b, -0.6 + dy, 0.6 + dy, 3.0, leg, WHITE);
+                }
+                if outfit.swim {
+                    cb(x0, x0 + lw, -3.0 + dy, 4.5 + dy, 0.0, 3.0, shoes);
+                } else {
+                    schoen(&mut cb, outfit, x0, dy);
                 }
             }
             if outfit.swim {
@@ -512,12 +703,33 @@ pub fn figure_shape(outfit: &Outfit, frame: Frame) -> ShapeBuilder {
             }
         }
     }
-    if !back && outfit.pattern != Pattern::Dots && !outfit.swim {
+    if !back && outfit.pattern != Pattern::Dots && !outfit.swim && outfit.kraagje() {
         cb(-3.0, 3.0, 3.6, 4.4, leg + tor - 2.0, leg + tor, WHITE);
     }
     let shoulder = leg + tor;
-    // Bare arms in swimwear.
-    let tp = if outfit.swim { sk } else { tp };
+    if !outfit.swim {
+        kleren(&mut cb, outfit, back, sitting);
+    }
+    // Bare arms in swimwear, and under short sleeves.
+    let (tp, kapmouw) = match outfit.mouw() {
+        Mouw::Lang(c) => (c, None),
+        Mouw::Kort(c) => (sk, Some(c)),
+        Mouw::Geen => (sk, None),
+    };
+    if let (Some(c), false) = (kapmouw, swimming) {
+        for sx in [-1.0, 1.0] {
+            let x0 = if sx < 0.0 { -tw - aw } else { tw };
+            cb(
+                x0 - 0.2,
+                x0 + aw + 0.2,
+                -2.2,
+                2.2,
+                shoulder - 4.0,
+                shoulder,
+                c,
+            );
+        }
+    }
     for sx in [-1.0, 1.0] {
         let x0 = if sx < 0.0 { -tw - aw } else { tw };
         // Swimming, the arms take turns: one comes up out of the water.
@@ -637,6 +849,7 @@ pub fn figure_shape(outfit: &Outfit, frame: Frame) -> ShapeBuilder {
         }
     }
     let h0 = leg + tor;
+    let head_start = made.get();
     cb(-hw, hw, -hy, hy, h0, h0 + hd, sk);
     let hc = outfit.hair_colour;
     let top = h0 + hd;
@@ -866,9 +1079,22 @@ pub fn figure_shape(outfit: &Outfit, frame: Frame) -> ShapeBuilder {
             cb(-hw - 1.0, hw + 1.0, -1.0, 1.0, top + 2.0, top + 3.5, c);
         }
     }
+    if let Some((model, c)) = outfit.kleren.hoofd {
+        hoed(&mut cb, model, c, top, h0, back);
+    }
     if side {
         // In profile the nose sticks out of the front of the head.
         cb(-1.0, 1.0, hy, hy + 1.5, h0 + hd * 0.36, h0 + hd * 0.46, sk);
+    }
+    if outfit.zonder_kop {
+        // Een paspop voor kleding op het lijf: geen hoofd, een halsje.
+        parts.truncate(head_start);
+        parts.push(Part {
+            x: (-2.0, 2.0),
+            y: (-2.0, 2.0),
+            h: (h0, h0 + 3.0),
+            color: sk,
+        });
     }
     let turned_y = if back { -body_y } else { body_y };
     for p in &mut parts[body_start..] {
@@ -901,7 +1127,7 @@ pub fn figure_shape(outfit: &Outfit, frame: Frame) -> ShapeBuilder {
         blok::draw_ordered(&mut shape, &boxes);
     }
     match view {
-        _ if back => {}
+        _ if back || outfit.paspop => {}
         View::Diagonal => face(&mut shape, outfit, expression, h0, |x, up| {
             blok::screen(x * S, (HEAD_HALF_Y + body_y) * S, up)
         }),
@@ -909,6 +1135,35 @@ pub fn figure_shape(outfit: &Outfit, frame: Frame) -> ShapeBuilder {
             flat_screen(x, HEAD_HALF_Y + body_y, up)
         }),
         View::Side => side_face(&mut shape, outfit, expression, h0, body_y),
+    }
+    if let (Some((model @ (Model::Bril | Model::Zonnebril), c)), false) =
+        (outfit.kleren.extra, back)
+    {
+        let eye_up = h0 + HEAD * 0.55;
+        match view {
+            View::Diagonal => {
+                let at = |x: f32| blok::screen(x * S, (HEAD_HALF_Y + body_y) * S, eye_up);
+                bril(
+                    &mut shape,
+                    model,
+                    c,
+                    [at(-EYE_SPREAD - 0.5), at(EYE_SPREAD - 0.5)],
+                );
+            }
+            View::Front => {
+                let at = |x: f32| flat_screen(x, HEAD_HALF_Y + body_y, eye_up);
+                bril(
+                    &mut shape,
+                    model,
+                    c,
+                    [at(-EYE_SPREAD - 0.5), at(EYE_SPREAD - 0.5)],
+                );
+            }
+            View::Side => {
+                let e = flat_screen(-(HEAD_HALF_Y - 2.0 + body_y), HEAD_HALF_X, eye_up);
+                bril_opzij(&mut shape, model, c, e);
+            }
+        }
     }
     if swimming {
         shape.arc_band(
@@ -924,6 +1179,393 @@ pub fn figure_shape(outfit: &Outfit, frame: Frame) -> ShapeBuilder {
         shape.mirror_x();
     }
     shape
+}
+
+/// Een schoen van `outfit` aan het been dat bij `x0` begint, `dy` naar
+/// voren gestapt.
+fn schoen(
+    cb: &mut impl FnMut(f32, f32, f32, f32, f32, f32, Color),
+    outfit: &Outfit,
+    x0: f32,
+    dy: f32,
+) {
+    let lw = LEG_WIDTH;
+    let (model, c) = outfit.schoenen();
+    let x1 = x0 + lw;
+    match model {
+        Some(Model::Laarzen) => {
+            cb(x0 - 0.2, x1 + 0.2, -3.2 + dy, 4.5 + dy, 0.0, 6.5, c);
+            cb(
+                x0 - 0.3,
+                x1 + 0.3,
+                -3.3 + dy,
+                3.3 + dy,
+                5.5,
+                6.5,
+                shade(c, 0.2),
+            );
+            cb(
+                x0 - 0.2,
+                x1 + 0.2,
+                -3.2 + dy,
+                4.5 + dy,
+                0.0,
+                1.0,
+                shade(c, 0.35),
+            );
+        }
+        Some(Model::Gympen) => {
+            cb(x0, x1, -3.0 + dy, 4.5 + dy, 0.0, 3.0, c);
+            cb(x0 - 0.1, x1 + 0.1, -3.1 + dy, 4.6 + dy, 0.0, 1.5, WHITE);
+            cb(x0, x1, 3.0 + dy, 4.7 + dy, 1.5, 2.5, WHITE);
+        }
+        Some(Model::Sandalen) => {
+            cb(x0, x1, -3.0 + dy, 4.5 + dy, 1.0, 3.0, outfit.skin);
+            cb(x0 - 0.1, x1 + 0.1, 0.5 + dy, 2.0 + dy, 1.0, 2.2, c);
+            cb(x0, x1, -3.0 + dy, 4.5 + dy, 0.0, 1.0, c);
+        }
+        Some(Model::Sloffen) => {
+            cb(x0 - 0.6, x1 + 0.6, -3.5 + dy, 5.0 + dy, 0.0, 3.5, c);
+            cb(x0 - 0.7, x1 + 0.7, -3.6 + dy, 5.1 + dy, 2.5, 3.5, WHITE);
+        }
+        _ => {
+            cb(x0, x1, -3.0 + dy, 4.5 + dy, 0.0, 3.0, c);
+            if !outfit.paspop {
+                cb(x0, x1, -3.0 + dy, 4.5 + dy, 0.0, 1.0, SOLE);
+            }
+        }
+    }
+}
+
+/// Wat `outfit` uit de Markt aanheeft op het lijf: het shirt, de jas, de
+/// broek, rok of jurk en wat er extra bij hoort. Seen `back` from behind.
+fn kleren(
+    cb: &mut impl FnMut(f32, f32, f32, f32, f32, f32, Color),
+    outfit: &Outfit,
+    back: bool,
+    sitting: bool,
+) {
+    let (leg, tor, tw) = (LEG, TORSO, TORSO_HALF);
+    let shoulder = leg + tor;
+    let tp = outfit.top;
+    let front = !back;
+    match outfit.kleren.boven.map(|(m, _)| m) {
+        Some(Model::Streepshirt) => {
+            for f in [0.2, 0.5, 0.8] {
+                let h = leg + tor * f;
+                cb(-tw, tw, -4.05, 4.05, h - 0.5, h + 0.5, WHITE);
+            }
+        }
+        Some(Model::Sterrenshirt) if front => {
+            let (m, h) = (0.0, leg + tor * 0.55);
+            cb(m - 2.5, m + 2.5, 4.0, 4.4, h - 0.8, h + 0.8, STER);
+            cb(m - 0.8, m + 0.8, 4.0, 4.4, h - 2.5, h + 2.5, STER);
+        }
+        Some(Model::Trui) => {
+            cb(-tw, tw, -4.2, 4.2, leg, leg + 1.5, shade(tp, 0.15));
+            if front {
+                cb(
+                    -3.5,
+                    3.5,
+                    3.6,
+                    4.3,
+                    shoulder - 1.5,
+                    shoulder,
+                    shade(tp, 0.15),
+                );
+            }
+        }
+        Some(Model::Hoodie) => {
+            cb(
+                -5.0,
+                5.0,
+                -5.5,
+                -2.5,
+                shoulder - 3.0,
+                shoulder + 2.0,
+                shade(tp, 0.1),
+            );
+            if front {
+                cb(-3.5, 3.5, 4.0, 4.4, leg + 1.5, leg + 5.0, shade(tp, 0.12));
+                for x in [-1.8, 1.2] {
+                    cb(x, x + 0.6, 4.0, 4.4, shoulder - 4.5, shoulder - 0.5, WHITE);
+                }
+            }
+        }
+        _ => {}
+    }
+    match outfit.kleren.onder {
+        Some((Model::Tuinbroek, c)) => {
+            if front {
+                cb(-4.0, 4.0, 4.0, 4.5, leg, leg + tor - 3.0, c);
+                for x in [-3.0, 2.0] {
+                    cb(x, x + 1.0, 4.4, 4.7, leg + tor - 4.5, leg + tor - 3.5, GOLD);
+                }
+            }
+            for x in [-4.0, 2.5] {
+                cb(x, x + 1.5, -4.2, 4.5, leg + tor - 3.0, shoulder + 0.2, c);
+            }
+        }
+        Some((
+            model @ (Model::Rokje | Model::Plooirok | Model::Zomerjurk | Model::Feestjurk),
+            c,
+        )) => {
+            let (wijd, lang) = match model {
+                Model::Rokje => (0.8, 3.5),
+                Model::Plooirok => (1.0, 6.0),
+                Model::Zomerjurk => (1.2, 4.5),
+                _ => (1.6, leg - 1.0),
+            };
+            let lang = if sitting { lang.min(2.0) } else { lang };
+            let (x, y) = (tw + wijd, 4.0 + wijd);
+            cb(-x, x, -y, y, leg - lang, leg, c);
+            if model == Model::Plooirok && front {
+                for px in [-4.0, -0.5, 3.0] {
+                    cb(px, px + 0.8, y, y + 0.3, leg - lang, leg, shade(c, 0.18));
+                }
+            }
+            if model == Model::Feestjurk && front {
+                for (px, h) in [(-4.0, 3.0), (2.0, 5.0), (-1.0, 7.0), (4.0, 2.0)] {
+                    if h < lang {
+                        cb(px, px + 1.0, y, y + 0.3, leg - h - 1.0, leg - h, WHITE);
+                    }
+                }
+            }
+            if model == Model::Zomerjurk && front {
+                cb(-x, x, y, y + 0.3, leg - lang, leg - lang + 1.0, WHITE);
+            }
+        }
+        _ => {}
+    }
+    if let Some((model, c)) = outfit.kleren.jas {
+        let (y, van) = match model {
+            Model::Regenjas => (4.6, leg - 5.0),
+            Model::Bodywarmer => (4.8, leg),
+            _ => (4.4, leg - 0.5),
+        };
+        cb(-tw, tw, -y, y, van, shoulder + 0.3, c);
+        if front {
+            match model {
+                Model::Colbert => {
+                    cb(-2.0, 2.0, y, y + 0.2, shoulder - 5.0, shoulder + 0.3, WHITE);
+                    cb(
+                        -0.6,
+                        0.6,
+                        y,
+                        y + 0.3,
+                        shoulder - 5.0,
+                        shoulder - 0.5,
+                        shade(c, 0.4),
+                    );
+                    cb(-0.7, 0.7, y, y + 0.4, leg + 2.5, leg + 3.5, GOLD);
+                }
+                Model::Jasje => {
+                    cb(-1.2, 1.2, y, y + 0.2, van, shoulder + 0.3, tp);
+                    for x in [-4.0, 3.0] {
+                        cb(x, x + 1.0, y, y + 0.3, leg + 5.0, leg + 6.0, shade(c, 0.3));
+                    }
+                }
+                Model::Regenjas => {
+                    cb(-0.4, 0.4, y, y + 0.2, van, shoulder + 0.3, shade(c, 0.25));
+                    for h in [leg + 1.0, leg + 5.0, leg + 9.0] {
+                        cb(0.6, 1.6, y, y + 0.3, h, h + 1.0, shade(c, 0.4));
+                    }
+                }
+                _ => {
+                    cb(-0.4, 0.4, y, y + 0.2, van, shoulder + 0.3, shade(c, 0.3));
+                }
+            }
+        }
+        if model == Model::Bodywarmer {
+            for h in [leg + 4.0, leg + 8.0] {
+                cb(-tw, tw, -y - 0.1, y + 0.1, h - 0.4, h + 0.4, shade(c, 0.15));
+            }
+        }
+    }
+    match outfit.kleren.extra {
+        Some((Model::Sjaal, c)) => {
+            cb(-tw + 0.5, tw - 0.5, -4.8, 4.8, shoulder - 2.5, shoulder, c);
+            if front {
+                cb(1.5, 3.5, 4.8, 5.2, leg + 3.0, shoulder - 2.0, c);
+                cb(1.5, 3.5, 5.0, 5.3, leg + 3.0, leg + 4.0, WHITE);
+            }
+        }
+        Some((Model::Strik, c)) if front => {
+            cb(-2.5, 2.5, 4.5, 5.0, shoulder - 5.5, shoulder - 3.5, c);
+            cb(
+                -0.7,
+                0.7,
+                5.0,
+                5.3,
+                shoulder - 5.3,
+                shoulder - 3.7,
+                shade(c, 0.25),
+            );
+        }
+        Some((Model::Ketting, c)) if front => {
+            cb(-2.5, 2.5, 4.5, 4.8, shoulder - 4.0, shoulder - 3.3, c);
+            cb(-0.8, 0.8, 4.5, 5.0, shoulder - 6.0, shoulder - 4.0, c);
+        }
+        Some((Model::Rugtas, c)) => {
+            cb(-4.5, 4.5, -7.5, -4.6, leg + 1.0, shoulder - 1.0, c);
+            cb(
+                -4.6,
+                4.6,
+                -7.7,
+                -6.5,
+                shoulder - 4.5,
+                shoulder - 1.0,
+                shade(c, 0.15),
+            );
+            if front {
+                for x in [-4.5, 3.0] {
+                    cb(x, x + 1.5, 4.6, 5.0, leg + 4.0, shoulder, shade(c, 0.25));
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Een hoed uit de Markt van `model` in kleur `c`, op een hoofd dat van
+/// `h0` tot `top` loopt.
+fn hoed(
+    cb: &mut impl FnMut(f32, f32, f32, f32, f32, f32, Color),
+    model: Model,
+    c: Color,
+    top: f32,
+    h0: f32,
+    back: bool,
+) {
+    let (hw, hy) = (HEAD_HALF_X, HEAD_HALF_Y);
+    let _ = h0;
+    match model {
+        Model::Strohoed => {
+            cb(-hw - 3.0, hw + 3.0, -hy - 3.0, hy + 3.0, top - 1.5, top, c);
+            let (x, y) = (hw - 1.5, hy - 1.5);
+            cb(-x, x, -y, y, top, top + 1.8, TERRA);
+            cb(-x, x, -y, y, top + 1.8, top + 5.0, c);
+        }
+        Model::HogeHoed => {
+            cb(
+                -hw - 1.5,
+                hw + 1.5,
+                -hy - 1.5,
+                hy + 1.5,
+                top - 1.0,
+                top + 0.5,
+                c,
+            );
+            let (x, y) = (hw - 2.0, hy - 2.0);
+            cb(-x, x, -y, y, top + 0.5, top + 2.5, GEM);
+            cb(-x, x, -y, y, top + 2.5, top + 12.0, c);
+        }
+        Model::Feesthoedje => {
+            cb(-5.0, 5.0, -5.0, 5.0, top - 0.5, top + 3.0, c);
+            cb(-3.5, 3.5, -3.5, 3.5, top + 3.0, top + 6.0, WHITE);
+            cb(-2.0, 2.0, -2.0, 2.0, top + 6.0, top + 9.0, c);
+            cb(-1.5, 1.5, -1.5, 1.5, top + 9.0, top + 11.5, STER);
+        }
+        Model::Haarband => {
+            cb(
+                -hw - 0.6,
+                hw + 0.6,
+                -hy - 0.6,
+                hy + 0.6,
+                top - 5.0,
+                top - 3.0,
+                c,
+            );
+            if !back {
+                cb(
+                    hw - 5.0,
+                    hw - 1.0,
+                    hy + 0.6,
+                    hy + 1.2,
+                    top - 6.0,
+                    top - 2.0,
+                    shade(c, 0.15),
+                );
+            }
+        }
+        Model::Koksmuts => {
+            cb(
+                -hw - 0.5,
+                hw + 0.5,
+                -hy - 0.5,
+                hy + 0.5,
+                top - 1.5,
+                top + 2.5,
+                c,
+            );
+            cb(
+                -hw - 1.5,
+                hw + 1.5,
+                -hy - 1.5,
+                hy + 1.5,
+                top + 2.5,
+                top + 9.0,
+                c,
+            );
+        }
+        Model::Bloemenkrans => {
+            let (x0, x1, y0, y1, t) = (-hw - 0.5, hw + 0.5, -hy - 0.5, hy + 0.5, 1.5);
+            cb(x0, x1, y0, y0 + t, top - 1.0, top + 1.0, c);
+            cb(x0, x0 + t, y0, y1, top - 1.0, top + 1.0, c);
+            cb(x1 - t, x1, y0, y1, top - 1.0, top + 1.0, c);
+            cb(x0, x1, y1 - t, y1, top - 1.0, top + 1.0, c);
+            let mut n = 0;
+            for a in [x0, -1.0, x1 - 2.5] {
+                for b in [y0, -1.0, y1 - 2.5] {
+                    if a == -1.0 && b == -1.0 {
+                        continue;
+                    }
+                    cb(
+                        a,
+                        a + 2.5,
+                        b,
+                        b + 2.5,
+                        top,
+                        top + 2.5,
+                        BLOEM[n % BLOEM.len()],
+                    );
+                    n += 1;
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Een bril of zonnebril voor twee ogen op het scherm.
+fn bril(shape: &mut ShapeBuilder, model: Model, c: Color, ogen: [Vec2; 2]) {
+    let mut px = |x: f32, y: f32, w: f32, h: f32, c: Color| pixels(shape, Vec2::new(x, y), w, h, c);
+    for p in ogen {
+        glas(&mut px, model, c, p);
+    }
+    let (a, b) = (ogen[0], ogen[1]);
+    let (l, r) = if a.x < b.x { (a, b) } else { (b, a) };
+    px(l.x + 3.0, l.y - 3.0, (r.x - l.x - 6.0).max(1.0), 1.0, c);
+}
+
+/// Een bril van opzij: één glas en het pootje naar achteren.
+fn bril_opzij(shape: &mut ShapeBuilder, model: Model, c: Color, oog: Vec2) {
+    let mut px = |x: f32, y: f32, w: f32, h: f32, c: Color| pixels(shape, Vec2::new(x, y), w, h, c);
+    glas(&mut px, model, c, oog);
+    px(oog.x + 3.0, oog.y - 3.0, 6.0, 1.0, c);
+}
+
+/// Eén glas om het oog bij `p`.
+fn glas(px: &mut impl FnMut(f32, f32, f32, f32, Color), model: Model, c: Color, p: Vec2) {
+    if model == Model::Zonnebril {
+        px(p.x - 3.0, p.y - 4.0, 6.0, 5.0, c);
+        px(p.x - 2.0, p.y - 3.0, 1.0, 1.0, WHITE);
+    } else {
+        px(p.x - 3.0, p.y - 4.0, 6.0, 1.0, c);
+        px(p.x - 3.0, p.y, 6.0, 1.0, c);
+        px(p.x - 3.0, p.y - 4.0, 1.0, 5.0, c);
+        px(p.x + 2.0, p.y - 4.0, 1.0, 5.0, c);
+    }
 }
 
 /// How an eye of a face is drawn.
@@ -1144,6 +1786,7 @@ fn sit_legs(
     hip: f32,
     back: f32,
     floor: f32,
+    (thigh, shin, shoes): (Color, Color, Color),
 ) {
     const SHIN: f32 = 6.0;
     let knee = hip - LEG_WIDTH;
@@ -1152,11 +1795,11 @@ fn sit_legs(
         let x0 = if sx < 0.0 { -0.5 - LEG_WIDTH } else { 0.5 };
         let x1 = x0 + LEG_WIDTH;
         let front = back + 9.0;
-        cb(x0, x1, back - 2.0, front, knee, hip, TROUSERS);
+        cb(x0, x1, back - 2.0, front, knee, hip, thigh);
         if hangs {
             let ankle = knee - SHIN;
-            cb(x0, x1, front - 4.0, front, ankle, knee, TROUSERS);
-            cb(x0, x1, front - 4.5, front + 1.5, ankle - 3.0, ankle, SHOES);
+            cb(x0, x1, front - 4.0, front, ankle, knee, shin);
+            cb(x0, x1, front - 4.5, front + 1.5, ankle - 3.0, ankle, shoes);
             cb(
                 x0,
                 x1,
@@ -1167,8 +1810,8 @@ fn sit_legs(
                 SOLE,
             );
         } else {
-            cb(x0, x1, front, front + 5.0, knee, hip, TROUSERS);
-            cb(x0, x1, front + 5.0, front + 7.0, knee, hip + 1.5, SHOES);
+            cb(x0, x1, front, front + 5.0, knee, hip, shin);
+            cb(x0, x1, front + 5.0, front + 7.0, knee, hip + 1.5, shoes);
             cb(x0, x1, front + 7.0, front + 8.0, knee, hip + 1.5, SOLE);
         }
     }
@@ -1204,7 +1847,15 @@ pub fn lie_shape(outfit: &Outfit, bed: Bed, rot: u8, tile: (i8, i8)) -> ShapeBui
             (mid + px(0.5), mid + px(0.5 + LEG_WIDTH))
         };
         let ankle = hips + px(LEG - 3.0);
-        add(a, b, hips, ankle, mattress, mattress + LEG_WIDTH, TROUSERS);
+        add(
+            a,
+            b,
+            hips,
+            ankle,
+            mattress,
+            mattress + LEG_WIDTH,
+            outfit.broek(),
+        );
         add(
             a,
             b,
@@ -1212,7 +1863,7 @@ pub fn lie_shape(outfit: &Outfit, bed: Bed, rot: u8, tile: (i8, i8)) -> ShapeBui
             ankle + px(3.0),
             mattress,
             mattress + 4.5,
-            SHOES,
+            outfit.schoenen().1,
         );
         add(
             a,

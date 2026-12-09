@@ -146,7 +146,10 @@ impl<K: Copy + Ord> Room<K> {
         let standing: Vec<K> = self
             .avatars
             .iter()
-            .filter(|(id, a)| a.pos == from && !a.is_walking() && !moved_avatars.contains(id))
+            // Wie nog midden in een stap zit, laat hij ook met rust.
+            .filter(|(id, a)| {
+                a.pos == from && !a.is_walking() && a.rest == 0 && !moved_avatars.contains(id)
+            })
             .map(|(&id, _)| id)
             .collect();
         let someone_at = |room: &Self, tile: TilePos| room.avatars.values().any(|a| a.pos == tile);

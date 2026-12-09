@@ -16,11 +16,14 @@
 
 use bevy::prelude::*;
 use bevy::sprite_render::AlphaMode2d;
+use pixelplein_protocol::ItemId;
+use pixelplein_protocol::kleding::is_kleding;
 use pixelplein_world::{Item, TilePos, footprint};
 
 use crate::icoon::{IconPlugin, ItemIcon};
 use crate::input::{BuildClicked, HoveredTile};
 use crate::iso::{layer, tile_translation};
+use crate::kleding::AantrekWens;
 use crate::palette;
 use crate::render::marker_mesh;
 use crate::room::{
@@ -228,6 +231,8 @@ pub enum BuildButton {
     Undo,
     /// Pick up everything in the plek (twice to be sure).
     PickupAll,
+    /// Trek het gekozen kledingstuk uit de rugzak aan.
+    Aantrekken,
 }
 
 #[derive(Component)]
@@ -386,6 +391,7 @@ impl Plugin for BuildPlugin {
         }
         app.init_resource::<Building>()
             .add_message::<BuildClicked>()
+            .add_message::<AantrekWens>()
             .add_systems(Startup, (spawn_panel, make_materials))
             .add_systems(
                 Update,
@@ -563,6 +569,10 @@ fn spawn_panel(mut commands: Commands, bars: Option<Res<crate::uikit::Toolbars>>
                         })
                         .with_children(|buttons| {
                             buttons.spawn(button(Tekst::Ongedaan.tekst(), BuildButton::Undo, 98.0));
+                            buttons.spawn((
+                                button(Tekst::Aantrekken.tekst(), BuildButton::Aantrekken, 110.0),
+                                crate::uikit::Tip(Tekst::AantrekkenTip.tekst().to_owned()),
+                            ));
                             buttons
                                 .spawn((
                                     OwnerRow,
@@ -691,6 +701,7 @@ fn press_buttons(
     mut building: ResMut<Building>,
     mut requests: MessageWriter<BuildRequest>,
     mut destinations: MessageWriter<DestinationWanted>,
+    mut aantrekken: MessageWriter<AantrekWens>,
 ) {
     for ButtonClicked(entity) in clicked.read() {
         let Ok(action) = buttons.get(*entity) else {
@@ -751,6 +762,14 @@ fn press_buttons(
             BuildButton::Destination => {
                 if let Tool::Selected(id) = building.tool {
                     destinations.write(DestinationWanted(id));
+                }
+            }
+            BuildButton::Aantrekken => {
+                if let Tool::Place { def, .. } = &building.tool
+                    && let Some(id) = rugzak.first(def)
+                {
+                    aantrekken.write(AantrekWens(ItemId(id)));
+                    building.tool = Tool::None;
                 }
             }
         }
@@ -955,12 +974,22 @@ fn show_panel(
     for (mut node, action) in &mut nodes.p4() {
         if let BuildButton::Pick(def) = action {
             // Pixelplein's own Plekken use each kind in its own colours.
-            let display = if owned && rugzak.count(def) > 0 || !owned && !def.contains('#') {
+            // Gratis kleding uit de Proefplek trek je niet aan.
+            let free = !def.contains('#') && !is_kleding(def);
+            let display = if owned && rugzak.count(def) > 0 || !owned && free {
                 Display::Flex
             } else {
                 Display::None
             };
             node.display = display;
+        }
+        if *action == BuildButton::Aantrekken {
+            let kleding = matches!(&building.tool, Tool::Place { def, .. } if is_kleding(def));
+            node.display = if owned && kleding {
+                Display::Flex
+            } else {
+                Display::None
+            };
         }
     }
     for mut node in &mut nodes.p5() {
@@ -1133,7 +1162,7 @@ fn draw_ghost(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pixelplein_protocol::{ItemId, ItemState};
+    use pixelplein_protocol::ItemState;
 
     #[test]
     fn the_free_proefplek_spul_does_not_look_like_a_rugzak() {

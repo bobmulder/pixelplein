@@ -33,6 +33,7 @@ pub mod dier;
 pub mod gastenboek;
 mod ids;
 pub mod kaartje;
+pub mod kleding;
 pub mod kleurvlak;
 pub mod markt;
 mod messages;
@@ -67,7 +68,8 @@ pub use ruil::RuilView;
 pub use stoelendans::{StoelendansPhase, StoelendansState};
 pub use types::{
     Appearance, AvatarState, AvatarStep, BODY_COLOURS, ChatMode, Direction, ErrorCode, Eyes,
-    GestureKind, Hat, ItemState, Pattern, RoomInfo, SKIN_TONES, Snack, TilePos, UserInfo,
+    GestureKind, HAARKLEUREN, HAARSTIJLEN, Haar, Hat, ItemState, Pattern, RoomInfo, SKIN_TONES,
+    Snack, TilePos, UserInfo,
 };
 pub use zwembad::{DiveMove, DiveResult, Judging, Springplank};
 

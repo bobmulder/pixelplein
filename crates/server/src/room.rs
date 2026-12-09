@@ -2,7 +2,9 @@
 //!
 //! Nobody else touches a Plek's [`Room`]. Sessions send [`RoomCmd`]s to the
 //! actor's inbox; the actor answers through each member's outbox. Every
-//! tick (500 ms) it moves walking avatars and sends all steps in one
+//! tick (500 ms) runs the Plek; walking goes in [`WALK_PARTS`] parts per
+//! tick, so a diagonal step can take longer than a straight one (see
+//! [`pixelplein_world::step_parts`]). The steps of a part go out in one
 //! [`ServerMsg::AvatarMoves`].
 
 mod deur;
@@ -26,7 +28,7 @@ use pixelplein_protocol::{
     ReportReason, RoomId, RoomInfo, RoomSettings, RugzakItem, ServerMsg, Snack, TRAMPOLINE,
     TilePos, UserId, UserInfo, split_colour,
 };
-use pixelplein_world::{PlaceError, Room, RoomLayout, Step};
+use pixelplein_world::{PlaceError, Room, RoomLayout, Step, WALK_PARTS};
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::{Instant, MissedTickBehavior};
 
@@ -483,6 +485,7 @@ pub fn spawn(
         doze: timing.doze,
         rolled_items: BTreeSet::new(),
         rolled_ticks: 0,
+        stepped: BTreeSet::new(),
     };
     for item in def.spul {
         let id = item.id.unwrap_or_else(|| actor.local_id());
@@ -587,6 +590,8 @@ struct RoomActor {
     rolled_items: BTreeSet<u64>,
     /// Ticks sinds verschoven spul voor het laatst werd opgeslagen.
     rolled_ticks: u8,
+    /// Wie sinds de vorige tick een stap zette: een rolpad laat die staan.
+    stepped: BTreeSet<AvatarId>,
 }
 
 impl RoomActor {
@@ -599,7 +604,9 @@ impl RoomActor {
     ) {
         let room_id = self.info.id;
         tracing::info!(%room_id, "plek gestart");
-        let mut ticker = tokio::time::interval(timing.tick);
+        // Lopen gaat in delen van een tick; de rest van de plek eens per tick.
+        let mut ticker = tokio::time::interval(timing.tick / u32::from(WALK_PARTS));
+        let mut part: u8 = 0;
         ticker.set_missed_tick_behavior(MissedTickBehavior::Skip);
         let mut empty_since = Some(Instant::now());
         self.load_boards().await;
@@ -616,7 +623,13 @@ impl RoomActor {
                     None => break,
                 },
                 now = ticker.tick() => {
-                    self.tick().await;
+                    if part == 0 {
+                        self.tick().await;
+                    } else {
+                        let stepped = self.walk().await;
+                        self.stepped.extend(stepped);
+                    }
+                    part = (part + 1) % WALK_PARTS;
                     if !self.members.is_empty() {
                         empty_since = None;
                     } else if let Some(since) = empty_since {
@@ -1032,20 +1045,62 @@ impl RoomActor {
         }
     }
 
+    /// Vergeet alles wat de plek over item `id` bijhield; het is al uit
+    /// het rooster gehaald.
+    async fn forget_item(&mut self, id: u64) {
+        self.items.remove(&id);
+        self.rolling.remove(&id);
+        self.swings.remove(&id);
+        self.pedalling.remove(&id);
+        self.put_away_board(id).await;
+        for member in self.members.values_mut() {
+            if member.pending_use == Some(id) {
+                member.pending_use = None;
+            }
+        }
+    }
+
+    /// Een paspop met kleding: wie hem kocht, trekt de kleding aan. De
+    /// paspop is dan weg en het stuk zit in de kledingkast; de client zet
+    /// het daarna zelf aan.
+    async fn wear(&mut self, avatar: AvatarId, id: u64) {
+        let Some(user) = self.members.get(&avatar).map(|m| m.user.id) else {
+            return;
+        };
+        let Some(db) = self.store.clone() else {
+            self.send_error(
+                avatar,
+                ErrorCode::CannotUse,
+                Tekst::AlleenEigenKledingAan.tekst().to_owned(),
+            );
+            return;
+        };
+        match db.trek_aan(id, user, Some(self.info.id)).await {
+            Ok(Some(stuk)) => {
+                if let Err(err) = self.room.remove_item(id) {
+                    tracing::error!(room_id = %self.info.id, id, ?err, "paspop bleef staan");
+                }
+                self.forget_item(id).await;
+                self.broadcast(&ServerMsg::ItemRemoved { id: ItemId(id) });
+                self.send_to(avatar, ServerMsg::KledingErbij { stuk, item: None });
+                self.update_seated();
+            }
+            Ok(None) => self.send_error(
+                avatar,
+                ErrorCode::CannotUse,
+                Tekst::AlleenEigenKledingAan.tekst().to_owned(),
+            ),
+            Err(err) => {
+                tracing::error!(room_id = %self.info.id, %err, "aantrekken mislukt");
+            }
+        }
+    }
+
     /// Takes item `id` out of the Plek, back to its owner's rugzak.
     async fn take_item(&mut self, id: ItemId) -> Result<(), PlaceError> {
         match self.room.remove_item(id.0) {
             Ok(_) => {
-                self.items.remove(&id.0);
-                self.rolling.remove(&id.0);
-                self.swings.remove(&id.0);
-                self.pedalling.remove(&id.0);
-                self.put_away_board(id.0).await;
-                for member in self.members.values_mut() {
-                    if member.pending_use == Some(id.0) {
-                        member.pending_use = None;
-                    }
-                }
+                self.forget_item(id.0).await;
                 let mut back = None;
                 if let Some(db) = &self.store {
                     match db.pick_up(id.0).await {
@@ -1697,7 +1752,8 @@ impl RoomActor {
         self.swing().await;
         self.pedal().await;
         self.finish_snacks();
-        let stepped = self.walk().await;
+        let mut stepped = std::mem::take(&mut self.stepped);
+        stepped.extend(self.walk().await);
         self.roll(&stepped).await;
         self.save_rolled(false).await;
         self.dieren_tick();
@@ -1708,9 +1764,10 @@ impl RoomActor {
         self.doze();
     }
 
-    /// Moves everyone who walks one step; returns who stepped.
+    /// One part of a tick of walking: moves everyone whose last step is
+    /// done one step further; returns who stepped.
     async fn walk(&mut self) -> BTreeSet<AvatarId> {
-        let steps = self.room.tick();
+        let steps = self.room.walk_part();
         if steps.is_empty() {
             return BTreeSet::new();
         }
@@ -2294,6 +2351,7 @@ impl RoomActor {
                 Tekst::DitSpulNietsDoen.tekst().to_owned(),
             ),
             Interaction::Draw => self.open_board(avatar, id),
+            Interaction::Aantrekken => self.wear(avatar, id).await,
             Interaction::Toggle
             | Interaction::Cycle(_)
             | Interaction::Play(_)
