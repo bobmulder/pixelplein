@@ -51,7 +51,7 @@ Maat van een idee: **S** is een middag, **M** is een mijlpaal van gewone grootte
 | ✅ | **Werkbalk met iconen** uit ontwerp B: linksonder een rij vierkante knoppen met pixeliconen voor Markt, Bouwen, Plattegrond, Plek aanpassen, Vrienden, Chats, Mensen, Uiterlijk en Acties (Bouwen en Plek aanpassen alleen waar het mag); rechtsboven een kleine rij voor Geluid, hoeken en Account. Wijs een knop aan voor de naam; wat open is, licht geel op; tellers staan op Vrienden en Chats. Op een telefoon worden de knoppen kleiner en passen ze in één rij onder de chatbalk. Zeven nieuwe iconen (sleutel, ster, chats, potlood, geluid uit, rond, hoekig) | PR #85 |
 | ✅ | Avatar kijkt in acht richtingen: schuin over het raster zoals op het figuurbord, en recht naar voren, achteren, links en rechts met een vooraanzicht, achteraanzicht en zijaanzicht (ook bij lopen, zwaaien, dansen, met elk haar en hoofddeksel); wie binnenkomt kijkt de kant op die de server meegeeft | PR #53 |
 | ✅ | Zitten en liggen: op stoel, kruk, barkruk, bank, parkbank, fauteuil en wc zit het poppetje echt (heupen op de zitting, benen naar voren, voeten bungelen; kijkt de kant van het meubel op), op een bed ligt het op de rug met het hoofd op het kussen; zitten op de grond met gestrekte benen | PR #57 |
-| ✅ | Visitekaartje: klik op een avatar (zonder dat je erheen loopt) en je ziet naam, eigen zin, sinds wanneer en aantal plekken, met **Vriend vragen**, **Chat**, **Fluister**, **Ruil** en **Meld**; eigenaars en beheerders ook **Demp**, **Stuur weg** en **Ban**. Op je eigen kaartje schrijf je je zin (hoogstens 60 tekens, door het woordfilter) | PR #39 |
+| ✅ | Visitekaartje: klik op een avatar (zonder dat je erheen loopt) en je ziet naam, eigen zin, sinds wanneer en aantal plekken, met **Vriend vragen**, **Chat**, **Fluister**, **Ruil**, **Meld** en **Blokkeer**; eigenaars en beheerders ook **Demp**, **Stuur weg** en **Ban**. Op je eigen kaartje schrijf je je zin (hoogstens 60 tekens, door het woordfilter) | PR #39 |
 
 ### Spul en plekken
 
@@ -126,6 +126,7 @@ Maat van een idee: **S** is een middag, **M** is een mijlpaal van gewone grootte
 | ✅ | Eigenaar kan dempen (5 min), wegsturen en bannen uit de eigen plek | M15 |
 | ✅ | Beheerdersrol: overal modereren, ban van 7 dagen uit heel Pixelplein, meldingen afhandelen | M15 |
 | ✅ | Limieten op chat, lopen, bouwen, inloggen, registreren, melden en herhalen | M3, M15 |
+| ✅ | **Blokkeren**: op het visitekaartje (**Blokkeer**, met "Zeker?") of in het menu van een chatvenster. Daarna zie je de chat, het gefluister en de berichten van die speler niet meer, en die kan je geen vriendverzoek, ruilvraag of aanbelverzoek meer sturen; jullie zijn ook geen Vrienden meer. De ander merkt niets: wat die stuurt, komt gewoon niet aan. Wie je blokkeerde, staat in de Vrienden-lade onder Verzoeken, met **Deblokkeer**. Hoogstens 500 per account | PR #93, `crates/server/src/blokkeren.rs` |
 | 🟡 | Automatische moderatie: zelf dempen bij herhaald filtergebruik, spam en meldingen van drie spelers (ook over privéchats), met een melding voor de beheerders en een moderatielogboek (`pixelplein-server logboek`); zie [SECURITY.md](SECURITY.md) | security |
 
 ### Techniek en uitrol
@@ -242,7 +243,6 @@ Gegroepeerd per thema. Elk idee heeft een maat en de mijlpalen waar het op leunt
 |---|---|---|---|---|
 | ⬜ | **Beheerderslogboek** | Elke ban, demping en afgehandelde melding met wie het deed en wanneer, te lezen door beheerders. | S | M15 |
 | ⬜ | **Ban met een duur** | Bij bannen uit een plek kiezen: een uur, een dag, altijd. | S | M15 |
-| ⬜ | **Blokkeren** | Een speler blokkeren: je ziet diens chat en berichten niet meer, en die kan je geen verzoeken sturen. | S | M11, M15 |
 | ⬜ | **Rondleiding voor nieuwe spelers** | Bij de eerste keer een korte rondleiding: lopen, praten, de Plattegrond, je eerste plek. | M | M9 |
 | ⬜ | **Wachtwoord vergeten** | Herstellen via een e-mailadres dat je optioneel opgeeft. Vraagt een mailkoppeling. | M | M8 |
 

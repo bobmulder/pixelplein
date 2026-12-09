@@ -24,6 +24,7 @@
 //! other game's server protocol.
 
 pub mod auth;
+pub mod blokkeren;
 pub mod buren;
 mod catalogue;
 mod codec;
@@ -41,6 +42,7 @@ pub mod tekening;
 mod types;
 pub mod zwembad;
 
+pub use blokkeren::BlockedPlayer;
 pub use buren::{Buur, BuurPlace, BuurRequest, ChatSummary, PrivateMessage};
 pub use catalogue::{
     Catalogue, DICE_ROLLING, Interaction, ItemDef, MAX_COLOURS, SPUL_RON, colour_key,
