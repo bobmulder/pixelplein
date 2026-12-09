@@ -448,6 +448,7 @@ const CLOUD_ROUND: f32 = 12.0;
 /// Room under the lowest cloud for its tail.
 const TAIL_ROOM: f32 = TAIL_SIZE.y as f32;
 
+#[allow(clippy::too_many_arguments)]
 fn spawn_balloons(
     mut commands: Commands,
     mut said: MessageReader<ChatSaid>,
@@ -735,7 +736,7 @@ fn age_balloons(
 /// pushes the older ones up, and every step of [`ChatSteps`] takes them all
 /// up a little further. A cloud that has left the top of the screen goes.
 /// Only the lowest cloud shows its tail.
-#[allow(clippy::type_complexity)]
+#[allow(clippy::type_complexity, clippy::too_many_arguments)]
 fn place_balloons(
     mut commands: Commands,
     time: Res<Time>,
