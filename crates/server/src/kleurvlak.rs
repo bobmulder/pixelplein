@@ -24,6 +24,8 @@ pub struct Tick {
     pub state: bool,
     /// The game just ended: these avatars won.
     pub winners: Option<Vec<AvatarId>>,
+    /// The game just ended: everyone who played in it.
+    pub played: Vec<AvatarId>,
 }
 
 /// One game of Kleurvlak, again and again.
@@ -98,6 +100,7 @@ impl Kleurvlak {
                             .map(|(&a, _)| a)
                             .collect(),
                     );
+                    out.played = self.teams.keys().copied().collect();
                     out.state = true;
                 } else {
                     out.state = self.ticks_left.is_multiple_of(STATE_EVERY);

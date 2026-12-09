@@ -1,6 +1,7 @@
 //! One task per WebSocket connection: reads [`ClientMsg`]s, checks them and
 //! passes them on to the Plek the player is in.
 
+mod dagopdracht;
 mod deur;
 mod kaartje;
 mod moderatie;
@@ -12,6 +13,7 @@ use std::time::Instant;
 use axum::extract::ws::{Message, WebSocket};
 use dashmap::mapref::entry::Entry;
 use pixelplein_protocol::buren::{MAX_PRIVATE_CHARS, clean_private};
+use pixelplein_protocol::dagopdracht::OpdrachtKind;
 use pixelplein_protocol::markt::PAY;
 use pixelplein_protocol::rooms::{
     DEFAULT_ROOM_USERS, MAX_LISTED_ROOMS, MAX_OWN_ROOMS, MAX_SEARCH_CHARS, check_drawn_layout,
@@ -102,9 +104,15 @@ pub async fn run(mut socket: WebSocket, state: AppState) {
                 close: true,
             },
             Event::Room(Some(RoomEvent::Msg(msg))) => {
-                session.watch_room(&msg);
-                Reply::send_or_close(msg)
+                let bezoek = session.watch_room(&msg);
+                let mut reply = Reply::send_or_close(msg);
+                if bezoek {
+                    let opdracht = session.opdracht(OpdrachtKind::BezoekPlek).await;
+                    reply.msgs.extend(opdracht.msgs);
+                }
+                reply
             }
+            Event::Room(Some(RoomEvent::Opdracht(kind))) => session.opdracht(kind).await,
             Event::Direct(Some(msg)) => {
                 session.watch_direct(&msg);
                 Reply::send_or_close(msg)
@@ -278,6 +286,9 @@ struct Session {
     /// Fires when the same account logs in somewhere else: the newest
     /// login wins, so a reloaded page never waits for its old self.
     kicked: Option<oneshot::Receiver<()>>,
+    /// Dagopdrachten die al gehaald zijn of niet meetellen, per dag: die
+    /// hoeven niet opnieuw naar de database.
+    gehaald: HashSet<(i64, OpdrachtKind)>,
 }
 
 struct LoggedIn {
@@ -318,6 +329,7 @@ impl Session {
             repeats: Repeats::default(),
             pay_at: tokio::time::Instant::now(),
             kicked: None,
+            gehaald: HashSet::new(),
         }
     }
 
@@ -451,6 +463,7 @@ impl Session {
             }
             ClientMsg::Buy { def, key } => self.buy(&def, key).await,
             ClientMsg::ListRugzak => self.list_rugzak().await,
+            ClientMsg::ListDagopdrachten => self.list_dagopdrachten().await,
             ClientMsg::AskBuur { name } => self.ask_buur(&name).await,
             ClientMsg::AnswerBuur { user, accept } => self.answer_buur(user, accept).await,
             ClientMsg::RemoveBuur { user } => self.remove_buur(user).await,
@@ -598,6 +611,7 @@ impl Session {
             Ok((knopen, bonus)) => reply.msgs.push(ServerMsg::Wallet { knopen, bonus }),
             Err(err) => tracing::error!(%err, "dagbonus mislukt"),
         }
+        reply.msgs.extend(self.dagopdrachten_lijst().await);
         match self.state.db.rugzak(info.id).await {
             Ok(items) => reply.msgs.push(ServerMsg::Rugzak { items }),
             Err(err) => tracing::error!(%err, "rugzak opzoeken mislukt"),
@@ -931,13 +945,16 @@ impl Session {
     }
 
     /// Notices from the Plek's messages where we are.
-    fn watch_room(&mut self, msg: &ServerMsg) {
+    /// Returns whether we just came into a plek of another player, which
+    /// can be a dagopdracht.
+    fn watch_room(&mut self, msg: &ServerMsg) -> bool {
         if let ServerMsg::RoomSnapshot { room, .. } | ServerMsg::RoomUpdated { room } = msg {
             self.set_place(Some(BuurPlace {
                 id: room.id,
                 name: room.name.clone(),
             }));
         }
+        matches!(msg, ServerMsg::RoomSnapshot { room, .. } if room.owner.is_some() && !room.is_owner)
     }
 
     /// Keeps our list of Buren up to date with what other sessions tell.
@@ -1226,8 +1243,8 @@ impl Session {
             return too_fast();
         }
         match self.state.db.buy(user, def, price, key).await {
-            Ok(purchase) => Reply {
-                msgs: vec![
+            Ok(purchase) => {
+                let mut msgs = vec![
                     ServerMsg::Bought {
                         key,
                         item: purchase.item,
@@ -1236,9 +1253,10 @@ impl Session {
                         knopen: purchase.knopen,
                         bonus: 0,
                     },
-                ],
-                close: false,
-            },
+                ];
+                msgs.extend(self.opdracht(OpdrachtKind::Markt).await.msgs);
+                Reply { msgs, close: false }
+            }
             Err(BuyError::NotEnoughKnopen) => Reply::error(
                 ErrorCode::NotEnoughKnopen,
                 Tekst::DaarvoorHebGenoegKnopen.tekst().to_owned(),
