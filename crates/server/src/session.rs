@@ -87,13 +87,17 @@ pub async fn run(mut socket: WebSocket, state: AppState) {
                 match decode::<ClientMsg>(text.as_str()) {
                     Ok(msg) => session.handle(msg).await,
                     Err(err) => {
-                        Reply::error(ErrorCode::BadMessage, tekst!(BerichtBegrijptServer, err))
+                        tracing::debug!("onbegrijpelijk bericht: {err}");
+                        Reply::error(
+                            ErrorCode::BadMessage,
+                            Tekst::BerichtBegrijptServer.tekst().to_owned(),
+                        )
                     }
                 }
             }
             Event::Frame(Some(Ok(Message::Binary(_)))) => Reply::error(
                 ErrorCode::BadMessage,
-                Tekst::ServerVerwachtTekstberichten.tekst().to_owned(),
+                Tekst::BerichtBegrijptServer.tekst().to_owned(),
             ),
             // axum answers pings itself.
             Event::Frame(Some(Ok(Message::Ping(_) | Message::Pong(_)))) => Reply::none(),
@@ -548,6 +552,7 @@ impl Session {
             ClientMsg::HandleReport { id } => self.handle_report(id).await,
             ClientMsg::Kaartje { user } => self.kaartje(user).await,
             ClientMsg::SetZin { zin } => self.set_zin(&zin).await,
+            ClientMsg::GeefPluim { user } => self.geef_pluim(user).await,
             ClientMsg::Gastenboek => self.gastenboek().await,
             ClientMsg::WriteGastenboek { text } => self.write_gastenboek(&text).await,
             ClientMsg::WipeGastenboek { id } => self.wipe_gastenboek(id).await,
@@ -802,7 +807,7 @@ impl Session {
                 Tekst::RuilenNietMetJezelf.tekst().to_owned(),
             );
         }
-        if let Some(problem) = self.not_together(other) {
+        if let Some(problem) = self.not_together(other).or_else(|| self.no_trade_here()) {
             return problem;
         }
         if self.blocked.contains(&other) {
@@ -824,6 +829,20 @@ impl Session {
             .presence
             .send(other, ServerMsg::RuilAsked { user: me, name });
         Reply::none()
+    }
+
+    /// Refuses when the owner of the Plek we are in turned ruilen off.
+    fn no_trade_here(&self) -> Option<Reply> {
+        let off = self
+            .room
+            .as_ref()
+            .is_some_and(|room| !room.handle.trade_allowed());
+        off.then(|| {
+            Reply::error(
+                ErrorCode::NoRuil,
+                Tekst::RuilenKanHierNiet.tekst().to_owned(),
+            )
+        })
     }
 
     /// Refuses when `other` is not in the same Plek as we are.
@@ -864,7 +883,7 @@ impl Session {
         if book.busy(me) || book.busy(other) {
             return ruil_busy();
         }
-        if let Some(problem) = self.not_together(other) {
+        if let Some(problem) = self.not_together(other).or_else(|| self.no_trade_here()) {
             return problem;
         }
         let other_name = match self.state.db.name_of(other).await {
@@ -1386,6 +1405,9 @@ impl Session {
                         bonus: 0,
                     },
                 ];
+                if let Some(item) = purchase.pair {
+                    msgs.insert(1, ServerMsg::RugzakAdded { item });
+                }
                 msgs.extend(self.opdracht(OpdrachtKind::Markt).await.msgs);
                 Reply { msgs, close: false }
             }

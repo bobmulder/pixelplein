@@ -6,6 +6,19 @@ Deze lijst wordt bij elke uitrol vanzelf aangevuld (zie `scripts/changelog.py`).
 
 ## Woensdag 9 december 2026
 
+- Teleporters per paar: een cabine, deur en kast die je per twee koopt en die je van de ene plek naar de andere brengen; de Markt heeft nu aparte pagina's Vloer en Onderweg. (#150)
+- Meldingen minder technisch: nieuwe versie met knop Vernieuwen (#153)
+- Achter de schermen: een AI-moderator handelt meldingen af binnen vaste grenzen (dempen tot een dag, bannen tot 7 dagen), en beheerders zien en draaien alles terug in het beheerpaneel. (#148)
+- Pluimen: geef elke dag drie andere spelers een pluim via hun visitekaartje; zij krijgen er een Knoop voor (#137)
+- Plek aanpassen: tabbladen Sfeer en Regels (#135)
+- In Uiterlijk kies je nu je kapsel en haarkleur los van je huid en kleren, en in het tabblad Kleding trek je je eigen shirt, jas, broek, rok, jurk en schoenen aan, ook wat je in de Markt kocht. (#147)
+- Achter de schermen: beheerders kunnen huisdieren aan- en uitzetten met `/flag huisdieren`. (#144)
+- Beheerders hebben een eigen beheerpaneel op /beheer: alle chats, Knopen, statistieken, spelers, meldingen, het woordfilter en de flags op één plek. (#145)
+- Achter de schermen: de ingerichte eerste plek kan nu aan en uit met de flag startplek. (#140)
+- In het gastenboek staan de bladerknoppen er alleen nog als er echt iets te bladeren valt. (#146)
+- Venster Wat je verdiende: Knopen per bron en de laatste regels (#130)
+- Titelbalk sticky, kruisje raakt niet de knop erachter, lade recht (#143)
+- Achter de schermen: de server bewaart nu de chat in plekken (30 dagen), wie er inlogt en welke plekken bezocht worden, en meet zichzelf elke minuut, als basis voor het beheerpaneel. (#127)
 - Rolpad: de band loopt zichtbaar mee (#141)
 - Huisdieren: koop een hond of kat die met je meeloopt (#122)
 - Douche en bad: erin gaan, en pas dan loopt het water (#134)

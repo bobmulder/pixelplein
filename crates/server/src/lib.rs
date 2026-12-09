@@ -8,6 +8,9 @@
 //!   [`pixelplein_protocol::auth`] and [`api`]).
 //! - `POST /api/beheer/flags` and `/api/beheer/flags/zet` let beheerders
 //!   see and switch the feature flags (see [`flags`]).
+//! - `/beheer` is het beheerpaneel, met zijn routes onder `/api/beheer/`
+//!   (zie [`beheer`]).
+//! - `/mcp` is het MCP-endpoint voor de AI-moderator (zie [`mcp`]).
 //! - Every other path serves the browser client from the web folder
 //!   (`dist/` from `trunk build`, or `PIXELPLEIN_WEB_DIR`).
 //!
@@ -15,15 +18,18 @@
 //! Plek runs an actor (see [`room`]) that owns the Plek's state. Only
 //! players with an account ([`db`]) come in; there are no guests.
 
+pub mod aimod;
 pub mod api;
 pub mod automod;
 pub mod backup;
+pub mod beheer;
 pub mod blokkeren;
 pub mod buren;
 pub mod dagopdracht;
 pub mod db;
 pub mod dier;
 pub mod filter;
+pub mod filterbeheer;
 pub mod flags;
 pub mod gastenboek;
 pub mod inzicht;
@@ -33,9 +39,11 @@ pub mod kleding;
 pub mod kleurvlak;
 pub mod knopen;
 pub mod limits;
+pub mod mcp;
 pub mod moderatie;
 pub mod opruimen;
 pub mod plein;
+pub mod pluim;
 pub mod quiz;
 pub mod registry;
 pub mod room;
@@ -257,7 +265,9 @@ pub fn app_with_state(state: AppState) -> Router {
         .route(DELETE_ACCOUNT_PATH, post(api::delete_account))
         .route(FLAGS_PATH, post(api::flags))
         .route(FLAGS_ZET_PATH, post(api::zet_flag))
-        .with_state(state)
+        .with_state(state.clone())
+        .merge(beheer::routes(state.clone()))
+        .merge(mcp::routes(state))
 }
 
 async fn health() -> &'static str {
@@ -331,6 +341,7 @@ pub fn listen_addr() -> Result<SocketAddr, std::net::AddrParseError> {
 /// Serves the game for `state` on `listener` until ctrl-c is pressed.
 pub async fn serve(listener: TcpListener, state: AppState, web_dir: &Path) -> std::io::Result<()> {
     let metingen = state.spawn_metingen();
+    aimod::herstel_dempingen(&state).await;
     let served = serve_router(listener, with_web_client(app_with_state(state), web_dir)).await;
     metingen.abort();
     served

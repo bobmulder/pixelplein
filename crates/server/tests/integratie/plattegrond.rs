@@ -74,6 +74,7 @@ async fn set_door(owner: &mut Bot, name: &str, door: DoorMode) -> TestResult {
                 max_users: DEFAULT_ROOM_USERS,
                 wall: 0,
                 floor: 0,
+                ..RoomSettings::default()
             },
         })
         .await?;

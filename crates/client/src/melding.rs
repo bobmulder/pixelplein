@@ -53,7 +53,16 @@ pub struct Melding {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Knop {
     pub tekst: String,
-    pub stuurt: ClientMsg,
+    pub doet: Doet,
+}
+
+/// What the button of a melding does.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Doet {
+    /// Sends this to the server.
+    Stuur(ClientMsg),
+    /// Loads the page again, for a new version of Pixelplein.
+    Vernieuw,
 }
 
 impl Melding {
@@ -85,7 +94,19 @@ impl Melding {
         Self {
             knop: Some(Knop {
                 tekst: knop.into(),
-                stuurt,
+                doet: Doet::Stuur(stuurt),
+            }),
+            ..Self::of(Soort::Actie, tekst)
+        }
+    }
+
+    /// A new version is out: a button renews the page. It stays until
+    /// then.
+    pub fn vernieuwen(tekst: impl Into<String>) -> Self {
+        Self {
+            knop: Some(Knop {
+                tekst: pixelplein_tekst::Tekst::Vernieuwen.tekst().to_owned(),
+                doet: Doet::Vernieuw,
             }),
             ..Self::of(Soort::Actie, tekst)
         }
@@ -93,6 +114,9 @@ impl Melding {
 
     /// How long it stays, in seconds.
     pub fn seconden(&self) -> f32 {
+        if self.knop.as_ref().is_some_and(|k| k.doet == Doet::Vernieuw) {
+            return f32::INFINITY;
+        }
         if self.knop.is_some() {
             return 10.0;
         }
@@ -249,13 +273,25 @@ fn press(
                 .iter()
                 .find(|g| g.id == *id)
                 .and_then(|g| g.melding.knop.clone());
-            if let Some(knop) = knop {
-                outgoing.write(Outgoing(knop.stuurt));
+            match knop.map(|k| k.doet) {
+                Some(Doet::Stuur(msg)) => {
+                    outgoing.write(Outgoing(msg));
+                }
+                Some(Doet::Vernieuw) => vernieuw_pagina(),
+                None => {}
             }
             meldingen.remove(*id);
         } else if let Ok(card) = cards.get(*entity) {
             meldingen.remove(card.0);
         }
+    }
+}
+
+/// Loads the page again (in the browser; natively there is no page).
+fn vernieuw_pagina() {
+    #[cfg(target_arch = "wasm32")]
+    if let Some(window) = web_sys::window() {
+        let _ = window.location().reload();
     }
 }
 
@@ -530,6 +566,20 @@ mod tests {
         );
         assert_eq!(m.soort, Soort::Actie);
         assert_eq!(m.seconden(), 10.0);
+    }
+
+    #[test]
+    fn a_new_version_stays_until_the_page_is_renewed() {
+        let mut m = Meldingen::default();
+        m.add(Melding::vernieuwen(
+            "Er is een nieuwe versie van Pixelplein.",
+        ));
+        m.tick(3600.0);
+        assert_eq!(m.lijst.len(), 1);
+        assert_eq!(
+            m.lijst[0].melding.knop.as_ref().map(|k| &k.doet),
+            Some(&Doet::Vernieuw)
+        );
     }
 
     #[test]

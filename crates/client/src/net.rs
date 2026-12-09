@@ -76,6 +76,9 @@ pub struct Session {
     /// do not connect again by ourselves, or the two would keep taking
     /// turns.
     pub replaced: bool,
+    /// The server runs a newer Pixelplein: do not connect again before the
+    /// page is renewed.
+    pub outdated: bool,
 }
 
 /// Turns server messages into the plek on screen and player actions into
@@ -214,7 +217,8 @@ fn handle_incoming(
                 let layout = match RoomLayout::parse_with_islands(layout) {
                     Ok(layout) => layout,
                     Err(err) => {
-                        meldingen.write(Melding::fout(tekst!(DezePlekGetekendWorden, err)));
+                        warn!("plek {} kan niet getekend worden: {err}", room.id.0);
+                        meldingen.write(Melding::fout(Tekst::DezePlekGetekendWorden.tekst()));
                         continue;
                     }
                 };
@@ -297,6 +301,13 @@ fn handle_incoming(
                 if *bonus > 0 {
                     meldingen.write(Melding::gelukt(tekst!(DagbonusKnopenErbijHebt, bonus, k)));
                 }
+            }
+            ServerMsg::PluimGekregen { name, knopen } => {
+                meldingen.write(Melding::gelukt(if *knopen > 0 {
+                    tekst!(PluimGekregenKnoop, name, knopen)
+                } else {
+                    tekst!(PluimGekregen, name)
+                }));
             }
             ServerMsg::Bought { item, .. } | ServerMsg::RugzakAdded { item } => {
                 rugzak.add(item);
@@ -386,6 +397,14 @@ fn handle_incoming(
                 }
                 if *code == ErrorCode::BadName && session.user.is_some() {
                     session.replaced = true;
+                }
+                if *code == ErrorCode::VersionMismatch {
+                    // A newer Pixelplein is out: one melding with a button
+                    // that renews the page, and the status bar says it.
+                    session.outdated = true;
+                    status.0 = Tekst::NieuweVersie.tekst().to_owned();
+                    meldingen.write(Melding::vernieuwen(Tekst::NieuweVersie.tekst()));
+                    continue;
                 }
                 let logged_out = *code == ErrorCode::AccountDeleted
                     || (session.user.is_none()
@@ -672,6 +691,10 @@ fn pump_socket(
     };
     if link.socket.is_none() && session.banned {
         status.0 = Tekst::BeheerderHeeftVerbannenPixelplein.tekst().to_owned();
+        return;
+    }
+    if link.socket.is_none() && session.outdated {
+        status.0 = Tekst::NieuweVersie.tekst().to_owned();
         return;
     }
     if link.socket.is_none() && session.replaced {
