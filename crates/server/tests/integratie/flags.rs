@@ -263,3 +263,24 @@ async fn een_markt_die_uit_staat_verkoopt_niets() -> TestResult {
     mira.expect_error(ErrorCode::FeatureOff).await?;
     Ok(())
 }
+
+#[tokio::test]
+async fn pluimen_die_uit_staan_worden_niet_gegeven() -> TestResult {
+    let (addr, db) = server().await;
+    let mut mira = Bot::login_token(&ws(&addr), &register(&addr, "Mira").await).await?;
+    let mut beheer = Bot::login_token(&ws(&addr), &beheerder(&addr, &db).await).await?;
+    let beheer_id = beheer.user().expect("welcome").id;
+    let aan = flags(&mut beheer).await?;
+    assert!(aan.contains(&"pluimen".to_owned()), "{aan:?}");
+    beheer
+        .send(&ClientMsg::Flag {
+            flag: "pluimen".into(),
+            stand: Some(FlagStand::Uit),
+        })
+        .await?;
+    let aan = flags(&mut beheer).await?;
+    assert!(!aan.contains(&"pluimen".to_owned()), "{aan:?}");
+    mira.send(&ClientMsg::GeefPluim { user: beheer_id }).await?;
+    mira.expect_error(ErrorCode::FeatureOff).await?;
+    Ok(())
+}

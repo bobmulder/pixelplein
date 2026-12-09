@@ -838,6 +838,8 @@ crate::teksten! {
     FlagUitlegPlekMaken: "Een nieuwe eigen plek maken. Uit: bestaande plekken blijven.",
     FlagUitlegPlattegrondTekenen: "De plattegrond van een eigen plek tekenen.",
     FlagUitlegFavorieten: "Een ster zetten bij een plek. Uit: sterren weghalen kan wel.",
+    FlagPluimen: "Pluimen geven",
+    FlagUitlegPluimen: "Pluimen geven op het visitekaartje. Uit: de knop is weg, het totaal blijft staan.",
     FlagUitlegRegistreren: "Nieuwe accounts maken. Uit: wie al een account heeft, komt gewoon binnen.",
     FlagUitlegGastenboek: "Gastenboek van plekken. Uit: niet lezen of schrijven; wissen en melden kan wel.",
     FlagUitlegWhiteboard: "Tekenen op whiteboards. Uit: wat er staat blijft, schoonvegen en melden kan wel.",

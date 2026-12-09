@@ -17,7 +17,7 @@ use bevy::window::PrimaryWindow;
 use pixelplein_protocol::kaartje::{MAX_ZIN_CHARS, day_text};
 use pixelplein_protocol::moderatie::BAN_DAYS;
 use pixelplein_protocol::{
-    AvatarId, ClientMsg, ErrorCode, GestureKind, Kaartje, ModAction, PLEIN_ID, ReportReason,
+    AvatarId, ClientMsg, ErrorCode, Flag, GestureKind, Kaartje, ModAction, PLEIN_ID, ReportReason,
     ServerMsg, UserId,
 };
 
@@ -28,7 +28,7 @@ use crate::editor::gesture_label;
 use crate::input::{AvatarClicked, AvatarsClickable, TileClicked};
 use crate::melding::Melding;
 use crate::moderatie::ModUi;
-use crate::net::{Incoming, Outgoing};
+use crate::net::{Incoming, Outgoing, ServerFlags};
 use crate::palette;
 use crate::room::{self, GestureChosen, KeyboardTaken};
 use crate::ui_hit::{ButtonClicked, ClickButton, PointerOnUi, Solid, UiHitPlugin};
@@ -820,11 +820,15 @@ fn show_card(
     >,
     mut strips: Query<(&Part, &mut BackgroundColor)>,
     mut labels: Query<(&Label, &mut Text)>,
+    flags: Option<Res<ServerFlags>>,
 ) {
-    if !ui.is_changed() && !mods.is_changed() && !buren.is_changed() {
+    let flags_changed = flags.as_ref().is_some_and(|f| f.is_changed());
+    if !ui.is_changed() && !mods.is_changed() && !buren.is_changed() && !flags_changed {
         return;
     }
-    let shown = ui.shown(&mods, &buren);
+    let mut shown = ui.shown(&mods, &buren);
+    // Met de flag uit is de knop weg; het totaal blijft op het kaartje.
+    shown.pluim &= flags.is_none_or(|f| f.aan(Flag::Pluimen));
     let window = windows
         .single()
         .map_or(Vec2::new(1280.0, 720.0), |w| w.size());
