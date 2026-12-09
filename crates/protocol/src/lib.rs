@@ -39,6 +39,7 @@ pub mod moderatie;
 pub mod quiz;
 pub mod rooms;
 pub mod ruil;
+pub mod spaarpad;
 pub mod stoelendans;
 pub mod tekening;
 mod types;
@@ -62,6 +63,7 @@ pub use moderatie::{ModAction, Report, ReportReason};
 pub use quiz::{QuizPhase, QuizScore, QuizState};
 pub use rooms::{DoorMode, LAYOUTS, LayoutDef, ROOM_COLOURS, RoomSettings, RoomSummary, RoomTab};
 pub use ruil::RuilView;
+pub use spaarpad::{Pad, PadStand, Teller, TellerStand};
 pub use stoelendans::{StoelendansPhase, StoelendansState};
 pub use types::{
     Appearance, AvatarState, AvatarStep, BODY_COLOURS, ChatMode, Direction, ErrorCode, Eyes,
@@ -71,7 +73,7 @@ pub use zwembad::{DiveMove, DiveResult, Judging, Springplank};
 
 /// Version of the wire protocol. The server refuses clients that speak
 /// another version.
-pub const PROTOCOL_VERSION: u32 = 27;
+pub const PROTOCOL_VERSION: u32 = 28;
 
 /// Longest chat message, counted in characters (Unicode scalar values).
 /// Shared so the client can stop typing at the same limit the server

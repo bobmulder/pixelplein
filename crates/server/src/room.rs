@@ -834,7 +834,7 @@ impl RoomActor {
         if !self.has_room_for_more(avatar) {
             return;
         }
-        if catalogue().get(def).is_some_and(|d| d.pool_only) {
+        if catalogue().get(def).is_some_and(|d| !d.for_everyone()) {
             self.placement_error(avatar, PlaceError::Unknown);
             return;
         }

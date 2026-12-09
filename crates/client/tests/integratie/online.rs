@@ -1472,3 +1472,62 @@ fn a_hop_leaves_and_joins_in_one_go_and_stays_drawn() {
     let at = motion_of(&mut app, 2).expect("drawn").to;
     assert_eq!(at, standing_translation(TilePos::new(3, 1), 0));
 }
+
+#[test]
+fn het_spaarpad_volgt_de_server_en_opent_met_het_knopje() {
+    use pixelplein_client::hud::HudPlugin;
+    use pixelplein_client::markt::{MarktPlugin, MarktUi};
+    use pixelplein_client::spaarpad::{MijnPaden, SpaarpadButton, SpaarpadPlugin, SpaarpadUi};
+    use pixelplein_protocol::{PadStand, Teller, TellerStand};
+
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins).add_plugins((
+        NetLogicPlugin,
+        HudPlugin,
+        MarktPlugin,
+        SpaarpadPlugin,
+    ));
+    app.update();
+    app.update();
+
+    receive(
+        &mut app,
+        ServerMsg::Spaarpad {
+            paden: vec![
+                PadStand {
+                    pad: "start".into(),
+                    tellers: vec![TellerStand {
+                        teller: Teller::Praat,
+                        aantal: 1,
+                    }],
+                },
+                PadStand {
+                    pad: "december-2026".into(),
+                    tellers: Vec::new(),
+                },
+            ],
+        },
+    );
+    app.update();
+    assert_eq!(app.world().resource::<MijnPaden>().paden().len(), 2);
+    let pill: Vec<String> = app
+        .world_mut()
+        .query::<&Text>()
+        .iter(app.world())
+        .map(|t| t.0.clone())
+        .filter(|t| t.starts_with("Volgende:"))
+        .collect();
+    assert_eq!(pill, ["Volgende: Zwaai naar iemand"]);
+
+    // Het knopje opent het venster op het seizoenspad en vraagt de stand.
+    click(&mut app, SpaarpadButton::Toggle);
+    let ui = app.world().resource::<SpaarpadUi>().clone();
+    assert!(ui.open);
+    assert_eq!(ui.tab, 1, "het Winterpad eerst");
+    assert!(sent(&mut app).contains(&ClientMsg::ListSpaarpad));
+
+    // De Markt en het Spaarpad staan op dezelfde plek: één tegelijk.
+    app.world_mut().resource_mut::<MarktUi>().open = true;
+    app.update();
+    assert!(!app.world().resource::<SpaarpadUi>().open);
+}

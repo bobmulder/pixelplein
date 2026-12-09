@@ -152,6 +152,7 @@ fn client_samples() -> Vec<(&'static str, ClientMsg)> {
         ),
         ("list_rugzak", ClientMsg::ListRugzak),
         ("list_dagopdrachten", ClientMsg::ListDagopdrachten),
+        ("list_spaarpad", ClientMsg::ListSpaarpad),
         (
             "set_item_target",
             ClientMsg::SetItemTarget {
@@ -618,6 +619,30 @@ fn server_samples() -> Vec<(&'static str, ServerMsg)> {
                     Dagopdracht {
                         kind: OpdrachtKind::Kleurvlak,
                         done: false,
+                    },
+                ],
+            },
+        ),
+        (
+            "spaarpad",
+            ServerMsg::Spaarpad {
+                paden: vec![
+                    PadStand {
+                        pad: "start".into(),
+                        tellers: vec![
+                            TellerStand {
+                                teller: Teller::Praat,
+                                aantal: 12,
+                            },
+                            TellerStand {
+                                teller: Teller::Dagopdracht,
+                                aantal: 1,
+                            },
+                        ],
+                    },
+                    PadStand {
+                        pad: "december-2026".into(),
+                        tellers: Vec::new(),
                     },
                 ],
             },
@@ -1158,6 +1183,7 @@ fn client_kind(msg: &ClientMsg) -> &'static str {
         ClientMsg::Buy { .. } => "buy",
         ClientMsg::ListRugzak => "list_rugzak",
         ClientMsg::ListDagopdrachten => "list_dagopdrachten",
+        ClientMsg::ListSpaarpad => "list_spaarpad",
         ClientMsg::ListRooms { .. } => "list_rooms",
         ClientMsg::SetFavorite { .. } => "set_favorite",
         ClientMsg::CreateRoom { .. } => "create_room",
@@ -1291,6 +1317,7 @@ fn server_kind(msg: &ServerMsg) -> &'static str {
         ServerMsg::DrawingDots { .. } => "drawing_dots",
         ServerMsg::Wallet { .. } => "wallet",
         ServerMsg::Dagopdrachten { .. } => "dagopdrachten",
+        ServerMsg::Spaarpad { .. } => "spaarpad",
         ServerMsg::Bought { .. } => "bought",
         ServerMsg::Rugzak { .. } => "rugzak",
         ServerMsg::RugzakAdded { .. } => "rugzak_added",

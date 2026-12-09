@@ -135,6 +135,20 @@ pub struct ItemDef {
     /// rugzak of the Proefplek.
     #[serde(default)]
     pub pool_only: bool,
+    /// Niet te koop: alleen te verdienen op een spaarpad (zie
+    /// [`crate::spaarpad`]). Niet op de Markt en niet in de gratis rugzak
+    /// van de Proefplek; wel te ruilen.
+    #[serde(default)]
+    pub pad_only: bool,
+}
+
+impl ItemDef {
+    /// Of je dit zomaar kunt krijgen: op de Markt, of uit de gratis
+    /// rugzak van de Proefplek. Spul van het zwembad en van een spaarpad
+    /// niet.
+    pub fn for_everyone(&self) -> bool {
+        !self.pool_only && !self.pad_only
+    }
 }
 
 /// The most colours an item can come in, besides its own.

@@ -482,7 +482,7 @@ fn spawn_panel(mut commands: Commands, bars: Option<Res<crate::uikit::Toolbars>>
                             ..default()
                         },))
                         .with_children(|grid| {
-                            for def in catalogue().iter_all().filter(|d| !d.pool_only) {
+                            for def in catalogue().iter_all().filter(|d| d.for_everyone()) {
                                 spawn_pick(grid, &def.key, &def.name);
                             }
                         });

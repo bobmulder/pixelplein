@@ -72,6 +72,7 @@ pub mod room;
 pub mod ruil;
 pub mod scrollen;
 pub mod shape;
+pub mod spaarpad;
 pub mod spul;
 pub mod spul_ds;
 pub mod stoelendans;
@@ -210,7 +211,7 @@ impl Plugin for PixelpleinPlugin {
                     account::AccountPlugin,
                     plekken::PlekkenPlugin,
                     tekenen::TekenenPlugin,
-                    markt::MarktPlugin,
+                    (markt::MarktPlugin, spaarpad::SpaarpadPlugin),
                     buren::BurenPlugin,
                     ruil::RuilPlugin,
                     kleurvlak::KleurvlakPlugin,
