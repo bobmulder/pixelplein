@@ -17,6 +17,10 @@ type TestResult = Result<(), BotError>;
 const WAIT: Duration = Duration::from_secs(5);
 
 async fn server() -> String {
+    server_met_state().await.0
+}
+
+async fn server_met_state() -> (String, AppState) {
     let config = ServerConfig {
         timing: RoomTiming {
             tick: Duration::from_millis(50),
@@ -28,8 +32,8 @@ async fn server() -> String {
     let state = AppState::new(config, Db::memory().await.expect("database"));
     let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
     let addr: SocketAddr = listener.local_addr().expect("local addr");
-    tokio::spawn(axum::serve(listener, app_with_state(state)).into_future());
-    addr.to_string()
+    tokio::spawn(axum::serve(listener, app_with_state(state.clone())).into_future());
+    (addr.to_string(), state)
 }
 
 async fn player(addr: &str, name: &str, path: &str) -> Result<Bot, BotError> {
@@ -155,5 +159,42 @@ async fn spul_rolt_mee_en_blijft_staan_waar_de_band_ophoudt() -> TestResult {
         .find(|i| i.id == kruk.id)
         .expect("de kruk");
     assert_eq!(kruk.pos, end);
+    Ok(())
+}
+
+#[tokio::test]
+async fn met_de_flag_uit_is_een_rolpad_gewone_vloer() -> TestResult {
+    use pixelplein_protocol::{Flag, FlagStand};
+    let (addr, state) = server_met_state().await;
+    let mut owner = player(&addr, "Stilstaan", REGISTER_PATH).await?;
+    let room = create(&mut owner, "Stille hal").await?;
+    owner.join(room.id).await?;
+    place(&mut owner, "rolpad", TilePos::new(2, 4), 6).await?;
+    // Ook "alleen beheerders" zet wat de hele plek raakt uit.
+    state
+        .flags
+        .zet(&state.db, Flag::Rolpad, FlagStand::Beheerders, None)
+        .await
+        .expect("flag");
+    let kruk = place(&mut owner, "kruk", TilePos::new(2, 4), 2).await?;
+    let rolde = owner
+        .expect(Duration::from_millis(600), |msg| match msg {
+            ServerMsg::ItemMoved { item } if item.id == kruk.id => Some(()),
+            _ => None,
+        })
+        .await;
+    assert!(matches!(rolde, Err(BotError::Timeout)), "{rolde:?}");
+
+    state
+        .flags
+        .zet(&state.db, Flag::Rolpad, FlagStand::Aan, None)
+        .await
+        .expect("flag");
+    owner
+        .expect(WAIT, |msg| match msg {
+            ServerMsg::ItemMoved { item } if item.id == kruk.id => Some(()),
+            _ => None,
+        })
+        .await?;
     Ok(())
 }

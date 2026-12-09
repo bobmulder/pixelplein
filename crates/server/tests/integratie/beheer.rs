@@ -219,7 +219,8 @@ async fn a_thrown_away_plek_sends_everyone_out_and_gives_spul_back() -> TestResu
             _ => None,
         })
         .await?;
-    assert_eq!(mine, 0);
+    // Only the ingerichte eerste plek is left.
+    assert_eq!(mine, 1);
 
     // It is gone for good.
     guest
