@@ -129,6 +129,11 @@ crate::teksten! {
     TypPratenDrukEnter: "Typ om te praten en druk op Enter, @naam om te fluisteren",
     Fluistert: "{name} fluistert: {text}",
     BallonFluistertTegen: "{name} fluistert tegen {to}: {text}",
+    BallonDenkt: "{name} denkt: {text}",
+    BallonDenktNaam: "{name} denkt:",
+    BallonFluistertNaam: "{name} fluistert:",
+    BallonFluistertNaarNaam: "{name} » {to}:",
+    AlleenBeheerdersOmroepen: "Alleen beheerders kunnen iets omroepen.",
     NiemandInPlek: "Er is niemand die {name} heet in deze plek.",
 
     // ── Uiterlijk en gebaren
@@ -551,6 +556,8 @@ crate::teksten! {
     // ── Moderatie in een plek (server)
     FluistertTegen: "{name} (fluistert tegen {to}): {text}",
     Roept: "{name} (roept): {text}",
+    Denkt: "{name} (denkt): {text}",
+    Omroep: "{name} (omroep): {text}",
     AlleenEigenaarOfBeheerder: "Alleen de eigenaar van deze plek of een beheerder kan dat.",
     SpelerMeerDezePlek: "Die speler is niet meer in deze plek.",
     JezelfDoen: "Dat kun je niet bij jezelf doen.",

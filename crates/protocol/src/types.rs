@@ -50,6 +50,11 @@ pub enum ChatMode {
     Shout,
     /// Only the speaker and the target see it.
     Whisper { target: AvatarId },
+    /// A thought: seen by everyone, in a thought cloud (`/denk`).
+    Think,
+    /// An announcement from a beheerder, in the dark cloud of the game
+    /// (`/omroep`). The server refuses it from anyone else.
+    Announce,
 }
 
 /// A one-off or lasting body action of an avatar.

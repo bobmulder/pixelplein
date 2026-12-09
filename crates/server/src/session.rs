@@ -1846,6 +1846,12 @@ impl Session {
         if self.room.is_none() {
             return not_in_room();
         }
+        if mode == ChatMode::Announce && !self.is_admin() {
+            return Reply::error(
+                ErrorCode::NoRights,
+                Tekst::AlleenBeheerdersOmroepen.tekst().to_owned(),
+            );
+        }
         let Some(text) = clean_chat(text) else {
             return Reply::error(
                 ErrorCode::BadChat,

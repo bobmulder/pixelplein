@@ -35,6 +35,8 @@ impl RoomActor {
         let line = match mode {
             ChatMode::Say => format!("{name}: {text}"),
             ChatMode::Shout => tekst!(Roept, name, text),
+            ChatMode::Think => tekst!(Denkt, name, text),
+            ChatMode::Announce => tekst!(Omroep, name, text),
             ChatMode::Whisper { target } => {
                 let to = self
                     .members

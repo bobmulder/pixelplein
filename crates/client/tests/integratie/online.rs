@@ -85,8 +85,8 @@ fn avatar_ids(app: &mut App) -> Vec<u32> {
 }
 
 fn balloon_texts(app: &mut App) -> Vec<String> {
-    let mut query = app.world_mut().query_filtered::<&Text2d, With<Balloon>>();
-    query.iter(app.world()).map(|t| t.0.clone()).collect()
+    let mut query = app.world_mut().query::<&Balloon>();
+    query.iter(app.world()).map(|b| b.line.clone()).collect()
 }
 
 /// Welcome and a snapshot with us (avatar 1) and Noor (avatar 2).
@@ -241,7 +241,35 @@ fn chat_becomes_balloons_and_actions_become_messages() {
         },
     );
     app.update();
-    assert_eq!(balloon_texts(&mut app), vec![" Noor: Hallo! ".to_owned()]);
+    assert_eq!(balloon_texts(&mut app), vec!["Noor: Hallo!".to_owned()]);
+    // Every kind of cloud stays until it fades: the older ones are not
+    // pushed away by the newer ones.
+    for (text, mode) in [
+        ("roep", ChatMode::Shout),
+        ("denk", ChatMode::Think),
+        ("omroep", ChatMode::Announce),
+    ] {
+        receive(
+            &mut app,
+            ServerMsg::ChatMessage {
+                from: AvatarId(2),
+                text: text.to_owned(),
+                mode,
+            },
+        );
+        app.update();
+    }
+    let mut texts = balloon_texts(&mut app);
+    texts.sort();
+    assert_eq!(
+        texts,
+        [
+            "Noor denkt: denk",
+            "Noor: Hallo!",
+            "Noor: ROEP",
+            "Noor: omroep"
+        ]
+    );
 
     app.world_mut()
         .write_message(ChatTyped("!Hoi Noor".to_owned()));
@@ -317,7 +345,7 @@ fn an_at_name_whispers_and_the_balloon_says_to_whom() {
     app.update();
     assert_eq!(
         balloon_texts(&mut app),
-        vec![" Noor fluistert tegen Mira: geheim ".to_owned()]
+        vec!["Noor fluistert tegen Mira: geheim".to_owned()]
     );
 }
 
@@ -802,7 +830,13 @@ fn the_plattegrond_and_the_plek_settings_become_messages() {
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(
             TICK_SECONDS / 4.0,
         )))
-        .add_plugins((NetLogicPlugin, AvatarPlugin, ChatPlugin, PlekkenPlugin));
+        .add_plugins((
+            NetLogicPlugin,
+            AvatarPlugin,
+            ChatPlugin,
+            PlekkenPlugin,
+            pixelplein_client::hud::HudPlugin,
+        ));
     app.update();
     enter_room(&mut app);
     app.update();
@@ -1014,7 +1048,13 @@ fn spul_states_follow_the_server_and_use_becomes_messages() {
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(
             TICK_SECONDS / 4.0,
         )))
-        .add_plugins((NetLogicPlugin, AvatarPlugin, ChatPlugin, PlekkenPlugin));
+        .add_plugins((
+            NetLogicPlugin,
+            AvatarPlugin,
+            ChatPlugin,
+            PlekkenPlugin,
+            pixelplein_client::hud::HudPlugin,
+        ));
     app.update();
     enter_room(&mut app);
     let lamp = ItemState {
