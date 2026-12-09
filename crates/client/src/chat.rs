@@ -5,7 +5,9 @@
 //! [`ChatTyped`], Escape empties it. A line that starts with `@naam`
 //! whispers to that player; the `@naam ` stays in the bar afterwards, so
 //! the next line whispers too. A line such as `/zwaai` or `/dans` makes a
-//! gesture instead of saying something ([`gesture_command`]). Every
+//! gesture instead of saying something ([`gesture_command`]); while such a
+//! command is being typed, [`crate::suggesties`] shows the gestures that
+//! fit above the bar.
 //! A line that starts with `/denk` is a thought, and a beheerder
 //! announces with `/omroep` ([`chat_command`]). Every [`ChatSaid`]
 //! becomes a cloud above the speaker, in the UI style of the game: a block
@@ -110,12 +112,32 @@ pub fn cloud_rise(stack: f32, steps: u32) -> f32 {
 #[derive(Component)]
 struct ChatBarText;
 
+/// The blinking cursor in the chat bar, right after what is typed (and
+/// before the placeholder while the bar is empty): typing goes straight
+/// into the bar, so the cursor is always there.
+#[derive(Component)]
+struct ChatCaret;
+
+/// The placeholder in the empty chat bar.
+#[derive(Component)]
+struct ChatPlaceholder;
+
+/// How long the cursor is on and then off, in seconds.
+pub const CARET_BLINK: f32 = 0.53;
+
+/// Whether the cursor shows `seconds` after the last key press: on first,
+/// then on and off every [`CARET_BLINK`].
+pub fn caret_visible(seconds: f32) -> bool {
+    ((seconds / CARET_BLINK) as u32).is_multiple_of(2)
+}
+
 /// Chat input and balloons.
 pub struct ChatPlugin;
 
 impl Plugin for ChatPlugin {
     fn build(&self, app: &mut App) {
         room::register(app);
+        app.add_plugins(crate::suggesties::SuggestiesPlugin);
         // Registered by Bevy's input plugin too; headless tests lack it.
         app.add_message::<KeyboardInput>()
             .init_resource::<ChatInput>()
@@ -139,7 +161,9 @@ pub struct ChatBarPlugin;
 
 impl Plugin for ChatBarPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, spawn_chat_bar);
+        app.add_systems(Startup, spawn_chat_bar)
+            .add_systems(Update, blink_caret)
+            .add_plugins(crate::suggesties::SuggestiesPaneelPlugin);
     }
 }
 
@@ -172,6 +196,28 @@ pub fn command_of(kind: GestureKind) -> &'static str {
     }
 }
 
+/// Every word after a `/` that makes the gesture `kind`: first the
+/// command the actions menu shows, then the other spellings (the English
+/// one among them).
+pub fn command_words(kind: GestureKind) -> &'static [&'static str] {
+    match kind {
+        GestureKind::Wave => &["zwaai", "zwaaien", "wave", "hoi"],
+        GestureKind::Dance => &["dans", "dansen", "dance"],
+        GestureKind::Sit => &["zit", "zitten", "sit"],
+        GestureKind::Jump => &["spring", "springen", "jump", "hop"],
+        GestureKind::Clap => &["klap", "klappen", "applaus", "clap"],
+        GestureKind::Point => &["wijs", "wijzen", "point"],
+        GestureKind::Laugh => &["lach", "lachen", "haha", "laugh"],
+        GestureKind::Wink => &["knipoog", "wink"],
+        GestureKind::Surprised => &["verbaasd", "wow", "oh", "surprised"],
+        GestureKind::Sad => &["huil", "huilen", "verdrietig", "sad", "cry"],
+        GestureKind::Angry => &["boos", "angry", "grr"],
+        GestureKind::Sleep => &["slaap", "slapen", "zzz", "sleep"],
+        GestureKind::Throw => &["gooi", "gooien", "throw"],
+        GestureKind::Punch => &["stoot", "stoten", "boks", "punch"],
+    }
+}
+
 /// A line that starts with `/` is a gesture: `Some(Some(kind))` for a
 /// known one such as `/zwaai` (or the English `/wave`), `Some(None)` for
 /// an unknown one, and `None` for a line to say.
@@ -181,24 +227,12 @@ pub fn gesture_command(line: &str) -> Option<Option<GestureKind>> {
     }
     let word = line.trim().strip_prefix('/')?;
     let word = word.split_whitespace().next().unwrap_or("").to_lowercase();
-    let kind = match word.as_str() {
-        "zwaai" | "zwaaien" | "wave" | "hoi" => GestureKind::Wave,
-        "dans" | "dansen" | "dance" => GestureKind::Dance,
-        "zit" | "zitten" | "sit" => GestureKind::Sit,
-        "spring" | "springen" | "jump" | "hop" => GestureKind::Jump,
-        "klap" | "klappen" | "applaus" | "clap" => GestureKind::Clap,
-        "wijs" | "wijzen" | "point" => GestureKind::Point,
-        "lach" | "lachen" | "haha" | "laugh" => GestureKind::Laugh,
-        "knipoog" | "wink" => GestureKind::Wink,
-        "verbaasd" | "wow" | "oh" | "surprised" => GestureKind::Surprised,
-        "huil" | "huilen" | "verdrietig" | "sad" | "cry" => GestureKind::Sad,
-        "boos" | "angry" | "grr" => GestureKind::Angry,
-        "slaap" | "slapen" | "zzz" | "sleep" => GestureKind::Sleep,
-        "gooi" | "gooien" | "throw" => GestureKind::Throw,
-        "stoot" | "stoten" | "boks" | "punch" => GestureKind::Punch,
-        _ => return Some(None),
-    };
-    Some(Some(kind))
+    Some(
+        GestureKind::ALL
+            .into_iter()
+            .chain([GestureKind::Throw, GestureKind::Punch])
+            .find(|&kind| command_words(kind).contains(&word.as_str())),
+    )
 }
 
 /// A line that is said in another way: `/denk tekst` is a thought,
@@ -277,6 +311,7 @@ fn type_chat(
     mut keys: MessageReader<KeyboardInput>,
     taken: Res<crate::room::KeyboardTaken>,
     mut input: ResMut<ChatInput>,
+    mut keuze: ResMut<crate::suggesties::SuggestieKeuze>,
     mut typed: MessageWriter<ChatTyped>,
     mut gestures: MessageWriter<GestureChosen>,
     mut meldingen: MessageWriter<Melding>,
@@ -288,6 +323,16 @@ fn type_chat(
     for key in keys.read() {
         if key.state != ButtonState::Pressed {
             continue;
+        }
+        // Eerst de suggesties voor commando's: pijltjes, Tab en Enter.
+        use crate::suggesties::{SuggestieToets, suggestie_toets};
+        match suggestie_toets(&mut input.0, &mut keuze, &key.logical_key) {
+            SuggestieToets::Gebruikt => continue,
+            SuggestieToets::Gebaar(kind) => {
+                gestures.write(GestureChosen(kind));
+                continue;
+            }
+            SuggestieToets::Niet => {}
         }
         if let Some(line) = apply_key(&mut input.0, &key.logical_key, key.text.as_deref()) {
             match gesture_command(&line) {
@@ -853,19 +898,35 @@ fn spawn_chat_bar(mut commands: Commands) {
             ))
             .with_children(|bar| {
                 bar.spawn(crate::uikit::icon_node(crate::uikit::PixelIcon::Praat, 2.0));
+                // What is typed, then the cursor, then the placeholder.
                 bar.spawn((
                     ChatBarText,
-                    Text::new(PLACEHOLDER.tekst()),
+                    Text::new(""),
                     TextFont::from_font_size(15.0),
-                    TextColor(palette::PANEL_HINT),
-                ));
+                    TextColor(palette::PANEL_TEXT),
+                ))
+                .with_children(|text| {
+                    text.spawn((
+                        ChatCaret,
+                        TextSpan::new("|"),
+                        TextFont::from_font_size(15.0),
+                        TextColor(palette::PANEL_TEXT),
+                    ));
+                    text.spawn((
+                        ChatPlaceholder,
+                        TextSpan::new(PLACEHOLDER.tekst()),
+                        TextFont::from_font_size(15.0),
+                        TextColor(palette::PANEL_HINT),
+                    ));
+                });
             });
         });
 }
 
 fn show_input(
     input: Res<ChatInput>,
-    mut bars: Query<(&mut Text, &mut TextColor), With<ChatBarText>>,
+    mut bars: Query<&mut Text, With<ChatBarText>>,
+    mut placeholders: Query<&mut TextSpan, With<ChatPlaceholder>>,
     mut fields: Query<&mut crate::uikit::On, With<crate::mobiel::ChatBar>>,
 ) {
     if !input.is_changed() {
@@ -874,14 +935,42 @@ fn show_input(
     for mut on in &mut fields {
         on.set_if_neq(crate::uikit::On(!input.0.is_empty()));
     }
-    for (mut text, mut color) in &mut bars {
-        if input.0.is_empty() {
-            text.0 = PLACEHOLDER.tekst().to_owned();
-            color.0 = palette::PANEL_HINT;
-        } else {
-            text.0 = format!("{}|", input.0);
-            color.0 = palette::PANEL_TEXT;
+    for mut text in &mut bars {
+        if text.0 != input.0 {
+            text.0.clone_from(&input.0);
         }
+    }
+    let placeholder = if input.0.is_empty() {
+        PLACEHOLDER.tekst()
+    } else {
+        ""
+    };
+    for mut span in &mut placeholders {
+        if span.0 != placeholder {
+            span.0 = placeholder.to_owned();
+        }
+    }
+}
+
+/// The cursor blinks, and shows at once after each key press.
+fn blink_caret(
+    time: Res<Time>,
+    input: Res<ChatInput>,
+    mut since: Local<f32>,
+    mut carets: Query<&mut TextColor, With<ChatCaret>>,
+) {
+    if input.is_changed() {
+        *since = 0.0;
+    } else {
+        *since += time.delta_secs();
+    }
+    let colour = if caret_visible(*since) {
+        palette::PANEL_TEXT
+    } else {
+        Color::NONE
+    };
+    for mut c in &mut carets {
+        c.set_if_neq(TextColor(colour));
     }
 }
 
@@ -1117,6 +1206,13 @@ mod tests {
         assert_eq!(row(0), TAIL_SIZE.x as usize);
         assert!(row(TAIL_SIZE.y - 1) <= 4);
         assert!((0..TAIL_SIZE.y - 1).all(|y| row(y) >= row(y + 1)));
+    }
+
+    #[test]
+    fn the_cursor_blinks() {
+        assert!(caret_visible(0.0));
+        assert!(!caret_visible(CARET_BLINK + 0.01));
+        assert!(caret_visible(2.0 * CARET_BLINK + 0.01));
     }
 
     #[test]

@@ -46,6 +46,7 @@ Maat van een idee: **S** is een middag, **M** is een mijlpaal van gewone grootte
 | ✅ | Avatar aanpassen: huid, kleur, patroon, hoofddeksel, ogen; anderen zien het meteen | M6 |
 | ✅ | Gebaren: zwaaien, dansen, zitten | M6 |
 | ✅ | **Acties en gezichten**: knop **Acties** (de ster) in de werkbalk linksonder, naast **Uiterlijk** met twaalf acties: zwaaien, dansen, zitten, springen, klappen, wijzen, lachen, knipogen, verbaasd, verdrietig, boos en slapen. Ook in de chat: `/zwaai`, `/dans`, `/zit`, `/spring`, `/klap`, `/wijs`, `/lach`, `/knipoog`, `/verbaasd`, `/huil`, `/boos`, `/slaap` (Engels mag ook, zoals `/wave`). De gezichten zijn de zeven uit de stijlgids; bij lachen, verbaasd, verdrietig, boos, dansen en slapen staat een tekentje naast het hoofd (HA, !, traan, rood teken, noot, zzz). Wie twee minuten niets doet, valt in slaap en wordt wakker van lopen, praten of een actie; slapen kan ook zittend. Zwaaien en dansen zijn nu ook schuin van voren en achteren te zien (de arm viel weg achter het grote hoofd) | PR #71 |
+| ✅ | **Suggesties voor chatcommando's**: wie in de chatbalk `/` typt, ziet erboven een lijstje met de acties die passen (`/zwa` geeft `/zwaai`, ook via de Engelse woorden zoals `/wa`). Pijltjes kiezen, Tab vult in, Enter doet de gekozen actie meteen; een klik of tik op een regel ook, dus het werkt op de telefoon. Het lijstje is een venster uit de UI-kit en volgt hoekig en rond (`crates/client/src/suggesties.rs`) | PR #115 |
 | ✅ | **Acties op je eigen kaartje**: klik op je eigen poppetje en kies onder *Zin aanpassen* een van de twaalf acties; het kaartje blijft open, zodat je meteen nog een actie kunt doen | PR #107 |
 | ✅ | Uiterlijk bewaard in het account (een nieuw account neemt het uiterlijk uit de editor mee) | M6, M8 |
 | ✅ | **Uiterlijk-venster met preview en voorbeelden**: links staat je avatar groot op een vloertegel, precies zoals hij in de plek staat; twee knoppen draaien hem rond (alle acht kanten) en **Verras me** kiest een heel nieuw uiterlijk. Rechts staat alles tegelijk: kleurrondjes voor huid en kleding, en kleine plaatjes van je eigen avatar voor elk patroon, hoofddeksel en elke ogen, zodat je ziet wat je kiest voor je klikt. Wat je kiest licht groen op; wijs iets aan voor de naam. Werkt hoekig en rond; op een telefoon is de preview kleiner en staan de plaatjes eronder, zodat alles op het scherm past. De plaatjes tekent dezelfde code als de avatar in de plek (`crates/client/src/portret.rs`) | PR #110 |
@@ -84,6 +85,7 @@ Maat van een idee: **S** is een middag, **M** is een mijlpaal van gewone grootte
 | ✅ | **Nog meer interactief spul**: de jukebox heeft vier liedjes en de platenspeler drie andere platen; elke dubbelklik zet de volgende op, daarna gaat hij uit. De piano speelt bij elke dubbelklik een ander deuntje. De dobbelsteen gooit altijd een ander getal dan de vorige keer. De parasol klapt in en uit. De arcadekast speelt een deuntje en heeft een bewegend balletjesspel op het scherm | PR #54 |
 | ✅ | **Rolpad**: een lopende-bandtegel die wie erop stilstaat elke halve seconde één tegel verder schuift, in de richting van de gele pijlen. Rolpaden achter elkaar vormen een band; wie vooraan staat gaat eerst, zodat een rij als geheel meeschuift. Spul van één tegel dat erop staat rolt mee, met wie erop zit (een kruk op de band is een ritje). Wie loopt wordt niet geschoven; je glijdt zonder te lopen en kijkt waar je keek. Komt de band uit op een teleportplaat, dan word je doorgestuurd; een deurmat of kleedhokje werkt zoals altijd. Draaibaar in vier richtingen, in oranje, roze, groen, blauw en paars; op de Markt onder **Vloer en reis** (14 Knopen). Waar spul is heengerold wordt eens per vijf seconden opgeslagen | `crates/world/src/room/rolpad.rs`, `crates/server/src/room/rolpad.rs` |
 | ✅ | **Koelkast**: dubbelklik en je pakt er iets uit (cola, appelsap, ijsje, kaas of een appel), elke keer iets anders. Je avatar houdt het een minuut vast in de hand, ook tijdens het lopen; de deur staat even open. Wie later binnenkomt ziet het ook | PR #55 |
+| ✅ | **Eerst erheen lopen, dan gebruiken**: dubbelklik je op spul dat je met de hand bedient (lamp, koelkast, ijskar, jukebox, platenspeler, piano, dobbelsteen, basketbalpaal, boksbal en de rest met aan/uit of liedjes), dan loopt je avatar eerst naar het vak ervoor (of het dichtstbijzijnde vak ernaast als dat bezet is) en draait zich ernaartoe; pas daar gebeurt het. Sta je er al naast, dan meteen. Loop je onderweg ergens anders heen, dan gebeurt er niets. De server dwingt dit af. Op spul waar je op zit (schommel, hometrainer, ballenbak) telt erop zitten ook; voor muurspul sta je eronder. Het whiteboard opent nog op afstand | `crates/server/src/room.rs` (`walk_up`, `use_here`) |
 | ✅ | **Reeks Strand** (stijlgids ronde 3, `design/stijl/ds_obj3.py`): ligstoel (zitten, vier kleuren), zandkasteel (dubbelklik plant een vlag), surfplank, strandbal (dubbelklik schopt hem weg), emmertje met schepje en een ijskar (dubbelklik: je krijgt een ijsje). Op de Markt onder **Strand** | PR #64 |
 | ✅ | **Reeks Winter**: sneeuwpop (dubbelklik: hij tilt zijn hoed), slee (zitten, vier kleuren), open haard (vuur aan en uit, knettert), cadeautjes (dubbelklik maakt het bovenste open), ski's (vier kleuren) en een iglo. Op de Markt onder **Winter** | PR #66 |
 | ✅ | **Reeks Speeltuin**: schommel (zitten, dubbelklik schommelt), glijbaan, wip (dubbelklik: de andere kant omlaag), zandbak en ballenbak (allebei om in te zitten; dubbelklik roert de ballen door) en een trampoline die veert. Op de Markt onder **Speeltuin** | PR #67 |
@@ -270,6 +272,75 @@ Gegroepeerd per thema. Elk idee heeft een maat en de mijlpalen waar het op leunt
 | ⬜ | **Meerdere servers** | Plekken verdelen over meerdere processen; vraagt Postgres en een gedeelde berichtenbus. | L | Postgres |
 | ⬜ | **Nog kleinere wasm-download** | Laadscherm, compressie en zuinige build zijn gebouwd (PR #34). Wat rest: alleen de Bevy-onderdelen meenemen die we gebruiken, en hashbestanden lang laten cachen. | S | PR #34 |
 
+### 3.8 Uit een rondgang door het genre (9 december 2026)
+
+Ideeën na een middag rondkijken in een bestaand spel uit hetzelfde genre: wat daar spelers bindt en wat Pixelplein nog niet heeft. Alles is vertaald naar onze eigen versie met eigen namen; er is niets overgenomen aan namen, beelden of teksten. Wat al in de maak is (rolpad, poortjes, bots, jukebox, afscheidingen, teleporters tussen plekken, huisdieren, kleding in de Markt, gastenboek, favorieten, chatwolkjes, quiz) staat hier niet. Waarde: hoe veel het spelers oplevert (hoog, midden, laag). Maat zoals hierboven.
+
+**Samen zijn**
+
+| | Idee | Wat | Waarde | Maat | Leunt op |
+|---|---|---|---|---|---|
+| ⬜ | **Pluim geven** | Elke dag drie pluimen om aan andere spelers te geven (knop op het visitekaartje, niet aan jezelf, één per speler per dag). Het totaal staat op je kaartje. Een kleine, positieve manier om iemand te bedanken voor een mooie plek of een leuk potje; past ook als dagopdracht. | hoog | S | visitekaartje, dagopdrachten |
+| ⬜ | **Beste vrienden op je kaartje** | Kies tot drie vrienden per soort (hartje, lach, maatje) die op je visitekaartje staan. Alleen echte vrienden, de ander ziet het en kan zichzelf eraf halen. | midden | S | M11, visitekaartje |
+| ⬜ | **Bordje omhoog** | Een actie waarbij je avatar een bordje boven zijn hoofd houdt: een cijfer van 0 tot 10, een hartje, een ster of een vraagteken. Handig voor wedstrijden, stemmen en spelletjes die spelers zelf verzinnen. Het cijferkaartje van het zwembad bestaat al en kan model staan. | midden | S | acties |
+| ⬜ | **Iets aangeven** | Wat je in je hand hebt (uit de koelkast, de ijskar of de koelbox) geef je met één klik op het visitekaartje aan een ander. Klein, maar het maakt een plek met een bar meteen gezellig. | midden | S | koelkast |
+| ⬜ | **Titel in de plek** | De eigenaar geeft bezoekers een korte titel die alleen in die plek op het kaartje staat (zoals "Barkeeper" of "Teamleider"), door het woordfilter. Helpt spelers die rollenspel en eigen clubjes in hun plek spelen. | midden | S | M9, visitekaartje |
+
+**Plattegrond en plekken**
+
+| | Idee | Wat | Waarde | Maat | Leunt op |
+|---|---|---|---|---|---|
+| ⬜ | **Ingerichte eerste plek** | Een nieuw account krijgt meteen een eigen plek met wat basisspul erin (bank, lamp, plant, kleed), in plaats van niets. Een nieuwe speler heeft dan direct iets om te laten zien en mee te schuiven. | hoog | S | M9, M10 |
+| ⬜ | **Thuisplek** | Kies in de Plattegrond (of bij Plek aanpassen) een plek waar je na het inloggen begint, in plaats van Het Plein. | midden | S | M9 |
+| ⬜ | **Zomaar ergens heen** | Een grote knop in de Plattegrond die je naar een willekeurige open plek met mensen erin brengt. Goed tegen "ik weet niet waar ik heen moet". | hoog | S | M9 |
+| ⬜ | **Meer lijsten in de Plattegrond** | Tabbladen of kopjes voor *Net bezocht* (je laatste tien plekken), *Waar vrienden zijn*, *Plekken van vrienden* en *Waar ik vaak kom*. Plus vorige en volgende plek met twee pijltjes. | hoog | S | M9, M11 |
+| ⬜ | **Plekkaartje in de Plattegrond** | Een i-knop bij elke plek met een plaatje, eigenaar, sinds wanneer, aantal bezoekers en of je er mag ruilen, zonder dat je erheen hoeft. Zoeken kan ook op eigenaar en op twee eigen trefwoorden per plek. Het plaatje komt van *Plekfoto* (3.2). | midden | M | M9, Plekfoto |
+| ⬜ | **Nu te doen** | Een eigenaar zet zijn plek een of twee uur in een lijst *Nu te doen* in de Plattegrond, met een korte zin en een soort (feest, spel, ruilmarkt, bouwen). Verloopt vanzelf, door het woordfilter, te melden. De snelle variant van het *Prikbord op het Plein* (3.1). | hoog | M | M9, M15 |
+| ⬜ | **Deel je plek** | Knop **Link kopiëren** in de plek; de link opent Pixelplein meteen in die plek (na inloggen). | midden | S | M9 |
+| ⬜ | **Teruglezen** | Een lade aan de zijkant met de chat van deze plek sinds je binnenkwam, met tijden. Wie even weg was of iets miste, leest het terug, en melden met de juiste regel erbij wordt makkelijker. | hoog | S | M5 |
+
+**Plek aanpassen**
+
+| | Idee | Wat | Waarde | Maat | Leunt op |
+|---|---|---|---|---|---|
+| ⬜ | **Wie mag modereren** | De eigenaar kiest in Plek aanpassen of zijn bouwers ook mogen dempen, wegsturen en bannen. Grote plekken worden zo niet alleen door de eigenaar bewaakt. | hoog | S | M9, M15 |
+| ⬜ | **Eigen woorden in het filter** | De eigenaar zet een paar extra woorden op het filter van alleen zijn plek. | midden | S | M15 |
+| ⬜ | **Stilte in de plek** | Knop die de chat voor iedereen zonder bouwrechten even uitzet, voor een uitleg, een quiz of een uitvoering. | midden | S | M15 |
+| ⬜ | **Ruilen aan of uit** | Per plek instellen of er geruild mag worden (aan, alleen met bouwrechten, uit). Fijn voor rustige plekken en voor ruilmarkten die zich willen laten zien. | laag | S | M12 |
+| ⬜ | **Door elkaar lopen** | Instelling of avatars door elkaar heen mogen lopen. Uit maakt spelletjes als tikkertje en doolhoven mogelijk. | midden | S | M1, M9 |
+| ⬜ | **Muren verbergen en dikte** | Muren uit (zwevende vloer, mooi voor een eiland of een podium) en een dunnere of dikkere vloerrand. | midden | S | M9 |
+| ⬜ | **Sfeerlicht** | Eén lamp per plek waarmee de eigenaar kleur en helderheid van de hele plek kiest (avond, disco, onderwater). Een kleurfilter over de plek, zonder echte belichting. | hoog | S | M13 |
+
+**Spul**
+
+| | Idee | Wat | Waarde | Maat | Leunt op |
+|---|---|---|---|---|---|
+| ⬜ | **Behang en vloerpatronen** | Naast een kleur ook een patroon voor muur en vloer (strepen, bakstenen, planken, tegels), te koop op de Markt en te kiezen in Plek aanpassen. Een uitzicht achter het raam (stad, zee, bos, sterren) hoort erbij. | hoog | M | M9, M10 |
+| ⬜ | **Kraakspul** | Spul dat je samen open krijgt: een spaarpot, ei of kist die na een aantal klikken (ook van bezoekers) openbreekt en iets uit een vaste lijst geeft. De pinata werkt al zo, maar zonder beloning. | hoog | M | M13, M10 |
+| ⬜ | **Inruilautomaat** | Stop vijf stuks spul dat je niet meer wilt erin en krijg één willekeurig ander stuk terug, soms iets zeldzaams. Haalt spul uit de economie en past bij *Zeldzaam spul* (3.3). | midden | M | M10, Zeldzaam spul |
+| ⬜ | **Knutselbank** | Combineer spul volgens een recept tot iets nieuws (een bank en een kussen worden een luxe bank). Recepten om te ontdekken, ook als dagopdracht. | midden | M | M10 |
+| ⬜ | **Beker met tekst** | Een beker of schildje waarop je bij het kopen een korte tekst zet (door het woordfilter); je naam en de datum staan er vanzelf bij. Voor wie een wedstrijd in zijn plek houdt. | midden | S | M10, M15 |
+| ⬜ | **Schaatsijs** | Een vloertegel waarop je doorglijdt tot je iets raakt, en een schaatsbaan in de reeks Winter. Maakt glijpuzzels en een ijsbaan mogelijk; hergebruikt het glijden van het rolpad. | midden | M | rolpad, reeks Winter |
+| ⬜ | **Voetbal in je plek** | Een bal die een tegel verder rolt als je ertegenaan loopt, en het voetbaldoel telt de goals. Spelers maken zelf een veldje. | midden | M | reeks Sport |
+
+**Knopen, opdrachten en spellen**
+
+| | Idee | Wat | Waarde | Maat | Leunt op |
+|---|---|---|---|---|---|
+| ⬜ | **Spaarpad** | Een pad met stappen voor nieuwe spelers: elke opdracht heeft niveaus (1, 5, 20 plekken bezocht; 1, 10, 50 keer gepraat), elke stap geeft punten, en langs een balk liggen beloningen (spul, Knopen). Werkt als rondleiding en als reden om terug te komen; de opdrachten uit de dagopdrachten zijn de basis. | hoog | M | dagopdrachten, Rondleiding |
+| ⬜ | **Wat je verdiende** | Eén venster met al je verdiensten per bron (aanwezig, dagopdrachten, spellen, dagelijkse beloning) en **Ophalen**. Laat zien waar Knopen vandaan komen en vult het gat *Knopengeschiedenis in beeld* (hoofdstuk 2). | midden | S | M10 |
+| ⬜ | **Niveau** | Een niveau met een balkje op je visitekaartje dat groeit met wat je doet (spelen, bouwen, pluimen krijgen). Alleen voor de show, geen voordelen. | midden | M | Spaarpad of Stempelkaart |
+| ⬜ | **Seizoensmunt** | Een tweede, tijdelijke munt (bijvoorbeeld sneeuwvlokjes in december) die je alleen met seizoensopdrachten verdient en in de Markt inwisselt voor seizoensspul. Na het seizoen kun je het spul niet meer krijgen, wel houden. Kan zonder echt geld en past bij *Zeldzaam spul*. | midden | M | M10, dagopdrachten |
+| ⬜ | **Sneeuwbalslag** | Een teamspel in de Speelhal: raap sneeuwballen op, gooi in een rechte lijn, wie geraakt is staat even bevroren. Laatste team met spelers wint. | midden | L | M14 |
+| ⬜ | **Ranglijst met jouw plek** | Bij elke ranglijst (3.5) ook je eigen plaats onderaan, ook als je niet in de top tien staat. | laag | S | Ranglijst |
+
+**Kleine dingen in beeld**
+
+| | Idee | Wat | Waarde | Maat | Leunt op |
+|---|---|---|---|---|---|
+| ⬜ | **Zinnetjes op het laadscherm** | Onder de laadbalk wisselt een grappige zin ("De vissen worden gevoerd…"), uit de teksttabel. | laag | S | laadscherm |
+| ⬜ | **Nieuws op het Plein** | Bij binnenkomst een klein venster met twee of drie tegels: een nieuwe reeks in de Markt, een spel van de week, wat er net gebouwd is. Wegklikken onthoudt het tot er iets nieuws is. | midden | S | M10 |
+
 ---
 
 ## 4. Voorstel voor de volgende stappen
@@ -282,3 +353,11 @@ Een volgorde die eerst de gaten dicht en daarna spelers langer laat blijven:
 4. **Dagopdrachten en een spulreeks**: een reden om terug te komen en iets om Knopen aan uit te geven. Dagopdrachten zijn klaar (PR #91).
 5. ~~**Telefoon en tablet**~~: klaar (PR #35). Getest in een nagebootste telefoon (Chromium), nog niet op een echt toestel.
 6. **Schakelaars**: spelers bouwen zelf spellen; de grootste stap, en wat het spel lang leuk houdt. Eigen plattegrond tekenen staat al (PR #37).
+
+**Top vijf uit de rondgang van 9 december** (zie 3.8), allemaal klein of middelgroot en zonder nieuwe afhankelijkheden:
+
+1. **Ingerichte eerste plek** (S): een nieuwe speler heeft meteen iets van zichzelf.
+2. **Pluim geven** (S): een dagelijks, positief gebaar tussen spelers, met een teller op het kaartje.
+3. **Meer lijsten in de Plattegrond en Zomaar ergens heen** (S): makkelijker plekken met mensen vinden.
+4. **Spaarpad** (M): rondleiding en reden om terug te komen in één, gebouwd op de dagopdrachten.
+5. **Teruglezen** (S): de chat van de plek terugzien, ook handig bij melden.
