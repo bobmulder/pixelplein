@@ -162,6 +162,8 @@ crate::teksten! {
     Verdrietig: "Verdrietig" / "Sad",
     Boos: "Boos" / "Angry",
     Slaap: "Slaap" / "Sleep",
+    Gooi: "Gooi" / "Throw",
+    Stoot: "Stoot" / "Punch",
     Uiterlijk: "Uiterlijk",
     Acties: "Acties" / "Actions",
     ActiesHint: "Of typ in de chat, zoals /zwaai of /lach." / "Or type in the chat, like /wave or /laugh.",
