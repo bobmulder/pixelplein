@@ -16,8 +16,8 @@
 use bevy::prelude::*;
 use ewebsock::{Options, WsEvent, WsMessage, WsReceiver, WsSender};
 use pixelplein_protocol::{
-    AvatarId, ChatMode, ClientMsg, ErrorCode, ItemId, PLEIN_ID, PROTOCOL_VERSION, RoomId,
-    ServerMsg, UserInfo, decode, encode,
+    ActieveFlags, AvatarId, ChatMode, ClientMsg, ErrorCode, Flag, FlagStand, ItemId, PLEIN_ID,
+    PROTOCOL_VERSION, RoomId, ServerMsg, UserInfo, decode, encode,
 };
 use pixelplein_world::RoomLayout;
 
@@ -82,6 +82,48 @@ pub struct Session {
 /// client messages.
 pub struct NetLogicPlugin;
 
+/// De feature flags die de server voor ons aan heeft staan (zie
+/// [`pixelplein_protocol::flags`]). Zonder server staat alles aan.
+#[derive(Resource, Debug, Clone, Default, PartialEq)]
+pub struct ServerFlags(pub ActieveFlags);
+
+impl ServerFlags {
+    pub fn aan(&self, flag: Flag) -> bool {
+        self.0.aan(flag)
+    }
+}
+
+/// Een knop of paneel dat alleen in beeld is als `0` aan staat. Alleen voor
+/// wat geen ander systeem zelf laat verschijnen.
+#[derive(Component, Debug, Clone, Copy)]
+pub struct FlagKnop(pub Flag);
+
+/// Onthoudt wat de server over de flags zegt.
+fn follow_flags(mut incoming: MessageReader<Incoming>, mut flags: ResMut<ServerFlags>) {
+    for Incoming(msg) in incoming.read() {
+        if let ServerMsg::Flags { aan } = msg {
+            flags.set_if_neq(ServerFlags(ActieveFlags::uit_keys(aan)));
+        }
+    }
+}
+
+/// Laat elke [`FlagKnop`] zien of verbergt hem.
+fn show_flag_knoppen(flags: Res<ServerFlags>, mut knoppen: Query<(Ref<FlagKnop>, &mut Node)>) {
+    for (knop, mut node) in &mut knoppen {
+        if !flags.is_changed() && !knop.is_added() {
+            continue;
+        }
+        let display = if flags.aan(knop.0) {
+            Display::Flex
+        } else {
+            Display::None
+        };
+        if node.display != display {
+            node.display = display;
+        }
+    }
+}
+
 impl Plugin for NetLogicPlugin {
     fn build(&self, app: &mut App) {
         room::register(app);
@@ -90,12 +132,14 @@ impl Plugin for NetLogicPlugin {
             .add_message::<TileClicked>()
             .add_message::<Reconnect>()
             .init_resource::<Session>()
+            .init_resource::<ServerFlags>()
             .add_systems(
                 Update,
-                (handle_incoming, send_actions)
+                (follow_flags, handle_incoming, send_actions)
                     .chain()
                     .in_set(room::RoomSystems::Sources),
-            );
+            )
+            .add_systems(Update, show_flag_knoppen.in_set(room::RoomSystems::Views));
     }
 }
 
@@ -266,6 +310,8 @@ fn handle_incoming(
                 spul.set_state(id.0, *state);
             }
             ServerMsg::Pong { .. } => {}
+            // Volgt follow_flags.
+            ServerMsg::Flags { .. } => {}
             ServerMsg::RoomUpdated { room } if room.id.0 == current.id => {
                 // The same plek with new settings: keep the avatars.
                 let plain = current.bypass_change_detection();
@@ -488,6 +534,9 @@ pub fn chat_message(
     line: &str,
     find: impl Fn(&str) -> Option<AvatarId>,
 ) -> Result<ClientMsg, String> {
+    if let Some(msg) = flag_command(line) {
+        return Ok(msg);
+    }
     if let Some((name, text)) = whisper_parts(line) {
         let target = find(name).ok_or_else(|| name.to_owned())?;
         return Ok(ClientMsg::Chat {
@@ -511,6 +560,19 @@ pub fn chat_message(
             mode: ChatMode::Say,
         },
     })
+}
+
+/// `/flag` (alle standen), of `/flag naam aan|uit|beheerders` voor
+/// beheerders; de server beslist of het mag. `None` voor andere regels.
+pub fn flag_command(line: &str) -> Option<ClientMsg> {
+    let rest = line.trim().strip_prefix('/')?;
+    let mut words = rest.split_whitespace();
+    if !words.next()?.eq_ignore_ascii_case("flag") {
+        return None;
+    }
+    let flag = words.next().unwrap_or("").to_owned();
+    let stand = words.next().and_then(FlagStand::uit_key);
+    Some(ClientMsg::Flag { flag, stand })
 }
 
 /// The hello message, with the session token of the account.
@@ -690,6 +752,52 @@ mod tests {
 
     fn nobody(_: &str) -> Option<AvatarId> {
         None
+    }
+
+    #[test]
+    fn slash_flag_gaat_naar_de_server() {
+        assert_eq!(
+            chat_message("/flag gastenboek uit", nobody),
+            Ok(ClientMsg::Flag {
+                flag: "gastenboek".into(),
+                stand: Some(FlagStand::Uit),
+            })
+        );
+        assert_eq!(
+            chat_message("/Flag", nobody),
+            Ok(ClientMsg::Flag {
+                flag: String::new(),
+                stand: None,
+            })
+        );
+        assert_eq!(crate::chat::gesture_command("/flag markt aan"), None);
+        assert_eq!(flag_command("/flagge"), None);
+    }
+
+    #[test]
+    fn een_knop_achter_een_flag_verdwijnt_als_hij_uit_gaat() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .add_message::<Incoming>()
+            .init_resource::<ServerFlags>()
+            .add_systems(Update, (follow_flags, show_flag_knoppen).chain());
+        let knop = app
+            .world_mut()
+            .spawn((FlagKnop(Flag::Markt), Node::default()))
+            .id();
+        app.update();
+        assert_eq!(
+            app.world().get::<Node>(knop).map(|n| n.display),
+            Some(Display::Flex)
+        );
+        app.world_mut().write_message(Incoming(ServerMsg::Flags {
+            aan: vec!["ruilen".into()],
+        }));
+        app.update();
+        assert_eq!(
+            app.world().get::<Node>(knop).map(|n| n.display),
+            Some(Display::None)
+        );
     }
 
     #[test]

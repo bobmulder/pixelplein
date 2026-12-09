@@ -6,6 +6,15 @@ Schrijf in het Nederlands: code-commentaar, commits, PR's en teksten in het spel
 
 `bash scripts/cloud-setup.sh` installeert alles wat nodig is (Bevy-systeembibliotheken, Rust met het wasm32-doel, trunk, wasm-bindgen, wasm-opt) en haalt de crates op met `cargo fetch`. Het script mag vaker draaien; wat er al is, slaat het over. In de Claude Code-cloudomgeving van dit project staat het als setupscript, dus daar is alles er al bij de start.
 
+## Nieuwe functies achter een feature flag
+
+Elke nieuwe functie die spelers merken, komt achter een eigen flag, zodat een beheerder hem zonder uitrol aan en uit kan zetten:
+
+1. Voeg een `Flag` toe in `crates/protocol/src/flags.rs` (achteraan in `Flag::ALLE`, met een vaste sleutel in `snake_case`, een naam in `crates/tekst` en een omschrijving), met de goede `standaard()`. Een functie die nog niet af is, krijgt standaard `FlagStand::Beheerders`: dan proberen beheerders hem op de testserver en zet Bob hem aan met `/flag sleutel aan`.
+2. Laat de server weigeren wat uit staat: een `ClientMsg` in `flag_voor` (`crates/server/src/session/flags.rs`), en wat de hele plek raakt met `flags.voor_iedereen(..)` in de plek. Opruimen, wissen en melden blijven altijd kunnen.
+3. Laat de client de knop verbergen: `FlagKnop(Flag::..)` op de knop, of `ServerFlags` lezen (`crates/client/src/net.rs`).
+4. Een integratietest die de functie met de flag uit weigert.
+
 ## Controleren
 
 - Tijdens het werk: `scripts/check.sh --snel` (fmt, clippy, clippy voor wasm32 en de tests).
