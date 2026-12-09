@@ -40,6 +40,9 @@ pub struct ItemShape {
     pub stackable: bool,
     /// Hangs on a wall instead of standing on the floor.
     pub wall: bool,
+    /// A one-way gate: you walk through it only towards its front (see
+    /// [`front`]), straight in from behind and straight out ahead.
+    pub one_way: bool,
 }
 
 impl ItemShape {
@@ -53,6 +56,18 @@ impl ItemShape {
 /// Whether `rot` is one of the four item rotations 0, 2, 4, 6.
 pub fn valid_rotation(rot: u8) -> bool {
     matches!(rot, 0 | 2 | 4 | 6)
+}
+
+/// The way an item turned to `rot` faces, one tile on: rotation 0 faces
+/// `+y`, 2 `-x`, 4 `-y` and 6 `+x`. A one-way gate lets you through in
+/// this direction only.
+pub fn front(rot: u8) -> (i16, i16) {
+    match rot % 8 {
+        2 => (-1, 0),
+        4 => (0, -1),
+        6 => (1, 0),
+        _ => (0, 1),
+    }
 }
 
 /// The tiles an item of `shape` covers at `pos` with rotation `rot`.
@@ -333,9 +348,39 @@ impl Terrain for Floor<'_> {
             Some(_) => None,
         }
     }
+
+    fn passes(&self, from: TilePos, to: TilePos) -> bool {
+        self.through_gates(from, to)
+    }
 }
 
 impl Floor<'_> {
+    /// The one-way gate on top at `pos`, if any.
+    fn gate(&self, pos: TilePos) -> Option<&Item> {
+        self.furniture
+            .top_at(pos, None)
+            .map(|(_, item)| item)
+            .filter(|item| item.shape.one_way)
+    }
+
+    /// Whether a step from `from` to `to` goes the way the gates on both
+    /// tiles allow: into a gate only straight from behind, out of it only
+    /// straight ahead or straight back (back is where you came from, so
+    /// nobody gets through the wrong way).
+    pub fn through_gates(&self, from: TilePos, to: TilePos) -> bool {
+        let step = (to.x - from.x, to.y - from.y);
+        if let Some(gate) = self.gate(to)
+            && step != front(gate.rot)
+        {
+            return false;
+        }
+        if let Some(gate) = self.gate(from) {
+            let (dx, dy) = front(gate.rot);
+            return step == (dx, dy) || step == (-dx, -dy);
+        }
+        true
+    }
+
     /// The sittable item on top at `pos`, if any.
     pub fn seat(&self, pos: TilePos) -> Option<&Item> {
         self.furniture
@@ -369,6 +414,7 @@ d0000
             walkable: false,
             stackable: false,
             wall: false,
+            one_way: false,
         }
     }
 
