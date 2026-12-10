@@ -17,6 +17,8 @@ pub const BOT_NAAM_LENGTE: usize = 16;
 pub const BOT_ANTWOORDEN: usize = 6;
 /// Zo lang is een trefwoord hoogstens, in tekens.
 pub const BOT_WOORD_LENGTE: usize = 24;
+/// Zoveel quizvragen kent een bot hoogstens.
+pub const BOT_VRAGEN: usize = 6;
 
 /// Wat in een zin van een bot vervangen wordt: de naam van wie hij
 /// antwoordt of groet.
@@ -35,6 +37,21 @@ pub struct BotAntwoord {
     pub antwoord: String,
 }
 
+/// Een quizvraag met het goede antwoord, voor een bot die spelleider is
+/// (flag `bot_spelleider`). Het antwoord is kort: een woord of een paar.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct BotVraag {
+    pub vraag: String,
+    pub antwoord: String,
+}
+
+impl BotVraag {
+    /// Of `gezegd` het goede antwoord bevat.
+    pub fn klopt(&self, gezegd: &str) -> bool {
+        bevat(&woorden(gezegd), &woorden(&self.antwoord))
+    }
+}
+
 /// Wat de eigenaar van een bot instelt.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct BotInstellingen {
@@ -51,6 +68,9 @@ pub struct BotInstellingen {
     /// Brengt snacks als iemand erom vraagt (flag `bot_ober`).
     #[serde(default, skip_serializing_if = "is_false")]
     pub ober: bool,
+    /// Quizvragen voor als iemand "quiz" zegt (flag `bot_spelleider`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub vragen: Vec<BotVraag>,
 }
 
 fn is_false(b: &bool) -> bool {
@@ -90,6 +110,16 @@ impl BotInstellingen {
             groeten: self.groeten,
             antwoorden,
             ober: self.ober,
+            vragen: self
+                .vragen
+                .iter()
+                .map(|v| BotVraag {
+                    vraag: kort(&v.vraag, BOT_ZIN_LENGTE).trim().to_owned(),
+                    antwoord: kort(&v.antwoord, BOT_WOORD_LENGTE).trim().to_owned(),
+                })
+                .filter(|v| !v.vraag.is_empty() && !woorden(&v.antwoord).is_empty())
+                .take(BOT_VRAGEN)
+                .collect(),
         })
     }
 
@@ -200,6 +230,7 @@ mod tests {
                 },
             ],
             ober: true,
+            vragen: Vec::new(),
         };
         let schoon = ruw.opgeschoond().expect("een naam blijft over");
         assert_eq!(
@@ -257,6 +288,18 @@ mod tests {
         assert_eq!(bot.antwoord_op("laat maar, hoe dan"), None, "op volgorde");
         assert_eq!(bot.antwoord_op("wcpapier"), None, "een heel woord");
         assert_eq!(bot.antwoord_op(""), None);
+    }
+
+    #[test]
+    fn een_antwoord_op_een_quizvraag() {
+        let v = BotVraag {
+            vraag: "Hoe heet de hoofdstad?".into(),
+            antwoord: "Den Haag".into(),
+        };
+        assert!(v.klopt("den haag!"));
+        assert!(v.klopt("ik denk Den Haag"));
+        assert!(!v.klopt("Amsterdam"));
+        assert!(!v.klopt("haag"));
     }
 
     #[test]

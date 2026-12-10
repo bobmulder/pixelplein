@@ -52,7 +52,7 @@ pub mod verdiensten;
 pub mod zwembad;
 
 pub use blokkeren::BlockedPlayer;
-pub use bot::{BotAntwoord, BotInstellingen};
+pub use bot::{BotAntwoord, BotInstellingen, BotVraag};
 pub use buren::{Buur, BuurPlace, BuurRequest, ChatSummary, PrivateMessage};
 pub use catalogue::{
     Catalogue, DICE_ROLLING, Interaction, ItemDef, MAX_COLOURS, SPUL_RON, TRAMPOLINE, colour_key,
