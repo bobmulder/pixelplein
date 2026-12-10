@@ -846,7 +846,13 @@ impl RoomActor {
         if self.flags.voor_iedereen(Flag::BotGedrag) {
             self.bots_wakker();
         }
-        if self.flags.voor_iedereen(Flag::BotPortier) && self.flags.voor_iedereen(Flag::Bots) {
+        // Een portier onthoudt alleen wie er kwam terwijl er een bot stond:
+        // anders hield elke plek bij wie er langskwam, en vertelde een bot
+        // die je later neerzet wie er vóór hem was.
+        if self.flags.voor_iedereen(Flag::BotPortier)
+            && self.flags.voor_iedereen(Flag::Bots)
+            && !self.bots.is_empty()
+        {
             self.portier.nieuw.push((user, naam.to_owned()));
             return;
         }

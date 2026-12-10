@@ -25,6 +25,7 @@ Een doorlopende sessie zoekt en repareert beveiligingsproblemen: elk probleem wo
 | ✅ | **AI-sleutel bleef geldig na het intrekken van de beheerdersrol.** Een sleutel voor de AI-moderator (`/mcp`) hoorde bij de beheerder die hem maakte, maar bleef werken als die geen beheerder meer was of het account weg was: een oud-beheerder hield zo een AI die mag dempen, bannen en privéchats rond meldingen lezen. | Middel | Een sleutel geldt alleen zolang wie hem maakte beheerder is (en het account bestaat). | #166 |
 | ✅ | **Gedempt praten via een bot.** Wie (automatisch of in een plek) gedempt was, kon zijn bot nog nieuwe zinnen geven; de bot zei die dan tegen iedereen. | Middel | Bot-zinnen bewaren weigert de server zolang je gedempt bent, overal of in die plek. | #176 |
 | ✅ | **Een bot kon je niet melden.** Wie zijn bot iets lelijks liet zeggen, bleef buiten de meldingen: melden ging alleen over spelers. | Middel | Een bot melden kan nu. De melding gaat over wie de naam en zinnen van de bot gaf (of de eigenaar van de laadpaal bij oude bots), met de zinnen erbij, en telt mee voor automatisch dempen. Je eigen bot melden kan niet, de bots van Pixelplein zelf ook niet. | #177 |
+| ✅ | **Elke plek hield bij wie er langskwam.** Met de portier-bot aan werd elk bezoek aan elke plek bewaard, ook waar geen bot stond. Wie later een bot neerzette, hoorde met „wie was er?” wie er de dag ervoor was, zonder dat die bezoekers een portier hadden gezien. | Laag | Bezoek wordt alleen onthouden in een plek waar op dat moment een bot staat. | #PR |
 
 ## Automatische moderatie
 
@@ -48,6 +49,7 @@ Bij elke automatische demping komt er een melding van **Pixelplein (automatisch)
 
 ## Rondes
 
+- 10 dec, 00:20 UTC: bots als ober en portier, voetbal en paard opstappen nagelopen. Gevonden: bezoek werd ook in plekken zonder bot bewaard (opgelost).
 - 9 dec, 22:20 UTC: geen nieuwe code buiten de bot-melding. `cargo audit` schoon (alleen `ttf-parser`, unmaintained) en nu vast onderdeel van `scripts/check.sh`.
 - 9 dec, 21:20 UTC: bots, dierenvoer, teleporteren en paarden nagelopen. Gevonden: gedempt praten via een bot (opgelost). Daarna: een bot melden gebouwd.
 - 9 dec, 19:20 UTC: AI-moderator en MCP-endpoint nagelopen: grenzen in de server (dempen ≤ 1 dag, ban ≤ 7 dagen, 30 acties per uur, nooit beheerders), sleutels als SHA-256. Gevonden: sleutel van een oud-beheerder bleef geldig (opgelost). Let op: wat spelers schrijven komt bij de AI terecht (prompt-injectie); de grenzen hierboven houden de schade klein.

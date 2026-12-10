@@ -791,3 +791,42 @@ async fn met_de_flag_uit_geen_portier() -> TestResult {
     assert_eq!(groet, "Hoi Vaste2, welkom!");
     Ok(())
 }
+
+/// Een portier onthoudt alleen wie er kwam terwijl hij er stond: een plek
+/// zonder bot houdt niet bij wie er langskomt, en een bot die je later
+/// neerzet, kan dus niet vertellen wie er vóór hem was.
+#[tokio::test]
+async fn zonder_bot_wordt_bezoek_niet_onthouden() -> TestResult {
+    let (addr, state) = server_met_state().await;
+    portier(&state, FlagStand::Aan).await;
+    let mut owner = player(&addr, "Zonderbot", REGISTER_PATH).await?;
+    let room = create(&mut owner, "Stil huis").await?;
+    owner.join(room.id).await?;
+    let mut gast = player(&addr, "Voorbijganger", REGISTER_PATH).await?;
+    gast.join(room.id).await?;
+    // Een paar ticks: een portier zou het nu bewaard hebben.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let bewaard = state.db.bot_bezoek(room.id, 0, 100).await.expect("bezoek");
+    assert!(bewaard.is_empty(), "{bewaard:?}");
+
+    let paal = place(&mut owner, "butlerbot", TilePos::new(1, 1), 0).await?;
+    let (bot, _) = bot_komt(&mut owner, paal.id).await?;
+    owner
+        .send(&ClientMsg::Chat {
+            text: "Butlerbot, wie was er?".into(),
+            mode: ChatMode::Say,
+        })
+        .await?;
+    let tekst = owner
+        .expect(WAIT, |msg| match msg {
+            ServerMsg::ChatMessage { from, text, .. }
+                if *from == bot && (text.starts_with("Sinds") || text.starts_with("Niemand")) =>
+            {
+                Some(text.clone())
+            }
+            _ => None,
+        })
+        .await?;
+    assert_eq!(tekst, "Niemand anders sinds gisteren.");
+    Ok(())
+}
