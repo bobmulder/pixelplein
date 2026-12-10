@@ -5,7 +5,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::Snack;
+use crate::{GestureKind, Snack, TilePos};
 
 /// Zoveel zinnen kent een bot hoogstens.
 pub const BOT_ZINNEN: usize = 5;
@@ -19,6 +19,114 @@ pub const BOT_ANTWOORDEN: usize = 6;
 pub const BOT_WOORD_LENGTE: usize = 24;
 /// Zoveel quizvragen kent een bot hoogstens.
 pub const BOT_VRAGEN: usize = 6;
+
+/// Zoveel regels (als ..., dan ...) kent een bot hoogstens.
+pub const BOT_REGELS: usize = 8;
+/// Zoveel dingen doet een bot hoogstens bij één regel.
+pub const BOT_DADEN: usize = 4;
+/// Om de zoveel minuten kan een regel met [`BotAls::Klok`] gaan.
+pub const BOT_KLOK: [u8; 6] = [1, 5, 10, 15, 30, 60];
+/// Zo lang kan een bot wachten tussen twee dingen, in seconden.
+pub const BOT_WACHT: [u8; 5] = [2, 5, 10, 20, 30];
+/// De gebaren die een bot in een regel maakt: allemaal kort.
+pub const BOT_GEBAREN: [GestureKind; 9] = [
+    GestureKind::Wave,
+    GestureKind::Jump,
+    GestureKind::Clap,
+    GestureKind::Point,
+    GestureKind::Laugh,
+    GestureKind::Wink,
+    GestureKind::Surprised,
+    GestureKind::Sad,
+    GestureKind::Angry,
+];
+
+/// Wanneer een regel van een bot gaat (flag `bot_blokjes`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "als", rename_all = "snake_case")]
+pub enum BotAls {
+    /// Iemand komt de plek binnen.
+    Binnen,
+    /// Iemand zegt dit woord vlak bij hem, of met zijn naam erbij.
+    Woord { woord: String },
+    /// Iemand gaat op deze tegel staan.
+    Tegel { tegel: TilePos },
+    /// Iemand gaat zitten.
+    Zitten,
+    /// De laatste speler gaat weg.
+    Leeg,
+    /// Om de zoveel minuten, als er iemand is.
+    Klok { minuten: u8 },
+}
+
+impl BotAls {
+    /// Of dit een woord is dat in `tekst` staat.
+    pub fn hoort(&self, tekst: &str) -> bool {
+        match self {
+            BotAls::Woord { woord } => bevat(&woorden(tekst), &woorden(woord)),
+            _ => false,
+        }
+    }
+}
+
+/// Wat een bot doet als een regel gaat.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "doe", rename_all = "snake_case")]
+pub enum BotDoe {
+    /// Een zin zeggen; {naam} is wie de regel liet gaan.
+    Zeg { zin: String },
+    /// Een kort gebaar, uit [`BOT_GEBAREN`].
+    Gebaar { gebaar: GestureKind },
+    /// Naar een tegel lopen.
+    Loop { tegel: TilePos },
+    /// Naar wie de regel liet gaan toe lopen.
+    KomBij,
+    /// Terug naar zijn laadpaal.
+    Thuis,
+    /// Even wachten, uit [`BOT_WACHT`].
+    Wacht { seconden: u8 },
+}
+
+/// Een regel: als dit gebeurt, dan doet hij dat, het een na het ander.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BotRegel {
+    pub als: BotAls,
+    pub dan: Vec<BotDoe>,
+}
+
+impl BotRegel {
+    /// Zonder lege woorden of zinnen, ingekort, met alleen toegestane
+    /// gebaren en tijden. `None` als er niets te doen overblijft.
+    pub fn opgeschoond(&self) -> Option<Self> {
+        let kort = |s: &str, max: usize| s.trim().chars().take(max).collect::<String>();
+        let als = match &self.als {
+            BotAls::Woord { woord } => {
+                let woord = kort(woord, BOT_WOORD_LENGTE).trim().to_owned();
+                if woorden(&woord).is_empty() {
+                    return None;
+                }
+                BotAls::Woord { woord }
+            }
+            BotAls::Klok { minuten } if !BOT_KLOK.contains(minuten) => return None,
+            als => als.clone(),
+        };
+        let dan: Vec<BotDoe> = self
+            .dan
+            .iter()
+            .filter_map(|d| match d {
+                BotDoe::Zeg { zin } => {
+                    let zin = kort(zin, BOT_ZIN_LENGTE).trim().to_owned();
+                    (!zin.is_empty()).then_some(BotDoe::Zeg { zin })
+                }
+                BotDoe::Gebaar { gebaar } if !BOT_GEBAREN.contains(gebaar) => None,
+                BotDoe::Wacht { seconden } if !BOT_WACHT.contains(seconden) => None,
+                d => Some(d.clone()),
+            })
+            .take(BOT_DADEN)
+            .collect();
+        (!dan.is_empty()).then_some(Self { als, dan })
+    }
+}
 
 /// Wat in een zin van een bot vervangen wordt: de naam van wie hij
 /// antwoordt of groet.
@@ -71,6 +179,9 @@ pub struct BotInstellingen {
     /// Quizvragen voor als iemand "quiz" zegt (flag `bot_spelleider`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub vragen: Vec<BotVraag>,
+    /// Regels: als dit, dan dat (flag `bot_blokjes`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub regels: Vec<BotRegel>,
 }
 
 fn is_false(b: &bool) -> bool {
@@ -119,6 +230,12 @@ impl BotInstellingen {
                 })
                 .filter(|v| !v.vraag.is_empty() && !woorden(&v.antwoord).is_empty())
                 .take(BOT_VRAGEN)
+                .collect(),
+            regels: self
+                .regels
+                .iter()
+                .filter_map(BotRegel::opgeschoond)
+                .take(BOT_REGELS)
                 .collect(),
         })
     }
@@ -231,6 +348,7 @@ mod tests {
             ],
             ober: true,
             vragen: Vec::new(),
+            regels: Vec::new(),
         };
         let schoon = ruw.opgeschoond().expect("een naam blijft over");
         assert_eq!(
@@ -300,6 +418,82 @@ mod tests {
         assert!(v.klopt("ik denk Den Haag"));
         assert!(!v.klopt("Amsterdam"));
         assert!(!v.klopt("haag"));
+    }
+
+    #[test]
+    fn regels_worden_opgeschoond() {
+        let regel = |als, dan| BotRegel { als, dan };
+        let zeg = |z: &str| BotDoe::Zeg { zin: z.into() };
+        let ruw = BotInstellingen {
+            naam: "Bram".into(),
+            regels: vec![
+                regel(BotAls::Binnen, vec![zeg("  Hoi {naam} "), zeg("   ")]),
+                regel(BotAls::Woord { woord: "?!".into() }, vec![zeg("weg")]),
+                regel(BotAls::Klok { minuten: 7 }, vec![zeg("weg")]),
+                regel(BotAls::Zitten, vec![zeg("")]),
+                regel(
+                    BotAls::Leeg,
+                    vec![
+                        BotDoe::Gebaar {
+                            gebaar: GestureKind::Sleep,
+                        },
+                        BotDoe::Wacht { seconden: 99 },
+                        BotDoe::Thuis,
+                        BotDoe::KomBij,
+                        BotDoe::Wacht { seconden: 5 },
+                        zeg("a"),
+                        zeg("b"),
+                    ],
+                ),
+            ],
+            ..BotInstellingen::default()
+        };
+        let schoon = ruw.opgeschoond().expect("een naam");
+        assert_eq!(
+            schoon.regels,
+            [
+                regel(BotAls::Binnen, vec![zeg("Hoi {naam}")]),
+                regel(
+                    BotAls::Leeg,
+                    vec![
+                        BotDoe::Thuis,
+                        BotDoe::KomBij,
+                        BotDoe::Wacht { seconden: 5 },
+                        zeg("a")
+                    ]
+                ),
+            ],
+            "geen leeg woord, rare tijd, slaapgebaar of vijfde ding"
+        );
+        let veel = BotInstellingen {
+            regels: vec![regel(BotAls::Binnen, vec![zeg("x")]); 20],
+            ..ruw
+        };
+        assert_eq!(veel.opgeschoond().expect("naam").regels.len(), BOT_REGELS);
+        let woord = regel(
+            BotAls::Woord {
+                woord: "Taart".into(),
+            },
+            vec![zeg("x")],
+        );
+        assert!(woord.als.hoort("wie wil er taartjes?"));
+        assert!(!woord.als.hoort("taartschep"));
+    }
+
+    #[test]
+    fn regels_als_json() {
+        let r = BotRegel {
+            als: BotAls::Tegel {
+                tegel: TilePos::new(3, 4),
+            },
+            dan: vec![BotDoe::KomBij, BotDoe::Wacht { seconden: 2 }],
+        };
+        let json = serde_json::to_string(&r).expect("json");
+        assert_eq!(
+            json,
+            r#"{"als":{"als":"tegel","tegel":{"x":3,"y":4}},"dan":[{"doe":"kom_bij"},{"doe":"wacht","seconden":2}]}"#
+        );
+        assert_eq!(serde_json::from_str::<BotRegel>(&json).expect("terug"), r);
     }
 
     #[test]

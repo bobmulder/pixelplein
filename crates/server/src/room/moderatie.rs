@@ -419,6 +419,12 @@ impl RoomActor {
                             .iter()
                             .map(|a| format!("{} → {}", a.woord, a.antwoord))
                     )
+                    .chain(bot.inst.regels.iter().flat_map(|r| {
+                        r.dan.iter().filter_map(|d| match d {
+                            pixelplein_protocol::BotDoe::Zeg { zin } => Some(zin.clone()),
+                            _ => None,
+                        })
+                    }))
                     .collect::<Vec<_>>()
                     .join(" | ")
             ));

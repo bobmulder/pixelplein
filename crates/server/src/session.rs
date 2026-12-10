@@ -2075,10 +2075,24 @@ impl Session {
         for v in &mut instellingen.vragen {
             v.vraag = filter.censor(&v.vraag);
         }
+        // Regels: een woord dat het filter tegenhoudt, laat de regel
+        // wegvallen; wat hij zegt, gaat door het filter.
+        instellingen.regels.retain(|r| match &r.als {
+            pixelplein_protocol::BotAls::Woord { woord } => filter.censor(woord) == *woord,
+            _ => true,
+        });
+        for r in &mut instellingen.regels {
+            for d in &mut r.dan {
+                if let pixelplein_protocol::BotDoe::Zeg { zin } = d {
+                    *zin = filter.censor(zin);
+                }
+            }
+        }
         // Met de flag uit blijven de trefwoorden die er al waren.
         let trefwoorden = self.flag_aan(pixelplein_protocol::Flag::BotTrefwoorden);
         let ober = self.flag_aan(pixelplein_protocol::Flag::BotOber);
         let spelleider = self.flag_aan(pixelplein_protocol::Flag::BotSpelleider);
+        let blokjes = self.flag_aan(pixelplein_protocol::Flag::BotBlokjes);
         self.send_to_room(|avatar| RoomCmd::BotBewaar {
             avatar,
             item,
@@ -2087,6 +2101,7 @@ impl Session {
                 trefwoorden,
                 ober,
                 spelleider,
+                blokjes,
             },
         })
         .await

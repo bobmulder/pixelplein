@@ -9,8 +9,9 @@ use std::time::Duration;
 use pixelplein_bot::{Bot, BotError, post_json};
 use pixelplein_protocol::auth::{LoggedIn, REGISTER_PATH, Registration};
 use pixelplein_protocol::{
-    AvatarId, BotAntwoord, BotInstellingen, BotVraag, ChatMode, ClientMsg, ErrorCode, Flag,
-    FlagStand, GestureKind, ItemId, ItemState, RoomSummary, ServerMsg, TilePos,
+    AvatarId, BotAls, BotAntwoord, BotDoe, BotInstellingen, BotRegel, BotVraag, ChatMode,
+    ClientMsg, ErrorCode, Flag, FlagStand, GestureKind, ItemId, ItemState, RoomSummary, ServerMsg,
+    TilePos,
 };
 use pixelplein_server::{AppState, Db, RoomTiming, ServerConfig, app_with_state};
 use tokio::net::TcpListener;
@@ -142,6 +143,7 @@ async fn een_bot_groet_antwoordt_en_krijgt_een_eigen_naam() -> TestResult {
                 antwoorden: Vec::new(),
                 ober: false,
                 vragen: Vec::new(),
+                regels: Vec::new(),
             },
         })
         .await?;
@@ -272,6 +274,7 @@ async fn gedempt_geen_nieuwe_zinnen_voor_je_bot() -> TestResult {
                 antwoorden: Vec::new(),
                 ober: false,
                 vragen: Vec::new(),
+                regels: Vec::new(),
             },
         })
         .await?;
@@ -315,6 +318,7 @@ async fn een_bot_melden_komt_bij_wie_de_zinnen_gaf() -> TestResult {
                 antwoorden: Vec::new(),
                 ober: false,
                 vragen: Vec::new(),
+                regels: Vec::new(),
             },
         })
         .await?;
@@ -426,6 +430,7 @@ async fn een_bot_antwoordt_op_een_trefwoord() -> TestResult {
                 ],
                 ober: false,
                 vragen: Vec::new(),
+                regels: Vec::new(),
             },
         })
         .await?;
@@ -490,6 +495,7 @@ async fn met_de_flag_uit_geen_trefwoorden() -> TestResult {
                 }],
                 ober: false,
                 vragen: Vec::new(),
+                regels: Vec::new(),
             },
         })
         .await?;
@@ -963,6 +969,7 @@ async fn een_spelleider_houdt_een_quiz() -> TestResult {
                     vraag: "Hoeveel poten heeft een spin?".into(),
                     antwoord: "acht".into(),
                 }],
+                regels: Vec::new(),
             },
         })
         .await?;
@@ -999,6 +1006,140 @@ async fn met_de_flag_uit_geen_spelletje() -> TestResult {
     zeg(&mut owner, "Butlerbot, raad het getal!").await?;
     let zin = zegt(&mut owner, bot).await?;
     assert!(!zin.contains("getal"), "{zin}");
+    Ok(())
+}
+
+/// Zet de flag `bot_blokjes` op `stand`.
+async fn blokjes(state: &AppState, stand: FlagStand) {
+    state
+        .flags
+        .zet(&state.db, Flag::BotBlokjes, stand, None)
+        .await
+        .expect("flag");
+}
+
+/// Regels voor de tests: een woord, een tegel en binnenkomen.
+fn regels() -> Vec<BotRegel> {
+    vec![
+        BotRegel {
+            als: BotAls::Woord {
+                woord: "taart".into(),
+            },
+            dan: vec![
+                BotDoe::Zeg {
+                    zin: "Taart voor {naam}!".into(),
+                },
+                BotDoe::Gebaar {
+                    gebaar: GestureKind::Clap,
+                },
+            ],
+        },
+        BotRegel {
+            als: BotAls::Tegel {
+                tegel: TilePos::new(5, 5),
+            },
+            dan: vec![
+                BotDoe::Zeg {
+                    zin: "Daar staat de mat.".into(),
+                },
+                BotDoe::KomBij,
+            ],
+        },
+        BotRegel {
+            als: BotAls::Binnen,
+            dan: vec![BotDoe::Zeg {
+                zin: "Hoi {naam}, pak een stoel.".into(),
+            }],
+        },
+    ]
+}
+
+/// Bewaart Regelbot met de regels van [`regels`]; wat de server terugstuurt.
+async fn bewaar_regels(bot: &mut Bot, item: ItemId) -> Result<BotInstellingen, BotError> {
+    bot.send(&ClientMsg::BotBewaar {
+        item: item.0,
+        instellingen: BotInstellingen {
+            naam: "Regelbot".into(),
+            zinnen: vec!["Ik ben Regelbot.".into()],
+            rondlopen: false,
+            groeten: false,
+            regels: regels(),
+            ..BotInstellingen::default()
+        },
+    })
+    .await?;
+    bot.expect(WAIT, |msg| match msg {
+        ServerMsg::BotInstellingen {
+            item: i,
+            instellingen,
+        } if *i == item.0 => Some(instellingen.clone()),
+        _ => None,
+    })
+    .await
+}
+
+/// Een bot volgt de regels van zijn eigenaar: op een woord, een tegel en
+/// wie binnenkomt.
+#[tokio::test]
+async fn een_bot_volgt_zijn_regels() -> TestResult {
+    let (addr, state) = server_met_state().await;
+    blokjes(&state, FlagStand::Aan).await;
+    let mut owner = player(&addr, "Regelaar", REGISTER_PATH).await?;
+    let room = create(&mut owner, "Regelkamer").await?;
+    owner.join(room.id).await?;
+    let paal = place(&mut owner, "butlerbot", TilePos::new(1, 1), 0).await?;
+    // Met een nieuwe naam komt hij opnieuw binnen, als dezelfde avatar.
+    let (bot, _) = bot_komt(&mut owner, paal.id).await?;
+    let inst = bewaar_regels(&mut owner, paal.id).await?;
+    assert_eq!(inst.regels, regels(), "bewaard zoals gegeven");
+
+    zeg(&mut owner, "Wie wil er taart?").await?;
+    assert_eq!(zegt(&mut owner, bot).await?, "Taart voor Regelaar!");
+    assert_eq!(
+        gebaar_of_zin(&mut owner, bot).await?,
+        Some(Some(GestureKind::Clap))
+    );
+
+    // Op de tegel: hij zegt het en komt naar je toe.
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    owner
+        .send(&ClientMsg::WalkTo {
+            pos: TilePos::new(5, 5),
+        })
+        .await?;
+    assert_eq!(zegt(&mut owner, bot).await?, "Daar staat de mat.");
+    owner
+        .expect(WAIT, |msg| match msg {
+            ServerMsg::AvatarMoves { moves } => moves
+                .iter()
+                .find(|m| m.id == bot && (m.pos.x - 5).abs().max((m.pos.y - 5).abs()) <= 1)
+                .map(|_| ()),
+            _ => None,
+        })
+        .await?;
+
+    // Wie binnenkomt, krijgt de zin van de regel (de bot groet zelf niet).
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    let mut gast = player(&addr, "Gastje", REGISTER_PATH).await?;
+    gast.join(room.id).await?;
+    assert_eq!(zegt(&mut gast, bot).await?, "Hoi Gastje, pak een stoel.");
+    Ok(())
+}
+
+/// Met de flag uit bewaart een bot geen regels en volgt hij ze niet.
+#[tokio::test]
+async fn met_de_flag_uit_geen_regels() -> TestResult {
+    let (addr, state) = server_met_state().await;
+    blokjes(&state, FlagStand::Uit).await;
+    let mut owner = player(&addr, "Regelloos", REGISTER_PATH).await?;
+    let room = create(&mut owner, "Vrije kamer").await?;
+    owner.join(room.id).await?;
+    let paal = place(&mut owner, "butlerbot", TilePos::new(1, 1), 0).await?;
+    let (bot, _) = bot_komt(&mut owner, paal.id).await?;
+    let inst = bewaar_regels(&mut owner, paal.id).await?;
+    assert!(inst.regels.is_empty(), "{:?}", inst.regels);
+    zeg(&mut owner, "Regelbot, taart?").await?;
+    assert_eq!(zegt(&mut owner, bot).await?, "Ik ben Regelbot.");
     Ok(())
 }
 

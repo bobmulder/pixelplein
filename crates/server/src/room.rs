@@ -43,6 +43,7 @@ use crate::kleurvlak::Kleurvlak;
 use crate::plein::{Access, Entry, RoomDef};
 use crate::registry::RoomRegistry;
 use crate::zwembad::Bad;
+use pixelplein_protocol::BotAls;
 use pixelplein_protocol::DiveMove;
 use pixelplein_protocol::dagopdracht::OpdrachtKind;
 use pixelplein_protocol::zwembad::landing;
@@ -130,6 +131,7 @@ pub struct BotFlags {
     pub trefwoorden: bool,
     pub ober: bool,
     pub spelleider: bool,
+    pub blokjes: bool,
 }
 
 /// A request to a Plek actor.
@@ -1325,6 +1327,9 @@ impl RoomActor {
         }
         for (id, kind) in changes {
             self.broadcast(&ServerMsg::AvatarGesture { id, kind });
+            if kind == Some(GestureKind::Sit) {
+                self.bots_regel(|als| matches!(als, BotAls::Zitten), Some(id));
+            }
         }
     }
 
@@ -1390,6 +1395,7 @@ impl RoomActor {
         self.bells_on_join(id, user_id);
         if let Some(name) = self.members.get(&id).map(|m| m.user.name.clone()) {
             self.bots_groeten(user_id, &name);
+            self.bots_regel(|als| matches!(als, BotAls::Binnen), Some(id));
         }
         let (db, room) = (self.db.clone(), self.info.id);
         tokio::spawn(async move {
@@ -1464,6 +1470,9 @@ impl RoomActor {
         self.count_users();
         self.broadcast(&ServerMsg::AvatarLeft { id });
         self.check_bells();
+        if self.members.is_empty() {
+            self.bots_regel(|als| matches!(als, BotAls::Leeg), None);
+        }
         tracing::debug!(room_id = %self.info.id, avatar = %id, "vertrokken");
     }
 
@@ -2030,6 +2039,19 @@ impl RoomActor {
         self.op_ijs(&steps);
         self.turn_gates();
         if !arrived.is_empty() {
+            for &id in &arrived {
+                if let Some(pos) = self
+                    .room
+                    .avatar(id)
+                    .map(|a| a.pos())
+                    .filter(|_| self.members.contains_key(&id))
+                {
+                    self.bots_regel(
+                        |als| matches!(als, BotAls::Tegel { tegel } if *tegel == pos),
+                        Some(id),
+                    );
+                }
+            }
             self.update_seated();
             for id in arrived {
                 self.arrive(id).await;

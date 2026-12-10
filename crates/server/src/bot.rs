@@ -11,22 +11,26 @@ impl Db {
     /// De instellingen van de bot bij laadpaal `item`, als de eigenaar ze
     /// ooit bewaarde.
     pub async fn bot_instellingen(&self, item: u64) -> Result<Option<BotInstellingen>, DbError> {
-        let rij: Option<(String, String, bool, bool, String, bool, String)> = sqlx::query_as(
-            "SELECT naam, zinnen, rondlopen, groeten, antwoorden, ober, vragen FROM bots \
+        type Rij = (String, String, bool, bool, String, bool, String, String);
+        let rij: Option<Rij> = sqlx::query_as(
+            "SELECT naam, zinnen, rondlopen, groeten, antwoorden, ober, vragen, regels FROM bots \
              WHERE item_id = ?",
         )
         .bind(item as i64)
         .fetch_optional(&self.pool)
         .await?;
         Ok(rij.map(
-            |(naam, zinnen, rondlopen, groeten, antwoorden, ober, vragen)| BotInstellingen {
-                naam,
-                zinnen: serde_json::from_str(&zinnen).unwrap_or_default(),
-                rondlopen,
-                groeten,
-                antwoorden: serde_json::from_str(&antwoorden).unwrap_or_default(),
-                ober,
-                vragen: serde_json::from_str(&vragen).unwrap_or_default(),
+            |(naam, zinnen, rondlopen, groeten, antwoorden, ober, vragen, regels)| {
+                BotInstellingen {
+                    naam,
+                    zinnen: serde_json::from_str(&zinnen).unwrap_or_default(),
+                    rondlopen,
+                    groeten,
+                    antwoorden: serde_json::from_str(&antwoorden).unwrap_or_default(),
+                    ober,
+                    vragen: serde_json::from_str(&vragen).unwrap_or_default(),
+                    regels: serde_json::from_str(&regels).unwrap_or_default(),
+                }
             },
         ))
     }
@@ -44,11 +48,11 @@ impl Db {
             serde_json::to_string(&inst.antwoorden).unwrap_or_else(|_| "[]".to_owned());
         sqlx::query(
             "INSERT INTO bots (item_id, naam, zinnen, rondlopen, groeten, gezet_door, antwoorden, ober, \
-             vragen) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) \
+             vragen, regels) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) \
              ON CONFLICT(item_id) DO UPDATE SET naam = excluded.naam, zinnen = excluded.zinnen, \
              rondlopen = excluded.rondlopen, groeten = excluded.groeten, \
              gezet_door = excluded.gezet_door, antwoorden = excluded.antwoorden, \
-             ober = excluded.ober, vragen = excluded.vragen",
+             ober = excluded.ober, vragen = excluded.vragen, regels = excluded.regels",
         )
         .bind(item as i64)
         .bind(&inst.naam)
@@ -59,6 +63,7 @@ impl Db {
         .bind(antwoorden)
         .bind(inst.ober)
         .bind(serde_json::to_string(&inst.vragen).unwrap_or_else(|_| "[]".to_owned()))
+        .bind(serde_json::to_string(&inst.regels).unwrap_or_else(|_| "[]".to_owned()))
         .execute(&self.pool)
         .await?;
         Ok(())
