@@ -98,11 +98,13 @@ pub enum Flag {
     BotOber,
     /// Bots die vaste gasten herkennen en vertellen wie er langskwam.
     BotPortier,
+    /// Bots die de weg wijzen naar andere plekken.
+    BotGids,
 }
 
 impl Flag {
     /// Alle flags, in de volgorde van het beheerpaneel.
-    pub const ALLE: [Flag; 30] = [
+    pub const ALLE: [Flag; 31] = [
         Flag::Registreren,
         Flag::Markt,
         Flag::Ruilen,
@@ -133,6 +135,7 @@ impl Flag {
         Flag::Schaatsen,
         Flag::BotOber,
         Flag::BotPortier,
+        Flag::BotGids,
     ];
 
     /// De vaste sleutel, op de draad en in de database.
@@ -168,6 +171,7 @@ impl Flag {
             Flag::Schaatsen => "schaatsen",
             Flag::BotOber => "bot_ober",
             Flag::BotPortier => "bot_portier",
+            Flag::BotGids => "bot_gids",
         }
     }
 
@@ -213,6 +217,7 @@ impl Flag {
             Flag::Schaatsen => Tekst::FlagSchaatsen,
             Flag::BotOber => Tekst::FlagBotOber,
             Flag::BotPortier => Tekst::FlagBotPortier,
+            Flag::BotGids => Tekst::FlagBotGids,
         }
         .tekst()
     }
@@ -250,6 +255,7 @@ impl Flag {
             Flag::Schaatsen => Tekst::FlagUitlegSchaatsen,
             Flag::BotOber => Tekst::FlagUitlegBotOber,
             Flag::BotPortier => Tekst::FlagUitlegBotPortier,
+            Flag::BotGids => Tekst::FlagUitlegBotGids,
         }
         .tekst()
     }
@@ -264,7 +270,8 @@ impl Flag {
             | Flag::BotTrefwoorden
             | Flag::BotGedrag
             | Flag::BotOber
-            | Flag::BotPortier => FlagStand::Beheerders,
+            | Flag::BotPortier
+            | Flag::BotGids => FlagStand::Beheerders,
             _ => FlagStand::Aan,
         }
     }

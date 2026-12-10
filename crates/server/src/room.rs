@@ -541,6 +541,7 @@ pub fn spawn(
         chat_log: VecDeque::new(),
         bells: BTreeMap::new(),
         closing: false,
+        registry: registry.clone(),
         automod: registry.automod().clone(),
         flags: registry.flags().clone(),
         doze: timing.doze,
@@ -632,6 +633,8 @@ struct RoomActor {
     dieren: BTreeMap<u64, dier::DierInPlek>,
     /// De bots bij hun laadpalen, op avatar.
     bots: bot::Bots,
+    /// Alle plekken, voor bots die de weg wijzen.
+    registry: RoomRegistry,
     /// Wie er kwam, voor portier-bots.
     portier: bot::Portier,
     /// For Knopen won in a game.
