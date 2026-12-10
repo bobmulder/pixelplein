@@ -123,6 +123,15 @@ impl Default for RoomTiming {
     }
 }
 
+/// Welke delen van de instellingen van een bot iemand mag veranderen:
+/// met een flag uit blijft dat deel zoals het was.
+#[derive(Debug, Clone, Copy)]
+pub struct BotFlags {
+    pub trefwoorden: bool,
+    pub ober: bool,
+    pub spelleider: bool,
+}
+
 /// A request to a Plek actor.
 #[derive(Debug)]
 pub enum RoomCmd {
@@ -236,10 +245,8 @@ pub enum RoomCmd {
         avatar: AvatarId,
         item: u64,
         instellingen: pixelplein_protocol::BotInstellingen,
-        /// Of de trefwoorden meegaan; anders blijven de oude staan.
-        trefwoorden: bool,
-        /// Of "ober" meegaat; anders blijft de oude stand.
-        ober: bool,
+        /// Wat meegaat; wat niet mag, blijft zoals het was.
+        mag: BotFlags,
     },
     /// Graveer een tekst op een beker; de sessie schoonde hem op.
     Graveer {
@@ -829,12 +836,8 @@ impl RoomActor {
                 avatar,
                 item,
                 instellingen,
-                trefwoorden,
-                ober,
-            } => {
-                self.bot_bewaar(avatar, item, instellingen, trefwoorden, ober)
-                    .await
-            }
+                mag,
+            } => self.bot_bewaar(avatar, item, instellingen, mag).await,
             RoomCmd::Graveer {
                 avatar,
                 item,

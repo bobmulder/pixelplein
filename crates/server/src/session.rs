@@ -2068,15 +2068,26 @@ impl Session {
         for a in &mut instellingen.antwoorden {
             a.antwoord = filter.censor(&a.antwoord);
         }
+        // Een quizantwoord dat het filter tegenhoudt, valt weg met zijn vraag.
+        instellingen
+            .vragen
+            .retain(|v| filter.censor(&v.antwoord) == v.antwoord);
+        for v in &mut instellingen.vragen {
+            v.vraag = filter.censor(&v.vraag);
+        }
         // Met de flag uit blijven de trefwoorden die er al waren.
         let trefwoorden = self.flag_aan(pixelplein_protocol::Flag::BotTrefwoorden);
         let ober = self.flag_aan(pixelplein_protocol::Flag::BotOber);
+        let spelleider = self.flag_aan(pixelplein_protocol::Flag::BotSpelleider);
         self.send_to_room(|avatar| RoomCmd::BotBewaar {
             avatar,
             item,
             instellingen,
-            trefwoorden,
-            ober,
+            mag: crate::room::BotFlags {
+                trefwoorden,
+                ober,
+                spelleider,
+            },
         })
         .await
     }
