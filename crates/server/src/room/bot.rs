@@ -17,17 +17,19 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::time::Instant;
 
 use pixelplein_protocol::bot::{
-    BotInstellingen, INVUL_AANTAL, INVUL_NAAM, INVUL_PLEK, bestelling, woorden,
+    BotInstellingen, INVUL_AANTAL, INVUL_NAAM, INVUL_PLEK, bestelling, woorden, zelfde_woord,
 };
 use pixelplein_protocol::{
     Appearance, AvatarId, AvatarState, AvatarStep, ChatMode, Direction, ErrorCode, Eyes, Flag,
-    GestureKind, Hat, Interaction, Pattern, ServerMsg, Snack, TilePos, UserId, split_colour,
+    GestureKind, Hat, Interaction, Pattern, RoomId, ServerMsg, Snack, TilePos, UserId,
+    split_colour,
 };
 use pixelplein_tekst::{Tekst, tekst};
 
 use pixelplein_world::Terrain;
 
 use super::{HOLD_TIME, RoomActor, facing};
+use crate::plein::{self, builtin_room};
 
 /// Zo ver loopt een bot van zijn laadpaal, in tegels.
 const AFSTAND: i16 = 3;
@@ -48,6 +50,10 @@ const OREN: i16 = 5;
 const SLAAP: u16 = 360;
 /// Ticks dat een ober probeert bij je te komen: twintig seconden.
 const OBER_GEDULD: u16 = 40;
+/// Zo lang blijft een gids bij de mat staan: tien seconden.
+const GIDS_WACHT: u16 = 20;
+/// Zoveel drukke plekken noemt een gids.
+const GIDS_DRUK: usize = 3;
 /// Zo lang onthoudt een portier wie er kwam: dertig dagen, in seconden.
 const ONTHOUDEN: i64 = 30 * 24 * 3600;
 /// Wie binnen een uur terugkomt, is gewoon even weg geweest.
@@ -82,6 +88,10 @@ pub(super) struct BotInPlek {
     zwaai: u16,
     /// Wat hij als ober gaat brengen.
     bestelling: Option<Bestelling>,
+    /// De mat waar hij als gids heen loopt, met de ticks onderweg.
+    gids_naar: Option<(TilePos, u16)>,
+    /// Ticks dat hij als gids nog bij de mat blijft.
+    blijf: u16,
 }
 
 /// Een snack die een ober-bot naar iemand brengt.
@@ -150,6 +160,47 @@ pub(super) fn standaard(soort: &str) -> BotInstellingen {
         // Een butler brengt je wat; met de flag `bot_ober` uit niet.
         ober: butler,
     }
+}
+
+/// Andere woorden waarop een gids een Pleinplek kent.
+fn bijnamen(id: RoomId) -> &'static [&'static str] {
+    match id {
+        plein::CAFE_ID => &["cafe", "koffie", "kopje", "koffiehuis"],
+        plein::PARK_ID => &["park", "stadspark"],
+        plein::SPEELHAL_ID => &["speelhal", "spelletjes", "spellen"],
+        plein::LEESZAAL_ID => &["leeszaal", "boeken", "lezen", "bieb"],
+        plein::ZWEMBAD_ID => &["zwembad", "zwemmen", "buitenbad", "plons"],
+        _ => &[],
+    }
+}
+
+/// Of de vraag `gevraagd` (al in woorden) over plek `naam` gaat.
+fn gaat_over(gevraagd: &[String], id: RoomId, naam: &str) -> bool {
+    let mut namen: Vec<String> = woorden(naam)
+        .into_iter()
+        .filter(|w| w.chars().count() >= 3 && !matches!(w.as_str(), "het" | "een"))
+        .collect();
+    namen.extend(bijnamen(id).iter().map(|w| (*w).to_owned()));
+    gevraagd
+        .iter()
+        .any(|g| namen.iter().any(|n| zelfde_woord(g, n)))
+}
+
+/// Of `w` (woorden) vraagt waar iets is: "waar is", "hoe kom ik bij".
+fn vraagt_weg(w: &[String]) -> bool {
+    w.windows(2).any(|d| {
+        d[0] == "waar" && matches!(d[1].as_str(), "is" | "zit" | "ligt" | "vind" | "staat")
+    }) || w
+        .windows(3)
+        .any(|d| d[0] == "hoe" && d[1] == "kom" && d[2] == "ik")
+}
+
+/// Of `w` (woorden) vraagt waar het druk is.
+fn vraagt_druk(w: &[String]) -> bool {
+    w.iter()
+        .any(|w| matches!(w.as_str(), "druk" | "drukst" | "drukste" | "gezellig"))
+        && w.iter()
+            .any(|w| matches!(w.as_str(), "waar" | "welke" | "wat"))
 }
 
 /// Wat portier-bots weten van wie er kwam (flag `bot_portier`).
@@ -303,6 +354,8 @@ impl RoomActor {
                 stil: 0,
                 zwaai: 0,
                 bestelling: None,
+                gids_naar: None,
+                blijf: 0,
             },
         );
         if let Some(avatar) = self.bot_state(id) {
@@ -345,9 +398,10 @@ impl RoomActor {
                 .values()
                 .any(|p| p.state > 0 && MUZIEK.contains(&split_colour(&p.def).0));
         let ober = self.flags.voor_iedereen(Flag::BotOber);
+        let gids = self.flags.voor_iedereen(Flag::BotGids);
         let ids: Vec<AvatarId> = self.bots.keys().copied().collect();
         for id in ids {
-            if self.bot_bedient(id, ober) {
+            if self.bot_bedient(id, ober) || self.bot_gidst(id, gids) {
                 self.bot_doet(id, false, true);
                 continue;
             }
@@ -402,6 +456,95 @@ impl RoomActor {
             self.broadcast(&ServerMsg::AvatarGesture { id, kind });
         }
         stil
+    }
+
+    /// Wat een gids antwoordt op `text`, en de mat waar hij heen loopt.
+    fn gids_antwoord(&self, text: &str) -> Option<(String, Option<TilePos>)> {
+        let w = woorden(text);
+        if vraagt_druk(&w) {
+            let druk: Vec<String> = self
+                .registry
+                .busiest()
+                .into_iter()
+                .filter_map(|(id, n)| builtin_room(id).map(|d| format!("{} ({n})", d.info.name)))
+                .take(GIDS_DRUK)
+                .collect();
+            if druk.is_empty() {
+                return Some((Tekst::BotGidsRustig.tekst().to_owned(), None));
+            }
+            let plekken = druk.join(", ");
+            return Some((tekst!(BotGidsDruk, plekken), None));
+        }
+        if !vraagt_weg(&w) {
+            return None;
+        }
+        // Pleinplekken hebben lage nummers; de eerste die past.
+        let (id, plek) = (1..100).map(RoomId).find_map(|id| {
+            builtin_room(id)
+                .filter(|d| gaat_over(&w, id, &d.info.name))
+                .map(|d| (id, d.info.name))
+        })?;
+        if id == self.info.id {
+            return Some((tekst!(BotGidsHierAl, plek), None));
+        }
+        let mat = self
+            .items
+            .iter()
+            .filter(|(_, p)| p.target == Some(id) || p.link.is_some_and(|(r, _)| r == id))
+            .find_map(|(item, _)| self.room.furniture().get(*item).map(|i| i.pos));
+        Some(match mat {
+            Some(pos) => (tekst!(BotGidsLoopMee, plek), Some(pos)),
+            None => (tekst!(BotGidsPlattegrond, plek), None),
+        })
+    }
+
+    /// Een gids loopt naar de mat en blijft daar even staan. `true` zolang
+    /// hij daarmee bezig is.
+    fn bot_gidst(&mut self, id: AvatarId, gids: bool) -> bool {
+        let Some(bot) = self.bots.get_mut(&id) else {
+            return false;
+        };
+        if !gids {
+            bot.gids_naar = None;
+            bot.blijf = 0;
+            return false;
+        }
+        if bot.blijf > 0 {
+            bot.blijf -= 1;
+            return true;
+        }
+        let Some((mat, onderweg)) = bot.gids_naar else {
+            return false;
+        };
+        let Some((staat, loopt)) = self.room.avatar(id).map(|a| (a.pos(), a.is_walking())) else {
+            return false;
+        };
+        let Some(bot) = self.bots.get_mut(&id) else {
+            return false;
+        };
+        if loopt {
+            bot.gids_naar = Some((mat, onderweg + 1));
+            return true;
+        }
+        if (staat.x - mat.x).abs().max((staat.y - mat.y).abs()) <= 1 || onderweg > OBER_GEDULD {
+            bot.gids_naar = None;
+            bot.blijf = GIDS_WACHT;
+            return true;
+        }
+        bot.gids_naar = Some((mat, onderweg + 1));
+        // Naast de mat, niet erop: anders gaat hij zelf mee.
+        let mut naast: Vec<TilePos> = (-1..=1)
+            .flat_map(|dx| (-1..=1).map(move |dy| (dx, dy)))
+            .filter(|&d| d != (0, 0))
+            .map(|(dx, dy)| TilePos::new(mat.x + dx, mat.y + dy))
+            .collect();
+        naast.sort_by_key(|t| (t.x - staat.x).abs().max((t.y - staat.y).abs()));
+        for tegel in naast {
+            if self.room.walk_to(id, tegel).is_ok() {
+                break;
+            }
+        }
+        true
     }
 
     /// Portiers groeten wie net binnenkwam: vaste gasten anders dan
@@ -773,6 +916,12 @@ impl RoomActor {
             && vraagt_bezoek(text)
             && gever.is_some_and(|u| self.access().may_build(u)))
         .then(|| self.bezoek_zin(gever.unwrap_or(UserId(0))));
+        // Een gids: één bot wijst de weg.
+        let mut gids = self
+            .flags
+            .voor_iedereen(Flag::BotGids)
+            .then(|| self.gids_antwoord(text))
+            .flatten();
         let mut fluister = Vec::new();
         let mut kijken = Vec::new();
         for (id, bot) in &mut self.bots {
@@ -783,6 +932,19 @@ impl RoomActor {
             if let Some(zin) = bezoek.as_ref().filter(|_| genoemd && fluister.is_empty()) {
                 bot.rust = RUST;
                 fluister.push((*id, zin.clone()));
+                kijken.push(*id);
+                continue;
+            }
+            if (genoemd || dichtbij.contains(id))
+                && bot.gids_naar.is_none()
+                && let Some((zin, mat)) = gids.take()
+            {
+                if let Some(mat) = mat {
+                    bot.gids_naar = Some((mat, 0));
+                    bot.blijf = 0;
+                }
+                bot.rust = RUST;
+                bot.straks.push((BEDENKTIJD, zin));
                 kijken.push(*id);
                 continue;
             }
@@ -983,6 +1145,20 @@ mod tests {
         assert!(noemt("BRAM, kom eens", "Bram"));
         assert!(!noemt("brambessen", "bram"));
         assert!(!noemt("hallo", ""));
+    }
+
+    #[test]
+    fn een_gids_verstaat_de_vraag() {
+        let w = woorden("Waar is de Quiz?");
+        assert!(vraagt_weg(&w));
+        assert!(gaat_over(&w, pixelplein_protocol::QUIZ_ID, "De Quiz"));
+        assert!(!gaat_over(&w, plein::PARK_ID, "Het Stadspark"));
+        let w = woorden("hoe kom ik bij het zwembad");
+        assert!(vraagt_weg(&w));
+        assert!(gaat_over(&w, plein::ZWEMBAD_ID, "Buitenbad De Plons"));
+        assert!(vraagt_druk(&woorden("waar is het druk?")));
+        assert!(!vraagt_druk(&woorden("ik heb het druk")));
+        assert!(!vraagt_weg(&woorden("de quiz is leuk")));
     }
 
     #[test]

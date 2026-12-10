@@ -43,6 +43,7 @@ use bevy::prelude::*;
 
 pub mod account;
 pub mod avatar;
+pub mod bekervenster;
 pub mod bekleding;
 pub mod blok;
 pub mod botvenster;
@@ -240,7 +241,8 @@ impl Plugin for PixelpleinPlugin {
                     .add_plugins(kleding::KledingPlugin)
                     .add_plugins(huisdieren::HuisdierenPlugin)
                     .add_plugins(flagvenster::FlagVensterPlugin)
-                    .add_plugins(botvenster::BotPlugin);
+                    .add_plugins(botvenster::BotPlugin)
+                    .add_plugins(bekervenster::BekerPlugin);
             }
         }
     }

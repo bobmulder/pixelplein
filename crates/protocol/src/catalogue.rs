@@ -85,6 +85,9 @@ pub enum Interaction {
     /// Schaatsijs: wie erop stapt, glijdt door in de richting waarin hij
     /// liep, tot hij van het ijs af is of iets raakt.
     Ijs,
+    /// Een beker: dubbelklik toont het opschrift; wie mag bouwen,
+    /// graveert er één keer een tekst op (zie [`crate::beker`]).
+    Beker,
 }
 
 impl Interaction {

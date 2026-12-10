@@ -792,6 +792,92 @@ async fn met_de_flag_uit_geen_portier() -> TestResult {
     Ok(())
 }
 
+/// Zet de flag `bot_gids` op `stand`.
+async fn gids(state: &AppState, stand: FlagStand) {
+    state
+        .flags
+        .zet(&state.db, Flag::BotGids, stand, None)
+        .await
+        .expect("flag");
+}
+
+/// Een gids loopt mee naar de deurmat die naar de gevraagde plek gaat, en
+/// verwijst naar de Plattegrond als er hier geen mat heen gaat.
+#[tokio::test]
+async fn een_gids_wijst_de_weg() -> TestResult {
+    let (addr, state) = server_met_state().await;
+    gids(&state, FlagStand::Aan).await;
+    let mut owner = player(&addr, "Wegwijzer", REGISTER_PATH).await?;
+    let room = create(&mut owner, "Hal").await?;
+    owner.join(room.id).await?;
+    let mat = place(&mut owner, "deurmat", TilePos::new(5, 5), 0).await?;
+    owner
+        .send(&ClientMsg::SetItemTarget {
+            id: mat.id,
+            room_id: pixelplein_protocol::QUIZ_ID,
+        })
+        .await?;
+    let paal = place(&mut owner, "butlerbot", TilePos::new(1, 1), 0).await?;
+    let (bot, _) = bot_komt(&mut owner, paal.id).await?;
+
+    owner
+        .send(&ClientMsg::Chat {
+            text: "Waar is de quiz?".into(),
+            mode: ChatMode::Shout,
+        })
+        .await?;
+    assert_eq!(
+        zegt(&mut owner, bot).await?,
+        "De Quiz? Loop maar mee, het is deze mat!"
+    );
+    // Hij loopt naar een tegel naast de mat.
+    owner
+        .expect(WAIT, |msg| match msg {
+            ServerMsg::AvatarMoves { moves } => moves
+                .iter()
+                .find(|m| {
+                    m.id == bot && (m.pos.x - mat.pos.x).abs().max((m.pos.y - mat.pos.y).abs()) <= 1
+                })
+                .map(|_| ()),
+            _ => None,
+        })
+        .await?;
+
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    owner
+        .send(&ClientMsg::Chat {
+            text: "Butlerbot, hoe kom ik bij het zwembad?".into(),
+            mode: ChatMode::Shout,
+        })
+        .await?;
+    assert_eq!(
+        zegt(&mut owner, bot).await?,
+        "Buitenbad De Plons vind je op de Plattegrond, onder Het Plein."
+    );
+    Ok(())
+}
+
+/// Met de flag uit weet een bot de weg niet.
+#[tokio::test]
+async fn met_de_flag_uit_geen_gids() -> TestResult {
+    let (addr, state) = server_met_state().await;
+    gids(&state, FlagStand::Uit).await;
+    let mut owner = player(&addr, "Verdwaald", REGISTER_PATH).await?;
+    let room = create(&mut owner, "Doolhof").await?;
+    owner.join(room.id).await?;
+    let paal = place(&mut owner, "butlerbot", TilePos::new(1, 1), 0).await?;
+    let (bot, _) = bot_komt(&mut owner, paal.id).await?;
+    owner
+        .send(&ClientMsg::Chat {
+            text: "Butlerbot, waar is de quiz?".into(),
+            mode: ChatMode::Shout,
+        })
+        .await?;
+    let zin = zegt(&mut owner, bot).await?;
+    assert!(!zin.contains("Quiz"), "{zin}");
+    Ok(())
+}
+
 /// Een portier onthoudt alleen wie er kwam terwijl hij er stond: een plek
 /// zonder bot houdt niet bij wie er langskomt, en een bot die je later
 /// neerzet, kan dus niet vertellen wie er vóór hem was.

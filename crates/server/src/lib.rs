@@ -23,6 +23,7 @@ pub mod api;
 pub mod automod;
 pub mod backup;
 pub mod beheer;
+pub mod beker;
 pub mod blokkeren;
 pub mod bot;
 pub mod buren;

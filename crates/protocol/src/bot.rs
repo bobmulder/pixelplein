@@ -146,7 +146,7 @@ fn zonder_accent(c: char) -> char {
 /// Of het woord `gezegd` het trefwoord `woord` is: precies, of met een
 /// meervoud of verkleinwoord erachter (`snack` past op `snacks`, `ijs` op
 /// `ijsje`), zolang het trefwoord minstens drie letters heeft.
-fn zelfde_woord(gezegd: &str, woord: &str) -> bool {
+pub fn zelfde_woord(gezegd: &str, woord: &str) -> bool {
     if gezegd == woord {
         return true;
     }

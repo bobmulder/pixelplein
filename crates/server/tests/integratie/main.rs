@@ -6,6 +6,7 @@ mod aimoderator;
 mod backup;
 mod beheer;
 mod beheerpaneel;
+mod bekers;
 mod blokkeren;
 mod bots;
 mod buren;
