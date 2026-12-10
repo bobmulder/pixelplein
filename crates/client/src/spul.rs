@@ -1097,6 +1097,35 @@ fn afscheiding(key: &str) -> Groups {
     }
 }
 
+/// Een trofee: een gouden beker met twee oren op een houten voet met een
+/// naambordje, waar het opschrift op komt.
+fn trofee() -> Groups {
+    let goud = GOLD;
+    let licht = blok::light(GOLD, 0.35);
+    let voet = Color::srgb(0.35, 0.22, 0.16);
+    vec![
+        vec![
+            b((0.24, 0.76), (0.24, 0.76), (0.0, 12.0), voet),
+            b((0.34, 0.66), (0.755, 0.765), (3.0, 9.0), licht),
+        ],
+        vec![
+            b((0.36, 0.64), (0.36, 0.64), (12.0, 15.0), goud),
+            b((0.46, 0.54), (0.46, 0.54), (15.0, 22.0), goud),
+            b((0.38, 0.62), (0.38, 0.62), (22.0, 25.0), goud),
+            b((0.32, 0.68), (0.32, 0.68), (25.0, 38.0), goud),
+            b(
+                (0.34, 0.66),
+                (0.34, 0.66),
+                (38.0, 39.0),
+                blok::shade(GOLD, 0.3),
+            ),
+            b((0.24, 0.32), (0.46, 0.54), (28.0, 36.0), goud),
+            b((0.68, 0.76), (0.46, 0.54), (28.0, 36.0), goud),
+            b((0.38, 0.44), (0.675, 0.685), (29.0, 35.0), licht),
+        ],
+    ]
+}
+
 /// Een voetbal: wit met zwarte vlakjes. Rolt hij (de stand wisselt elke
 /// tegel), dan zitten de vlakjes ergens anders.
 fn voetbal(state: u8) -> Groups {
@@ -1142,6 +1171,7 @@ fn pieces(key: &str, state: u8) -> Groups {
     match key {
         "draaihekje" => draaihekje(state),
         "voetbal" => voetbal(state),
+        "trofee" => trofee(),
         k if k.starts_with("plaat-") => plaat(k),
         "teleportcabine" | "teleportdeur" | "teleportkast" => teleporter(key),
         "zuil" | "balustrade" | "muurtje" | "afzetkoord" | "sokkel" => afscheiding(key),

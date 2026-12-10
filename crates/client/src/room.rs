@@ -273,6 +273,8 @@ pub struct KeyboardTaken {
     pub dieren: bool,
     /// De naam en zinnen van een bot.
     pub bot: bool,
+    /// Een opschrift op een beker.
+    pub beker: bool,
 }
 
 impl KeyboardTaken {
@@ -284,6 +286,7 @@ impl KeyboardTaken {
             || self.gastenboek
             || self.dieren
             || self.bot
+            || self.beker
     }
 }
 
