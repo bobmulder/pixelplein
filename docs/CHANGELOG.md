@@ -6,6 +6,7 @@ Deze lijst wordt bij elke uitrol vanzelf aangevuld (zie `scripts/changelog.py`).
 
 ## Donderdag 10 december 2026
 
+- Bots wijzen de weg: vraag "waar is de quiz?" en de bot loopt mee naar de goede deurmat, of vertelt waar het nu druk is. (#189)
 - Bots herkennen vaste gasten ("Welkom terug!") en vertellen de eigenaar fluisterend wie er langskwam als die vraagt "wie was er?". (#188)
 - Bots kunnen nu ober zijn: vraag de Butlerbot om een cola of een ijsje en hij brengt het je, als er een koelkast in de plek staat. (#187)
 - Op de Markt onder Winter ligt schaatsijs: leg een ijsbaan en glij erover tot je iets raakt, of maak er een glijpuzzel van. (#184)
