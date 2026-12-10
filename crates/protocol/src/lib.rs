@@ -54,7 +54,7 @@ pub mod zwembad;
 
 pub use beker::Opschrift;
 pub use blokkeren::BlockedPlayer;
-pub use bot::{BotAntwoord, BotInstellingen, BotVraag};
+pub use bot::{BotAls, BotAntwoord, BotDoe, BotInstellingen, BotRegel, BotVraag};
 pub use buren::{Buur, BuurPlace, BuurRequest, ChatSummary, PrivateMessage};
 pub use catalogue::{
     Catalogue, DICE_ROLLING, Interaction, ItemDef, MAX_COLOURS, SPUL_RON, TRAMPOLINE, colour_key,

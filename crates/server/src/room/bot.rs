@@ -11,12 +11,13 @@
 //! wie tegen hem praat, danst als er muziek aan staat en dut in als het
 //! lang stil is. Daarvoor zegt hij niets nieuws: alleen gebaren.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use tokio::time::Instant;
 
 use pixelplein_protocol::BotVraag;
+use pixelplein_protocol::bot::{BotAls, BotDoe};
 use pixelplein_protocol::bot::{
     BotInstellingen, INVUL_AANTAL, INVUL_NAAM, INVUL_PLEK, bestelling, woorden, zelfde_woord,
 };
@@ -70,6 +71,14 @@ const EVEN_WEG: i64 = 3600;
 const BEZOEK_DAG: i64 = 24 * 3600;
 /// Zoveel namen noemt een portier hoogstens.
 const BEZOEK_NAMEN: usize = 8;
+/// Ticks dat een bot na een regel geen nieuwe regel begint: vijf
+/// seconden. Samen met "één regel tegelijk" de rem tegen lussen.
+const REGEL_RUST: u16 = 10;
+/// Ticks in een minuut, voor regels met de klok.
+const MINUUT: u32 = 120;
+/// Ticks tussen twee dingen van een regel.
+const REGEL_STAP: u16 = 2;
+
 /// Spul waarop muziek speelt zolang het aan staat: dan danst een bot.
 const MUZIEK: [&str; 2] = ["jukebox", "platenspeler"];
 
@@ -102,6 +111,61 @@ pub(super) struct BotInPlek {
     blijf: u16,
     /// Het spelletje dat hij leidt.
     spel: Option<Spel>,
+    /// De regel die hij nu volgt.
+    regel: Regelwerk,
+}
+
+/// Een regel die een bot volgt (flag `bot_blokjes`): wat hij nog doet en
+/// voor wie.
+#[derive(Debug, Default)]
+pub(super) struct Regelwerk {
+    rij: VecDeque<BotDoe>,
+    /// Wie de regel liet gaan, en zijn naam voor {naam}.
+    voor: Option<AvatarId>,
+    naam: String,
+    /// Ticks tot het volgende ding.
+    wacht: u16,
+    /// Ticks dat hij al loopt; `None` als hij niet loopt.
+    onderweg: Option<u16>,
+    /// Ticks tot hij weer een regel begint.
+    rust: u16,
+    /// Ticks sinds hij er is, voor de klok.
+    klok: u32,
+}
+
+impl Regelwerk {
+    fn bezig(&self) -> bool {
+        !self.rij.is_empty() || self.wacht > 0 || self.onderweg.is_some()
+    }
+
+    /// Begint de eerste regel van `inst` waarvoor `past`, als hij niet al
+    /// met een regel bezig is of nog rust. `true` als er een begint.
+    fn begin(
+        &mut self,
+        inst: &BotInstellingen,
+        past: impl Fn(&BotAls) -> bool,
+        voor: Option<AvatarId>,
+        naam: &str,
+    ) -> bool {
+        if self.bezig() || self.rust > 0 {
+            return false;
+        }
+        let Some(regel) = inst.regels.iter().find(|r| past(&r.als)) else {
+            return false;
+        };
+        self.rij = regel.dan.iter().cloned().collect();
+        self.voor = voor;
+        self.naam = naam.to_owned();
+        self.wacht = BEDENKTIJD;
+        self.rust = REGEL_RUST;
+        true
+    }
+
+    fn stop(&mut self) {
+        self.rij.clear();
+        self.wacht = 0;
+        self.onderweg = None;
+    }
 }
 
 /// Een spelletje dat een bot leidt (flag `bot_spelleider`).
@@ -188,6 +252,7 @@ pub(super) fn standaard(soort: &str) -> BotInstellingen {
         // Een butler brengt je wat; met de flag `bot_ober` uit niet.
         ober: butler,
         vragen: Vec::new(),
+        regels: Vec::new(),
     }
 }
 
@@ -488,6 +553,7 @@ impl RoomActor {
                 gids_naar: None,
                 blijf: 0,
                 spel: None,
+                regel: Regelwerk::default(),
             },
         );
         if let Some(avatar) = self.bot_state(id) {
@@ -532,9 +598,11 @@ impl RoomActor {
         let ober = self.flags.voor_iedereen(Flag::BotOber);
         let gids = self.flags.voor_iedereen(Flag::BotGids);
         let spelleider = self.flags.voor_iedereen(Flag::BotSpelleider);
+        let blokjes = self.flags.voor_iedereen(Flag::BotBlokjes);
         let ids: Vec<AvatarId> = self.bots.keys().copied().collect();
         for id in ids {
-            if self.bot_bedient(id, ober)
+            if self.bot_volgt(id, blokjes, mensen)
+                || self.bot_bedient(id, ober)
                 || self.bot_gidst(id, gids)
                 || self.bot_speelt(id, spelleider)
             {
@@ -544,6 +612,147 @@ impl RoomActor {
             let bezig = self.bot_leeft(id, gedrag, muziek);
             self.bot_doet(id, mensen && !bezig, bezig);
         }
+    }
+
+    /// Er gebeurde iets waar een regel op kan gaan (flag `bot_blokjes`):
+    /// elke bot met zo'n regel begint eraan. `voor` is wie het deed.
+    pub(super) fn bots_regel(&mut self, past: impl Fn(&BotAls) -> bool, voor: Option<AvatarId>) {
+        if self.bots.is_empty() || !self.flags.voor_iedereen(Flag::BotBlokjes) {
+            return;
+        }
+        let naam = voor.and_then(|v| self.members.get(&v)).map_or_else(
+            || Tekst::BotIedereen.tekst().to_owned(),
+            |m| m.user.name.clone(),
+        );
+        for bot in self.bots.values_mut() {
+            bot.regel.begin(&bot.inst, &past, voor, &naam);
+        }
+    }
+
+    /// Een bot volgt zijn regel: het volgende ding doen, of wachten tot
+    /// het vorige klaar is. `true` zolang hij met een regel bezig is.
+    fn bot_volgt(&mut self, id: AvatarId, blokjes: bool, mensen: bool) -> bool {
+        let iedereen = Tekst::BotIedereen.tekst();
+        let Some(bot) = self.bots.get_mut(&id) else {
+            return false;
+        };
+        let w = &mut bot.regel;
+        if !blokjes {
+            w.stop();
+            return false;
+        }
+        w.klok = w.klok.wrapping_add(1);
+        if !w.bezig() {
+            w.rust = w.rust.saturating_sub(1);
+            let klok = w.klok;
+            if mensen {
+                w.begin(
+                    &bot.inst,
+                    |als| {
+                        matches!(als, BotAls::Klok { minuten }
+                            if klok % (u32::from(*minuten).max(1) * MINUUT) == 0)
+                    },
+                    None,
+                    iedereen,
+                );
+            }
+            if !w.bezig() {
+                return false;
+            }
+        }
+        let loopt = self.room.avatar(id).is_some_and(|a| a.is_walking());
+        let Some(bot) = self.bots.get_mut(&id) else {
+            return false;
+        };
+        let w = &mut bot.regel;
+        if let Some(onderweg) = w.onderweg {
+            if loopt && onderweg < OBER_GEDULD {
+                w.onderweg = Some(onderweg + 1);
+                return true;
+            }
+            w.onderweg = None;
+            w.wacht = REGEL_STAP;
+        }
+        if w.wacht > 0 {
+            w.wacht -= 1;
+            return true;
+        }
+        let Some(doe) = w.rij.pop_front() else {
+            return false;
+        };
+        w.wacht = REGEL_STAP;
+        let (voor, naam) = (w.voor, w.naam.clone());
+        // Een regel maakt hem wakker.
+        if bot.asleep {
+            bot.asleep = false;
+            bot.stil = 0;
+            let kind = bot.gesture;
+            self.broadcast(&ServerMsg::AvatarGesture { id, kind });
+        }
+        match doe {
+            BotDoe::Zeg { zin } => {
+                let plek = self.info.name.clone();
+                let zin = vul_in(&zin, &naam, &plek, self.members.len());
+                self.bot_zegt(id, zin);
+            }
+            BotDoe::Gebaar { gebaar } => {
+                self.broadcast(&ServerMsg::AvatarGesture {
+                    id,
+                    kind: Some(gebaar),
+                });
+            }
+            BotDoe::Wacht { seconden } => {
+                if let Some(bot) = self.bots.get_mut(&id) {
+                    bot.regel.wacht = u16::from(seconden) * 2;
+                }
+            }
+            BotDoe::Loop { tegel } => {
+                let gelukt = self.room.walk_to(id, tegel).is_ok();
+                self.regel_loopt(id, gelukt);
+            }
+            BotDoe::Thuis => {
+                let paal = self
+                    .bots
+                    .get(&id)
+                    .and_then(|b| self.room.furniture().get(b.item))
+                    .map(|i| i.pos);
+                let gelukt = paal.is_some_and(|p| self.room.walk_to(id, p).is_ok());
+                self.regel_loopt(id, gelukt);
+            }
+            BotDoe::KomBij => {
+                let doel = voor.and_then(|v| self.room.avatar(v)).map(|a| a.pos());
+                let gelukt = doel.is_some_and(|d| self.loop_naast(id, d));
+                self.regel_loopt(id, gelukt);
+            }
+        }
+        true
+    }
+
+    /// Of een bot met een regel op weg is.
+    fn regel_loopt(&mut self, id: AvatarId, gelukt: bool) {
+        if gelukt && let Some(bot) = self.bots.get_mut(&id) {
+            bot.regel.onderweg = Some(0);
+        }
+    }
+
+    /// Bot `id` loopt naar een tegel naast `doel`, de dichtstbijzijnde
+    /// eerst. `true` als hij gaat lopen (of er al staat).
+    fn loop_naast(&mut self, id: AvatarId, doel: TilePos) -> bool {
+        let Some(staat) = self.room.avatar(id).map(|a| a.pos()) else {
+            return false;
+        };
+        if (staat.x - doel.x).abs().max((staat.y - doel.y).abs()) <= 1 && staat != doel {
+            return true;
+        }
+        let mut naast: Vec<TilePos> = (-1..=1)
+            .flat_map(|dx| (-1..=1).map(move |dy| (dx, dy)))
+            .filter(|&d| d != (0, 0))
+            .map(|(dx, dy)| TilePos::new(doel.x + dx, doel.y + dy))
+            .collect();
+        naast.sort_by_key(|t| (t.x - staat.x).abs().max((t.y - staat.y).abs()));
+        naast
+            .into_iter()
+            .any(|tegel| self.room.walk_to(id, tegel).is_ok())
     }
 
     /// Wat een levendige bot uit zichzelf doet: terugzwaaien, dansen bij
@@ -876,18 +1085,7 @@ impl RoomActor {
             bot.bestelling = Some(b);
         }
         if !loopt && !naast {
-            // Naar een tegel naast je, de dichtstbijzijnde eerst.
-            let mut naast: Vec<TilePos> = (-1..=1)
-                .flat_map(|dx| (-1..=1).map(move |dy| (dx, dy)))
-                .filter(|&d| d != (0, 0))
-                .map(|(dx, dy)| TilePos::new(doel.x + dx, doel.y + dy))
-                .collect();
-            naast.sort_by_key(|t| (t.x - staat.x).abs().max((t.y - staat.y).abs()));
-            for tegel in naast {
-                if self.room.walk_to(id, tegel).is_ok() {
-                    break;
-                }
-            }
+            self.loop_naast(id, doel);
         }
         true
     }
@@ -1117,6 +1315,7 @@ impl RoomActor {
             .then(|| self.gids_antwoord(text))
             .flatten();
         let spelleider = self.flags.voor_iedereen(Flag::BotSpelleider);
+        let blokjes = self.flags.voor_iedereen(Flag::BotBlokjes);
         let speler = gever;
         let mut fluister = Vec::new();
         let mut kijken = Vec::new();
@@ -1138,6 +1337,16 @@ impl RoomActor {
             {
                 bot.rust = RUST;
                 bot.straks.push((BEDENKTIJD, zin));
+                kijken.push(*id);
+                continue;
+            }
+            if blokjes
+                && (genoemd || dichtbij.contains(id))
+                && bot
+                    .regel
+                    .begin(&bot.inst, |als| als.hoort(text), Some(from), &wie)
+            {
+                bot.rust = RUST;
                 kijken.push(*id);
                 continue;
             }
@@ -1295,6 +1504,9 @@ impl RoomActor {
         }
         if !mag.spelleider {
             inst.vragen = oud.vragen;
+        }
+        if !mag.blokjes {
+            inst.regels = oud.regels;
         }
         // Wie hier gedempt is, praat ook niet via een bot.
         let user = self.members.get(&avatar).map(|m| m.user.id);

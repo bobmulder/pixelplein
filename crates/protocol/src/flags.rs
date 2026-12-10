@@ -104,11 +104,13 @@ pub enum Flag {
     Bekers,
     /// Bots die een spelletje leiden: raad het getal en een quiz.
     BotSpelleider,
+    /// Bots met regels van hun eigenaar: als dit gebeurt, dan doet hij dat.
+    BotBlokjes,
 }
 
 impl Flag {
     /// Alle flags, in de volgorde van het beheerpaneel.
-    pub const ALLE: [Flag; 33] = [
+    pub const ALLE: [Flag; 34] = [
         Flag::Registreren,
         Flag::Markt,
         Flag::Ruilen,
@@ -142,6 +144,7 @@ impl Flag {
         Flag::BotGids,
         Flag::Bekers,
         Flag::BotSpelleider,
+        Flag::BotBlokjes,
     ];
 
     /// De vaste sleutel, op de draad en in de database.
@@ -180,6 +183,7 @@ impl Flag {
             Flag::BotGids => "bot_gids",
             Flag::Bekers => "bekers",
             Flag::BotSpelleider => "bot_spelleider",
+            Flag::BotBlokjes => "bot_blokjes",
         }
     }
 
@@ -228,6 +232,7 @@ impl Flag {
             Flag::BotGids => Tekst::FlagBotGids,
             Flag::Bekers => Tekst::FlagBekers,
             Flag::BotSpelleider => Tekst::FlagBotSpelleider,
+            Flag::BotBlokjes => Tekst::FlagBotBlokjes,
         }
         .tekst()
     }
@@ -268,6 +273,7 @@ impl Flag {
             Flag::BotGids => Tekst::FlagUitlegBotGids,
             Flag::Bekers => Tekst::FlagUitlegBekers,
             Flag::BotSpelleider => Tekst::FlagUitlegBotSpelleider,
+            Flag::BotBlokjes => Tekst::FlagUitlegBotBlokjes,
         }
         .tekst()
     }
@@ -284,7 +290,8 @@ impl Flag {
             | Flag::BotOber
             | Flag::BotPortier
             | Flag::BotGids
-            | Flag::BotSpelleider => FlagStand::Beheerders,
+            | Flag::BotSpelleider
+            | Flag::BotBlokjes => FlagStand::Beheerders,
             _ => FlagStand::Aan,
         }
     }

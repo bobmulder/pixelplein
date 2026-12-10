@@ -2,7 +2,7 @@
 //! er mag bouwen) en de server stuurt wat de bot nu weet. Je geeft hem een
 //! naam en tot vijf zinnen, en kiest of hij rondloopt en of hij groet.
 //! Met de flag `bot_trefwoorden` leer je hem ook wat hij antwoordt op een
-//! woord.
+//! woord, en met `bot_blokjes` geef je hem regels: als dit, dan dat.
 //! Bewaar stuurt het terug; de server schoont het op en haalt het door het
 //! woordfilter.
 
@@ -10,9 +10,14 @@ use bevy::input::ButtonState;
 use bevy::input::keyboard::{Key, KeyboardInput};
 use bevy::prelude::*;
 use pixelplein_protocol::bot::{
-    BOT_ANTWOORDEN, BOT_NAAM_LENGTE, BOT_VRAGEN, BOT_WOORD_LENGTE, BOT_ZIN_LENGTE, BOT_ZINNEN,
+    BOT_ANTWOORDEN, BOT_DADEN, BOT_GEBAREN, BOT_KLOK, BOT_NAAM_LENGTE, BOT_REGELS, BOT_VRAGEN,
+    BOT_WACHT, BOT_WOORD_LENGTE, BOT_ZIN_LENGTE, BOT_ZINNEN,
 };
-use pixelplein_protocol::{BotAntwoord, BotInstellingen, BotVraag, ClientMsg, Flag, ServerMsg};
+use pixelplein_protocol::{
+    BotAls, BotAntwoord, BotDoe, BotInstellingen, BotRegel, BotVraag, ClientMsg, Flag, ServerMsg,
+    TilePos,
+};
+use pixelplein_tekst::tekst;
 
 use crate::net::{FlagKnop, Incoming, Outgoing};
 use crate::palette;
@@ -33,6 +38,198 @@ pub enum Veld {
     Antwoord,
     Vraag,
     VraagAntwoord,
+    /// Het woord van een nieuwe regel.
+    RegelWoord,
+    /// Wat de bot zegt in een nieuwe regel.
+    RegelZin,
+}
+
+/// Wanneer een nieuwe regel gaat, in de volgorde van de knop.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum AlsSoort {
+    #[default]
+    Binnen,
+    Woord,
+    Tegel,
+    Zitten,
+    Leeg,
+    Klok,
+}
+
+impl AlsSoort {
+    const ALLE: [Self; 6] = [
+        Self::Binnen,
+        Self::Woord,
+        Self::Tegel,
+        Self::Zitten,
+        Self::Leeg,
+        Self::Klok,
+    ];
+}
+
+/// Wat de bot doet in een nieuwe regel, in de volgorde van de knop.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum DoeSoort {
+    #[default]
+    Zeg,
+    Gebaar,
+    Loop,
+    KomBij,
+    Thuis,
+    Wacht,
+}
+
+impl DoeSoort {
+    const ALLE: [Self; 6] = [
+        Self::Zeg,
+        Self::Gebaar,
+        Self::Loop,
+        Self::KomBij,
+        Self::Thuis,
+        Self::Wacht,
+    ];
+}
+
+/// Een nieuwe regel die je in elkaar zet.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct NieuweRegel {
+    pub als: AlsSoort,
+    pub woord: String,
+    /// De tegel van "als iemand op een tegel stapt".
+    pub tegel: Option<TilePos>,
+    /// Plek in [`BOT_KLOK`].
+    pub klok: usize,
+    pub doe: DoeSoort,
+    pub zin: String,
+    /// Plek in [`BOT_GEBAREN`].
+    pub gebaar: usize,
+    /// De tegel van "loop naar".
+    pub doel: Option<TilePos>,
+    /// Plek in [`BOT_WACHT`].
+    pub wacht: usize,
+    /// Wat hij al gaat doen.
+    pub dan: Vec<BotDoe>,
+}
+
+fn volgende<T: Copy + PartialEq>(alle: &[T], nu: T) -> T {
+    let i = alle.iter().position(|a| *a == nu).unwrap_or(0);
+    alle[(i + 1) % alle.len()]
+}
+
+impl NieuweRegel {
+    /// Het ding dat nu klaarstaat, als het af is.
+    fn doe(&self) -> Option<BotDoe> {
+        Some(match self.doe {
+            DoeSoort::Zeg => {
+                let zin = self.zin.trim();
+                if zin.is_empty() {
+                    return None;
+                }
+                BotDoe::Zeg {
+                    zin: zin.to_owned(),
+                }
+            }
+            DoeSoort::Gebaar => BotDoe::Gebaar {
+                gebaar: BOT_GEBAREN[self.gebaar % BOT_GEBAREN.len()],
+            },
+            DoeSoort::Loop => BotDoe::Loop { tegel: self.doel? },
+            DoeSoort::KomBij => BotDoe::KomBij,
+            DoeSoort::Thuis => BotDoe::Thuis,
+            DoeSoort::Wacht => BotDoe::Wacht {
+                seconden: BOT_WACHT[self.wacht % BOT_WACHT.len()],
+            },
+        })
+    }
+
+    /// Zet het ding dat klaarstaat bij wat hij gaat doen.
+    fn doe_erbij(&mut self) {
+        if self.dan.len() < BOT_DADEN
+            && let Some(doe) = self.doe()
+        {
+            self.dan.push(doe);
+            // Weer bij het begin, zodat Regel erbij het niet nog eens
+            // meeneemt.
+            self.zin.clear();
+            self.doe = DoeSoort::Zeg;
+        }
+    }
+
+    fn als(&self) -> Option<BotAls> {
+        Some(match self.als {
+            AlsSoort::Binnen => BotAls::Binnen,
+            AlsSoort::Woord => {
+                let woord = self.woord.trim();
+                if woord.is_empty() {
+                    return None;
+                }
+                BotAls::Woord {
+                    woord: woord.to_owned(),
+                }
+            }
+            AlsSoort::Tegel => BotAls::Tegel { tegel: self.tegel? },
+            AlsSoort::Zitten => BotAls::Zitten,
+            AlsSoort::Leeg => BotAls::Leeg,
+            AlsSoort::Klok => BotAls::Klok {
+                minuten: BOT_KLOK[self.klok % BOT_KLOK.len()],
+            },
+        })
+    }
+
+    /// De regel, met wat er nog klaarstaat erbij; `None` als hij nog niet
+    /// af is. Daarna begint een nieuwe.
+    fn klaar(&mut self) -> Option<BotRegel> {
+        let als = self.als()?;
+        let mut dan = self.dan.clone();
+        // Wat klaarstaat (een half getypte zin, een gekozen gebaar) telt
+        // mee.
+        if dan.len() < BOT_DADEN
+            && let Some(doe) = self.doe()
+        {
+            dan.push(doe);
+        }
+        if dan.is_empty() {
+            return None;
+        }
+        *self = Self::default();
+        Some(BotRegel { als, dan })
+    }
+}
+
+/// Hoe een regel in het venster staat: "Als iemand binnenkomt: zeg 'hoi'".
+pub fn regel_tekst(regel: &BotRegel) -> String {
+    let dan: Vec<String> = regel.dan.iter().map(doe_tekst).collect();
+    format!("{}: {}", als_tekst(&regel.als), dan.join(", "))
+}
+
+fn als_tekst(als: &BotAls) -> String {
+    match als {
+        BotAls::Binnen => Tekst::BotAlsBinnen.tekst().to_owned(),
+        BotAls::Woord { woord } => tekst!(BotAlsWoord, woord),
+        BotAls::Tegel { tegel } => {
+            let (x, y) = (tegel.x, tegel.y);
+            tekst!(BotAlsTegel, x, y)
+        }
+        BotAls::Zitten => Tekst::BotAlsZitten.tekst().to_owned(),
+        BotAls::Leeg => Tekst::BotAlsLeeg.tekst().to_owned(),
+        BotAls::Klok { minuten } => tekst!(BotAlsKlok, minuten),
+    }
+}
+
+fn doe_tekst(doe: &BotDoe) -> String {
+    match doe {
+        BotDoe::Zeg { zin } => tekst!(BotDoeZeg, zin),
+        BotDoe::Gebaar { gebaar } => {
+            let gebaar = crate::editor::gesture_label(*gebaar);
+            tekst!(BotDoeGebaar, gebaar)
+        }
+        BotDoe::Loop { tegel } => {
+            let (x, y) = (tegel.x, tegel.y);
+            tekst!(BotDoeLoop, x, y)
+        }
+        BotDoe::KomBij => Tekst::BotDoeKomBij.tekst().to_owned(),
+        BotDoe::Thuis => Tekst::BotDoeThuis.tekst().to_owned(),
+        BotDoe::Wacht { seconden } => tekst!(BotDoeWacht, seconden),
+    }
 }
 
 /// Het venster en wat het weet.
@@ -51,6 +248,10 @@ pub struct BotUi {
     /// De quizvraag en het antwoord die we typen.
     pub vraag: String,
     pub vraag_antwoord: String,
+    /// De regel die we in elkaar zetten.
+    pub regel: NieuweRegel,
+    /// De tegel waar we zelf staan, voor Hier.
+    pub ik: Option<TilePos>,
 }
 
 impl BotUi {
@@ -66,6 +267,7 @@ impl BotUi {
                     self.antwoord.clear();
                     self.vraag.clear();
                     self.vraag_antwoord.clear();
+                    self.regel = NieuweRegel::default();
                     self.veld = Veld::NieuweZin;
                 }
                 self.open = true;
@@ -110,6 +312,19 @@ impl BotUi {
         }
     }
 
+    /// Of er nog een regel bij kan.
+    pub fn plek_voor_regel(&self) -> bool {
+        self.inst.regels.len() < BOT_REGELS
+    }
+
+    fn voeg_regel_toe(&mut self) {
+        if self.plek_voor_regel()
+            && let Some(regel) = self.regel.klaar()
+        {
+            self.inst.regels.push(regel);
+        }
+    }
+
     fn voeg_toe(&mut self) {
         let zin = self.nieuw.trim().to_owned();
         if !zin.is_empty() && self.plek_voor_zin() {
@@ -145,6 +360,36 @@ impl BotUi {
                     self.inst.vragen.remove(i);
                 }
             }
+            BotKnop::AlsSoort => {
+                self.regel.als = volgende(&AlsSoort::ALLE, self.regel.als);
+                if self.regel.als == AlsSoort::Woord {
+                    self.veld = Veld::RegelWoord;
+                }
+            }
+            BotKnop::AlsWaarde => match self.regel.als {
+                AlsSoort::Tegel => self.regel.tegel = self.ik,
+                AlsSoort::Klok => self.regel.klok = (self.regel.klok + 1) % BOT_KLOK.len(),
+                _ => self.veld = Veld::RegelWoord,
+            },
+            BotKnop::DoeSoort => {
+                self.regel.doe = volgende(&DoeSoort::ALLE, self.regel.doe);
+                if self.regel.doe == DoeSoort::Zeg {
+                    self.veld = Veld::RegelZin;
+                }
+            }
+            BotKnop::DoeWaarde => match self.regel.doe {
+                DoeSoort::Gebaar => self.regel.gebaar = (self.regel.gebaar + 1) % BOT_GEBAREN.len(),
+                DoeSoort::Loop => self.regel.doel = self.ik,
+                DoeSoort::Wacht => self.regel.wacht = (self.regel.wacht + 1) % BOT_WACHT.len(),
+                _ => self.veld = Veld::RegelZin,
+            },
+            BotKnop::DoeErbij => self.regel.doe_erbij(),
+            BotKnop::RegelErbij => self.voeg_regel_toe(),
+            BotKnop::WisRegel(i) => {
+                if i < self.inst.regels.len() {
+                    self.inst.regels.remove(i);
+                }
+            }
             BotKnop::Rondlopen => self.inst.rondlopen = !self.inst.rondlopen,
             BotKnop::Groeten => self.inst.groeten = !self.inst.groeten,
             BotKnop::Ober => self.inst.ober = !self.inst.ober,
@@ -153,6 +398,9 @@ impl BotUi {
                 self.voeg_toe();
                 self.voeg_antwoord_toe();
                 self.voeg_vraag_toe();
+                if self.regel != NieuweRegel::default() {
+                    self.voeg_regel_toe();
+                }
                 self.open = false;
                 return Some(ClientMsg::BotBewaar {
                     item: self.item,
@@ -171,6 +419,8 @@ impl BotUi {
             Veld::Antwoord => (&mut self.antwoord, BOT_ZIN_LENGTE),
             Veld::Vraag => (&mut self.vraag, BOT_ZIN_LENGTE),
             Veld::VraagAntwoord => (&mut self.vraag_antwoord, BOT_WOORD_LENGTE),
+            Veld::RegelWoord => (&mut self.regel.woord, BOT_WOORD_LENGTE),
+            Veld::RegelZin => (&mut self.regel.zin, BOT_ZIN_LENGTE),
         };
         match key {
             Key::Enter => match self.veld {
@@ -186,6 +436,8 @@ impl BotUi {
                     self.voeg_vraag_toe();
                     self.veld = Veld::Vraag;
                 }
+                Veld::RegelWoord => self.veld = Veld::RegelZin,
+                Veld::RegelZin => self.regel.doe_erbij(),
             },
             Key::Tab => {
                 self.veld = match self.veld {
@@ -194,7 +446,9 @@ impl BotUi {
                     Veld::Woord => Veld::Antwoord,
                     Veld::Antwoord => Veld::Vraag,
                     Veld::Vraag => Veld::VraagAntwoord,
-                    Veld::VraagAntwoord => Veld::Naam,
+                    Veld::VraagAntwoord => Veld::RegelWoord,
+                    Veld::RegelWoord => Veld::RegelZin,
+                    Veld::RegelZin => Veld::Naam,
                 }
             }
             Key::Escape => self.open = false,
@@ -218,6 +472,60 @@ impl BotUi {
         None
     }
 
+    /// Wat er op de knop van "als" staat.
+    fn als_knop(&self) -> String {
+        match self.regel.als {
+            AlsSoort::Binnen => Tekst::BotAlsBinnen.tekst().to_owned(),
+            AlsSoort::Woord => Tekst::BotAlsWoordLeeg.tekst().to_owned(),
+            AlsSoort::Tegel => match self.regel.tegel {
+                Some(tegel) => als_tekst(&BotAls::Tegel { tegel }),
+                None => Tekst::BotAlsTegelLeeg.tekst().to_owned(),
+            },
+            AlsSoort::Zitten => Tekst::BotAlsZitten.tekst().to_owned(),
+            AlsSoort::Leeg => Tekst::BotAlsLeeg.tekst().to_owned(),
+            AlsSoort::Klok => {
+                let minuten = BOT_KLOK[self.regel.klok % BOT_KLOK.len()];
+                tekst!(BotAlsKlok, minuten)
+            }
+        }
+    }
+
+    fn als_waarde(&self) -> String {
+        match self.regel.als {
+            AlsSoort::Klok => {
+                let minuten = BOT_KLOK[self.regel.klok % BOT_KLOK.len()];
+                tekst!(BotMinuten, minuten)
+            }
+            _ => Tekst::BotHier.tekst().to_owned(),
+        }
+    }
+
+    /// Wat er op de knop van "dan" staat.
+    fn doe_knop(&self) -> String {
+        match self.regel.doe {
+            DoeSoort::Zeg => Tekst::BotDoeZegLeeg.tekst().to_owned(),
+            DoeSoort::Loop => match self.regel.doel {
+                Some(tegel) => doe_tekst(&BotDoe::Loop { tegel }),
+                None => Tekst::BotDoeLoopLeeg.tekst().to_owned(),
+            },
+            _ => self.regel.doe().map(|d| doe_tekst(&d)).unwrap_or_default(),
+        }
+    }
+
+    fn doe_waarde(&self) -> String {
+        match self.regel.doe {
+            DoeSoort::Gebaar => {
+                crate::editor::gesture_label(BOT_GEBAREN[self.regel.gebaar % BOT_GEBAREN.len()])
+                    .to_owned()
+            }
+            DoeSoort::Wacht => {
+                let seconden = BOT_WACHT[self.regel.wacht % BOT_WACHT.len()];
+                tekst!(BotSeconden, seconden)
+            }
+            _ => Tekst::BotHier.tekst().to_owned(),
+        }
+    }
+
     /// Wat er in een veld staat, met een streepje waar je typt.
     fn veld_tekst(&self, veld: Veld) -> String {
         let (tekst, leeg) = match veld {
@@ -227,6 +535,8 @@ impl BotUi {
             Veld::Antwoord => (&self.antwoord, Tekst::BotAntwoordTyp),
             Veld::Vraag => (&self.vraag, Tekst::Vraag),
             Veld::VraagAntwoord => (&self.vraag_antwoord, Tekst::BotVraagAntwoordTyp),
+            Veld::RegelWoord => (&self.regel.woord, Tekst::BotWoordTyp),
+            Veld::RegelZin => (&self.regel.zin, Tekst::BotZinTyp),
         };
         if self.veld == veld {
             format!("{tekst}|")
@@ -254,6 +564,15 @@ pub enum BotKnop {
     VraagAntwoordVeld,
     VoegVraagToe,
     WisVraag(usize),
+    /// Wanneer de nieuwe regel gaat: de volgende keus.
+    AlsSoort,
+    /// Het woord, de tegel (Hier) of de tijd erbij.
+    AlsWaarde,
+    DoeSoort,
+    DoeWaarde,
+    DoeErbij,
+    RegelErbij,
+    WisRegel(usize),
     Rondlopen,
     Groeten,
     Ober,
@@ -269,6 +588,14 @@ enum Deel {
     NieuwAntwoord,
     Vraag(usize),
     NieuweVraag,
+    Regel(usize),
+    NieuweRegel,
+    /// Het veld voor het woord van de nieuwe regel.
+    RegelWoord,
+    /// De knop voor de tegel of de tijd.
+    AlsWaarde,
+    RegelZin,
+    DoeWaarde,
 }
 
 /// Teksten die veranderen.
@@ -283,6 +610,15 @@ enum Label {
     Vraag(usize),
     VraagTyp,
     VraagAntwoordTyp,
+    Regel(usize),
+    AlsSoort,
+    AlsWaarde,
+    RegelWoord,
+    DoeSoort,
+    DoeWaarde,
+    RegelZin,
+    /// Wat de nieuwe regel al doet.
+    Dan,
     Rondlopen,
     Groeten,
     Ober,
@@ -565,6 +901,92 @@ fn spawn_panel(mut commands: Commands) {
                     r.spawn(knop(Tekst::BotVoegToe.tekst(), BotKnop::VoegVraagToe, 84.0));
                 });
             });
+            // Regels: alleen met de flag aan.
+            p.spawn((
+                FlagKnop(Flag::BotBlokjes),
+                Node {
+                    flex_direction: FlexDirection::Column,
+                    row_gap: Val::Px(6.0),
+                    width: Val::Percent(100.0),
+                    ..default()
+                },
+            ))
+            .with_children(|a| {
+                a.spawn(text(Tekst::BotRegelsKop.tekst(), 13.0, palette::PANEL_TEXT));
+                a.spawn((
+                    text(Tekst::BotRegelsUitleg.tekst(), 12.0, palette::PANEL_HINT),
+                    Node {
+                        max_width: Val::Px(INNER),
+                        ..default()
+                    },
+                ));
+                for i in 0..BOT_REGELS {
+                    a.spawn((Deel::Regel(i), rij())).with_children(|r| {
+                        r.spawn((
+                            Label::Regel(i),
+                            text("", 12.0, palette::PANEL_TEXT),
+                            Node {
+                                flex_grow: 1.0,
+                                max_width: Val::Px(INNER - 70.0),
+                                ..default()
+                            },
+                        ));
+                        r.spawn(knop(Tekst::Wis.tekst(), BotKnop::WisRegel(i), 56.0));
+                    });
+                }
+                a.spawn((
+                    Deel::NieuweRegel,
+                    Node {
+                        flex_direction: FlexDirection::Column,
+                        row_gap: Val::Px(6.0),
+                        width: Val::Percent(100.0),
+                        ..default()
+                    },
+                ))
+                .with_children(|n| {
+                    n.spawn(text(
+                        Tekst::BotRegelNieuw.tekst(),
+                        12.0,
+                        palette::PANEL_HINT,
+                    ));
+                    n.spawn(rij()).with_children(|r| {
+                        r.spawn(knop_met_label(Label::AlsSoort, BotKnop::AlsSoort, 220.0));
+                        r.spawn((
+                            Deel::RegelWoord,
+                            veld(Label::RegelWoord, BotKnop::AlsWaarde),
+                        ));
+                        r.spawn((
+                            Deel::AlsWaarde,
+                            knop_met_label(Label::AlsWaarde, BotKnop::AlsWaarde, 80.0),
+                        ));
+                    });
+                    n.spawn(rij()).with_children(|r| {
+                        r.spawn(knop_met_label(Label::DoeSoort, BotKnop::DoeSoort, 150.0));
+                        r.spawn((Deel::RegelZin, veld(Label::RegelZin, BotKnop::DoeWaarde)));
+                        r.spawn((
+                            Deel::DoeWaarde,
+                            knop_met_label(Label::DoeWaarde, BotKnop::DoeWaarde, 96.0),
+                        ));
+                        r.spawn(knop(Tekst::BotNogEen.tekst(), BotKnop::DoeErbij, 64.0));
+                    });
+                    n.spawn(rij()).with_children(|r| {
+                        r.spawn((
+                            Label::Dan,
+                            text("", 12.0, palette::PANEL_HINT),
+                            Node {
+                                flex_grow: 1.0,
+                                max_width: Val::Px(INNER - 110.0),
+                                ..default()
+                            },
+                        ));
+                        r.spawn(knop(
+                            Tekst::BotRegelKlaar.tekst(),
+                            BotKnop::RegelErbij,
+                            100.0,
+                        ));
+                    });
+                });
+            });
             p.spawn(rij()).with_children(|r| {
                 r.spawn(knop_met_label(Label::Rondlopen, BotKnop::Rondlopen, 150.0));
                 r.spawn(knop_met_label(Label::Groeten, BotKnop::Groeten, 150.0));
@@ -584,14 +1006,45 @@ fn spawn_panel(mut commands: Commands) {
         });
 }
 
-fn receive(mut incoming: MessageReader<Incoming>, mut ui: ResMut<BotUi>) {
+/// Waar iedereen in de plek staat, voor Hier.
+#[derive(Default)]
+struct Posities(std::collections::HashMap<u32, TilePos>);
+
+fn receive(
+    mut incoming: MessageReader<Incoming>,
+    mut ui: ResMut<BotUi>,
+    current: Res<room::CurrentRoom>,
+    mut posities: Local<Posities>,
+) {
     for Incoming(msg) in incoming.read() {
+        match msg {
+            ServerMsg::RoomSnapshot { avatars, .. } => {
+                posities.0 = avatars.iter().map(|a| (a.id.0, a.pos)).collect();
+            }
+            ServerMsg::AvatarJoined { avatar } => {
+                posities.0.insert(avatar.id.0, avatar.pos);
+            }
+            ServerMsg::AvatarMoves { moves } => {
+                for m in moves {
+                    posities.0.insert(m.id.0, m.pos);
+                }
+            }
+            ServerMsg::AvatarLeft { id } => {
+                posities.0.remove(&id.0);
+            }
+            _ => {}
+        }
         if matches!(
             msg,
             ServerMsg::BotInstellingen { .. } | ServerMsg::RoomSnapshot { .. }
         ) {
             ui.receive(msg);
         }
+    }
+    let ik = current.own.and_then(|id| posities.0.get(&id).copied());
+    if ui.ik != ik {
+        // Waar je staat, staat niet in het venster: niet opnieuw tekenen.
+        ui.bypass_change_detection().ik = ik;
     }
 }
 
@@ -657,6 +1110,15 @@ fn show_panel(
             Deel::NieuwAntwoord => ui.plek_voor_antwoord(),
             Deel::Vraag(i) => *i < ui.inst.vragen.len(),
             Deel::NieuweVraag => ui.plek_voor_vraag(),
+            Deel::Regel(i) => *i < ui.inst.regels.len(),
+            Deel::NieuweRegel => ui.plek_voor_regel(),
+            Deel::RegelWoord => ui.regel.als == AlsSoort::Woord,
+            Deel::AlsWaarde => matches!(ui.regel.als, AlsSoort::Tegel | AlsSoort::Klok),
+            Deel::RegelZin => ui.regel.doe == DoeSoort::Zeg,
+            Deel::DoeWaarde => matches!(
+                ui.regel.doe,
+                DoeSoort::Gebaar | DoeSoort::Loop | DoeSoort::Wacht
+            ),
         });
         if node.display != display {
             node.display = display;
@@ -683,6 +1145,21 @@ fn show_panel(
                 .get(i)
                 .map(|a| format!("{} → {}", a.woord, a.antwoord))
                 .unwrap_or_default(),
+            Label::Regel(i) => ui.inst.regels.get(i).map(regel_tekst).unwrap_or_default(),
+            Label::AlsSoort => ui.als_knop(),
+            Label::AlsWaarde => ui.als_waarde(),
+            Label::RegelWoord => ui.veld_tekst(Veld::RegelWoord),
+            Label::DoeSoort => ui.doe_knop(),
+            Label::DoeWaarde => ui.doe_waarde(),
+            Label::RegelZin => ui.veld_tekst(Veld::RegelZin),
+            Label::Dan => {
+                let dan: Vec<String> = ui.regel.dan.iter().map(doe_tekst).collect();
+                if dan.is_empty() {
+                    String::new()
+                } else {
+                    format!("{} {}", Tekst::BotDan.tekst(), dan.join(", "))
+                }
+            }
             Label::Rondlopen => if ui.inst.rondlopen {
                 Tekst::BotRondlopen
             } else {
@@ -727,6 +1204,7 @@ mod tests {
                 antwoorden: Vec::new(),
                 ober: false,
                 vragen: Vec::new(),
+                regels: Vec::new(),
             },
         });
         ui
@@ -764,6 +1242,7 @@ mod tests {
                     antwoorden: Vec::new(),
                     ober: false,
                     vragen: Vec::new(),
+                    regels: Vec::new(),
                 },
             })
         );
@@ -854,5 +1333,83 @@ mod tests {
             ui.press(BotKnop::VoegVraagToe);
         }
         assert_eq!(ui.inst.vragen.len(), BOT_VRAGEN);
+    }
+
+    #[test]
+    fn een_regel_in_elkaar_zetten() {
+        let mut ui = open();
+        // Als iemand 'taart' zegt: zeg iets, klap.
+        ui.press(BotKnop::AlsSoort);
+        assert_eq!(ui.regel.als, AlsSoort::Woord);
+        assert_eq!(ui.veld, Veld::RegelWoord);
+        typ(&mut ui, "taart");
+        ui.key(&Key::Enter, None);
+        assert_eq!(ui.veld, Veld::RegelZin);
+        typ(&mut ui, "Taart voor {naam}!");
+        ui.key(&Key::Enter, None);
+        ui.press(BotKnop::DoeSoort);
+        assert_eq!(ui.regel.doe, DoeSoort::Gebaar);
+        ui.press(BotKnop::DoeWaarde);
+        ui.press(BotKnop::DoeWaarde);
+        ui.press(BotKnop::RegelErbij);
+        assert_eq!(
+            ui.inst.regels,
+            [BotRegel {
+                als: BotAls::Woord {
+                    woord: "taart".into()
+                },
+                dan: vec![
+                    BotDoe::Zeg {
+                        zin: "Taart voor {naam}!".into()
+                    },
+                    BotDoe::Gebaar {
+                        gebaar: BOT_GEBAREN[2]
+                    },
+                ],
+            }]
+        );
+        assert_eq!(ui.regel, NieuweRegel::default(), "klaar voor de volgende");
+
+        // Als iemand op een tegel stapt: Hier is waar je staat.
+        ui.ik = Some(TilePos::new(4, 2));
+        ui.press(BotKnop::AlsSoort);
+        ui.press(BotKnop::AlsSoort);
+        ui.press(BotKnop::RegelErbij);
+        assert_eq!(ui.inst.regels.len(), 1, "nog geen tegel gekozen");
+        ui.press(BotKnop::AlsWaarde);
+        for _ in 0..3 {
+            ui.press(BotKnop::DoeSoort);
+        }
+        assert_eq!(ui.regel.doe, DoeSoort::KomBij);
+        ui.press(BotKnop::RegelErbij);
+        assert_eq!(
+            ui.inst.regels[1],
+            BotRegel {
+                als: BotAls::Tegel {
+                    tegel: TilePos::new(4, 2)
+                },
+                dan: vec![BotDoe::KomBij],
+            }
+        );
+        assert!(regel_tekst(&ui.inst.regels[1]).contains("(4, 2)"));
+        ui.press(BotKnop::WisRegel(0));
+        let Some(ClientMsg::BotBewaar { instellingen, .. }) = ui.press(BotKnop::Bewaar) else {
+            panic!("bewaren stuurt de instellingen");
+        };
+        assert_eq!(instellingen.regels.len(), 1);
+    }
+
+    #[test]
+    fn hoogstens_vier_dingen_per_regel() {
+        let mut ui = open();
+        for n in 0..6 {
+            ui.press(BotKnop::DoeWaarde);
+            typ(&mut ui, &format!("zin {n}"));
+            ui.press(BotKnop::DoeErbij);
+        }
+        assert_eq!(ui.regel.dan.len(), BOT_DADEN);
+        ui.press(BotKnop::RegelErbij);
+        assert_eq!(ui.inst.regels[0].als, BotAls::Binnen);
+        assert_eq!(ui.inst.regels[0].dan.len(), BOT_DADEN);
     }
 }
