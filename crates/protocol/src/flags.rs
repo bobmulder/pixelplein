@@ -96,11 +96,13 @@ pub enum Flag {
     Schaatsen,
     /// Bots die snacks brengen als je erom vraagt.
     BotOber,
+    /// Bots die vaste gasten herkennen en vertellen wie er langskwam.
+    BotPortier,
 }
 
 impl Flag {
     /// Alle flags, in de volgorde van het beheerpaneel.
-    pub const ALLE: [Flag; 29] = [
+    pub const ALLE: [Flag; 30] = [
         Flag::Registreren,
         Flag::Markt,
         Flag::Ruilen,
@@ -130,6 +132,7 @@ impl Flag {
         Flag::BotGedrag,
         Flag::Schaatsen,
         Flag::BotOber,
+        Flag::BotPortier,
     ];
 
     /// De vaste sleutel, op de draad en in de database.
@@ -164,6 +167,7 @@ impl Flag {
             Flag::BotGedrag => "bot_gedrag",
             Flag::Schaatsen => "schaatsen",
             Flag::BotOber => "bot_ober",
+            Flag::BotPortier => "bot_portier",
         }
     }
 
@@ -208,6 +212,7 @@ impl Flag {
             Flag::BotGedrag => Tekst::FlagBotGedrag,
             Flag::Schaatsen => Tekst::FlagSchaatsen,
             Flag::BotOber => Tekst::FlagBotOber,
+            Flag::BotPortier => Tekst::FlagBotPortier,
         }
         .tekst()
     }
@@ -244,6 +249,7 @@ impl Flag {
             Flag::BotGedrag => Tekst::FlagUitlegBotGedrag,
             Flag::Schaatsen => Tekst::FlagUitlegSchaatsen,
             Flag::BotOber => Tekst::FlagUitlegBotOber,
+            Flag::BotPortier => Tekst::FlagUitlegBotPortier,
         }
         .tekst()
     }
@@ -254,9 +260,11 @@ impl Flag {
             // Bob wil eerst zelf kijken of spelers dit moeten zien.
             Flag::WatIsNieuw => FlagStand::Beheerders,
             // Nieuw: eerst laten proberen door beheerders op de testserver.
-            Flag::Paarden | Flag::BotTrefwoorden | Flag::BotGedrag | Flag::BotOber => {
-                FlagStand::Beheerders
-            }
+            Flag::Paarden
+            | Flag::BotTrefwoorden
+            | Flag::BotGedrag
+            | Flag::BotOber
+            | Flag::BotPortier => FlagStand::Beheerders,
             _ => FlagStand::Aan,
         }
     }

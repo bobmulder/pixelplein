@@ -531,6 +531,7 @@ pub fn spawn(
         pedalling: BTreeMap::new(),
         dieren: BTreeMap::new(),
         bots: BTreeMap::new(),
+        portier: bot::Portier::default(),
         db,
         game: def.game.then(Kleurvlak::default),
         stoelendans: def.stoelendans.then(stoelendans::Spel::default),
@@ -631,6 +632,8 @@ struct RoomActor {
     dieren: BTreeMap<u64, dier::DierInPlek>,
     /// De bots bij hun laadpalen, op avatar.
     bots: bot::Bots,
+    /// Wie er kwam, voor portier-bots.
+    portier: bot::Portier,
     /// For Knopen won in a game.
     db: Db,
     /// The game of the Kleurvlak plek.
@@ -1364,7 +1367,7 @@ impl RoomActor {
         }
         self.bells_on_join(id, user_id);
         if let Some(name) = self.members.get(&id).map(|m| m.user.name.clone()) {
-            self.bots_groeten(&name);
+            self.bots_groeten(user_id, &name);
         }
         let (db, room) = (self.db.clone(), self.info.id);
         tokio::spawn(async move {

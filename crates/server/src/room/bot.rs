@@ -12,13 +12,16 @@
 //! lang stil is. Daarvoor zegt hij niets nieuws: alleen gebaren.
 
 use std::collections::BTreeMap;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use tokio::time::Instant;
 
-use pixelplein_protocol::bot::{BotInstellingen, INVUL_AANTAL, INVUL_NAAM, INVUL_PLEK, bestelling};
+use pixelplein_protocol::bot::{
+    BotInstellingen, INVUL_AANTAL, INVUL_NAAM, INVUL_PLEK, bestelling, woorden,
+};
 use pixelplein_protocol::{
     Appearance, AvatarId, AvatarState, AvatarStep, ChatMode, Direction, ErrorCode, Eyes, Flag,
-    GestureKind, Hat, Interaction, Pattern, ServerMsg, Snack, TilePos, split_colour,
+    GestureKind, Hat, Interaction, Pattern, ServerMsg, Snack, TilePos, UserId, split_colour,
 };
 use pixelplein_tekst::{Tekst, tekst};
 
@@ -45,6 +48,14 @@ const OREN: i16 = 5;
 const SLAAP: u16 = 360;
 /// Ticks dat een ober probeert bij je te komen: twintig seconden.
 const OBER_GEDULD: u16 = 40;
+/// Zo lang onthoudt een portier wie er kwam: dertig dagen, in seconden.
+const ONTHOUDEN: i64 = 30 * 24 * 3600;
+/// Wie binnen een uur terugkomt, is gewoon even weg geweest.
+const EVEN_WEG: i64 = 3600;
+/// "Wie was er?" gaat over de laatste dag.
+const BEZOEK_DAG: i64 = 24 * 3600;
+/// Zoveel namen noemt een portier hoogstens.
+const BEZOEK_NAMEN: usize = 8;
 /// Spul waarop muziek speelt zolang het aan staat: dan danst een bot.
 const MUZIEK: [&str; 2] = ["jukebox", "platenspeler"];
 
@@ -138,6 +149,42 @@ pub(super) fn standaard(soort: &str) -> BotInstellingen {
         antwoorden: Vec::new(),
         // Een butler brengt je wat; met de flag `bot_ober` uit niet.
         ober: butler,
+    }
+}
+
+/// Wat portier-bots weten van wie er kwam (flag `bot_portier`).
+#[derive(Debug, Default)]
+pub(super) struct Portier {
+    /// Of de bezoeken al uit de database kwamen.
+    geladen: bool,
+    /// Wie er kwam, met naam en wanneer (seconden sinds 1970).
+    gasten: BTreeMap<UserId, (String, i64)>,
+    /// Wie net binnenkwam en nog gegroet moet worden.
+    nieuw: Vec<(UserId, String)>,
+}
+
+fn nu() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64)
+}
+
+/// Of `tekst` vraagt wie er langskwam: "wie was er?", "bezoek?".
+pub(super) fn vraagt_bezoek(tekst: &str) -> bool {
+    let w = woorden(tekst);
+    w.iter()
+        .any(|w| matches!(w.as_str(), "bezoek" | "bezoekers" | "bezoekje"))
+        || w.windows(3)
+            .any(|d| d[0] == "wie" && matches!(d[1].as_str(), "was" | "waren") && d[2] == "er")
+}
+
+/// `namen` als één zin: "Noor, Sem en 4 anderen".
+fn namen_zin(namen: &[String], meer: usize) -> String {
+    let namen = namen.join(", ");
+    if meer == 0 {
+        namen
+    } else {
+        tekst!(BotBezoekEnMeer, namen, meer)
     }
 }
 
@@ -289,6 +336,7 @@ impl RoomActor {
         for item in nieuw {
             self.bot_komt(item).await;
         }
+        self.portier_tick().await;
         let mensen = !self.members.is_empty();
         let gedrag = self.flags.voor_iedereen(Flag::BotGedrag);
         let muziek = gedrag
@@ -354,6 +402,93 @@ impl RoomActor {
             self.broadcast(&ServerMsg::AvatarGesture { id, kind });
         }
         stil
+    }
+
+    /// Portiers groeten wie net binnenkwam: vaste gasten anders dan
+    /// nieuwe. Wie er kwam, onthouden ze (ook in de database).
+    async fn portier_tick(&mut self) {
+        if self.portier.nieuw.is_empty() {
+            return;
+        }
+        if !self.flags.voor_iedereen(Flag::BotPortier) {
+            self.portier.nieuw.clear();
+            return;
+        }
+        let nu = nu();
+        if !self.portier.geladen {
+            self.portier.geladen = true;
+            if let Some(db) = &self.store {
+                match db.bot_bezoek(self.info.id, nu - ONTHOUDEN, 2000).await {
+                    Ok(rijen) => {
+                        for (user, naam, laatst) in rijen {
+                            self.portier.gasten.entry(user).or_insert((naam, laatst));
+                        }
+                    }
+                    Err(err) => {
+                        tracing::error!(room_id = %self.info.id, %err, "bezoek laden mislukt");
+                    }
+                }
+            }
+        }
+        for (user, naam) in std::mem::take(&mut self.portier.nieuw) {
+            let groet = match self.portier.gasten.get(&user) {
+                None => tekst!(BotWelkomEersteKeer, naam),
+                Some((_, laatst)) if nu - laatst >= EVEN_WEG => tekst!(BotWelkomTerug, naam),
+                Some(_) => tekst!(BotGroet, naam),
+            };
+            for bot in self.bots.values_mut() {
+                if bot.inst.groeten {
+                    bot.straks.push((BEDENKTIJD, groet.clone()));
+                }
+            }
+            self.portier.gasten.insert(user, (naam, nu));
+            if let Some(db) = self.store.clone() {
+                let room = self.info.id;
+                tokio::spawn(async move {
+                    if let Err(err) = db.bewaar_bot_bezoek(room, user, nu).await {
+                        tracing::error!(room_id = %room, %err, "bezoek bewaren mislukt");
+                    }
+                });
+            }
+        }
+    }
+
+    /// Wie er de laatste dag kwam, behalve `behalve`: voor "wie was er?".
+    fn bezoek_zin(&self, behalve: UserId) -> String {
+        let sinds = nu() - BEZOEK_DAG;
+        let mut gasten: Vec<&(String, i64)> = self
+            .portier
+            .gasten
+            .iter()
+            .filter(|(u, (_, t))| **u != behalve && *t >= sinds)
+            .map(|(_, g)| g)
+            .collect();
+        if gasten.is_empty() {
+            return Tekst::BotBezoekNiemand.tekst().to_owned();
+        }
+        gasten.sort_by_key(|(_, t)| std::cmp::Reverse(*t));
+        let meer = gasten.len().saturating_sub(BEZOEK_NAMEN);
+        let namen: Vec<String> = gasten
+            .iter()
+            .take(BEZOEK_NAMEN)
+            .map(|(n, _)| n.clone())
+            .collect();
+        let namen = namen_zin(&namen, meer);
+        tekst!(BotBezoek, namen)
+    }
+
+    /// Bot `id` fluistert `text` tegen `tegen`: niemand anders hoort het.
+    fn bot_fluistert(&mut self, id: AvatarId, tegen: AvatarId, text: String) {
+        let mode = ChatMode::Whisper { target: tegen };
+        self.remember_chat(id, &text, mode);
+        self.send_to(
+            tegen,
+            ServerMsg::ChatMessage {
+                from: id,
+                text,
+                mode,
+            },
+        );
     }
 
     /// Een ober-bot brengt wat besteld is: naar je toe lopen en het je
@@ -632,12 +767,25 @@ impl RoomActor {
             .flat_map(|p| p.interaction.treats())
             .copied()
             .collect();
+        // "Wie was er?" van wie mag bouwen: een portier fluistert het.
+        let gever = self.members.get(&from).map(|m| m.user.id);
+        let bezoek = (self.flags.voor_iedereen(Flag::BotPortier)
+            && vraagt_bezoek(text)
+            && gever.is_some_and(|u| self.access().may_build(u)))
+        .then(|| self.bezoek_zin(gever.unwrap_or(UserId(0))));
+        let mut fluister = Vec::new();
         let mut kijken = Vec::new();
         for (id, bot) in &mut self.bots {
             if bot.rust > 0 {
                 continue;
             }
             let genoemd = noemt(text, &bot.inst.naam);
+            if let Some(zin) = bezoek.as_ref().filter(|_| genoemd && fluister.is_empty()) {
+                bot.rust = RUST;
+                fluister.push((*id, zin.clone()));
+                kijken.push(*id);
+                continue;
+            }
             if let Some(snack) = besteld.filter(|_| {
                 bot.inst.ober && bot.bestelling.is_none() && (genoemd || dichtbij.contains(id))
             }) {
@@ -682,6 +830,9 @@ impl RoomActor {
             bot.straks.push((BEDENKTIJD, antwoord));
             kijken.push(*id);
         }
+        for (id, zin) in fluister {
+            self.bot_fluistert(id, from, zin);
+        }
         if let Some(waar) = waar.filter(|_| gedrag) {
             for id in kijken {
                 self.bot_kijkt(id, waar);
@@ -689,10 +840,15 @@ impl RoomActor {
         }
     }
 
-    /// `naam` kwam binnen: bots die groeten, zeggen hallo.
-    pub(super) fn bots_groeten(&mut self, naam: &str) {
+    /// `naam` kwam binnen: bots die groeten, zeggen hallo. Een portier
+    /// kijkt eerst of hij je kent (in de volgende tick).
+    pub(super) fn bots_groeten(&mut self, user: UserId, naam: &str) {
         if self.flags.voor_iedereen(Flag::BotGedrag) {
             self.bots_wakker();
+        }
+        if self.flags.voor_iedereen(Flag::BotPortier) && self.flags.voor_iedereen(Flag::Bots) {
+            self.portier.nieuw.push((user, naam.to_owned()));
+            return;
         }
         for bot in self.bots.values_mut() {
             if bot.inst.groeten {
@@ -821,6 +977,16 @@ mod tests {
         assert!(noemt("BRAM, kom eens", "Bram"));
         assert!(!noemt("brambessen", "bram"));
         assert!(!noemt("hallo", ""));
+    }
+
+    #[test]
+    fn de_vraag_wie_er_was() {
+        assert!(vraagt_bezoek("Jeeves, wie was er vandaag?"));
+        assert!(vraagt_bezoek("wie waren er"));
+        assert!(vraagt_bezoek("bezoek?"));
+        assert!(!vraagt_bezoek("wie is er nu"));
+        assert_eq!(namen_zin(&["Noor".into(), "Sem".into()], 0), "Noor, Sem");
+        assert_eq!(namen_zin(&["Noor".into()], 4), "Noor en 4 anderen");
     }
 
     #[test]
