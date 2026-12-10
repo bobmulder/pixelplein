@@ -9,8 +9,8 @@ use std::time::Duration;
 use pixelplein_bot::{Bot, BotError, post_json};
 use pixelplein_protocol::auth::{LoggedIn, REGISTER_PATH, Registration};
 use pixelplein_protocol::{
-    AvatarId, BotAntwoord, BotInstellingen, ChatMode, ClientMsg, ErrorCode, Flag, FlagStand,
-    GestureKind, ItemId, ItemState, RoomSummary, ServerMsg, TilePos,
+    AvatarId, BotAntwoord, BotInstellingen, BotVraag, ChatMode, ClientMsg, ErrorCode, Flag,
+    FlagStand, GestureKind, ItemId, ItemState, RoomSummary, ServerMsg, TilePos,
 };
 use pixelplein_server::{AppState, Db, RoomTiming, ServerConfig, app_with_state};
 use tokio::net::TcpListener;
@@ -141,6 +141,7 @@ async fn een_bot_groet_antwoordt_en_krijgt_een_eigen_naam() -> TestResult {
                 groeten: true,
                 antwoorden: Vec::new(),
                 ober: false,
+                vragen: Vec::new(),
             },
         })
         .await?;
@@ -270,6 +271,7 @@ async fn gedempt_geen_nieuwe_zinnen_voor_je_bot() -> TestResult {
                 groeten: true,
                 antwoorden: Vec::new(),
                 ober: false,
+                vragen: Vec::new(),
             },
         })
         .await?;
@@ -312,6 +314,7 @@ async fn een_bot_melden_komt_bij_wie_de_zinnen_gaf() -> TestResult {
                 groeten: false,
                 antwoorden: Vec::new(),
                 ober: false,
+                vragen: Vec::new(),
             },
         })
         .await?;
@@ -422,6 +425,7 @@ async fn een_bot_antwoordt_op_een_trefwoord() -> TestResult {
                     },
                 ],
                 ober: false,
+                vragen: Vec::new(),
             },
         })
         .await?;
@@ -485,6 +489,7 @@ async fn met_de_flag_uit_geen_trefwoorden() -> TestResult {
                     antwoord: "Achter het podium.".into(),
                 }],
                 ober: false,
+                vragen: Vec::new(),
             },
         })
         .await?;
@@ -875,6 +880,125 @@ async fn met_de_flag_uit_geen_gids() -> TestResult {
         .await?;
     let zin = zegt(&mut owner, bot).await?;
     assert!(!zin.contains("Quiz"), "{zin}");
+    Ok(())
+}
+
+/// Zet de flag `bot_spelleider` op `stand`.
+async fn spelleider(state: &AppState, stand: FlagStand) {
+    state
+        .flags
+        .zet(&state.db, Flag::BotSpelleider, stand, None)
+        .await
+        .expect("flag");
+}
+
+/// Zegt `text` hardop.
+async fn zeg(bot: &mut Bot, text: &str) -> Result<(), BotError> {
+    bot.send(&ClientMsg::Chat {
+        text: text.into(),
+        mode: ChatMode::Shout,
+    })
+    .await
+}
+
+/// Raad het getal: met hoger en lager vind je het altijd.
+#[tokio::test]
+async fn een_spelleider_laat_je_een_getal_raden() -> TestResult {
+    let (addr, state) = server_met_state().await;
+    spelleider(&state, FlagStand::Aan).await;
+    let mut owner = player(&addr, "Rader", REGISTER_PATH).await?;
+    let room = create(&mut owner, "Raadkamer").await?;
+    owner.join(room.id).await?;
+    let paal = place(&mut owner, "butlerbot", TilePos::new(1, 1), 0).await?;
+    let (bot, _) = bot_komt(&mut owner, paal.id).await?;
+
+    zeg(&mut owner, "Butlerbot, raad het getal!").await?;
+    assert_eq!(
+        zegt(&mut owner, bot).await?,
+        "Ik denk aan een getal van 1 tot 100. Raad maar!"
+    );
+    let (mut van, mut tot) = (1u8, 100u8);
+    for _ in 0..8 {
+        let gok = van + (tot - van) / 2;
+        // Niet sneller dan de chat toelaat (vijf per vijf seconden).
+        tokio::time::sleep(Duration::from_millis(1000)).await;
+        zeg(&mut owner, &gok.to_string()).await?;
+        let antwoord = zegt(&mut owner, bot).await?;
+        match antwoord.as_str() {
+            "Hoger!" => van = gok + 1,
+            "Lager!" => tot = gok - 1,
+            goed => {
+                assert!(
+                    goed.starts_with(&format!("Goed, Rader! Het was {gok}.")),
+                    "{goed}"
+                );
+                return Ok(());
+            }
+        }
+    }
+    panic!("in acht keer is elk getal tot 100 te raden");
+}
+
+/// Een quiz met de vragen van de eigenaar: wie het antwoord zegt, wint.
+#[tokio::test]
+async fn een_spelleider_houdt_een_quiz() -> TestResult {
+    let (addr, state) = server_met_state().await;
+    spelleider(&state, FlagStand::Aan).await;
+    let mut owner = player(&addr, "Quizbaas", REGISTER_PATH).await?;
+    let room = create(&mut owner, "Quizkamer").await?;
+    owner.join(room.id).await?;
+    let paal = place(&mut owner, "butlerbot", TilePos::new(1, 1), 0).await?;
+    bot_komt(&mut owner, paal.id).await?;
+    owner
+        .send(&ClientMsg::BotBewaar {
+            item: paal.id.0,
+            instellingen: BotInstellingen {
+                naam: "Quizzy".into(),
+                zinnen: vec!["Hallo!".into()],
+                rondlopen: false,
+                groeten: false,
+                antwoorden: Vec::new(),
+                ober: false,
+                vragen: vec![BotVraag {
+                    vraag: "Hoeveel poten heeft een spin?".into(),
+                    antwoord: "acht".into(),
+                }],
+            },
+        })
+        .await?;
+    let (bot, _) = bot_komt(&mut owner, paal.id).await?;
+    zeg(&mut owner, "Quizzy, quiz!").await?;
+    assert!(zegt(&mut owner, bot).await?.starts_with("Quiz! 1 vragen"));
+    assert_eq!(
+        zegt(&mut owner, bot).await?,
+        "Vraag 1: Hoeveel poten heeft een spin?"
+    );
+    zeg(&mut owner, "zes").await?;
+    zeg(&mut owner, "Acht!").await?;
+    assert_eq!(
+        zegt(&mut owner, bot).await?,
+        "Goed, Quizbaas! Het was acht."
+    );
+    assert_eq!(
+        zegt(&mut owner, bot).await?,
+        "Klaar! Quizbaas wint met 1 goed."
+    );
+    Ok(())
+}
+
+/// Met de flag uit begint een bot geen spelletje.
+#[tokio::test]
+async fn met_de_flag_uit_geen_spelletje() -> TestResult {
+    let (addr, state) = server_met_state().await;
+    spelleider(&state, FlagStand::Uit).await;
+    let mut owner = player(&addr, "Spelloos", REGISTER_PATH).await?;
+    let room = create(&mut owner, "Saaie kamer").await?;
+    owner.join(room.id).await?;
+    let paal = place(&mut owner, "butlerbot", TilePos::new(1, 1), 0).await?;
+    let (bot, _) = bot_komt(&mut owner, paal.id).await?;
+    zeg(&mut owner, "Butlerbot, raad het getal!").await?;
+    let zin = zegt(&mut owner, bot).await?;
+    assert!(!zin.contains("getal"), "{zin}");
     Ok(())
 }
 

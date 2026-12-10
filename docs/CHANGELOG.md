@@ -6,6 +6,7 @@ Deze lijst wordt bij elke uitrol vanzelf aangevuld (zie `scripts/changelog.py`).
 
 ## Donderdag 10 december 2026
 
+- Bots leiden nu een spelletje: "raad het getal" met hoger en lager, of een quiz met vragen die jij de bot leert. (#191)
 - Op de Markt onder Sport staat een trofee: graveer er je eigen tekst op, met je naam en de datum erbij, en iedereen in je plek kan hem lezen. (#186)
 - Bots wijzen de weg: vraag "waar is de quiz?" en de bot loopt mee naar de goede deurmat, of vertelt waar het nu druk is. (#189)
 - Bots herkennen vaste gasten ("Welkom terug!") en vertellen de eigenaar fluisterend wie er langskwam als die vraagt "wie was er?". (#188)

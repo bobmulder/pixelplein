@@ -16,6 +16,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use tokio::time::Instant;
 
+use pixelplein_protocol::BotVraag;
 use pixelplein_protocol::bot::{
     BotInstellingen, INVUL_AANTAL, INVUL_NAAM, INVUL_PLEK, bestelling, woorden, zelfde_woord,
 };
@@ -50,6 +51,13 @@ const OREN: i16 = 5;
 const SLAAP: u16 = 360;
 /// Ticks dat een ober probeert bij je te komen: twintig seconden.
 const OBER_GEDULD: u16 = 40;
+/// Ticks zonder gok voor een spelleider stopt met raad het getal: drie
+/// minuten.
+const SPEL_STIL: u16 = 360;
+/// Ticks om een quizvraag te beantwoorden: twintig seconden.
+const VRAAG_TIJD: u16 = 40;
+/// Ticks tussen twee quizvragen.
+const VRAAG_PAUZE: u16 = 5;
 /// Zo lang blijft een gids bij de mat staan: tien seconden.
 const GIDS_WACHT: u16 = 20;
 /// Zoveel drukke plekken noemt een gids.
@@ -92,6 +100,26 @@ pub(super) struct BotInPlek {
     gids_naar: Option<(TilePos, u16)>,
     /// Ticks dat hij als gids nog bij de mat blijft.
     blijf: u16,
+    /// Het spelletje dat hij leidt.
+    spel: Option<Spel>,
+}
+
+/// Een spelletje dat een bot leidt (flag `bot_spelleider`).
+#[derive(Debug)]
+pub(super) enum Spel {
+    /// Raad het getal: hij zegt hoger of lager.
+    Getal { getal: u8, beurten: u16, stil: u16 },
+    /// Een quiz met de vragen van de eigenaar.
+    Quiz {
+        vragen: Vec<BotVraag>,
+        /// De vraag die nu aan de beurt is.
+        nu: usize,
+        /// Of de vraag gesteld is en nog open staat.
+        open: bool,
+        /// Ticks tot de volgende stap.
+        wacht: u16,
+        punten: BTreeMap<UserId, (String, u16)>,
+    },
 }
 
 /// Een snack die een ober-bot naar iemand brengt.
@@ -159,6 +187,109 @@ pub(super) fn standaard(soort: &str) -> BotInstellingen {
         antwoorden: Vec::new(),
         // Een butler brengt je wat; met de flag `bot_ober` uit niet.
         ober: butler,
+        vragen: Vec::new(),
+    }
+}
+
+/// De uitslag van een quiz.
+fn quiz_uitslag(punten: &BTreeMap<UserId, (String, u16)>) -> String {
+    let punten_max = punten.values().map(|(_, p)| *p).max().unwrap_or(0);
+    if punten_max == 0 {
+        return Tekst::BotQuizGeenWinnaar.tekst().to_owned();
+    }
+    let winnaars: Vec<&str> = punten
+        .values()
+        .filter(|(_, p)| *p == punten_max)
+        .map(|(n, _)| n.as_str())
+        .collect();
+    let punten = punten_max;
+    if let [naam] = winnaars.as_slice() {
+        tekst!(BotQuizWinnaar, naam, punten)
+    } else {
+        let namen = winnaars.join(", ");
+        tekst!(BotQuizGelijk, namen, punten)
+    }
+}
+
+/// Of `text` (tegen de bot, met zijn naam) een spelletje begint; wat hij
+/// dan zegt. Het spel staat daarna klaar in `bot.spel`.
+fn spel_begint(bot: &mut BotInPlek, text: &str) -> Option<String> {
+    let w = woorden(text);
+    let heeft = |opties: &[&str]| w.iter().any(|w| opties.contains(&w.as_str()));
+    if heeft(&["getal"]) && heeft(&["raad", "raden", "spel", "spelletje", "spelen"]) {
+        let getal = tussen((1, 101)) as u8;
+        bot.spel = Some(Spel::Getal {
+            getal,
+            beurten: 0,
+            stil: 0,
+        });
+        return Some(Tekst::BotGetalStart.tekst().to_owned());
+    }
+    if heeft(&["quiz", "quizje"]) {
+        if bot.inst.vragen.is_empty() {
+            return Some(Tekst::BotQuizGeenVragen.tekst().to_owned());
+        }
+        let aantal = bot.inst.vragen.len();
+        bot.spel = Some(Spel::Quiz {
+            vragen: bot.inst.vragen.clone(),
+            nu: 0,
+            open: false,
+            wacht: VRAAG_PAUZE,
+            punten: BTreeMap::new(),
+        });
+        return Some(tekst!(BotQuizStart, aantal));
+    }
+    None
+}
+
+/// Wat een spelleider zegt op `text` van `speler` (met naam `naam`) als
+/// het bij zijn spel hoort: een gok of een antwoord.
+fn spel_hoort(
+    bot: &mut BotInPlek,
+    speler: Option<UserId>,
+    naam: &str,
+    text: &str,
+) -> Option<String> {
+    match bot.spel.as_mut()? {
+        Spel::Getal {
+            getal,
+            beurten,
+            stil,
+        } => {
+            let gok: u8 = woorden(text)
+                .iter()
+                .find_map(|w| w.parse().ok().filter(|g| (1..=100).contains(g)))?;
+            *beurten += 1;
+            *stil = 0;
+            Some(match gok.cmp(getal) {
+                std::cmp::Ordering::Less => Tekst::BotGetalHoger.tekst().to_owned(),
+                std::cmp::Ordering::Greater => Tekst::BotGetalLager.tekst().to_owned(),
+                std::cmp::Ordering::Equal => {
+                    let (getal, beurten) = (*getal, *beurten);
+                    bot.spel = None;
+                    tekst!(BotGetalGoed, naam, getal, beurten)
+                }
+            })
+        }
+        Spel::Quiz {
+            vragen,
+            nu,
+            open,
+            wacht,
+            punten,
+        } => {
+            if !*open || !vragen.get(*nu).is_some_and(|v| v.klopt(text)) {
+                return None;
+            }
+            let antwoord = vragen[*nu].antwoord.clone();
+            if let Some(speler) = speler {
+                punten.entry(speler).or_insert((naam.to_owned(), 0)).1 += 1;
+            }
+            *open = false;
+            *nu += 1;
+            *wacht = VRAAG_PAUZE;
+            Some(tekst!(BotQuizGoed, naam, antwoord))
+        }
     }
 }
 
@@ -356,6 +487,7 @@ impl RoomActor {
                 bestelling: None,
                 gids_naar: None,
                 blijf: 0,
+                spel: None,
             },
         );
         if let Some(avatar) = self.bot_state(id) {
@@ -399,9 +531,13 @@ impl RoomActor {
                 .any(|p| p.state > 0 && MUZIEK.contains(&split_colour(&p.def).0));
         let ober = self.flags.voor_iedereen(Flag::BotOber);
         let gids = self.flags.voor_iedereen(Flag::BotGids);
+        let spelleider = self.flags.voor_iedereen(Flag::BotSpelleider);
         let ids: Vec<AvatarId> = self.bots.keys().copied().collect();
         for id in ids {
-            if self.bot_bedient(id, ober) || self.bot_gidst(id, gids) {
+            if self.bot_bedient(id, ober)
+                || self.bot_gidst(id, gids)
+                || self.bot_speelt(id, spelleider)
+            {
                 self.bot_doet(id, false, true);
                 continue;
             }
@@ -543,6 +679,64 @@ impl RoomActor {
             if self.room.walk_to(id, tegel).is_ok() {
                 break;
             }
+        }
+        true
+    }
+
+    /// Een spelleider houdt de tijd bij: een quizvraag stellen of sluiten,
+    /// stoppen als niemand meer raadt. `true` zolang er een spel is.
+    fn bot_speelt(&mut self, id: AvatarId, spelleider: bool) -> bool {
+        let Some(bot) = self.bots.get_mut(&id) else {
+            return false;
+        };
+        if !spelleider {
+            bot.spel = None;
+            return false;
+        }
+        let mut zeg = None;
+        let mut klaar = false;
+        match &mut bot.spel {
+            None => return false,
+            Some(Spel::Getal { getal, stil, .. }) => {
+                *stil += 1;
+                if *stil > SPEL_STIL {
+                    let getal = *getal;
+                    zeg = Some(tekst!(BotGetalOp, getal));
+                    klaar = true;
+                }
+            }
+            Some(Spel::Quiz {
+                vragen,
+                nu,
+                open,
+                wacht,
+                punten,
+            }) => {
+                *wacht = wacht.saturating_sub(1);
+                if *wacht == 0 {
+                    if *open {
+                        let antwoord = &vragen[*nu].antwoord;
+                        zeg = Some(tekst!(BotQuizNiemand, antwoord));
+                        *open = false;
+                        *nu += 1;
+                        *wacht = VRAAG_PAUZE;
+                    } else if let Some(v) = vragen.get(*nu) {
+                        let (nr, vraag) = (*nu + 1, &v.vraag);
+                        zeg = Some(tekst!(BotQuizVraag, nr, vraag));
+                        *open = true;
+                        *wacht = VRAAG_TIJD;
+                    } else {
+                        zeg = Some(quiz_uitslag(punten));
+                        klaar = true;
+                    }
+                }
+            }
+        }
+        if klaar {
+            bot.spel = None;
+        }
+        if let Some(zin) = zeg {
+            self.bot_zegt(id, zin);
         }
         true
     }
@@ -922,13 +1116,31 @@ impl RoomActor {
             .voor_iedereen(Flag::BotGids)
             .then(|| self.gids_antwoord(text))
             .flatten();
+        let spelleider = self.flags.voor_iedereen(Flag::BotSpelleider);
+        let speler = gever;
         let mut fluister = Vec::new();
         let mut kijken = Vec::new();
         for (id, bot) in &mut self.bots {
+            // Wie meespeelt, krijgt altijd antwoord: ook zonder naam en
+            // zonder dat de bot even rust.
+            if spelleider && let Some(zin) = spel_hoort(bot, speler, &wie, text) {
+                bot.straks.push((1, zin));
+                continue;
+            }
             if bot.rust > 0 {
                 continue;
             }
             let genoemd = noemt(text, &bot.inst.naam);
+            if spelleider
+                && genoemd
+                && bot.spel.is_none()
+                && let Some(zin) = spel_begint(bot, text)
+            {
+                bot.rust = RUST;
+                bot.straks.push((BEDENKTIJD, zin));
+                kijken.push(*id);
+                continue;
+            }
             if let Some(zin) = bezoek.as_ref().filter(|_| genoemd && fluister.is_empty()) {
                 bot.rust = RUST;
                 fluister.push((*id, zin.clone()));
@@ -1060,8 +1272,7 @@ impl RoomActor {
         avatar: AvatarId,
         item: u64,
         mut inst: BotInstellingen,
-        trefwoorden: bool,
-        ober: bool,
+        mag: super::BotFlags,
     ) {
         if !self.mag_bot_instellen(avatar) {
             self.send_error(
@@ -1082,11 +1293,14 @@ impl RoomActor {
                 standaard(split_colour(def).0)
             }
         };
-        if !trefwoorden {
+        if !mag.trefwoorden {
             inst.antwoorden = oud.antwoorden;
         }
-        if !ober {
+        if !mag.ober {
             inst.ober = oud.ober;
+        }
+        if !mag.spelleider {
+            inst.vragen = oud.vragen;
         }
         // Wie hier gedempt is, praat ook niet via een bot.
         let user = self.members.get(&avatar).map(|m| m.user.id);

@@ -10,9 +10,9 @@ use bevy::input::ButtonState;
 use bevy::input::keyboard::{Key, KeyboardInput};
 use bevy::prelude::*;
 use pixelplein_protocol::bot::{
-    BOT_ANTWOORDEN, BOT_NAAM_LENGTE, BOT_WOORD_LENGTE, BOT_ZIN_LENGTE, BOT_ZINNEN,
+    BOT_ANTWOORDEN, BOT_NAAM_LENGTE, BOT_VRAGEN, BOT_WOORD_LENGTE, BOT_ZIN_LENGTE, BOT_ZINNEN,
 };
-use pixelplein_protocol::{BotAntwoord, BotInstellingen, ClientMsg, Flag, ServerMsg};
+use pixelplein_protocol::{BotAntwoord, BotInstellingen, BotVraag, ClientMsg, Flag, ServerMsg};
 
 use crate::net::{FlagKnop, Incoming, Outgoing};
 use crate::palette;
@@ -31,6 +31,8 @@ pub enum Veld {
     NieuweZin,
     Woord,
     Antwoord,
+    Vraag,
+    VraagAntwoord,
 }
 
 /// Het venster en wat het weet.
@@ -46,6 +48,9 @@ pub struct BotUi {
     /// Het trefwoord en antwoord die we typen.
     pub woord: String,
     pub antwoord: String,
+    /// De quizvraag en het antwoord die we typen.
+    pub vraag: String,
+    pub vraag_antwoord: String,
 }
 
 impl BotUi {
@@ -59,6 +64,8 @@ impl BotUi {
                     self.nieuw.clear();
                     self.woord.clear();
                     self.antwoord.clear();
+                    self.vraag.clear();
+                    self.vraag_antwoord.clear();
                     self.veld = Veld::NieuweZin;
                 }
                 self.open = true;
@@ -85,6 +92,21 @@ impl BotUi {
             self.inst.antwoorden.push(BotAntwoord { woord, antwoord });
             self.woord.clear();
             self.antwoord.clear();
+        }
+    }
+
+    /// Of er nog een quizvraag bij kan.
+    pub fn plek_voor_vraag(&self) -> bool {
+        self.inst.vragen.len() < BOT_VRAGEN
+    }
+
+    fn voeg_vraag_toe(&mut self) {
+        let vraag = self.vraag.trim().to_owned();
+        let antwoord = self.vraag_antwoord.trim().to_owned();
+        if !vraag.is_empty() && !antwoord.is_empty() && self.plek_voor_vraag() {
+            self.inst.vragen.push(BotVraag { vraag, antwoord });
+            self.vraag.clear();
+            self.vraag_antwoord.clear();
         }
     }
 
@@ -115,6 +137,14 @@ impl BotUi {
                     self.inst.antwoorden.remove(i);
                 }
             }
+            BotKnop::VraagVeld => self.veld = Veld::Vraag,
+            BotKnop::VraagAntwoordVeld => self.veld = Veld::VraagAntwoord,
+            BotKnop::VoegVraagToe => self.voeg_vraag_toe(),
+            BotKnop::WisVraag(i) => {
+                if i < self.inst.vragen.len() {
+                    self.inst.vragen.remove(i);
+                }
+            }
             BotKnop::Rondlopen => self.inst.rondlopen = !self.inst.rondlopen,
             BotKnop::Groeten => self.inst.groeten = !self.inst.groeten,
             BotKnop::Ober => self.inst.ober = !self.inst.ober,
@@ -122,6 +152,7 @@ impl BotUi {
                 // Een half getypte zin telt ook mee.
                 self.voeg_toe();
                 self.voeg_antwoord_toe();
+                self.voeg_vraag_toe();
                 self.open = false;
                 return Some(ClientMsg::BotBewaar {
                     item: self.item,
@@ -138,6 +169,8 @@ impl BotUi {
             Veld::NieuweZin => (&mut self.nieuw, BOT_ZIN_LENGTE),
             Veld::Woord => (&mut self.woord, BOT_WOORD_LENGTE),
             Veld::Antwoord => (&mut self.antwoord, BOT_ZIN_LENGTE),
+            Veld::Vraag => (&mut self.vraag, BOT_ZIN_LENGTE),
+            Veld::VraagAntwoord => (&mut self.vraag_antwoord, BOT_WOORD_LENGTE),
         };
         match key {
             Key::Enter => match self.veld {
@@ -148,13 +181,20 @@ impl BotUi {
                     self.voeg_antwoord_toe();
                     self.veld = Veld::Woord;
                 }
+                Veld::Vraag => self.veld = Veld::VraagAntwoord,
+                Veld::VraagAntwoord => {
+                    self.voeg_vraag_toe();
+                    self.veld = Veld::Vraag;
+                }
             },
             Key::Tab => {
                 self.veld = match self.veld {
                     Veld::Naam => Veld::NieuweZin,
                     Veld::NieuweZin => Veld::Woord,
                     Veld::Woord => Veld::Antwoord,
-                    Veld::Antwoord => Veld::Naam,
+                    Veld::Antwoord => Veld::Vraag,
+                    Veld::Vraag => Veld::VraagAntwoord,
+                    Veld::VraagAntwoord => Veld::Naam,
                 }
             }
             Key::Escape => self.open = false,
@@ -185,6 +225,8 @@ impl BotUi {
             Veld::NieuweZin => (&self.nieuw, Tekst::BotZinTyp),
             Veld::Woord => (&self.woord, Tekst::BotWoordTyp),
             Veld::Antwoord => (&self.antwoord, Tekst::BotAntwoordTyp),
+            Veld::Vraag => (&self.vraag, Tekst::Vraag),
+            Veld::VraagAntwoord => (&self.vraag_antwoord, Tekst::BotVraagAntwoordTyp),
         };
         if self.veld == veld {
             format!("{tekst}|")
@@ -208,6 +250,10 @@ pub enum BotKnop {
     AntwoordVeld,
     VoegAntwoordToe,
     WisAntwoord(usize),
+    VraagVeld,
+    VraagAntwoordVeld,
+    VoegVraagToe,
+    WisVraag(usize),
     Rondlopen,
     Groeten,
     Ober,
@@ -221,6 +267,8 @@ enum Deel {
     NieuweRij,
     Antwoord(usize),
     NieuwAntwoord,
+    Vraag(usize),
+    NieuweVraag,
 }
 
 /// Teksten die veranderen.
@@ -232,6 +280,9 @@ enum Label {
     Antwoord(usize),
     Woord,
     NieuwAntwoord,
+    Vraag(usize),
+    VraagTyp,
+    VraagAntwoordTyp,
     Rondlopen,
     Groeten,
     Ober,
@@ -462,6 +513,58 @@ fn spawn_panel(mut commands: Commands) {
                     ));
                 });
             });
+            // Quizvragen: alleen met de flag aan.
+            p.spawn((
+                FlagKnop(Flag::BotSpelleider),
+                Node {
+                    flex_direction: FlexDirection::Column,
+                    row_gap: Val::Px(6.0),
+                    width: Val::Percent(100.0),
+                    ..default()
+                },
+            ))
+            .with_children(|a| {
+                a.spawn(text(Tekst::BotVragenKop.tekst(), 13.0, palette::PANEL_TEXT));
+                a.spawn((
+                    text(Tekst::BotVragenUitleg.tekst(), 12.0, palette::PANEL_HINT),
+                    Node {
+                        max_width: Val::Px(INNER),
+                        ..default()
+                    },
+                ));
+                for i in 0..BOT_VRAGEN {
+                    a.spawn((Deel::Vraag(i), rij())).with_children(|r| {
+                        r.spawn((
+                            Label::Vraag(i),
+                            text("", 13.0, palette::PANEL_TEXT),
+                            Node {
+                                flex_grow: 1.0,
+                                max_width: Val::Px(INNER - 70.0),
+                                ..default()
+                            },
+                        ));
+                        r.spawn(knop(Tekst::Wis.tekst(), BotKnop::WisVraag(i), 56.0));
+                    });
+                }
+                a.spawn((Deel::NieuweVraag, rij())).with_children(|r| {
+                    r.spawn(veld(Label::VraagTyp, BotKnop::VraagVeld));
+                    r.spawn((
+                        ClickButton,
+                        BotKnop::VraagAntwoordVeld,
+                        Node {
+                            width: Val::Px(96.0),
+                            min_height: Val::Px(30.0),
+                            padding: UiRect::axes(Val::Px(8.0), Val::Px(4.0)),
+                            align_items: AlignItems::Center,
+                            overflow: Overflow::clip(),
+                            ..default()
+                        },
+                        crate::uikit::Look::Field,
+                        children![(Label::VraagAntwoordTyp, text("", 13.0, palette::INK))],
+                    ));
+                    r.spawn(knop(Tekst::BotVoegToe.tekst(), BotKnop::VoegVraagToe, 84.0));
+                });
+            });
             p.spawn(rij()).with_children(|r| {
                 r.spawn(knop_met_label(Label::Rondlopen, BotKnop::Rondlopen, 150.0));
                 r.spawn(knop_met_label(Label::Groeten, BotKnop::Groeten, 150.0));
@@ -552,6 +655,8 @@ fn show_panel(
             Deel::NieuweRij => ui.plek_voor_zin(),
             Deel::Antwoord(i) => *i < ui.inst.antwoorden.len(),
             Deel::NieuwAntwoord => ui.plek_voor_antwoord(),
+            Deel::Vraag(i) => *i < ui.inst.vragen.len(),
+            Deel::NieuweVraag => ui.plek_voor_vraag(),
         });
         if node.display != display {
             node.display = display;
@@ -563,6 +668,14 @@ fn show_panel(
             Label::Nieuw => ui.veld_tekst(Veld::NieuweZin),
             Label::Zin(i) => ui.inst.zinnen.get(i).cloned().unwrap_or_default(),
             Label::Woord => ui.veld_tekst(Veld::Woord),
+            Label::VraagTyp => ui.veld_tekst(Veld::Vraag),
+            Label::VraagAntwoordTyp => ui.veld_tekst(Veld::VraagAntwoord),
+            Label::Vraag(i) => ui
+                .inst
+                .vragen
+                .get(i)
+                .map(|v| format!("{} → {}", v.vraag, v.antwoord))
+                .unwrap_or_default(),
             Label::NieuwAntwoord => ui.veld_tekst(Veld::Antwoord),
             Label::Antwoord(i) => ui
                 .inst
@@ -613,6 +726,7 @@ mod tests {
                 groeten: true,
                 antwoorden: Vec::new(),
                 ober: false,
+                vragen: Vec::new(),
             },
         });
         ui
@@ -649,6 +763,7 @@ mod tests {
                     groeten: false,
                     antwoorden: Vec::new(),
                     ober: false,
+                    vragen: Vec::new(),
                 },
             })
         );
@@ -713,5 +828,31 @@ mod tests {
         assert_eq!(ui.inst.antwoorden.len(), BOT_ANTWOORDEN);
         ui.press(BotKnop::WisAntwoord(0));
         assert_eq!(ui.inst.antwoorden[0].woord, "w1");
+    }
+
+    #[test]
+    fn een_quizvraag_toevoegen() {
+        let mut ui = open();
+        ui.press(BotKnop::VraagVeld);
+        typ(&mut ui, "Hoeveel poten heeft een spin?");
+        ui.key(&Key::Enter, None);
+        assert_eq!(ui.veld, Veld::VraagAntwoord);
+        typ(&mut ui, "8");
+        ui.key(&Key::Enter, None);
+        assert_eq!(
+            ui.inst.vragen,
+            [BotVraag {
+                vraag: "Hoeveel poten heeft een spin?".into(),
+                antwoord: "8".into()
+            }]
+        );
+        for n in 0..9 {
+            ui.press(BotKnop::VraagVeld);
+            typ(&mut ui, &format!("v{n}"));
+            ui.press(BotKnop::VraagAntwoordVeld);
+            typ(&mut ui, "a");
+            ui.press(BotKnop::VoegVraagToe);
+        }
+        assert_eq!(ui.inst.vragen.len(), BOT_VRAGEN);
     }
 }
