@@ -3,7 +3,7 @@
 
 use pixelplein_protocol::BotInstellingen;
 
-use pixelplein_protocol::UserId;
+use pixelplein_protocol::{RoomId, UserId};
 
 use crate::db::{Db, DbError, user_db_id, user_id};
 
@@ -75,5 +75,49 @@ impl Db {
         .fetch_optional(&self.pool)
         .await?;
         Ok(rij.map(|(id, naam)| (user_id(id), naam)))
+    }
+
+    /// Wie er de laatste `dagen` dagen in plek `room` kwam: speler, naam en
+    /// wanneer (seconden sinds 1970), de laatste eerst; hoogstens `max`.
+    pub async fn bot_bezoek(
+        &self,
+        room: RoomId,
+        sinds: i64,
+        max: i64,
+    ) -> Result<Vec<(UserId, String, i64)>, DbError> {
+        let rijen: Vec<(i64, String, i64)> = sqlx::query_as(
+            "SELECT users.id, users.name, bot_bezoek.laatst FROM bot_bezoek \
+             JOIN users ON users.id = bot_bezoek.user_id \
+             WHERE bot_bezoek.room_id = ? AND bot_bezoek.laatst >= ? \
+             ORDER BY bot_bezoek.laatst DESC LIMIT ?",
+        )
+        .bind(room.0 as i64)
+        .bind(sinds)
+        .bind(max)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rijen
+            .into_iter()
+            .map(|(id, naam, laatst)| (user_id(id), naam, laatst))
+            .collect())
+    }
+
+    /// Onthoudt dat `user` nu (`laatst`) in plek `room` kwam.
+    pub async fn bewaar_bot_bezoek(
+        &self,
+        room: RoomId,
+        user: UserId,
+        laatst: i64,
+    ) -> Result<(), DbError> {
+        sqlx::query(
+            "INSERT INTO bot_bezoek (room_id, user_id, laatst) VALUES (?, ?, ?) \
+             ON CONFLICT(room_id, user_id) DO UPDATE SET laatst = excluded.laatst",
+        )
+        .bind(room.0 as i64)
+        .bind(user_db_id(user))
+        .bind(laatst)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
     }
 }

@@ -676,3 +676,118 @@ async fn met_de_flag_uit_brengt_een_bot_niets() -> TestResult {
     assert!(!zin.starts_with("Komt eraan"), "{zin}");
     Ok(())
 }
+
+/// Zet de flag `bot_portier` op `stand`.
+async fn portier(state: &AppState, stand: FlagStand) {
+    state
+        .flags
+        .zet(&state.db, Flag::BotPortier, stand, None)
+        .await
+        .expect("flag");
+}
+
+fn sinds_1970() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("tijd")
+        .as_secs() as i64
+}
+
+/// Een portier herkent een vaste gast, begroet een nieuwe anders en
+/// fluistert wie mag bouwen wie er langskwam.
+#[tokio::test]
+async fn een_portier_kent_vaste_gasten() -> TestResult {
+    let (addr, state) = server_met_state().await;
+    portier(&state, FlagStand::Aan).await;
+    let mut gast = player(&addr, "Vaste", REGISTER_PATH).await?;
+    let gast_id = gast.user().expect("ingelogd").id;
+    let mut owner = player(&addr, "Portiersbaas", REGISTER_PATH).await?;
+    let room = create(&mut owner, "Clubhuis").await?;
+    // Vaste was hier twee uur geleden ook.
+    state
+        .db
+        .bewaar_bot_bezoek(room.id, gast_id, sinds_1970() - 7200)
+        .await
+        .expect("bezoek");
+    owner.join(room.id).await?;
+    let paal = place(&mut owner, "butlerbot", TilePos::new(1, 1), 0).await?;
+    let (bot, _) = bot_komt(&mut owner, paal.id).await?;
+
+    let binnen = gast.join(room.id).await?;
+    assert!(binnen.avatars.iter().any(|a| a.id == bot));
+    // (De groet voor de eigenaar kan hier nog net binnenkomen.)
+    let groet = gast
+        .expect(WAIT, |msg| match msg {
+            ServerMsg::ChatMessage { from, text, .. } if *from == bot && text.contains("Vaste") => {
+                Some(text.clone())
+            }
+            _ => None,
+        })
+        .await?;
+    assert_eq!(groet, "Welkom terug, Vaste!");
+
+    let mut nieuw = player(&addr, "Nieuwkomer", REGISTER_PATH).await?;
+    nieuw.join(room.id).await?;
+    assert_eq!(
+        zegt(&mut nieuw, bot).await?,
+        "Hoi Nieuwkomer, voor het eerst hier? Welkom!"
+    );
+
+    // Wie mag bouwen, hoort fluisterend wie er was.
+    owner
+        .send(&ClientMsg::Chat {
+            text: "Butlerbot, wie was er?".into(),
+            mode: ChatMode::Say,
+        })
+        .await?;
+    let (tekst, mode) = owner
+        .expect(WAIT, |msg| match msg {
+            ServerMsg::ChatMessage { from, text, mode }
+                if *from == bot && text.starts_with("Sinds gisteren") =>
+            {
+                Some((text.clone(), *mode))
+            }
+            _ => None,
+        })
+        .await?;
+    // Allebei in dezelfde seconde: de volgorde ligt niet vast.
+    assert!(
+        tekst == "Sinds gisteren: Nieuwkomer, Vaste."
+            || tekst == "Sinds gisteren: Vaste, Nieuwkomer.",
+        "{tekst}"
+    );
+    assert!(matches!(mode, ChatMode::Whisper { .. }), "{mode:?}");
+    Ok(())
+}
+
+/// Met de flag uit groet een bot een vaste gast zoals ieder ander.
+#[tokio::test]
+async fn met_de_flag_uit_geen_portier() -> TestResult {
+    let (addr, state) = server_met_state().await;
+    portier(&state, FlagStand::Uit).await;
+    let mut gast = player(&addr, "Vaste2", REGISTER_PATH).await?;
+    let gast_id = gast.user().expect("ingelogd").id;
+    let mut owner = player(&addr, "Portierloos", REGISTER_PATH).await?;
+    let room = create(&mut owner, "Open huis").await?;
+    state
+        .db
+        .bewaar_bot_bezoek(room.id, gast_id, sinds_1970() - 7200)
+        .await
+        .expect("bezoek");
+    owner.join(room.id).await?;
+    let paal = place(&mut owner, "butlerbot", TilePos::new(1, 1), 0).await?;
+    let (bot, _) = bot_komt(&mut owner, paal.id).await?;
+    gast.join(room.id).await?;
+    let groet = gast
+        .expect(WAIT, |msg| match msg {
+            ServerMsg::ChatMessage { from, text, .. }
+                if *from == bot && text.contains("Vaste2") =>
+            {
+                Some(text.clone())
+            }
+            _ => None,
+        })
+        .await?;
+    assert_eq!(groet, "Hoi Vaste2, welkom!");
+    Ok(())
+}
