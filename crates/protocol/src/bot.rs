@@ -5,6 +5,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::Snack;
+
 /// Zoveel zinnen kent een bot hoogstens.
 pub const BOT_ZINNEN: usize = 5;
 /// Zo lang is een zin van een bot hoogstens, in tekens.
@@ -46,6 +48,13 @@ pub struct BotInstellingen {
     /// Trefwoorden met hun antwoord (flag `bot_trefwoorden`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub antwoorden: Vec<BotAntwoord>,
+    /// Brengt snacks als iemand erom vraagt (flag `bot_ober`).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub ober: bool,
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
 }
 
 impl BotInstellingen {
@@ -80,6 +89,7 @@ impl BotInstellingen {
             rondlopen: self.rondlopen,
             groeten: self.groeten,
             antwoorden,
+            ober: self.ober,
         })
     }
 
@@ -91,6 +101,21 @@ impl BotInstellingen {
             .find(|a| bevat(&gezegd, &woorden(&a.woord)))
             .map(|a| a.antwoord.as_str())
     }
+}
+
+/// De snack waar `tekst` om vraagt, als er een in staat: "een cola
+/// graag", "mag ik een ijsje?".
+pub fn bestelling(tekst: &str) -> Option<Snack> {
+    woorden(tekst).iter().find_map(|w| {
+        Some(match w.as_str() {
+            "cola" | "colaatje" => Snack::Cola,
+            "appelsap" | "appelsapje" | "sap" | "sapje" => Snack::Appelsap,
+            "ijs" | "ijsje" | "ijsjes" => Snack::Ijsje,
+            "kaas" | "kaasje" | "kaasjes" => Snack::Kaas,
+            "appel" | "appels" | "appeltje" => Snack::Appel,
+            _ => return None,
+        })
+    })
 }
 
 /// De woorden van `tekst`: kleine letters, zonder accenten en leestekens.
@@ -174,6 +199,7 @@ mod tests {
                     antwoord: "  ".into(),
                 },
             ],
+            ober: true,
         };
         let schoon = ruw.opgeschoond().expect("een naam blijft over");
         assert_eq!(
@@ -231,5 +257,14 @@ mod tests {
         assert_eq!(bot.antwoord_op("laat maar, hoe dan"), None, "op volgorde");
         assert_eq!(bot.antwoord_op("wcpapier"), None, "een heel woord");
         assert_eq!(bot.antwoord_op(""), None);
+    }
+
+    #[test]
+    fn een_bestelling_herkennen() {
+        assert_eq!(bestelling("Mag ik een COLA?"), Some(Snack::Cola));
+        assert_eq!(bestelling("een appelsap graag"), Some(Snack::Appelsap));
+        assert_eq!(bestelling("ijsjes!"), Some(Snack::Ijsje));
+        assert_eq!(bestelling("een appeltje"), Some(Snack::Appel));
+        assert_eq!(bestelling("ik ben moe"), None);
     }
 }

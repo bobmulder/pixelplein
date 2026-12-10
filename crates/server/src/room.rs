@@ -238,6 +238,8 @@ pub enum RoomCmd {
         instellingen: pixelplein_protocol::BotInstellingen,
         /// Of de trefwoorden meegaan; anders blijven de oude staan.
         trefwoorden: bool,
+        /// Of "ober" meegaat; anders blijft de oude stand.
+        ober: bool,
     },
     /// Graveer een tekst op een beker; de sessie schoonde hem op.
     Graveer {
@@ -822,8 +824,9 @@ impl RoomActor {
                 item,
                 instellingen,
                 trefwoorden,
+                ober,
             } => {
-                self.bot_bewaar(avatar, item, instellingen, trefwoorden)
+                self.bot_bewaar(avatar, item, instellingen, trefwoorden, ober)
                     .await
             }
             RoomCmd::Graveer {

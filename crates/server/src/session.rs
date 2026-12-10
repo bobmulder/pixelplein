@@ -2070,11 +2070,13 @@ impl Session {
         }
         // Met de flag uit blijven de trefwoorden die er al waren.
         let trefwoorden = self.flag_aan(pixelplein_protocol::Flag::BotTrefwoorden);
+        let ober = self.flag_aan(pixelplein_protocol::Flag::BotOber);
         self.send_to_room(|avatar| RoomCmd::BotBewaar {
             avatar,
             item,
             instellingen,
             trefwoorden,
+            ober,
         })
         .await
     }
