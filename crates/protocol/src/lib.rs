@@ -24,6 +24,7 @@
 //! other game's server protocol.
 
 pub mod auth;
+pub mod beker;
 pub mod blokkeren;
 pub mod bot;
 pub mod buren;
@@ -51,6 +52,7 @@ mod types;
 pub mod verdiensten;
 pub mod zwembad;
 
+pub use beker::Opschrift;
 pub use blokkeren::BlockedPlayer;
 pub use bot::{BotAntwoord, BotInstellingen, BotVraag};
 pub use buren::{Buur, BuurPlace, BuurRequest, ChatSummary, PrivateMessage};

@@ -478,6 +478,13 @@ fn client_samples() -> Vec<(&'static str, ClientMsg)> {
                 },
             },
         ),
+        (
+            "graveer",
+            ClientMsg::Graveer {
+                item: 7,
+                tekst: "Kampioen 2026".into(),
+            },
+        ),
         ("gastenboek", ClientMsg::Gastenboek),
         (
             "write_gastenboek",
@@ -1440,6 +1447,18 @@ fn server_samples() -> Vec<(&'static str, ServerMsg)> {
         ),
         ("dier_left", ServerMsg::DierLeft { id: 4 }),
         (
+            "beker",
+            ServerMsg::Beker {
+                item: 7,
+                opschrift: Some(pixelplein_protocol::Opschrift {
+                    tekst: "Kampioen 2026".into(),
+                    door: "Noor".into(),
+                    op: 1_796_817_600,
+                }),
+                mag_graveren: false,
+            },
+        ),
+        (
             "bot_instellingen",
             ServerMsg::BotInstellingen {
                 item: 7,
@@ -1560,6 +1579,7 @@ fn client_kind(msg: &ClientMsg) -> &'static str {
         ClientMsg::SetZin { .. } => "set_zin",
         ClientMsg::GeefPluim { .. } => "geef_pluim",
         ClientMsg::BotBewaar { .. } => "bot_bewaar",
+        ClientMsg::Graveer { .. } => "graveer",
         ClientMsg::Gastenboek => "gastenboek",
         ClientMsg::WriteGastenboek { .. } => "write_gastenboek",
         ClientMsg::WipeGastenboek { .. } => "wipe_gastenboek",
@@ -1728,6 +1748,7 @@ fn server_kind(msg: &ServerMsg) -> &'static str {
         ServerMsg::DierJoined { .. } => "dier_joined",
         ServerMsg::DierLeft { .. } => "dier_left",
         ServerMsg::BotInstellingen { .. } => "bot_instellingen",
+        ServerMsg::Beker { .. } => "beker",
         ServerMsg::DierMoves { .. } => "dier_moves",
         ServerMsg::DierDoes { .. } => "dier_does",
         ServerMsg::Error { .. } => "error",

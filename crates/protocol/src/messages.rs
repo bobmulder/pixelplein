@@ -261,6 +261,9 @@ pub enum ClientMsg {
         item: u64,
         instellingen: crate::BotInstellingen,
     },
+    /// Graveer `tekst` op beker `item`; alleen wie in de plek mag bouwen,
+    /// en maar één keer. De server antwoordt met [`ServerMsg::Beker`].
+    Graveer { item: u64, tekst: String },
     /// Vraag het gastenboek van de plek waar je bent; de server antwoordt
     /// met [`ServerMsg::Gastenboek`].
     Gastenboek,
@@ -604,6 +607,15 @@ pub enum ServerMsg {
     BotInstellingen {
         item: u64,
         instellingen: crate::BotInstellingen,
+    },
+    /// Wat er op beker `item` staat: je dubbelklikte erop. Met
+    /// `mag_graveren` mag jij er nu iets op zetten.
+    Beker {
+        item: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        opschrift: Option<crate::Opschrift>,
+        #[serde(default)]
+        mag_graveren: bool,
     },
     /// Alle stappen van dieren in één tik.
     DierMoves { stappen: Vec<DierStap> },
